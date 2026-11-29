@@ -18,7 +18,50 @@ import type { ParagraphStyle } from '../model/paragraphFormat';
 import type { LoreThinKind } from '../model/loreFile';
 import type { ThreadKind, ThreadStatus } from '../model/threadFile';
 import type { TimelineDayState } from '../model/timelineFile';
+import type { AgentTurnError, AgentTurnUsage, SessionAgent, TurnPlanEntry } from '../model/session';
+import type {
+  AgentCommand,
+  AgentHarnessStatus,
+  AgentOption,
+  AgentPermissionRequest,
+} from '../acp/types';
 import type { SerializedAttachment } from './in';
+
+/** 托管 ACP agent 会话的运行态：未起进程/已回收、启动握手中、跑一轮中、空闲待命。 */
+export type AgentSessionPhase = 'closed' | 'starting' | 'running' | 'idle';
+
+/** 托管 agent 推给前端的权限询问卡片（挂在对话页输入框上方，作者当场答）。 */
+export interface AgentPermissionCard extends AgentPermissionRequest {
+  requestId: string;
+  sessionId: string;
+  turnId: string;
+}
+
+/** 托管 agent 推给前端的表单（elicitation）待答卡片。 */
+export interface AgentElicitationCard {
+  requestId: string;
+  sessionId: string;
+  turnId: string;
+  message: string;
+  schema: Record<string, unknown>;
+}
+
+/** 当前会话绑定的托管 agent 运行态快照（随 `agentState` 消息推送，非托管会话推 `null`）。 */
+export interface AgentSessionStateView {
+  sessionId: string;
+  harnessId: string;
+  phase: AgentSessionPhase;
+  /** initialize 回的 agentInfo（name + version），未启动过则缺席。 */
+  agentName?: string;
+  /** 归一后的可选选项（模型、模式、思考深度等）。 */
+  options: AgentOption[];
+  /** 该 agent 声明的斜杠命令列表（输入框 `/` 提示用，发出时原样作为文本发给 agent）。 */
+  commands: AgentCommand[];
+  /** 当前会话尚未回答的权限询问卡片（刷新/切回会话时随状态重推）。 */
+  pendingPermissions: AgentPermissionCard[];
+  /** 当前会话尚未回答的表单询问卡片（刷新/切回会话时随状态重推）。 */
+  pendingElicitations: AgentElicitationCard[];
+}
 
 export interface ViewState {
   initialized: boolean;
@@ -50,6 +93,11 @@ export interface ViewState {
    * 是因为工程树只在「工程」页签开着时才推，而内置编辑器的回车、标题栏「段落格式」的勾在哪个页签都要用。
    */
   paragraphStyle: ParagraphStyle;
+  /**
+   * 可用的托管 ACP agent 列表与状态。
+   * 宿主未调用 `attachAgents` 时恒为空数组（前端据此不渲染托管相关入口）。
+   */
+  agents?: AgentHarnessStatus[];
 }
 
 export interface ProjectTree {
@@ -553,6 +601,8 @@ export interface SerializedSession {
   targetNo?: number;
   /** 这个会话让模型想多深。输入框旁那个下拉框回显它。 */
   thinking: ThinkingDepth;
+  /** 绑定了托管 ACP agent 时存在；换 agent = 新会话。 */
+  agent?: SessionAgent;
   turns: SerializedTurn[];
 }
 
@@ -590,6 +640,14 @@ export interface SerializedTurn {
   segments?: SerializedSegment[];
   /** 仅 assistant 轮：外部 agent 经 MCP 调工具留下的气泡。 */
   mcp?: boolean;
+  /** 仅 assistant 轮：托管 ACP agent 跑出来的气泡。 */
+  agent?: boolean;
+  /** 仅托管 agent 轮：用量统计（token 与费用）。 */
+  agentUsage?: AgentTurnUsage;
+  /** 仅托管 agent 轮：启动失败或进程崩溃的结构化信息（含 kind / hint / stderrTail）。 */
+  agentError?: AgentTurnError;
+  /** 仅托管 agent 轮：本轮附带说明（如续不上会话时前情摘要截断了几轮）。 */
+  agentNotes?: string[];
   /** 仅 assistant 轮：已经移除的内置 agent 留下的旧轮次，只留着回看（`isBuiltinAgentTurn`）。 */
   builtinAgent?: boolean;
 }
@@ -602,6 +660,8 @@ export interface SerializedTurn {
  */
 export type SerializedSegment =
   | { kind: 'text'; text: string }
+  | { kind: 'thought'; text: string }
+  | { kind: 'plan'; entries: TurnPlanEntry[] }
   | { kind: 'tool'; call: SerializedToolCall };
 
 export interface SerializedToolCall {
@@ -611,6 +671,10 @@ export interface SerializedToolCall {
   ok: boolean;
   summary: string;
   elapsedMs: number;
+  /** 托管 agent 的原生工具（非本工程 MCP）：无改动账、无撤销按钮。 */
+  native?: boolean;
+  /** 托管 agent 原生工具的种类（如 read / search）。 */
+  toolKind?: string;
   /** 模型填的参数（JSON 文本，已截断）。折叠条展开后画。 */
   argsText?: string;
   /** 回给模型的那段文本（已截断）。折叠条展开后画。 */
@@ -695,4 +759,6 @@ export interface SessionListItem {
   turnCount: number;
   preview: string;
   active: boolean;
+  /** 绑定了托管 agent 时记录其 harnessId。 */
+  agent?: string;
 }

@@ -42,7 +42,7 @@ import { ChatTurn, TurnToolCall, makeTurnId, nowIso } from '../model/session';
 import { ChangeJournal, withJournal } from '../workspace/journal';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
 import { askArtifact, describeArtifactOf, pushPipeline } from './chat';
-import { persist } from './persist';
+import { persist, persistSession } from './persist';
 import { serializeSession, serializeTurn } from './serialize';
 
 const log = scoped('MCP');
@@ -62,11 +62,26 @@ const ANSWER_DETAIL_LIMIT = 600;
 /** 回给 agent 的那份清单：改动、代答各列几条（其余说「另有 N 份」）。它每走一步都重烧一遍上下文。 */
 const AGENT_LIST_LIMIT = 8;
 
+/** MCP 调用来源（B 在 `mcp/server.ts` 给 `McpBackend.call` 加的可选第 4 参数）。 */
+export interface McpCallOrigin {
+  sessionId: string;
+}
+
+/** 支持 `origin` 的 `McpBackend`（可选第 4 参数，完全兼容旧 `McpBackend` 接口）。 */
+export interface OriginAwareMcpBackend extends McpBackend {
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    origin?: McpCallOrigin
+  ): Promise<McpCallResult>;
+}
+
 /** 把这个工程端给 MCP。**每次调用现取**当前会话：作者可能在中途换了会话。 */
-export function createMcpBackend(c: ChatController): McpBackend {
+export function createMcpBackend(c: ChatController): OriginAwareMcpBackend {
   return {
     brief: () => buildStateBrief(c.project, c.current.target),
-    call: (name, args, signal) => callTool(c, name, args, signal),
+    call: (name, args, signal, origin) => callTool(c, name, args, signal, origin),
   };
 }
 
@@ -74,9 +89,14 @@ async function callTool(
   c: ChatController,
   name: string,
   args: Record<string, unknown>,
-  signal: AbortSignal
+  signal: AbortSignal,
+  origin?: McpCallOrigin
 ): Promise<McpCallResult> {
-  const session = c.current;
+  // 带 origin 时查该会话正在跑的托管 agent 轮次；对不上任何正在跑的托管会话时按现在的 MCP 气泡处理。
+  const managed = origin?.sessionId ? c.agents.activeTurnFor(origin.sessionId) : undefined;
+  const session = managed?.session ?? c.current;
+  const isVisible = () => (managed ? c.current.id === session.id : true);
+
   const tools = createNovelTools({
     project: c.project,
     workspace: c.workspace,
@@ -112,9 +132,11 @@ async function callTool(
   } else {
     signal.addEventListener('abort', relay, { once: true });
   }
-  c.post({ type: 'busy', value: true });
+  if (isVisible()) {
+    c.post({ type: 'busy', value: true });
+  }
 
-  const turn = openTurn(c);
+  const turn = managed ? managed.turn : openTurn(c);
   const row: TurnToolCall = {
     callId: makeTurnId(),
     name,
@@ -125,15 +147,17 @@ async function callTool(
     argsText: describeArgs(args),
   };
   turn.segments = [...(turn.segments ?? []), { kind: 'tool', call: row }];
-  c.post({
-    type: 'toolCall',
-    turnId: turn.id,
-    callId: row.callId,
-    name,
-    title: row.title,
-    detail: intent.detail,
-    argsText: row.argsText,
-  });
+  if (isVisible()) {
+    c.post({
+      type: 'toolCall',
+      turnId: turn.id,
+      callId: row.callId,
+      name,
+      title: row.title,
+      detail: intent.detail,
+      argsText: row.argsText,
+    });
+  }
 
   const call = newAgentCall();
   const journal = new ChangeJournal(c.project, `Agent：${intent.title} 之前`);
@@ -170,13 +194,16 @@ async function callTool(
               report: (message) => c.toast(message),
               onDelta: (delta) => {
                 row.output = (row.output ?? '') + delta;
-                c.post({ type: 'toolDelta', turnId: turn.id, callId: row.callId, text: delta });
+                if (isVisible()) {
+                  c.post({ type: 'toolDelta', turnId: turn.id, callId: row.callId, text: delta });
+                }
               },
               usage: { record: (calls) => log.info(`${name} 调了 ${calls} 次模型`) },
             });
             // 产出了东西就直接落盘（第 19 条：外部 agent 这条路上不等人点，靠撤销兜底）。结论要回给外部 agent：不说的话它
             // 不知道那份产物落没落盘，下一步多半是再生成一遍。
-            const note = r.draftIds.length > 0 ? await adopt(c, turn.id, row, r.draftIds, lease.signal) : undefined;
+            const note =
+              r.draftIds.length > 0 ? await adopt(c, session, turn.id, row, r.draftIds, lease.signal) : undefined;
             return { r, note };
           })
         );
@@ -202,14 +229,20 @@ async function callTool(
     if (row.output) {
       row.output = clip(row.output, OUTPUT_LIMIT);
     }
-    postRow(c, turn.id, row);
+    if (isVisible()) {
+      postRow(c, turn.id, row);
+    }
     lease.release();
-    c.post({ type: 'busy', value: false });
-    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
-    await persist(c);
+    if (isVisible()) {
+      c.post({ type: 'busy', value: false });
+      c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+    }
+    await persistSession(c, session);
     // write / edit / 工程动作会真的改磁盘，流水线必须刷。
     await pushPipeline(c);
-    c.post({ type: 'session', session: serializeSession(c.current) });
+    if (isVisible()) {
+      c.post({ type: 'session', session: serializeSession(c.current) });
+    }
   }
 }
 
@@ -261,6 +294,78 @@ export async function undoAgentStepFor(
   }
 }
 
+/**
+ * 撤销这一轮里所有未撤销的 MCP 写盘步骤（托管 agent 气泡或 MCP 气泡上的「撤销这一轮」）：
+ * 按发生顺序**倒序**逐个撤销，复用 `features/agentUndo.ts` 的规则（之后又被改过的跳过、撤之前先存一版）。
+ */
+export async function undoAgentTurnFor(
+  c: ChatController,
+  msg: { turnId: string; dirty?: string[] }
+): Promise<void> {
+  const turn = c.current.turns.find((t) => t.id === msg.turnId);
+  if (!turn) {
+    c.toast('找不到这一轮了（会话换过或被改过）。', 'error');
+    return;
+  }
+  const steps: { call: TurnToolCall; changes: AgentStepChanges }[] = [];
+  for (const seg of turn.segments ?? []) {
+    if (seg.kind !== 'tool' || seg.call.native || seg.call.undone) {
+      continue;
+    }
+    const step = normalizeAgentStep(seg.call.changes);
+    if (hasChanges(step)) {
+      steps.push({ call: seg.call, changes: step });
+    }
+  }
+  if (steps.length === 0) {
+    c.toast('这一轮没有可撤销的写盘步骤。');
+    return;
+  }
+
+  const lease = c.beginGeneration();
+  const busy = !lease || activeTasks(c.project.root).length > 0;
+  const dirty = Array.isArray(msg.dirty) ? msg.dirty.filter((p): p is string => typeof p === 'string') : [];
+  try {
+    let undoneSteps = 0;
+    let restored = 0;
+    let trashed = 0;
+    let skipped = 0;
+    // 倒序逐个撤：后一步改过的同一份文件先退回，前一步才能对上指纹。
+    for (let i = steps.length - 1; i >= 0; i -= 1) {
+      const { call, changes } = steps[i];
+      const outcome = await undoAgentStep(c.project, changes, {
+        busy,
+        dirty,
+        label: call.title,
+      });
+      const summary = describeUndo(outcome);
+      if (outcome.refused) {
+        c.toast(summary, 'error');
+        return;
+      }
+      call.undone = { at: nowIso(), summary };
+      undoneSteps += 1;
+      restored += outcome.restored.length;
+      trashed += outcome.trashed.length;
+      skipped += outcome.skipped.length;
+      postRow(c, turn.id, call);
+    }
+    const detail = [
+      `共撤销 ${undoneSteps} 步`,
+      restored > 0 ? `放回 ${restored} 份` : '',
+      trashed > 0 ? `搬进回收站 ${trashed} 份` : '',
+      skipped > 0 ? `跳过 ${skipped} 份` : '',
+    ]
+      .filter(Boolean)
+      .join('，');
+    c.toast(`已撤销这一轮：${detail}`, restored + trashed === 0 && skipped > 0 ? 'error' : 'info');
+    await persist(c);
+    await c.pushState();
+  } finally {
+    lease?.release();
+  }
+}
+
 /** 查询那一条路的 `ToolRun`：没人看，说的话进日志。 */
 function quietRun(signal: AbortSignal): ToolRun {
   return {
@@ -292,6 +397,7 @@ function openTurn(c: ChatController): ChatTurn {
  */
 async function adopt(
   c: ChatController,
+  session: ChatController['current'],
   turnId: string,
   row: TurnToolCall,
   draftIds: string[],
@@ -308,7 +414,7 @@ async function adopt(
       ? { text: '没有落盘：生成内容为空或无法解析为有效产物。', summary: '未落盘' }
       : undefined;
   }
-  c.current.drafts = c.drafts.bySession(c.current.id);
+  session.drafts = c.drafts.bySession(session.id);
   const r = await askArtifact(c, { turnId, draft, art, byAgent: true, callId: row.callId, open: false, signal });
   return r.relPath
     ? { text: `${r.message}这份产物已经落盘，**不要再写一遍**。`, summary: `已写入 ${r.relPath}` }

@@ -56,6 +56,7 @@ export function serializeSession(s: ChatSession): SerializedSession {
     targetNo: s.targetNo,
     // 前端只回显，不猜默认值：缺席归一成「不思考」这件事在后端做一次。
     thinking: s.thinking ?? DEFAULT_THINKING_DEPTH,
+    ...(s.agent ? { agent: s.agent } : {}),
     turns: s.turns.map(serializeTurn),
   };
 }
@@ -79,6 +80,10 @@ export function serializeTurn(t: ChatTurn): SerializedTurn {
     ...(t.revise ? { revise: { items: t.revise.items } } : {}),
     segments: t.segments,
     ...(t.mcp ? { mcp: true } : {}),
+    ...(t.agent ? { agent: true } : {}),
+    ...(t.agentUsage ? { agentUsage: t.agentUsage } : {}),
+    ...(t.agentError ? { agentError: t.agentError } : {}),
+    ...(t.agentNotes?.length ? { agentNotes: t.agentNotes } : {}),
     ...(isBuiltinAgentTurn(t) ? { builtinAgent: true } : {}),
   };
 }
