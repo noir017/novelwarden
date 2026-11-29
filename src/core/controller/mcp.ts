@@ -287,6 +287,7 @@ export async function undoAgentStepFor(
     call.undone = { at: nowIso(), summary };
     c.toast(`已撤销「${call.title}」：${summary}`, outcome.restored.length + outcome.trashed.length === 0 && outcome.skipped.length > 0 ? 'error' : 'info');
     postRow(c, turn.id, call);
+    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
     await persist(c);
     await c.pushState();
   } finally {
@@ -319,6 +320,7 @@ export async function undoAgentTurnFor(
   }
   if (steps.length === 0) {
     c.toast('这一轮没有可撤销的写盘步骤。');
+    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
     return;
   }
 
@@ -341,6 +343,10 @@ export async function undoAgentTurnFor(
       const summary = describeUndo(outcome);
       if (outcome.refused) {
         c.toast(summary, 'error');
+        if (undoneSteps > 0) {
+          await persist(c);
+        }
+        c.post({ type: 'turnDone', turn: serializeTurn(turn) });
         return;
       }
       call.undone = { at: nowIso(), summary };
@@ -360,6 +366,7 @@ export async function undoAgentTurnFor(
       .join('，');
     c.toast(`已撤销这一轮：${detail}`, restored + trashed === 0 && skipped > 0 ? 'error' : 'info');
     await persist(c);
+    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
     await c.pushState();
   } finally {
     lease?.release();
