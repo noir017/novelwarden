@@ -178,9 +178,9 @@ export interface ChatTurn {
   /**
    * 仅 assistant 轮：这一轮**按发生顺序**排下来的段——它说的话与它做的事交替。
    *
-   * 只有 MCP 那条路写它，而且一定同时标 `mcp`。单步创作（写细纲、写正文）没有
+   * MCP 那条路（标 `mcp`）与托管 ACP agent 那条路（标 `agent`）写它。单步创作（写细纲、写正文）没有
    * 工具，一块正文就是全部——那条路不产生段，气泡照旧画成一块可就地编辑的正文。
-   * 有段却没标 `mcp` 的，是已经移除的内置 agent 留下的（{@link isBuiltinAgentTurn}）。
+   * 有段却既没标 `mcp` 也没标 `agent` 的，是已经移除的内置 agent 留下的（{@link isBuiltinAgentTurn}）。
    */
   segments?: TurnSegment[];
   /**
@@ -188,16 +188,55 @@ export interface ChatTurn {
    * 连着几次调用接在同一个气泡里；作者说了话就另起一个。
    */
   mcp?: boolean;
+  /**
+   * 仅 assistant 轮：这是托管 ACP agent 跑出来的回复（`controller/agent.ts`）。
+   * 与 `mcp` 气泡和已移除的内置 agent 轮区分开（{@link isBuiltinAgentTurn} 不会误判它）。
+   */
+  agent?: boolean;
+  /** 仅托管 agent assistant 轮：这一轮的用量统计（随会话落盘）。 */
+  agentUsage?: AgentTurnUsage;
+  /** 仅托管 agent assistant 轮：启动失败或进程崩溃时的结构化错误信息，便于界面展示提示与 stderr 尾部。 */
+  agentError?: AgentTurnError;
+  /** 仅托管 agent assistant 轮：本轮附带说明（如续不上会话时前情摘要截断了几轮，第 2 条不静默截断）。 */
+  agentNotes?: string[];
+}
+
+/** 托管 agent 一轮的用量统计。 */
+export interface AgentTurnUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  usedTokens?: number;
+  contextSize?: number;
+  cost?: { amount: number; currency: string };
+}
+
+/** 托管 agent 启动失败或进程异常退出时留在那一轮上的结构化错误。 */
+export interface AgentTurnError {
+  kind: 'missing' | 'locked' | 'auth' | 'timeout' | 'crash' | 'protocol' | 'error';
+  message: string;
+  hint?: string;
+  stderrTail?: string;
+}
+
+/** 托管 agent 计划段里的一条任务（与 `acp/types.ts` 的 `AgentPlanEntry` 同形，数据层不反向 import acp）。 */
+export interface TurnPlanEntry {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  priority?: 'high' | 'medium' | 'low';
 }
 
 /**
  * assistant 一轮里的一段。**数组顺序就是它发生的顺序。**
  *
- * 两种段就够了：模型自己说的话，与它做的一件事。`generate` 也是「一件事」，
+ * `text` 是模型/agent 自己说的话，`thought` 是思考过程，`plan` 是托管 agent 的计划快照，
+ * `tool` 是它做的一件事。`generate` 也是「一件事」，
  * 只是那一段的 `call.output` 里还带着它产出的正文（界面上画成一张单独的卡片）。
  */
 export type TurnSegment =
   | { kind: 'text'; text: string }
+  | { kind: 'thought'; text: string }
+  | { kind: 'plan'; entries: TurnPlanEntry[] }
   | { kind: 'tool'; call: TurnToolCall };
 
 /** 一次工具调用在会话里留下的痕迹。只够画一行（generate 多一份产出正文）。 */
@@ -210,6 +249,10 @@ export interface TurnToolCall {
   /** 展示摘要，如「2 处命中」。那一行上只画这个。 */
   summary: string;
   elapsedMs: number;
+  /** 托管 agent 的原生工具（非 Novelwarden 本工程 MCP）：只画一行，没有改动账与撤销。 */
+  native?: boolean;
+  /** 托管 agent 原生工具的种类（如 `read`、`search`、`other`）。 */
+  toolKind?: string;
   /**
    * 模型这一次填的参数（JSON 文本，已截断）。折叠条展开后看得到。
    *
@@ -310,6 +353,11 @@ export interface ChatSession {
    * 出现之前的行为，老会话读进来一个字都不用改。
    */
   thinking?: ThinkingDepth;
+  /**
+   * 这个会话绑定的托管 ACP agent。存在时对话页发出的消息走托管 agent（`controller/agent.ts`），
+   * 换 agent = 新会话。缺席 = 普通单步创作会话。
+   */
+  agent?: SessionAgent;
   turns: ChatTurn[];
   /**
    * 本会话里尚未采纳的草稿。
@@ -321,6 +369,15 @@ export interface ChatSession {
   drafts: SessionDraft[];
 }
 
+/** 会话绑定的托管 ACP agent 元数据（随会话落盘）。 */
+export interface SessionAgent {
+  harnessId: string;
+  /** 上次的 ACP sessionId；下次起进程时若 agent 支持 loadSession 则用来续上。 */
+  acpSessionId?: string;
+  /** 上次作者选的选项（id → value），下次起进程后照设。 */
+  options?: Record<string, string>;
+}
+
 /** 列表视图用的轻量摘要，不含 turns 全文。 */
 export interface SessionSummary {
   id: string;
@@ -330,6 +387,8 @@ export interface SessionSummary {
   turnCount: number;
   /** 最后一条用户消息的开头，用作副标题。 */
   preview: string;
+  /** 绑定了托管 agent 时记录其 harnessId。 */
+  agent?: string;
 }
 
 export class SessionStore {
@@ -416,6 +475,7 @@ export class SessionStore {
     stage?: CreationStage;
     targetNo?: number;
     thinking?: ThinkingDepth;
+    agent?: SessionAgent;
   }): ChatSession {
     const at = nowIso();
     const target = seed?.target ?? { kind: 'outline' };
@@ -432,6 +492,7 @@ export class SessionStore {
       // 思考深度跟着继承：点「新对话」多半是换个话题接着做同样难的事，
       // 把它弹回「不思考」等于每次都要重新选一遍。
       thinking: seed?.thinking,
+      ...(seed?.agent ? { agent: { ...seed.agent, ...(seed.agent.options ? { options: { ...seed.agent.options } } : {}) } } : {}),
       turns: [],
       drafts: [],
     };
@@ -507,12 +568,13 @@ export function turnPreview(turn: ChatTurn): string {
 /**
  * 这一轮是不是已经移除的内置 agent 跑出来的。
  *
- * 认法只有一条：**有段、没标 `mcp`**——现在写段的只有 MCP 那条路，它一定标 `mcp`。
+ * 认法：**有段、既没标 `mcp` 也没标 `agent`**——现在写段的只有 MCP 与托管 ACP agent 两条路，
+ * 它们分别标 `mcp` 与 `agent`。
  * 这些轮次只留着回看：界面上标明是谁，讨论时不随历史带（它说的是调度过程，
  * 不是与作者的讨论，混进去会让模型以为自己刚才在读文件、调工具）。
  */
 export function isBuiltinAgentTurn(turn: ChatTurn): boolean {
-  return turn.role === 'assistant' && !turn.mcp && (turn.segments?.length ?? 0) > 0;
+  return turn.role === 'assistant' && !turn.mcp && !turn.agent && (turn.segments?.length ?? 0) > 0;
 }
 
 /**
@@ -560,6 +622,7 @@ function summarize(session: ChatSession): SessionSummary {
     updatedAt: session.updatedAt,
     turnCount: session.turns.length,
     preview: (lastUser ? turnPreview(lastUser) : '').replace(/\s+/g, ' ').slice(0, 60),
+    ...(session.agent ? { agent: session.agent.harnessId } : {}),
   };
 }
 
@@ -581,6 +644,7 @@ function normalize(id: string, raw: unknown): ChatSession {
       ? o.capability
       : DEFAULT_CAPABILITY[stage];
   const drafts = normalizeDrafts(o.drafts);
+  const agent = normalizeSessionAgent(o.agent);
   return {
     id,
     title: typeof o.title === 'string' && o.title.trim() ? o.title : '未命名对话',
@@ -594,8 +658,40 @@ function normalize(id: string, raw: unknown): ChatSession {
     // 目标字数只认细纲的 `targetWords`，缺席取小说配置的每章字数。
     // 认不出的档位当没设过（= 不思考），不抛：手改坏一个字段不该让整个会话读不出来。
     thinking: isThinkingDepth(o.thinking) ? o.thinking : undefined,
+    ...(agent ? { agent } : {}),
     turns: Array.isArray(o.turns) ? o.turns.filter(isTurn) : [],
     drafts,
+  };
+}
+
+/** 会话绑定的托管 agent 容错读取：缺少合法 harnessId 时忽略（第 1 条）。 */
+function normalizeSessionAgent(raw: unknown): SessionAgent | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return undefined;
+  }
+  const o = raw as Record<string, unknown>;
+  const harnessId = typeof o.harnessId === 'string' ? o.harnessId.trim() : '';
+  if (!harnessId) {
+    return undefined;
+  }
+  const acpSessionId =
+    typeof o.acpSessionId === 'string' && o.acpSessionId.trim() ? o.acpSessionId.trim() : undefined;
+  let options: Record<string, string> | undefined;
+  if (o.options && typeof o.options === 'object' && !Array.isArray(o.options)) {
+    const clean: Record<string, string> = {};
+    for (const [k, v] of Object.entries(o.options as Record<string, unknown>)) {
+      if (k.trim() && typeof v === 'string') {
+        clean[k.trim()] = v;
+      }
+    }
+    if (Object.keys(clean).length > 0) {
+      options = clean;
+    }
+  }
+  return {
+    harnessId,
+    ...(acpSessionId ? { acpSessionId } : {}),
+    ...(options ? { options } : {}),
   };
 }
 

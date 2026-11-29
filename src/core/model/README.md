@@ -49,7 +49,7 @@
 | [callChoice.ts](callChoice.ts) | 调模型之前那一问的两个下拉框：`CallChoice` / `CallPrompt` / `CallAnswer`。 |
 | [thinking.ts](thinking.ts) | ★ **思考深度**的档位表与两家的字段映射；「不思考」不带任何思考参数。 |
 | [contextDetail.ts](contextDetail.ts) | ★ **上下文详细度**四级与每一级的全部上限；`contextLimitsOf(config)` 是唯一的取法。 |
-| [session.ts](session.ts) | 对话会话存储 `.novelwarden/sessions/<id>.json`：创作目标、@ 引用、上下文明细快照的序列化与旧会话归一。 |
+| [session.ts](session.ts) | 对话会话存储 `.novelwarden/sessions/<id>.json`：创作目标、@ 引用、上下文明细快照与托管 ACP agent 会话/段落（text/thought/plan/tool）的序列化与旧会话归一。 |
 
 ## 关键设计
 
