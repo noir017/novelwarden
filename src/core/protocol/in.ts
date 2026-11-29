@@ -15,7 +15,7 @@ import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AgentsSettings } from '../config';
 
-export type Tab = 'chat' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
+export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
 export interface SendPayload {
   text: string;
@@ -85,12 +85,16 @@ export type InMessage =
   | { type: 'switchTab'; tab: Tab }
   | { type: 'send'; payload: SendPayload }
   | { type: 'stop' }
+  /** Agent 页发送一轮消息给当前托管 ACP agent 会话（与对话页 `send` 隔离）。 */
+  | { type: 'agentSend'; text: string; attachments?: SerializedAttachment[]; sessionId?: string }
+  /** 停止当前（或指定）托管 ACP agent 会话正在跑的一轮（不影响对话页单步生成）。 */
+  | { type: 'agentStop'; sessionId?: string }
   | { type: 'retry'; turnId: string; payload: SendPayload }
   | { type: 'setTarget'; target: CreationTarget }
   | { type: 'selectPlot'; plotRelPath: string }
   | { type: 'requestPipeline'; plotRelPath?: string }
   | { type: 'editTurn'; turnId: string; text: string }
-  | { type: 'deleteTurn'; turnId: string }
+  | { type: 'deleteTurn'; turnId: string; sessionId?: string }
   /**
    * 「复制完整上下文」：要这一轮发给模型的完整消息（`ChatTurn.contextMessages`）。回的是
    * `contextText`，带同一个 `requestId`——回复是广播，两个视图都收得到，只有点的那一边认它。
@@ -104,12 +108,12 @@ export type InMessage =
   | { type: 'newSession'; agentHarnessId?: string }
   | { type: 'deleteSession'; id: string }
   | { type: 'renameSession'; id: string }
-  | { type: 'pickAttachment' }
+  | { type: 'pickAttachment'; target?: 'chat' | 'agent' }
   /**
    * 「加入选区」。有内置编辑器的页面（独立版）在那里选着字时，前端直接把选区带上来（`selection`，路径是工作区相对路径、
    * 行号 1-based 闭区间）——宿主取不到网页里的选区。不带就交给宿主：插件读 VS Code 编辑器的选区，独立版弹粘贴框。
    */
-  | { type: 'addSelection'; selection?: { relPath: string; text: string; start: number; end: number } }
+  | { type: 'addSelection'; selection?: { relPath: string; text: string; start: number; end: number }; target?: 'chat' | 'agent' }
   | { type: 'openFile'; path: string }
   /** `preview` / `replace` 见 {@link EditorOpenIntent}：后端原样带回 `editorOpen`。 */
   | { type: 'openEditor'; path: string; pane?: EditorPane; preview?: boolean; replace?: string }
@@ -205,19 +209,19 @@ export type InMessage =
    * 撤销外部 agent 的一步（对话页 MCP 气泡里那一行工具调用上的按钮）：照那一行记的改动账逐份放回改之前那一版
    * （`features/agentUndo.ts`）。`dirty` 是编辑器里开着、有未保存修改的文件，跳过。之后重推那一行（`toolResult`）与状态。
    */
-  | { type: 'undoAgentStep'; turnId: string; callId: string; dirty?: string[] }
+  | { type: 'undoAgentStep'; turnId: string; callId: string; dirty?: string[]; sessionId?: string }
   /**
    * 撤销托管 agent（或 MCP 气泡）这一轮里所有未撤销的 MCP 写盘步骤：按发生顺序倒序逐个撤，
    * 复用 `features/agentUndo.ts` 的规则（之后又被改过的跳过、撤之前先存一版）。`dirty` 为编辑器未保存文件。
    */
-  | { type: 'undoAgentTurn'; turnId: string; dirty?: string[] }
+  | { type: 'undoAgentTurn'; turnId: string; dirty?: string[]; sessionId?: string }
   /** 重新探测本机托管 ACP agent 的可用状态，随后推送新 `state`（含最新 `state.agents`）。 */
   | { type: 'refreshAgents' }
   /**
    * 修改当前托管会话的一个选项（模型、模式、思考深度等，`optionId` 与 `value` 来自 `agentState.options`）。
    * 后端记入 `session.agent.options` 并落盘；进程正活着时同步调用 `handle.setOption`。
    */
-  | { type: 'setAgentOption'; optionId: string; value: string }
+  | { type: 'setAgentOption'; optionId: string; value: string; sessionId?: string }
   /** 手动关闭指定（缺省为当前）托管会话的后台进程并作废其 MCP 授权令牌。 */
   | { type: 'closeAgentSession'; sessionId?: string }
   /**

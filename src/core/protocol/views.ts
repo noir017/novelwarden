@@ -98,6 +98,10 @@ export interface ViewState {
    * 宿主未调用 `attachAgents` 时恒为空数组（前端据此不渲染托管相关入口）。
    */
   agents?: AgentHarnessStatus[];
+  /** 对话页当前普通会话 id（刷新还原用）。 */
+  chatSessionId?: string;
+  /** Agent 页当前托管会话 id；无当前托管会话时为 null（刷新还原用）。 */
+  agentSessionId?: string | null;
 }
 
 export interface ProjectTree {

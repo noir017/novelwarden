@@ -46,13 +46,13 @@ import type {
   AgentPermissionCard,
   AgentSessionPhase,
   AgentSessionStateView,
-  SendPayload,
+  SerializedAttachment,
 } from '../protocol';
 import { describeError, scoped } from '../runtime/logger';
 import { runTask } from '../runtime/progress';
 import { buildStateBrief } from '../views/stateBrief';
 import { persistSession } from './persist';
-import { serializeSession, serializeTurn } from './serialize';
+import { serializeAttachment, serializeSession, serializeTurn } from './serialize';
 
 const log = scoped('Agent');
 
@@ -116,9 +116,9 @@ function nextCardId(prefix: string): string {
 /** 托管说明（systemAppend）：只写托管语境，不重复 MCP 的 instructions。 */
 export function buildAgentSystemAppend(): string {
   return [
-    '你正在 Novelwarden 的对话页里作为托管写作代理工作，作者就在旁边看着。',
+    '你正在 Novelwarden 的 Agent 页里作为托管写作代理工作，作者就在旁边看着。',
     '请用中文回答作者。',
-    '工程内的所有文件读写都必须通过 novelwarden-project 提供的工具完成；每次写盘都会自动留存修改前快照，作者可以在对话页随时撤销。',
+    '工程内的所有文件读写都必须通过 novelwarden-project 提供的工具完成；每次写盘都会自动留存修改前快照，作者可以在 Agent 页随时撤销。',
     '出于安全边界，本环境不提供删除、改名、移动或 shell 执行能力。',
   ].join('\n');
 }
@@ -129,11 +129,38 @@ export class AgentSessionManager {
   private readonly lives = new Map<string, LiveAgent>();
   private readonly pendingPermissions = new Map<string, PendingPermission>();
   private readonly pendingElicitations = new Map<string, PendingElicitation>();
+  /** Agent 页当前选中的托管会话（与对话页 `c.current` 独立，互不影响）。 */
+  current: ChatSession | null = null;
+  /** Agent 页尚未发出的附件（与对话页 `c.pending` 独立）。 */
+  pending: Attachment[] = [];
 
   constructor(private readonly c: ChatController) {}
 
   get attached(): boolean {
     return this.deps !== undefined;
+  }
+
+  get currentId(): string | null {
+    return this.current?.id ?? null;
+  }
+
+  /** 切换 Agent 页当前托管会话并向前端推送该会话、附件与运行态。 */
+  setCurrent(session: ChatSession | null): void {
+    this.current = session;
+    this.pending = [];
+    this.c.post({ type: 'agentSession', session: session ? serializeSession(session) : null });
+    this.c.post({ type: 'agentAttachments', items: [] });
+    this.resendForCurrent();
+  }
+
+  /** 往 Agent 页待发送附件里加一项（去重）。 */
+  addAttachment(att: Attachment): void {
+    if (this.pending.some((a) => a.id === att.id)) {
+      this.c.toast('已经引用过这一项了。');
+      return;
+    }
+    this.pending.push(att);
+    this.c.post({ type: 'agentAttachments', items: this.pending.map(serializeAttachment) });
   }
 
   /** 壳注入托管运行时与本工程 MCP 端点提供器。 */
@@ -189,7 +216,7 @@ export class AgentSessionManager {
     return {
       session: live.session,
       turn: live.activeTurn,
-      isCurrent: this.c.current.id === sessionId,
+      isCurrent: this.currentId === sessionId,
     };
   }
 
@@ -199,9 +226,9 @@ export class AgentSessionManager {
     return live?.phase === 'starting' || live?.phase === 'running';
   }
 
-  /** 构造当前会话的托管运行态快照，用于 `agentState` 消息推送。 */
-  stateViewFor(session: ChatSession): AgentSessionStateView | null {
-    if (!this.deps || !session.agent) {
+  /** 构造指定托管会话的运行态快照，用于 `agentState` 消息推送。 */
+  stateViewFor(session: ChatSession | null): AgentSessionStateView | null {
+    if (!this.deps || !session?.agent) {
       return null;
     }
     const live = this.lives.get(session.id);
@@ -223,15 +250,18 @@ export class AgentSessionManager {
     };
   }
 
-  /** 推送当前会话的托管运行态（若不是托管会话推 null）。 */
+  /** 推送 Agent 页当前托管会话的运行态（无当前托管会话或未 attach 推 null）。 */
   pushStateForCurrent(): void {
-    this.c.post({ type: 'agentState', state: this.stateViewFor(this.c.current) });
+    this.c.post({ type: 'agentState', state: this.stateViewFor(this.current) });
   }
 
-  /** 重连或切回会话时重推待答卡片与托管状态。 */
+  /** 重连或切回托管会话时重推待答卡片与托管状态。 */
   resendForCurrent(): void {
     this.pushStateForCurrent();
-    const sid = this.c.current.id;
+    const sid = this.currentId;
+    if (!sid) {
+      return;
+    }
     for (const p of this.pendingPermissions.values()) {
       if (p.card.sessionId === sid) {
         this.c.post({ type: 'agentPermission', request: p.card });
@@ -244,8 +274,11 @@ export class AgentSessionManager {
     }
   }
 
-  /** 停止指定（缺省为当前）托管会话正在跑的那一轮。 */
-  stop(sessionId = this.c.current.id): boolean {
+  /** 停止指定（缺省为 Agent 页当前）托管会话正在跑的那一轮。 */
+  stop(sessionId = this.currentId ?? undefined): boolean {
+    if (!sessionId) {
+      return false;
+    }
     const live = this.lives.get(sessionId);
     if (!live || !live.activeAbort) {
       return false;
@@ -256,17 +289,20 @@ export class AgentSessionManager {
     return true;
   }
 
-  /** 向当前托管会话发送一轮消息。 */
-  async send(payload: SendPayload): Promise<void> {
-    const session = this.c.current;
-    if (!session.agent) {
+  /** 向 Agent 页当前（或指定）托管会话发送一轮消息。 */
+  async send(req: { text: string; attachments?: SerializedAttachment[]; sessionId?: string }): Promise<void> {
+    const session = req.sessionId
+      ? (this.current?.id === req.sessionId ? this.current : this.lives.get(req.sessionId)?.session ?? null)
+      : this.current;
+    if (!session?.agent) {
+      this.c.toast('请先在 Agent 页新建或选择一个托管 Agent 会话。', 'error');
       return;
     }
     if (!this.deps) {
       this.c.toast('当前环境未启用托管 agent。', 'error');
       return;
     }
-    const text = payload.text.trim();
+    const text = req.text.trim();
     if (!text) {
       this.c.toast('请先输入内容。', 'error');
       return;
@@ -276,7 +312,8 @@ export class AgentSessionManager {
       return;
     }
 
-    const attachments = this.c.pending.length > 0 ? [...this.c.pending] : payload.attachments.map(toAttachment);
+    const attachments =
+      this.pending.length > 0 ? [...this.pending] : (req.attachments ?? []).map(toAttachment);
     const userTurn: ChatTurn = {
       id: makeTurnId(),
       role: 'user',
@@ -289,11 +326,11 @@ export class AgentSessionManager {
     if (session.turns.length === 1) {
       session.title = deriveTitle(turnPreview(userTurn));
     }
-    this.c.pending = [];
+    this.pending = [];
 
-    if (this.c.current.id === session.id) {
-      this.c.post({ type: 'turnDone', turn: serializeTurn(userTurn) });
-      this.c.post({ type: 'attachments', items: [] });
+    if (this.currentId === session.id) {
+      this.c.post({ type: 'turnDone', turn: serializeTurn(userTurn), sessionId: session.id });
+      this.c.post({ type: 'agentAttachments', items: [] });
     }
     await persistSession(this.c, session);
 
@@ -306,8 +343,8 @@ export class AgentSessionManager {
       segments: [],
     };
     session.turns.push(assistantTurn);
-    if (this.c.current.id === session.id) {
-      this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn) });
+    if (this.currentId === session.id) {
+      this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn), sessionId: session.id });
     }
 
     const harnessId = session.agent.harnessId;
@@ -356,8 +393,13 @@ export class AgentSessionManager {
             const end = await live.handle!.prompt(blocks, abort.signal);
             if (end.usage) {
               assistantTurn.agentUsage = { ...(assistantTurn.agentUsage ?? {}), ...end.usage };
-              if (this.c.current.id === session.id) {
-                this.c.post({ type: 'agentUsage', turnId: assistantTurn.id, usage: assistantTurn.agentUsage });
+              if (this.currentId === session.id) {
+                this.c.post({
+                  type: 'agentUsage',
+                  turnId: assistantTurn.id,
+                  usage: assistantTurn.agentUsage,
+                  sessionId: session.id,
+                });
               }
             }
             if (end.stopReason === 'cancelled' || abort.signal.aborted) {
@@ -403,18 +445,20 @@ export class AgentSessionManager {
     } finally {
       // 放在 runTask 退出之后再推最终 turnDone/session：此时 activeTasks 已清空，作者立刻点「撤销这一轮」不会撞上任务未退出。
       await persistSession(this.c, session);
-      if (this.c.current.id === session.id) {
-        this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn) });
-        this.c.post({ type: 'session', session: serializeSession(session) });
+      if (this.currentId === session.id) {
+        this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn), sessionId: session.id });
+        this.c.post({ type: 'agentSession', session: serializeSession(session) });
         this.pushStateForCurrent();
       }
     }
   }
 
   /** 修改当前托管会话的选项：记进 `session.agent.options` 并落盘，进程活着时同步调 `setOption`。 */
-  async setOption(optionId: string, value: string): Promise<void> {
-    const session = this.c.current;
-    if (!session.agent) {
+  async setOption(optionId: string, value: string, sessionId?: string): Promise<void> {
+    const session = sessionId
+      ? (this.current?.id === sessionId ? this.current : this.lives.get(sessionId)?.session ?? null)
+      : this.current;
+    if (!session?.agent) {
       return;
     }
     const id = optionId.trim();
@@ -432,11 +476,11 @@ export class AgentSessionManager {
       } catch (err) {
         const msg = `设置选项 ${id} 失败：${describeError(err)}`;
         log.warn(msg);
-        this.c.post({ type: 'agentNotice', level: 'warn', text: msg });
+        this.c.post({ type: 'agentNotice', level: 'warn', text: msg, sessionId: session.id });
       }
     }
-    if (this.c.current.id === session.id) {
-      this.c.post({ type: 'session', session: serializeSession(session) });
+    if (this.currentId === session.id) {
+      this.c.post({ type: 'agentSession', session: serializeSession(session) });
       this.pushStateForCurrent();
     }
   }
@@ -489,8 +533,11 @@ export class AgentSessionManager {
     pending.settle(answer);
   }
 
-  /** 手动关闭指定托管会话的进程并作废其授权令牌。 */
-  async closeSession(sessionId = this.c.current.id, reason = '手动关闭'): Promise<void> {
+  /** 手动关闭指定（缺省为 Agent 页当前）托管会话的进程并作废其授权令牌。 */
+  async closeSession(sessionId = this.currentId ?? undefined, reason = '手动关闭'): Promise<void> {
+    if (!sessionId) {
+      return;
+    }
     const live = this.lives.get(sessionId);
     if (!live) {
       return;
@@ -718,11 +765,11 @@ export class AgentSessionManager {
         turn.agentError = crashErr;
         turn.error = formatTurnErrorText(crashErr);
         void persistSession(this.c, live.session);
-        if (this.c.current.id === live.session.id) {
-          this.c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+        if (this.currentId === live.session.id) {
+          this.c.post({ type: 'turnDone', turn: serializeTurn(turn), sessionId: live.session.id });
         }
-      } else if (this.c.current.id === live.session.id) {
-        this.c.post({ type: 'agentNotice', level: 'warn', text: crashErr.message });
+      } else if (this.currentId === live.session.id) {
+        this.c.post({ type: 'agentNotice', level: 'warn', text: crashErr.message, sessionId: live.session.id });
       }
     }
     this.pushIfCurrent(live.session.id);
@@ -732,7 +779,8 @@ export class AgentSessionManager {
 
   private handleEvent(live: LiveAgent, e: AgentEvent): void {
     const turn = live.activeTurn;
-    const isCurrent = this.c.current.id === live.session.id;
+    const sid = live.session.id;
+    const isCurrent = this.currentId === sid;
 
     switch (e.kind) {
       case 'text': {
@@ -748,7 +796,7 @@ export class AgentSessionManager {
           segs.push({ kind: 'text', text: e.text });
         }
         if (isCurrent) {
-          this.c.post({ type: 'delta', turnId: turn.id, text: e.text });
+          this.c.post({ type: 'delta', turnId: turn.id, text: e.text, sessionId: sid });
         }
         return;
       }
@@ -765,7 +813,7 @@ export class AgentSessionManager {
           segs.push({ kind: 'thought', text: e.text });
         }
         if (isCurrent) {
-          this.c.post({ type: 'agentThought', turnId: turn.id, text: e.text });
+          this.c.post({ type: 'agentThought', turnId: turn.id, text: e.text, sessionId: sid });
         }
         return;
       }
@@ -783,7 +831,7 @@ export class AgentSessionManager {
           segs.push({ kind: 'plan', entries });
         }
         if (isCurrent) {
-          this.c.post({ type: 'agentPlan', turnId: turn.id, entries });
+          this.c.post({ type: 'agentPlan', turnId: turn.id, entries, sessionId: sid });
         }
         return;
       }
@@ -826,6 +874,7 @@ export class AgentSessionManager {
               detail: e.detail,
               native: true,
               ...(row.toolKind ? { toolKind: row.toolKind } : {}),
+              sessionId: sid,
             });
             if (e.status === 'completed' || e.status === 'failed') {
               this.c.post({
@@ -839,6 +888,7 @@ export class AgentSessionManager {
                 resultText: row.resultText,
                 native: true,
                 ...(row.toolKind ? { toolKind: row.toolKind } : {}),
+                sessionId: sid,
               });
             }
           }
@@ -864,6 +914,7 @@ export class AgentSessionManager {
               resultText: existing.resultText,
               native: true,
               ...(existing.toolKind ? { toolKind: existing.toolKind } : {}),
+              sessionId: sid,
             });
           }
         }
@@ -889,7 +940,7 @@ export class AgentSessionManager {
             ...(e.cost !== undefined ? { cost: e.cost } : {}),
           };
           if (isCurrent) {
-            this.c.post({ type: 'agentUsage', turnId: turn.id, usage: turn.agentUsage });
+            this.c.post({ type: 'agentUsage', turnId: turn.id, usage: turn.agentUsage, sessionId: sid });
           }
         }
         return;
@@ -899,7 +950,7 @@ export class AgentSessionManager {
           turn.agentNotes = [...(turn.agentNotes ?? []), e.text];
         }
         if (isCurrent) {
-          this.c.post({ type: 'agentNotice', turnId: turn?.id, level: e.level, text: e.text });
+          this.c.post({ type: 'agentNotice', turnId: turn?.id, level: e.level, text: e.text, sessionId: sid });
         }
         return;
     }
@@ -934,6 +985,7 @@ export class AgentSessionManager {
         this.c.post({
           type: 'agentPermissionDone',
           requestId,
+          sessionId: live.session.id,
           ...('optionId' in answer ? { optionId: answer.optionId } : { cancelled: true }),
         });
         this.pushIfCurrent(live.session.id);
@@ -948,7 +1000,7 @@ export class AgentSessionManager {
       timer.unref?.();
 
       this.pendingPermissions.set(requestId, { card, settle, timer });
-      if (this.c.current.id === live.session.id) {
+      if (this.currentId === live.session.id) {
         this.c.post({ type: 'agentPermission', request: card });
         this.pushStateForCurrent();
       }
@@ -977,7 +1029,7 @@ export class AgentSessionManager {
         settled = true;
         clearTimeout(timer);
         this.pendingElicitations.delete(requestId);
-        this.c.post({ type: 'agentElicitationDone', requestId, action: answer.action });
+        this.c.post({ type: 'agentElicitationDone', requestId, sessionId: live.session.id, action: answer.action });
         this.pushIfCurrent(live.session.id);
         resolve(answer);
       };
@@ -990,7 +1042,7 @@ export class AgentSessionManager {
       timer.unref?.();
 
       this.pendingElicitations.set(requestId, { card, settle, timer });
-      if (this.c.current.id === live.session.id) {
+      if (this.currentId === live.session.id) {
         this.c.post({ type: 'agentElicitation', request: card });
         this.pushStateForCurrent();
       }
@@ -1111,7 +1163,7 @@ export class AgentSessionManager {
   }
 
   private pushIfCurrent(sessionId: string): void {
-    if (this.c.current.id === sessionId) {
+    if (this.currentId === sessionId) {
       this.pushStateForCurrent();
     }
   }
@@ -1228,7 +1280,7 @@ function turnRecapBody(turn: ChatTurn): string {
   return parts.join('\n').trim();
 }
 
-function toAttachment(a: SendPayload['attachments'][number]): Attachment {
+function toAttachment(a: SerializedAttachment): Attachment {
   const kind =
     a.kind === 'selection' ||
     a.kind === 'file' ||

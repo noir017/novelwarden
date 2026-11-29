@@ -21,6 +21,11 @@ export function showTab(tab: string): void {
   // 手机上不顺手聚焦（一聚焦就弹软键盘盖住半屏，见 touch.ts 的 avoidSoftKeyboard）。
   if (tab === 'chat' && !avoidSoftKeyboard()) {
     el.input.focus();
+  } else if (tab === 'agent' && !avoidSoftKeyboard()) {
+    const agentInput = document.getElementById('agentInput') as HTMLTextAreaElement | null;
+    if (agentInput && !agentInput.disabled) {
+      agentInput.focus();
+    }
   }
   if (tab === 'logs') {
     // 看过了就把红点收掉。

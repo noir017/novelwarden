@@ -80,10 +80,10 @@ describe('窄屏导航：底栏', { skip: JSDOM_SKIP }, () => {
     assert.ok(ui.doc.getElementById('pane-project').classList.contains('active'));
   });
 
-  test('「更多」：列文件 / 历史 / 日志 / 设置；挑一页切过去、编辑区收下去', () => {
+  test('「更多」：列 Agent / 文件 / 历史 / 日志 / 设置；挑一页切过去、编辑区收下去', () => {
     ui.clickEl(nav(ui, 'editor'));
     ui.clickEl(nav(ui, 'more'));
-    assert.deepEqual(menuItems(ui), ['文件', '历史', '日志', '设置']);
+    assert.deepEqual(menuItems(ui), ['Agent', '文件', '历史', '日志', '设置']);
     pickMenu(ui, '日志');
     assert.equal(editorOpen(ui), false);
     assert.equal(ui.last('switchTab').tab, 'logs');

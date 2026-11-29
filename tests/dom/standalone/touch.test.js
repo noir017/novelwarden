@@ -87,7 +87,8 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
 
   test('窄屏 + 可视高度很矮（横屏或软键盘弹出来）：焦点在对话输入框里收起底栏、流水线条、下一步、输入框底下那行小字；在编辑区里收起章节条、工具栏与底栏', () => {
     const short = mediaBlocks(css, '(max-width: 900px) and (max-height: 480px)').join('\n');
-    assert.match(short, /body\.workbench:has\(#input:focus\) :is\(\.tabbar, \.pipeline, \.nextstep, \.composer-meta\)\s*\{[^}]*display:\s*none/);
+    assert.match(short, /body\.workbench:has\(#input:focus\) :is\(\.tabbar, \.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
+    assert.match(short, /body\.workbench:has\(#agentInput:focus\) :is\(\.tabbar, \.agent-head, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
     assert.match(short, /body\.workbench:has\(\.ed-area:focus\) :is\(\.ed-chapter-bar, \.ed-toolbar, \.tabbar\)\s*\{[^}]*display:\s*none/);
     assert.match(short, /--nf-nav-height:\s*0px/);
   });
@@ -97,13 +98,13 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\)\s*\{[^}]*--nf-title-height:\s*0px/);
     assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.wb-title,/);
     assert.match(narrow, /body\.kb-open \.tabbar\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-chapter-bar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-chapter-bar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
   });
 
-  test('窄屏：活动栏成了底栏（排到侧栏下面），文件 / 历史 / 日志 / 设置收进「更多」；标题栏藏菜单栏、露书名；编辑区顶上只留标签条与章节条', () => {
+  test('窄屏：活动栏成了底栏（排到侧栏下面），Agent / 文件 / 历史 / 日志 / 设置收进「更多」；标题栏藏菜单栏、露书名；编辑区顶上只留标签条与章节条', () => {
     assert.match(narrow, /\.workbench \.tabbar\s*\{[^}]*order:\s*1[^}]*height:\s*var\(--nf-nav-height\)/);
     // 构建会把属性值的引号去掉。
-    assert.match(narrow, /\.workbench \.tab:is\(\[data-tab='?files'?\], \[data-tab='?history'?\], \[data-tab='?logs'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /\.workbench \.tab:is\(\[data-tab='?agent'?\], \[data-tab='?files'?\], \[data-tab='?history'?\], \[data-tab='?logs'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.wb-menubar\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.wb-title-full\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.wb-title-short\s*\{[^}]*display:\s*inline/);

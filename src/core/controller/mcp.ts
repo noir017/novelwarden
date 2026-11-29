@@ -42,7 +42,7 @@ import { ChatTurn, TurnToolCall, makeTurnId, nowIso } from '../model/session';
 import { ChangeJournal, withJournal } from '../workspace/journal';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
 import { askArtifact, describeArtifactOf, pushPipeline } from './chat';
-import { persist, persistSession } from './persist';
+import { persistSession } from './persist';
 import { serializeSession, serializeTurn } from './serialize';
 
 const log = scoped('MCP');
@@ -95,7 +95,8 @@ async function callTool(
   // 带 origin 时查该会话正在跑的托管 agent 轮次；对不上任何正在跑的托管会话时按现在的 MCP 气泡处理。
   const managed = origin?.sessionId ? c.agents.activeTurnFor(origin.sessionId) : undefined;
   const session = managed?.session ?? c.current;
-  const isVisible = () => (managed ? c.current.id === session.id : true);
+  const isVisible = () => (managed ? c.agents.currentId === session.id : true);
+  const sidField = managed ? { sessionId: session.id } : {};
 
   const tools = createNovelTools({
     project: c.project,
@@ -132,7 +133,8 @@ async function callTool(
   } else {
     signal.addEventListener('abort', relay, { once: true });
   }
-  if (isVisible()) {
+  // 外部 MCP 气泡属于对话页，同步对话页忙碌态；托管 agent 的写盘工具只逐次占锁，不搅动对话页的忙碌态。
+  if (!managed && isVisible()) {
     c.post({ type: 'busy', value: true });
   }
 
@@ -156,6 +158,7 @@ async function callTool(
       title: row.title,
       detail: intent.detail,
       argsText: row.argsText,
+      ...sidField,
     });
   }
 
@@ -195,7 +198,7 @@ async function callTool(
               onDelta: (delta) => {
                 row.output = (row.output ?? '') + delta;
                 if (isVisible()) {
-                  c.post({ type: 'toolDelta', turnId: turn.id, callId: row.callId, text: delta });
+                  c.post({ type: 'toolDelta', turnId: turn.id, callId: row.callId, text: delta, ...sidField });
                 }
               },
               usage: { record: (calls) => log.info(`${name} 调了 ${calls} 次模型`) },
@@ -230,20 +233,55 @@ async function callTool(
       row.output = clip(row.output, OUTPUT_LIMIT);
     }
     if (isVisible()) {
-      postRow(c, turn.id, row);
+      postRow(c, turn.id, row, managed ? session.id : undefined);
     }
     lease.release();
     if (isVisible()) {
-      c.post({ type: 'busy', value: false });
-      c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+      if (!managed) {
+        c.post({ type: 'busy', value: false });
+      }
+      c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
     }
     await persistSession(c, session);
     // write / edit / 工程动作会真的改磁盘，流水线必须刷。
     await pushPipeline(c);
     if (isVisible()) {
-      c.post({ type: 'session', session: serializeSession(c.current) });
+      if (managed) {
+        c.post({ type: 'agentSession', session: serializeSession(session) });
+      } else {
+        c.post({ type: 'session', session: serializeSession(c.current) });
+      }
     }
   }
+}
+
+/** 按可选 sessionId 查找要撤销的会话与轮次（兼容对话页 MCP 气泡与 Agent 页托管轮次）。 */
+function findUndoTarget(
+  c: ChatController,
+  turnId: string,
+  sessionId?: string
+): { session: ChatController['current']; turn: ChatTurn; isAgent: boolean } | undefined {
+  if (sessionId) {
+    const agentSess =
+      c.agents.currentId === sessionId ? c.agents.current : c.agents.liveSession(sessionId);
+    if (agentSess) {
+      const turn = agentSess.turns.find((t) => t.id === turnId);
+      if (turn) {
+        return { session: agentSess, turn, isAgent: true };
+      }
+    }
+  }
+  const chatTurn = c.current.turns.find((t) => t.id === turnId);
+  if (chatTurn) {
+    return { session: c.current, turn: chatTurn, isAgent: false };
+  }
+  if (c.agents.current) {
+    const agentTurn = c.agents.current.turns.find((t) => t.id === turnId);
+    if (agentTurn) {
+      return { session: c.agents.current, turn: agentTurn, isAgent: true };
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -252,12 +290,13 @@ async function callTool(
  */
 export async function undoAgentStepFor(
   c: ChatController,
-  msg: { turnId: string; callId: string; dirty?: string[] }
+  msg: { turnId: string; callId: string; dirty?: string[]; sessionId?: string }
 ): Promise<void> {
-  const turn = c.current.turns.find((t) => t.id === msg.turnId);
+  const found = findUndoTarget(c, msg.turnId, msg.sessionId);
+  const turn = found?.turn;
   const row = turn?.segments?.find((s) => s.kind === 'tool' && s.call.callId === msg.callId);
   const call = row?.kind === 'tool' ? row.call : undefined;
-  if (!turn || !call) {
+  if (!found || !turn || !call) {
     c.toast('找不到这一步了（会话换过或被改过）。', 'error');
     return;
   }
@@ -286,9 +325,10 @@ export async function undoAgentStepFor(
     }
     call.undone = { at: nowIso(), summary };
     c.toast(`已撤销「${call.title}」：${summary}`, outcome.restored.length + outcome.trashed.length === 0 && outcome.skipped.length > 0 ? 'error' : 'info');
-    postRow(c, turn.id, call);
-    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
-    await persist(c);
+    const sid = found.isAgent ? found.session.id : undefined;
+    postRow(c, turn.id, call, sid);
+    c.post({ type: 'turnDone', turn: serializeTurn(turn), ...(sid ? { sessionId: sid } : {}) });
+    await persistSession(c, found.session);
     await c.pushState();
   } finally {
     lease?.release();
@@ -301,13 +341,16 @@ export async function undoAgentStepFor(
  */
 export async function undoAgentTurnFor(
   c: ChatController,
-  msg: { turnId: string; dirty?: string[] }
+  msg: { turnId: string; dirty?: string[]; sessionId?: string }
 ): Promise<void> {
-  const turn = c.current.turns.find((t) => t.id === msg.turnId);
-  if (!turn) {
+  const found = findUndoTarget(c, msg.turnId, msg.sessionId);
+  const turn = found?.turn;
+  if (!found || !turn) {
     c.toast('找不到这一轮了（会话换过或被改过）。', 'error');
     return;
   }
+  const sid = found.isAgent ? found.session.id : undefined;
+  const sidField = sid ? { sessionId: sid } : {};
   const steps: { call: TurnToolCall; changes: AgentStepChanges }[] = [];
   for (const seg of turn.segments ?? []) {
     if (seg.kind !== 'tool' || seg.call.native || seg.call.undone) {
@@ -320,7 +363,7 @@ export async function undoAgentTurnFor(
   }
   if (steps.length === 0) {
     c.toast('这一轮没有可撤销的写盘步骤。');
-    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+    c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
     return;
   }
 
@@ -344,9 +387,9 @@ export async function undoAgentTurnFor(
       if (outcome.refused) {
         c.toast(summary, 'error');
         if (undoneSteps > 0) {
-          await persist(c);
+          await persistSession(c, found.session);
         }
-        c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+        c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
         return;
       }
       call.undone = { at: nowIso(), summary };
@@ -354,7 +397,7 @@ export async function undoAgentTurnFor(
       restored += outcome.restored.length;
       trashed += outcome.trashed.length;
       skipped += outcome.skipped.length;
-      postRow(c, turn.id, call);
+      postRow(c, turn.id, call, sid);
     }
     const detail = [
       `共撤销 ${undoneSteps} 步`,
@@ -365,8 +408,8 @@ export async function undoAgentTurnFor(
       .filter(Boolean)
       .join('，');
     c.toast(`已撤销这一轮：${detail}`, restored + trashed === 0 && skipped > 0 ? 'error' : 'info');
-    await persist(c);
-    c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+    await persistSession(c, found.session);
+    c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
     await c.pushState();
   } finally {
     lease?.release();
@@ -486,7 +529,7 @@ function settleRow(row: TurnToolCall, r: { ok: boolean; summary: string; elapsed
   row.resultText = r.text ? clip(r.text, RESULT_LIMIT) : undefined;
 }
 
-function postRow(c: ChatController, turnId: string, row: TurnToolCall): void {
+function postRow(c: ChatController, turnId: string, row: TurnToolCall, sessionId?: string): void {
   c.post({
     type: 'toolResult',
     turnId,
@@ -500,6 +543,7 @@ function postRow(c: ChatController, turnId: string, row: TurnToolCall): void {
     ...(row.changes ? { changes: row.changes } : {}),
     ...(row.answers ? { answers: row.answers } : {}),
     ...(row.undone ? { undone: row.undone } : {}),
+    ...(sessionId ? { sessionId } : {}),
   });
 }
 

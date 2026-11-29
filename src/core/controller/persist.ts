@@ -14,7 +14,9 @@ export async function persistSession(c: ChatController, session: ChatSession): P
   }
   session.updatedAt = nowIso();
   await c.store.write(session);
-  if (c.tab === 'history') {
+  if (session.agent) {
+    await c.pushAgentSessions();
+  } else if (c.tab === 'history') {
     await c.pushSessions();
   }
 }

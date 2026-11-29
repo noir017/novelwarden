@@ -366,7 +366,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       assert.equal(mcpSrv.listening, false, '建会话不启动 MCP 服务，发首句 open 时才懒启动');
 
       assert.equal(await ctrl.addSelectionFromCommand(), true, '应能经 VsCodeHost.selectionAttachment 加入选区');
-      await ctrl.handle({ type: 'send', payload: { text: '列出所有章节', attachments: [] } });
+      await ctrl.handle({ type: 'agentSend', text: '列出所有章节', attachments: [] });
 
       assert.equal(mcpSrv.listening, true, 'open 后 MCP 服务应已懒启动');
       assert.equal(mcpSrv.activeGrants, 1, '活着的托管会话应持有 1 枚授权令牌');

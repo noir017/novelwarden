@@ -17,13 +17,13 @@ const THINKING_LABEL_DISPLAY: Record<ThinkingDepth, string> = {
   max: 'Max',
 };
 import type { ViewState } from '../protocol';
-import { renderAgentMeta, syncAgentChrome } from './agent';
+import { onAgentViewStateUpdated } from './agent';
 import { setCommandsDisabled } from './commands';
 import { syncReviewCards } from './review';
 import { renderAgentHarnessList } from './settings';
 import { fmt } from './format';
 import { el } from './refs';
-import { hasWorkspace, isAgentSession, isEffectiveBusy, store } from './store';
+import { hasWorkspace, store } from './store';
 
 export function renderState(state: ViewState): void {
   store.state = state;
@@ -33,9 +33,7 @@ export function renderState(state: ViewState): void {
   renderModelSelect(state);
   renderThinkingSelect();
   renderAgentHarnessList();
-  if (isAgentSession()) {
-    syncAgentChrome();
-  }
+  onAgentViewStateUpdated();
 
   el.input.disabled = !hasWorkspace();
   if (!hasWorkspace()) {
@@ -52,15 +50,11 @@ export function renderState(state: ViewState): void {
     return;
   }
 
-  el.sendBtn.disabled = isEffectiveBusy() || !hasWorkspace();
-  if (isAgentSession()) {
-    renderAgentMeta();
-  } else {
-    el.providerMeta.textContent = state.modelIssue
-      ? state.modelIssue
-      : `${state.modelLabel} · 窗口 ${fmt(state.contextWindow)} / 输出 ${fmt(state.maxOutputTokens)}`;
-    el.providerMeta.classList.toggle('warn', !!state.modelIssue);
-  }
+  el.sendBtn.disabled = store.busy || !hasWorkspace();
+  el.providerMeta.textContent = state.modelIssue
+    ? state.modelIssue
+    : `${state.modelLabel} · 窗口 ${fmt(state.contextWindow)} / 输出 ${fmt(state.maxOutputTokens)}`;
+  el.providerMeta.classList.toggle('warn', !!state.modelIssue);
 
   renderTargetSelect(state);
 
@@ -189,17 +183,16 @@ export function setBusy(value: boolean): void {
   syncBusyUI();
 }
 
-/** 根据普通生成与托管 agent 运行态同步发送/停止与各操作按钮的禁用状态。 */
+/** 根据对话页普通生成运行态同步发送/停止与各操作按钮的禁用状态（与 Agent 页互不干扰）。 */
 export function syncBusyUI(): void {
-  const busy = isEffectiveBusy();
+  const busy = store.busy;
   setHidden(el.sendBtn, busy);
   setHidden(el.stopBtn, !busy);
   const locked = !hasWorkspace();
   el.sendBtn.disabled = busy || locked;
   el.atBtn.disabled = busy || locked;
   el.selBtn.disabled = busy || locked;
-  // 托管 agent 跑在后台不占单步生成锁，允许切去新建普通会话或其它会话；只有单步生成期间才禁用。
-  el.newSessionBtn.disabled = store.busy || locked;
+  el.newSessionBtn.disabled = busy || locked;
   // 生成期间不给改名：改名会动这一章的路径，而正在跑的那一轮攥着旧路径，
   // 采纳时会写到一个已经不存在的地方去。
   el.renamePlotBtn.disabled = busy || locked;

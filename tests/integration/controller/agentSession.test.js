@@ -37,6 +37,15 @@ function makeSendPayload(text, extra = {}) {
   };
 }
 
+function makeAgentSend(text, extra = {}) {
+  return {
+    type: 'agentSend',
+    text,
+    attachments: [],
+    ...extra,
+  };
+}
+
 /** 造一个按剧本运行的假 AgentRuntime + 可追踪 revoke 次数的 endpoint 工厂。 */
 function makeFakeRuntime(opts = {}) {
   const launches = [];
@@ -170,6 +179,7 @@ async function setupEnv(opts = {}) {
     name: 'standalone',
     supportsVscodeLm: true,
     settings: () => settings,
+    overrides: opts.hostOverrides,
   });
   if (opts.selection !== undefined) {
     h.host.selectionAttachment = async () => currentSelection;
@@ -220,6 +230,7 @@ before(() => {
     controller: './src/core/controller/index.ts',
     plotFile: './src/core/model/plotFile.ts',
     acp: './src/core/acp/types.ts',
+    llmRegistry: './src/core/llm/registry.ts',
     db: './src/core/runtime/db.ts',
   });
 });
@@ -233,6 +244,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       assert.equal(env.controller.current.agent, undefined);
+      assert.equal(env.controller.agents.current, null);
       assert.ok(env.posted.some((m) => m.type === 'toast' && m.level === 'error' && m.message.includes('未启用')));
     } finally {
       env.dispose();
@@ -253,18 +265,19 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 建绑定 claude 的会话：此时懒启动，尚未 open
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       assert.equal(fake.launches.length, 0);
-      assert.equal(env.controller.current.agent?.harnessId, 'claude');
+      assert.equal(env.controller.agents.current?.agent?.harnessId, 'claude');
+      assert.equal(env.controller.current.agent, undefined, '建托管会话不影响对话页当前普通会话');
 
       // 发第一句才 open，记录 acpSessionId
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('第一句：' + '甲'.repeat(1500)) });
+      await env.controller.handle(makeAgentSend('第一句：' + '甲'.repeat(1500)));
       assert.equal(fake.launches.length, 1);
       assert.equal(fake.launches[0].resumeId, undefined);
-      assert.equal(env.controller.current.agent?.acpSessionId, 'acp-s-1');
+      assert.equal(env.controller.agents.current?.agent?.acpSessionId, 'acp-s-1');
 
       // 关闭进程再发第二句：允许续上 -> 带 resumeId，resumed=true，不注前情摘要
       await env.controller.handle({ type: 'closeAgentSession' });
       assert.equal(fake.revokedOrigins.length, 1);
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('第二句') });
+      await env.controller.handle(makeAgentSend('第二句'));
       assert.equal(fake.launches.length, 2);
       assert.equal(fake.launches[1].resumeId, 'acp-s-1');
       assert.ok(!fake.handles[1].prompts[0].some((b) => b.type === 'text' && b.text.includes('# 前情摘要')));
@@ -272,12 +285,12 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 再关进程并模拟续不上（resumed=false）：第一轮 prompt 注入前情摘要且本轮写明截断说明
       allowResume = false;
       await env.controller.handle({ type: 'closeAgentSession' });
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('第三句') });
+      await env.controller.handle(makeAgentSend('第三句'));
       assert.equal(fake.launches.length, 3);
       assert.equal(fake.launches[2].resumeId, 'acp-s-2');
       const recapBlock = fake.handles[2].prompts[0].find((b) => b.type === 'text' && b.text.includes('# 前情摘要'));
       assert.ok(recapBlock, '续不上时应注入前情摘要');
-      const lastTurn = env.controller.current.turns[env.controller.current.turns.length - 1];
+      const lastTurn = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.ok(lastTurn.agentNotes?.some((n) => n.includes('未能续接') && n.includes('截')), '截断说明必须记在这一轮上');
     } finally {
       env.dispose();
@@ -306,7 +319,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
             'write',
             { path: '.novelwarden/world.md', content: '# 世界观\n\n灵气复苏。', mode: 'overwrite' },
             new AbortController().signal,
-            { sessionId: env.controller.current.id }
+            { sessionId: env.controller.agents.current.id }
           );
           assert.equal(res.isError, false);
           handlers.onEvent({ kind: 'text', text: '写完了。' });
@@ -332,10 +345,10 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     try {
       env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const agentSessionId = env.controller.current.id;
+      const agentSessionId = env.controller.agents.current.id;
 
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('帮我写世界观') });
-      const turn = env.controller.current.turns[1];
+      await env.controller.handle(makeAgentSend('帮我写世界观'));
+      const turn = env.controller.agents.current.turns[1];
       assert.equal(turn.agent, true);
       assert.deepEqual(
         turn.segments.map((s) => (s.kind === 'tool' ? `tool:${s.call.native ? 'native' : 'mcp'}` : s.kind)),
@@ -345,15 +358,18 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.equal(turn.segments.filter((s) => s.kind === 'tool' && s.call.callId === 'mcp-dup').length, 0);
       assert.equal(turn.agentUsage?.usedTokens, 500);
       assert.equal(turn.agentUsage?.cost?.currency, 'USD');
+      // 推给前端的托管流消息都带 sessionId
+      const hostedDeltas = env.posted.filter((m) => m.type === 'delta' && m.sessionId === agentSessionId);
+      assert.ok(hostedDeltas.length > 0, '托管流 delta 应带 sessionId');
 
-      // 启动第二轮但不 await，立即切到一个新会话，再放行第二轮
+      // 启动第二轮但不 await，立即在 Agent 页切到另一个托管会话，再放行第二轮
       fake.handles[0].bgSessionId = agentSessionId;
-      const bgPromise = env.controller.handle({ type: 'send', payload: makeSendPayload('后台写前提') });
+      const bgPromise = env.controller.handle(makeAgentSend('后台写前提'));
       // 等待第二轮进入 running
       await new Promise((r) => setTimeout(r, 20));
-      await env.controller.handle({ type: 'newSession' });
-      const otherSessionId = env.controller.current.id;
-      assert.notEqual(otherSessionId, agentSessionId);
+      await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
+      const otherAgentSessionId = env.controller.agents.current.id;
+      assert.notEqual(otherAgentSessionId, agentSessionId);
 
       const beforeLen = env.posted.length;
       releaseSecondTurn();
@@ -362,7 +378,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 当前会话没有收到后台会话的 delta / toolCall / toolResult
       const leaked = env.posted.slice(beforeLen).filter((m) => m.type === 'delta' || m.type === 'toolCall' || m.type === 'toolResult');
       assert.deepEqual(leaked, []);
-      assert.equal(env.controller.current.turns.length, 0);
+      assert.equal(env.controller.agents.current.turns.length, 0);
 
       // 后台会话落了盘，且包含文字 + MCP 工具条
       const saved = await env.controller.store.read(agentSessionId);
@@ -373,7 +389,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
         ['text', 'tool:mcp', 'text']
       );
 
-      // origin 对不上任何正在跑的托管会话时，回落到当前会话的 MCP 气泡
+      // origin 对不上任何正在跑的托管会话时，回落到对话页当前普通会话的 MCP 气泡（不进 Agent 页）
       const fallbackRes = await env.backend.call(
         'write',
         { path: '.novelwarden/world.md', content: '# 世界观\n\n改写。', mode: 'overwrite' },
@@ -383,6 +399,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.equal(fallbackRes.isError, false);
       assert.equal(env.controller.current.turns.length, 1);
       assert.equal(env.controller.current.turns[0].mcp, true);
+      assert.equal(env.controller.agents.current.turns.length, 0, '外部 MCP 气泡不应落进 Agent 页会话');
     } finally {
       env.dispose();
     }
@@ -401,8 +418,8 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
 
       // 第一轮：带显式 @ 的草稿 + 选区附件 + 状态简报 + 斜杠命令
-      env.controller.addAttachment({ id: `file:${draftRel}`, kind: 'file', label: '第1章草稿', relPath: draftRel });
-      env.controller.addAttachment({
+      env.controller.agents.addAttachment({ id: `file:${draftRel}`, kind: 'file', label: '第1章草稿', relPath: draftRel });
+      env.controller.agents.addAttachment({
         id: 'sel:chapters/001.txt:1-2',
         kind: 'selection',
         label: '001.txt:1-2',
@@ -410,7 +427,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
         range: { start: 1, end: 2 },
         text: '选中的句子',
       });
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('/plan 讨论一下') });
+      await env.controller.handle(makeAgentSend('/plan 讨论一下'));
       const blocks1 = fake.handles[0].prompts[0];
       assert.ok(blocks1.some((b) => b.type === 'text' && b.text.includes('# 当前工程')), '首次应带状态简报');
       assert.ok(blocks1.some((b) => b.type === 'resource' && b.text.includes('草稿内容：未定稿思路')), '显式 @ 草稿应带入');
@@ -419,7 +436,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 第二轮：工程没变、不 @ 草稿 -> 不重复带状态简报，也不带草稿（第 10 / 20 条）
       env.setSelection(undefined);
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('继续') });
+      await env.controller.handle(makeAgentSend('继续'));
       const blocks2 = fake.handles[0].prompts[1];
       assert.ok(!blocks2.some((b) => b.type === 'text' && b.text.includes('# 当前工程')), '简报没变不重复带');
       assert.ok(!blocks2.some((b) => b.type === 'resource' && b.text.includes('草稿内容')), '未 @ 草稿不带入');
@@ -485,12 +502,13 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       };
 
       await env.controller.handle({ type: 'send', payload: makeSendPayload('第一问') });
+      await env.controller.handle(makeAgentSend('第一问'));
       assert.deepEqual(answers[0].perm, { optionId: 'allow' });
       assert.deepEqual(answers[0].elic, { action: 'accept', content: { nick: '阿昭' } });
 
       // 第二轮关闭自动回答，等 40ms 超时按取消处理
       autoAnswer = false;
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('第二问') });
+      await env.controller.handle(makeAgentSend('第二问'));
       assert.deepEqual(answers[1].perm, { cancelled: true });
       assert.deepEqual(answers[1].elic, { action: 'cancel' });
     } finally {
@@ -534,8 +552,8 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
 
       // 1. open 失败：missing -> 自动带上 installHint 与 stderrTail，并 revoke 令牌
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('试启动1') });
-      const t1 = env.controller.current.turns[env.controller.current.turns.length - 1];
+      await env.controller.handle(makeAgentSend('试启动1'));
+      const t1 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.equal(t1.agentError?.kind, 'missing');
       assert.equal(t1.agentError?.hint, 'npm i -g claude-agent-acp');
       assert.equal(t1.agentError?.stderrTail, 'ENOENT');
@@ -543,33 +561,33 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 2. open 失败：auth -> 带登录提示
       mode = 'auth';
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('试启动2') });
-      const t2 = env.controller.current.turns[env.controller.current.turns.length - 1];
+      await env.controller.handle(makeAgentSend('试启动2'));
+      const t2 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.equal(t2.agentError?.kind, 'auth');
       assert.ok(t2.agentError?.hint?.includes('登录'));
       assert.equal(fake.revokedOrigins.length, 2);
 
       // 3. 停止正在跑的轮次
       mode = 'stop';
-      const p = env.controller.handle({ type: 'send', payload: makeSendPayload('长任务') });
+      const p = env.controller.handle(makeAgentSend('长任务'));
       await new Promise((r) => setTimeout(r, 20));
-      await env.controller.handle({ type: 'stop' });
+      await env.controller.handle({ type: 'agentStop' });
       await p;
       assert.equal(abortSeen, true);
-      const t3 = env.controller.current.turns[env.controller.current.turns.length - 1];
+      const t3 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.equal(t3.interrupted, true);
 
       // 4. 崩溃 -> 在那一轮记错、revoke，下一句重新起
       mode = 'crash';
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('触发崩溃') });
-      const t4 = env.controller.current.turns[env.controller.current.turns.length - 1];
+      await env.controller.handle(makeAgentSend('触发崩溃'));
+      const t4 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.equal(t4.agentError?.kind, 'crash');
       assert.ok(t4.agentError?.stderrTail?.includes('out of memory'));
       assert.equal(fake.revokedOrigins.length, 3);
 
       mode = 'ok';
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('重起恢复') });
-      const t5 = env.controller.current.turns[env.controller.current.turns.length - 1];
+      await env.controller.handle(makeAgentSend('重起恢复'));
+      const t5 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
       assert.equal(t5.agentError, undefined);
       assert.equal(fake.handles.length, 2, '崩溃后下一句应重新 open 新进程');
     } finally {
@@ -589,21 +607,21 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 会话 1：发消息、改选项、改思考深度
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const s1 = env.controller.current.id;
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('s1') });
+      const s1 = env.controller.agents.current.id;
+      await env.controller.handle(makeAgentSend('s1'));
       await env.controller.handle({ type: 'setAgentOption', optionId: 'model', value: 'opus' });
-      assert.equal(env.controller.current.agent?.options?.model, 'opus');
+      assert.equal(env.controller.agents.current.agent?.options?.model, 'opus');
       assert.deepEqual(fake.handles[0].setOptionCalls[0], { id: 'model', value: 'opus' });
 
-      await env.controller.handle({ type: 'setThinking', depth: 'high' });
-      assert.equal(env.controller.current.agent?.options?.effort, 'high');
+      await env.controller.handle({ type: 'setAgentOption', optionId: 'effort', value: 'high' });
+      assert.equal(env.controller.agents.current.agent?.options?.effort, 'high');
       assert.deepEqual(fake.handles[0].setOptionCalls[1], { id: 'effort', value: 'high' });
 
       // 连续开会话 2 和会话 3（maxLive=2）-> 最久未用的会话 1 应被回收并 revoke
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('s2') });
+      await env.controller.handle(makeAgentSend('s2'));
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('s3') });
+      await env.controller.handle(makeAgentSend('s3'));
       assert.equal(fake.handles[0].closed, true, '超出 maxLive 时应回收最久未用的会话 1');
       assert.ok(fake.revokedOrigins.includes(s1));
 
@@ -621,7 +639,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     const fake = makeFakeRuntime({
       async onPrompt({ handlers }) {
         // 先写 world.md，再改 world.md，再新建 premise.md
-        const sid = env.controller.current.id;
+        const sid = env.controller.agents.current.id;
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第一版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第二版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         await env.backend.call('write', { path: '.novelwarden/premise.md', content: '# 故事前提\n\n新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
@@ -634,16 +652,16 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.ws.write('.novelwarden/world.md', { text: '# 世界观\n\n原始版。' }, { mode: 'overwrite', review: false });
       env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      await env.controller.handle({ type: 'send', payload: makeSendPayload('连改两份文件') });
+      await env.controller.handle(makeAgentSend('连改两份文件'));
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n第二版。');
       assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 故事前提\n\n新建内容。');
 
       // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 world.md 倒序退回「原始版」
       await env.ws.write('.novelwarden/premise.md', { text: '# 故事前提\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
-      const turn = env.controller.current.turns[1];
+      const turn = env.controller.agents.current.turns[1];
       const beforeUndoCount = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id).length;
-      await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id });
+      await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id, sessionId: env.controller.agents.current.id });
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n原始版。');
       assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 故事前提\n\n作者后来手改的。');
@@ -652,6 +670,133 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.ok(mcpRows.every((s) => Boolean(s.call.undone)));
       const afterUndo = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id);
       assert.equal(afterUndo.length, beforeUndoCount + 1, 'undoAgentTurn 完成后应重推 turnDone 以更新轮尾按钮');
+      assert.equal(afterUndo[afterUndo.length - 1].sessionId, env.controller.agents.current.id);
+    } finally {
+      env.dispose();
+    }
+  });
+
+  test('双当前会话互不干扰：Agent 跑着时对话页单步创作正常、消息按页隔离', async () => {
+    let releaseAgent;
+    const agentGate = new Promise((r) => {
+      releaseAgent = r;
+    });
+    const fake = makeFakeRuntime({
+      async onPrompt({ handlers }) {
+        handlers.onEvent({ kind: 'text', text: 'Agent 开始处理…' });
+        await agentGate;
+        handlers.onEvent({ kind: 'text', text: 'Agent 处理完毕。' });
+        return { stopReason: 'end_turn' };
+      },
+    });
+
+    bundle.llmRegistry.registerProviderFactory(() => ({
+      id: 'vscode-lm',
+      label: 'fake-lm',
+      async maxInputTokens() {
+        return 100000;
+      },
+      async *stream() {
+        yield { type: 'text', text: '对话页回复' };
+      },
+    }));
+    const env = await setupEnv();
+
+    try {
+      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      const chatSid = env.controller.current.id;
+      await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
+      const agentSid = env.controller.agents.current.id;
+      assert.notEqual(chatSid, agentSid);
+
+      // 1. Agent 页发消息并停在运行中
+      const agentPromise = env.controller.handle(makeAgentSend('帮我看下第一章'));
+      await new Promise((r) => setTimeout(r, 30));
+      assert.equal(env.controller.agents.isBusy(agentSid), true);
+      assert.equal(env.controller.busy, false, 'Agent 跑着不占对话页生成锁');
+
+      // 2. 同时在对话页发单步讨论，应正常完成且不影响 Agent 会话
+      await env.controller.handle({ type: 'send', payload: makeSendPayload('聊聊开篇节奏') });
+      assert.equal(env.controller.current.id, chatSid);
+      assert.equal(env.controller.current.turns.length, 2);
+      assert.equal(env.controller.current.turns[1].content, '对话页回复');
+      assert.equal(env.controller.agents.current.id, agentSid);
+
+      // 3. 放行 Agent 完成
+      releaseAgent();
+      await agentPromise;
+      assert.equal(env.controller.agents.current.turns.length, 2);
+      assert.ok(env.controller.agents.current.turns[1].content.includes('Agent 处理完毕'));
+
+      // 4. 校验协议消息按 sessionId 隔离
+      const agentTurnDones = env.posted.filter((m) => m.type === 'turnDone' && m.sessionId === agentSid);
+      const chatTurnDones = env.posted.filter((m) => m.type === 'turnDone' && !m.sessionId);
+      assert.ok(agentTurnDones.length >= 2, 'Agent 页轮次消息应带 agentSid');
+      assert.ok(chatTurnDones.length >= 2, '对话页轮次消息不应带托管 sessionId');
+
+      // 5. 历史页只列普通会话，agentSessions 只列托管会话
+      env.posted.length = 0;
+      await env.controller.handle({ type: 'switchTab', tab: 'history' });
+      const historyMsg = env.posted.find((m) => m.type === 'sessions');
+      assert.ok(historyMsg);
+      assert.ok(historyMsg.list.every((s) => !s.agent), '历史页不应包含托管会话');
+      assert.ok(historyMsg.list.some((s) => s.id === chatSid), '历史页应包含普通会话');
+
+      await env.controller.pushAgentSessions();
+      const agentListMsg = env.posted.findLast((m) => m.type === 'agentSessions');
+      assert.ok(agentListMsg);
+      assert.ok(agentListMsg.list.every((s) => Boolean(s.agent)), 'agentSessions 应只包含托管会话');
+      assert.ok(agentListMsg.list.some((s) => s.id === agentSid));
+    } finally {
+      env.dispose();
+      bundle.llmRegistry.registerProviderFactory(() => undefined);
+    }
+  });
+
+  test('旧会话文件归页、current 为托管会话时回落到最近普通会话，以及刷新还原', async () => {
+    const fake = makeFakeRuntime();
+    const env = await setupEnv();
+    try {
+      // 先在磁盘上写入旧格式的普通会话和托管会话（不改文件格式）
+      const normalSess = {
+        id: 'legacy-normal',
+        title: '旧普通会话',
+        createdAt: '2026-11-28T08:00:00.000Z',
+        updatedAt: '2026-11-28T09:00:00.000Z',
+        turns: [{ id: 't-n1', role: 'user', text: '旧问题', at: '2026-11-28T08:00:00.000Z' }],
+      };
+      const hostedSess = {
+        id: 'legacy-hosted',
+        title: '旧托管会话',
+        createdAt: '2026-11-28T10:00:00.000Z',
+        updatedAt: '2026-11-28T11:00:00.000Z',
+        agent: { harnessId: 'claude', acpSessionId: 'acp-old' },
+        turns: [{ id: 't-a1', role: 'user', text: '旧托管问题', at: '2026-11-28T10:00:00.000Z' }],
+      };
+      await env.controller.store.write(normalSess);
+      await env.controller.store.write(hostedSess);
+
+      // 模拟旧版本里「当前会话」恰好是托管会话，新起一个控制器并执行 resendFullState（刷新）
+      const ctrl2 = new bundle.controller.ChatController(env.t.project);
+      const posted2 = [];
+      ctrl2.attach({ kind: 'sidebar', post: (m) => posted2.push(m), reveal() {} });
+      ctrl2.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      // 强行把旧的 current 设为 hostedSess 再触发恢复
+      ctrl2.current = hostedSess;
+      await ctrl2.resendFullState();
+
+      assert.equal(ctrl2.current.id, 'legacy-normal', '对话页应回落到最近的普通会话');
+      assert.equal(ctrl2.current.agent, undefined);
+      assert.equal(ctrl2.agents.current?.id, 'legacy-hosted', 'Agent 页应自动归入旧托管会话');
+
+      const initMsg = posted2.find((m) => m.type === 'init');
+      assert.equal(initMsg.state.chatSessionId, 'legacy-normal');
+      assert.equal(initMsg.state.agentSessionId, 'legacy-hosted');
+      assert.ok(posted2.some((m) => m.type === 'session' && m.session.id === 'legacy-normal'));
+      assert.ok(posted2.some((m) => m.type === 'agentSession' && m.session?.id === 'legacy-hosted'));
+      assert.ok(posted2.some((m) => m.type === 'agentSessions' && m.list.some((s) => s.id === 'legacy-hosted')));
+
+      ctrl2.dispose();
     } finally {
       env.dispose();
     }

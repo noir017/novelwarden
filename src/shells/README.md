@@ -44,6 +44,8 @@
 页面骨架是宿主在 Node / Bun 里拼出来的字符串，跑在服务端那一侧，所以它归壳这一层。
 页头的任务条（`taskBar()`，四期 W8）也在这里：两个壳各自把它放在页签之上的那一处——插件在标签栏下面、独立版在侧栏顶上——位置不同是布局外壳的事，DOM 仍只有这一份。
 
+支持托管 ACP agent 的壳（独立版与 VS Code）在 `PaneOptions` 传 `hostedAgents: true`，在「对话」之后加入 `data-tab="agent"` 并渲染 `agentPane()`；不支持的壳不渲染该页签与 pane。
+
 `shared/panes.ts` 因此是零 import 的纯字符串函数：不碰 `vscode`、不碰 `node:`、不碰 `bun:`
 ——这条由 [tests/contract/shellPurity.test.js](../../tests/contract/shellPurity.test.js) 守着。
 

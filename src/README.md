@@ -51,11 +51,11 @@ src/
 
 ### 托管 ACP agent 的链路
 
-作者在对话页开一个托管会话（`newSession { agentHarnessId }`）后，同一条 `send` 消息会走外部 agent 进程而不是内置单步 `generate()`：
+对话页与 Agent 页在后端各自维护一份当前会话（`ChatController.current` 只指普通会话，`AgentSessionManager.current` 只指托管会话，各自独立存储与恢复；历史页 `sessions` 只列普通会话，Agent 页 `agentSessions` 只列托管会话）。作者在 Agent 页新建或打开托管会话（`newSession { agentHarnessId }` / `openSession`）后，发 `agentSend` / `agentStop` 走外部 agent 进程，与对话页的单步 `send` / `generate()` 互不干扰：
 
-1. `ChatController` 把 `send` 转给 `controller/agent.ts`（`AgentSessionManager`）；首句懒启动时向壳申请本工程 `/mcp` 端点与一次性授权令牌（保留名 `novelwarden-project`），经 `core/acp/` 以子进程拉起目标 agent（启动期关掉原生写盘与执行）。
-2. `AgentSessionManager` 把前情摘要（续不上会话时）、状态简报（变了才带）、`@` 附件与作者原话拼成 `prompt` 发给子进程；流式文本、思考、计划与原生工具事件实时推回前端并落段。
-3. 子进程调用注入的 `novelwarden-project` MCP 工具时，请求携带一次性授权令牌落到 `server.ts` `/mcp` → `mcp/` 透传 `origin = { sessionId }` → `controller/mcp.ts` 把工具条挂回这一轮托管会话，写盘经 `workspace/` 网关留历史版本并可经 `undoAgentTurn` 整轮撤回。
+1. `ChatController` 把 `agentSend` 转给 `controller/agent.ts`（`AgentSessionManager`）；首句懒启动时向壳申请本工程 `/mcp` 端点与一次性授权令牌（保留名 `novelwarden-project`），经 `core/acp/` 以子进程拉起目标 agent（启动期关掉原生写盘与执行）。
+2. `AgentSessionManager` 把前情摘要（续不上会话时）、状态简报（变了才带）、`@` 附件与作者原话拼成 `prompt` 发给子进程；流式文本、思考、计划与原生工具事件均附带 `sessionId` 实时推回前端 Agent 页并落段。
+3. 子进程调用注入的 `novelwarden-project` MCP 工具时，请求携带一次性授权令牌落到 `/mcp` → `mcp/` 透传 `origin = { sessionId }` → `controller/mcp.ts` 把工具条挂回这一轮托管会话（不带 `origin` 的外部 MCP 调用仍落回对话页当前普通会话），写盘经 `workspace/` 网关留历史版本并可经 `undoAgentTurn` 整轮撤回。
 
 ## 一次批量同步细纲的链路
 
