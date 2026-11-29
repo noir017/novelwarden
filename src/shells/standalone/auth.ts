@@ -80,9 +80,14 @@ function cookieOf(req: Request, name: string): string | undefined {
 }
 
 /** 请求带的凭据认不认：Bearer 令牌或登录换来的 cookie，有一样对就行。 */
+export function bearerToken(req: Request): string | undefined {
+  const m = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '');
+  return m?.[1].trim() || undefined;
+}
+
 export function isAuthorized(req: Request, token: string): boolean {
-  const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '');
-  if (bearer && sameSecret(bearer[1].trim(), token)) {
+  const bearer = bearerToken(req);
+  if (bearer && sameSecret(bearer, token)) {
     return true;
   }
   const cookie = cookieOf(req, COOKIE_NAME);

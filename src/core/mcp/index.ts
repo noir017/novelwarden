@@ -14,11 +14,13 @@ import { McpRestHandler, McpRestOptions } from './rest';
 import { McpBackend, McpServer } from './server';
 
 export { McpHttpHandler } from './http';
-export type { McpHttpOptions } from './http';
+export type { McpHttpOptions, McpRequestContext } from './http';
+export { McpGrantStore } from './grants';
+export type { McpGrant } from './grants';
 export { API_PREFIX, McpRestHandler } from './rest';
 export type { McpRestOptions, RestToolInfo } from './rest';
 export { McpServer, McpSession, PROTOCOL_VERSIONS } from './server';
-export type { McpBackend, McpCallResult } from './server';
+export type { McpBackend, McpCallOrigin, McpCallResult, McpDispatchContext } from './server';
 export { MCP_INSTRUCTIONS } from './instructions';
 
 /** 挂在独立版服务上的路径。 */

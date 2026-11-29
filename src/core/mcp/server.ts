@@ -40,12 +40,30 @@ export interface McpCallResult {
   isError: boolean;
 }
 
+/** 工具调用来源：仅由宿主颁发的授权令牌注入，客户端无法伪造。 */
+export interface McpCallOrigin {
+  sessionId: string;
+}
+
+/** 单次 dispatch 的附加上下文（由传输层从授权令牌注入）。 */
+export interface McpDispatchContext {
+  /** 宿主锁定的工程根；给出时优先于会话上的 `session.project`。 */
+  project?: string;
+  /** 调用来源；给出时透传给 `McpBackend.call` 且不在结果末尾重复贴状态简报。 */
+  origin?: McpCallOrigin;
+}
+
 /**
  * 绑在某一个工程上的执行端。**每次调用现取**（{@link McpServerOptions.backend}）：
  * 作者可能在网页上换了工程，MCP 会话不跟着重连。
  */
 export interface McpBackend {
-  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpCallResult>;
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    origin?: McpCallOrigin
+  ): Promise<McpCallResult>;
   /** 现在这本书走到哪了（第 20 条的那份简报）。 */
   brief(): Promise<string>;
 }
@@ -133,7 +151,8 @@ export class McpServer {
   async dispatch(
     msg: JsonRpcMessage,
     session: McpSession,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    context?: McpDispatchContext
   ): Promise<JsonRpcResponse | undefined> {
     if (!msg || typeof msg !== 'object' || (msg.jsonrpc !== undefined && msg.jsonrpc !== '2.0')) {
       return rpcError(null, RPC.invalidRequest, '不是一条 JSON-RPC 2.0 消息。');
@@ -148,7 +167,11 @@ export class McpServer {
     }
     const id = msg.id as JsonRpcId;
     try {
-      return { jsonrpc: '2.0', id, result: await this.request(id, msg.method, msg.params ?? {}, session, signal) };
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: await this.request(id, msg.method, msg.params ?? {}, session, signal, context),
+      };
     } catch (err) {
       if (err instanceof RpcFailure) {
         return rpcError(id, err.code, err.message);
@@ -175,7 +198,8 @@ export class McpServer {
     method: string,
     params: Record<string, unknown>,
     session: McpSession,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    context?: McpDispatchContext
   ): Promise<unknown> {
     switch (method) {
       case 'initialize':
@@ -185,7 +209,7 @@ export class McpServer {
       case 'tools/list':
         return { tools: this.opts.tools.map(toMcpTool) };
       case 'tools/call':
-        return this.callTool(id, params, session, signal);
+        return this.callTool(id, params, session, signal, context);
       default:
         throw new RpcFailure(RPC.methodNotFound, `不支持 ${method}。`);
     }
@@ -208,7 +232,8 @@ export class McpServer {
     id: JsonRpcId,
     params: Record<string, unknown>,
     session: McpSession,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    context?: McpDispatchContext
   ): Promise<unknown> {
     const name = typeof params.name === 'string' ? params.name : '';
     if (!name) {
@@ -219,10 +244,11 @@ export class McpServer {
         ? (params.arguments as Record<string, unknown>)
         : {};
 
-    const backend = await this.opts.backend(session.project);
+    const project = context?.project ?? session.project;
+    const backend = await this.opts.backend(project);
     if (!backend) {
-      const text = session.project
-        ? `Novelwarden 里没有打开这个小说工程：${session.project}。请作者先在 Novelwarden 里打开它。`
+      const text = project
+        ? `Novelwarden 里没有打开这个小说工程：${project}。请作者先在 Novelwarden 里打开它。`
         : 'Novelwarden 现在没有打开任何小说工程。请作者先在 Novelwarden 里打开一个工程。';
       return toCallResult({ text, isError: true });
     }
@@ -237,8 +263,11 @@ export class McpServer {
     }
     session.inflight.set(id, ctrl);
     try {
-      const result = await backend.call(name, args, ctrl.signal);
-      return toCallResult({ ...result, text: await this.withBrief(result.text, backend, session) });
+      const origin = context?.origin;
+      const result = await backend.call(name, args, ctrl.signal, origin);
+      // 带 origin 的调用来自托管 ACP 会话，状态简报由宿主每轮注入，此处不重复贴。
+      const text = origin ? result.text : await this.withBrief(result.text, backend, session);
+      return toCallResult({ ...result, text });
     } finally {
       session.inflight.delete(id);
       signal?.removeEventListener('abort', relay);
