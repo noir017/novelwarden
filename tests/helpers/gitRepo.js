@@ -5,10 +5,18 @@
  * 作者与时间写死，提交时间由调用方给（秒），排序断言才稳。机器上没有 git 时 `HAS_GIT` 为 false，用例整组跳过。
  */
 const { execFileSync, spawnSync } = require('node:child_process');
+const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
 const HAS_GIT = spawnSync('git', ['--version']).status === 0;
+
+/**
+ * 不跑钩子：hooksPath 指向一个空目录。不能用 `os.devNull`——Windows 上它是 `\\.\nul`，
+ * git 当目录打不开，连 `git init` 都失败。
+ */
+const NO_HOOKS = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-no-hooks-'));
+process.on('exit', () => fs.rmSync(NO_HOOKS, { recursive: true, force: true }));
 
 function env(time) {
   const date = time === undefined ? undefined : `${time} +0800`;
@@ -26,7 +34,7 @@ function env(time) {
 
 /** 在 `dir` 里跑一条 git，返回 stdout（字符串）。 */
 function git(dir, args, time) {
-  return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + os.devNull, ...args], {
+  return execFileSync('git', ['-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + NO_HOOKS, ...args], {
     cwd: dir,
     env: env(time),
     encoding: 'utf8',

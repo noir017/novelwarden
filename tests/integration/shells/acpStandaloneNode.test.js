@@ -13,11 +13,20 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const WebSocket = require('ws');
-const { loadModule, ROOT } = require('../../helpers/load');
+const { loadBundle, ROOT } = require('../../helpers/load');
+const { cleanup } = require('../../helpers/teardown');
 
-const { startStandaloneServer } = loadModule('src/shells/standalone/server.ts');
-const { WorkspaceHub } = loadModule('src/shells/standalone/workspaceHub.ts');
-const { FileConfigStore } = loadModule('src/core/stores.ts');
+// 打进同一个 bundle：收尾时 db.resetDatabases() 关的才是服务那份连接。分开载入各有一份 db 模块，
+// 关不到服务开着的库，Windows 上删临时目录报 EBUSY。
+const { server, hubMod, stores, db } = loadBundle({
+  server: './src/shells/standalone/server.ts',
+  hubMod: './src/shells/standalone/workspaceHub.ts',
+  stores: './src/core/stores.ts',
+  db: './src/core/runtime/db.ts',
+});
+const { startStandaloneServer } = server;
+const { WorkspaceHub } = hubMod;
+const { FileConfigStore } = stores;
 
 const FAKE_AGENT = path.join(ROOT, 'tests', 'fixtures', 'fakeAcpAgent.js');
 const SAMPLE_NOVEL = path.join(ROOT, 'sample-novel');
@@ -140,7 +149,7 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
     else process.env.NOVELWARDEN_HOME = prevHome;
     if (prevToken === undefined) delete process.env.NOVELWARDEN_TOKEN;
     else process.env.NOVELWARDEN_TOKEN = prevToken;
-    if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (tmpDir) cleanup(tmpDir, db);
   });
 
   test('未监听时 WorkspaceHub 不挂托管入口', async () => {
