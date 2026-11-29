@@ -46,6 +46,21 @@ function makeAgentSend(text, extra = {}) {
   };
 }
 
+/**
+ * 轮询到条件成立（缺省 2 秒超时）。不用固定的 sleep：CI 机器慢时 20ms 不够，托管那一轮可能还没开始，
+ * 停止信号先到、那一轮就永远等不到它。轮询的定时器不 unref，等待期间撑住事件循环——被测代码里的
+ * 空闲回收、等回答超时这些定时器是 unref 的，光靠它们 node 会以为没事可做，报「Promise 还没落定」。
+ */
+async function waitUntil(cond, label, timeoutMs = 2000) {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > timeoutMs) {
+      throw new Error(`等不到：${label}`);
+    }
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 /** 造一个按剧本运行的假 AgentRuntime + 可追踪 revoke 次数的 endpoint 工厂。 */
 function makeFakeRuntime(opts = {}) {
   const launches = [];
@@ -365,8 +380,8 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 启动第二轮但不 await，立即在 Agent 页切到另一个托管会话，再放行第二轮
       fake.handles[0].bgSessionId = agentSessionId;
       const bgPromise = env.controller.handle(makeAgentSend('后台写前提'));
-      // 等待第二轮进入 running
-      await new Promise((r) => setTimeout(r, 20));
+      // 等第二轮真的到了 agent 手里
+      await waitUntil(() => fake.handles[0].prompts.length >= 2, '第二轮开始');
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       const otherAgentSessionId = env.controller.agents.current.id;
       assert.notEqual(otherAgentSessionId, agentSessionId);
@@ -520,6 +535,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     const env = await setupEnv();
     let mode = 'missing';
     let abortSeen = false;
+    let stopPromptStarted = false;
     const fake = makeFakeRuntime({
       async onOpen(_launch, _handlers, _signal, idx) {
         if (mode === 'missing') {
@@ -532,6 +548,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       },
       async onPrompt({ signal, handle }) {
         if (mode === 'stop') {
+          stopPromptStarted = true;
           await new Promise((resolve) => {
             signal.addEventListener('abort', () => {
               abortSeen = true;
@@ -570,7 +587,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 3. 停止正在跑的轮次
       mode = 'stop';
       const p = env.controller.handle(makeAgentSend('长任务'));
-      await new Promise((r) => setTimeout(r, 20));
+      await waitUntil(() => stopPromptStarted, '长任务开始');
       await env.controller.handle({ type: 'agentStop' });
       await p;
       assert.equal(abortSeen, true);
@@ -626,7 +643,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.ok(fake.revokedOrigins.includes(s1));
 
       // 等空闲回收（60ms）-> 会话 2 和 3 都自动回收
-      await new Promise((r) => setTimeout(r, 120));
+      await waitUntil(() => fake.handles[1].closed && fake.handles[2].closed, '空闲回收');
       assert.equal(fake.handles[1].closed, true);
       assert.equal(fake.handles[2].closed, true);
     } finally {
@@ -711,7 +728,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 1. Agent 页发消息并停在运行中
       const agentPromise = env.controller.handle(makeAgentSend('帮我看下第一章'));
-      await new Promise((r) => setTimeout(r, 30));
+      await waitUntil(() => env.controller.agents.isBusy(agentSid), 'Agent 那一轮开始');
       assert.equal(env.controller.agents.isBusy(agentSid), true);
       assert.equal(env.controller.busy, false, 'Agent 跑着不占对话页生成锁');
 

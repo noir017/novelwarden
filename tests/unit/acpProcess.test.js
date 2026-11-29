@@ -138,7 +138,10 @@ describe('ACP jsonrpc: 双向通信、坏报文容错与断连收尾', () => {
 
     // 对端发来请求
     incoming.write(JSON.stringify({ jsonrpc: '2.0', id: 77, method: 'ping', params: { ok: true } }) + '\n');
-    await new Promise((r) => setTimeout(r, 20));
+    // 等回复写出来，不靠固定的 sleep（机器忙时不一定够）。
+    for (let i = 0; i < 400 && !written.join('').includes('"id":77'); i += 1) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
     const replyLine = written.join('').trim().split('\n').pop();
     const reply = JSON.parse(replyLine);
     assert.equal(reply.id, 77);
