@@ -11,6 +11,7 @@ src/
 │   ├── llm/         LlmProvider 接口与 OpenAI / Anthropic 实现
 │   ├── tools/       ★ 工具层：契约 + 注册表 + novel/ 那十二个工具（不认识 mcp/）
 │   ├── mcp/         ★ 把工具经 MCP 端给外部 agent（协议 + HTTP 传输）
+│   ├── acp/         托管外部 ACP agent（子进程 stdio JSON-RPC、配方与锁写盘、权限策略）
 │   ├── protocol/    webview ↔ 扩展消息协议（前后端唯一契约；对外仍是 core/protocol）
 │   ├── controller/  ★ ChatController：宿主无关的面板逻辑
 │   ├── views/       ★ 只读聚合：工程树、I/O 流水线、工作区卡、出场人物索引
@@ -27,7 +28,7 @@ src/
 
 - [core/README.md](core/README.md)
 - [core/model/README.md](core/model/README.md) · [core/context/README.md](core/context/README.md) · [core/features/README.md](core/features/README.md) · [core/llm/README.md](core/llm/README.md)
-- [core/tools/README.md](core/tools/README.md) · [core/mcp/README.md](core/mcp/README.md) —— 「能做什么」与「怎么端给外部 agent」分成两层的理由
+- [core/tools/README.md](core/tools/README.md) · [core/mcp/README.md](core/mcp/README.md) · [core/acp/README.md](core/acp/README.md) —— 「能做什么」「怎么端给外部 agent」与「怎么托管外部 ACP agent」各分一层
 - [shells/README.md](shells/README.md) —— 壳的契约（三件事该做、三件事不该做）
 - [shells/vscode/README.md](shells/vscode/README.md) · [shells/standalone/README.md](shells/standalone/README.md) · [shells/desktop/README.md](shells/desktop/README.md)
 
@@ -47,6 +48,14 @@ src/
 7. 用户可以先在气泡里改，改完点「写入」→ 后端**重新解析气泡里当下的文本**（经 `editTurn` 落在 `turn.content` 上），目标已有内容时再走 `reviewReplace`，两层都过了才落盘；点「不采纳」则一个字不写，气泡末尾记一行「未采纳」。
 
 全程 `core/runtime/logger.ts` 记下：阶段·能力与目标产物、装配用了多少 token / 哪几项被降级丢弃、首字延迟、产出字数与总耗时、最终写到哪个文件。
+
+### 托管 ACP agent 的链路
+
+作者在对话页开一个托管会话（`newSession { agentHarnessId }`）后，同一条 `send` 消息会走外部 agent 进程而不是内置单步 `generate()`：
+
+1. `ChatController` 把 `send` 转给 `controller/agent.ts`（`AgentSessionManager`）；首句懒启动时向壳申请本工程 `/mcp` 端点与一次性授权令牌（保留名 `novelwarden-project`），经 `core/acp/` 以子进程拉起目标 agent（启动期关掉原生写盘与执行）。
+2. `AgentSessionManager` 把前情摘要（续不上会话时）、状态简报（变了才带）、`@` 附件与作者原话拼成 `prompt` 发给子进程；流式文本、思考、计划与原生工具事件实时推回前端并落段。
+3. 子进程调用注入的 `novelwarden-project` MCP 工具时，请求携带一次性授权令牌落到 `server.ts` `/mcp` → `mcp/` 透传 `origin = { sessionId }` → `controller/mcp.ts` 把工具条挂回这一轮托管会话，写盘经 `workspace/` 网关留历史版本并可经 `undoAgentTurn` 整轮撤回。
 
 ## 一次批量同步细纲的链路
 

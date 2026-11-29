@@ -10,6 +10,7 @@
 | [generation/](generation/README.md) | ★ 创作的一次单步：`generate.ts` 无状态地装配 → 调模型 → `Draft`，`accept.ts` 落盘分派，`drafts.ts` 让没落盘的产物活过刷新。 |
 | [tools/](tools/README.md) | ★ **工具层**：契约、schema 校验、注册表与 `novel/` 的工具；没有删除 / 改名 / 移动。 |
 | [mcp/](mcp/README.md) | ★ **把工具端给外部 agent**：MCP 协议与 Streamable HTTP，执行端在 `controller/mcp.ts`；本项目不自带循环。 |
+| [acp/](acp/README.md) | **托管外部 ACP agent**：子进程 stdio JSON-RPC、内置/自定义配方与锁写盘策略、权限策略；零运行时依赖。 |
 | [features/](features/README.md) | 功能编排：批量流水线、定稿、叙事线、预检、全文大纲、角色卡、设定名录、文风、拆书。 |
 | [skills/](skills/README.md) | 写作技能：三个来源、从 GitHub 先检查再安装、阶段绑定（`.novelwarden/skills.json`）。 |
 | [llm/](llm/README.md) | 模型接入：`LlmProvider` 接口、OpenAI / Anthropic 协议实现、provider 注册表 |
@@ -20,6 +21,8 @@
 依赖方向自上而下：`features/` / `generation/` → `context/` / `llm/` → `skills/` → `workspace/` → `model/`，反向不允许（`skills/` 只 `import type` 网关，写绑定时由调用方把 `Workspace` 交进来）。`tools/` 坐在最上面（它调 `generation/`、`workspace/` 与 `features/`），**不认识 `controller/`**——反过来会成环。
 
 `mcp/` 只认 `tools/` 的契约（`ToolSpec`、`NOVEL_TOOLS`），tools 一行都不 import `mcp/` 与 `controller/`。绑在一起的是 `controller/mcp.ts`——它给工具绑好当前工程，占生成锁、在对话页挂 MCP 气泡，途中的确认替作者答掉、网关动每份文件之前存一版（改动账），作者在那一行上撤销这一步。这条边由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着。
+
+`acp/` 只认 `./`、`node:` 与 `../runtime/`，不直接依赖 `controller/` 或 `mcp/`；与会话控制器的接线在 `controller/agent.ts`，由壳通过 `ChatController.attachAgents` 注入（同样由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着）。
 
 本目录根下只保留入口胶水与跨子目录契约：
 

@@ -8,14 +8,14 @@
 
 | 文件 | 职责 |
 |---|---|
-| [main.ts](main.ts) | 入口。`init` 装上 `TerminalHost` 后走 **core 的** `initProjectFlow`；否则先读 `NOVELWARDEN_TOKEN`（旧名 `NOVELFORGE_TOKEN` 兼容）过一遍 `exposureError`（绑非回环地址没令牌就拒绝启动），再起服务（端口被占顺延，最多 20 次）并按需开浏览器。 |
+| [main.ts](main.ts) | 入口。`init` 装上 `TerminalHost` 后走 **core 的** `initProjectFlow`；否则先读 `NOVELWARDEN_TOKEN`（旧名 `NOVELFORGE_TOKEN` 兼容）过一遍 `exposureError`（绑非回环地址没令牌就拒绝启动），再起服务（端口被占顺延，最多 20 次），接 `SIGINT` / `SIGTERM` 优雅收掉工程、托管 agent 子进程与授权令牌，并按需开浏览器。 |
 | [cli.ts](cli.ts) | 参数解析：`novelwarden`（空窗口）/ `novelwarden [dir]` / `novelwarden init [dir]`，外加 `--port` / `--host` / `--no-open` / `--verbose`。不带位置参数时不再把当前目录当成工程。令牌不走参数（会出现在 `ps` 里）。 |
 | [auth.ts](auth.ts) | 访问控制（纯函数）：什么时候必须配令牌（`exposureError`）、Bearer / cookie 认不认、Origin 白名单、登录页与 `/login`。 |
-| [server.ts](server.ts) | 路由与收发（经 `serve.ts` 监听）：`/` 出页面、`/media/*` 出内嵌资源、`/favicon.ico`、`/ws` WebSocket、`/mcp`（外部 agent 的 MCP 入口，见 [core/mcp](../../core/mcp/README.md)）。每条 WebSocket 是一个窗口，握手地址上的 `?project=` 说它开哪个工程；不带工程的 `/` 302 到最近操作的那个工程。消息全交给 `WorkspaceHub.receive`。启动时把 core 的日志接到终端（默认 info 及以上，`--verbose` 放开 debug）。 |
+| [server.ts](server.ts) | 路由与收发（经 `serve.ts` 监听）：`/` 出页面、`/media/*` 出内嵌资源、`/favicon.ico`、`/ws` WebSocket、`/mcp`（外部 agent 的 MCP 入口与一次性授权令牌校验，见 [core/mcp](../../core/mcp/README.md)）。监听就绪后向 `WorkspaceHub` 注入本机 `/mcp` 端点颁发器，并导出 `startStandaloneServer`（带 `stop()` 清理全部工程、托管 agent 与令牌）。每条 WebSocket 是一个窗口，握手地址上的 `?project=` 说它开哪个工程；不带工程的 `/` 302 到最近操作的那个工程。消息全交给 `WorkspaceHub.receive`。启动时把 core 的日志接到终端（默认 info 及以上，`--verbose` 放开 debug）。 |
 | [mcpEndpoint.ts](mcpEndpoint.ts) | 为托管 ACP 会话拼装本机 `/mcp` 端点（HTTP + stdio 自调用命令行）与授权令牌回收。 |
 | [mcpStdio.ts](mcpStdio.ts) | `novelwarden mcp stdio` 桥接器：stdin NDJSON 转 `POST /mcp`（含 SSE 进度转发与退出 `DELETE` 会话）。 |
 | [mcpCli.ts](mcpCli.ts) | `novelwarden mcp` 子命令入口：经 `/api/*` 查状态与调工具，或经 `mcpStdio.ts` 启动 stdio 桥。 |
-| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
+| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`；服务监听就绪后为每个工程控制器调 `attachAgents` 挂载托管 ACP 运行时与本机 `/mcp` 端点（未监听时不挂载）；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
 | [scopedHost.ts](scopedHost.ts) | 注册给 core 的全局 Host：按 `AsyncLocalStorage` 里的窗口上下文把 `getHost()` 转给那个窗口自己的 `FileHost`，弹窗、toast、打开编辑器只落到对应的网页上。 |
 | [windowState.ts](windowState.ts) | `~/.novelwarden/window.json`：上次打开的目录与最近打开列表。 |
 | [hostFs.ts](hostFs.ts) | 本机一层目录列举与选择器「新建文件夹」。不进 core，agent 拿不到。 |
