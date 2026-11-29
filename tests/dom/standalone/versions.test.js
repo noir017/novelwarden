@@ -45,6 +45,11 @@ function whenOf(time, now = Date.now()) {
     : `昨天 · ${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** 对比表头上的称呼：同一天是 `label`（「2 小时前」「3 分钟前」），跨了午夜就是「昨天 · 」。 */
+function sinceLabel(time, label, now = Date.now()) {
+  return new Date(time).toDateString() === new Date(now).toDateString() ? label : '昨天 · ';
+}
+
 function harness(extraShims = [], opts = {}) {
   const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard', ...extraShims], ...opts });
   const toasts = [];
@@ -351,7 +356,7 @@ describe('对比标签：点一行就看', { skip: JSDOM_SKIP }, () => {
   test('全文到了：两栏的称呼，「2 处改动」，删的 <del>、加的 <ins>', async () => {
     await h.answerRead(OLD);
     const cols = [...h.diff().querySelectorAll('.vd-col')].map((c) => c.textContent);
-    assert.match(cols[0], /2 小时前.*的快照/);
+    assert.match(cols[0], new RegExp(`${sinceLabel(entries[1].time, '2 小时前')}.*的快照`));
     assert.equal(cols[1], '现在');
     assert.match(h.diff().querySelector('.vd-meta').textContent, /^2 处改动/);
     const [first, second] = h.changes();
@@ -472,8 +477,8 @@ describe('右键：跟后一版比、恢复整份', { skip: JSDOM_SKIP }, () => 
     await h.answerRead(OLD, 'a.txt');
     await h.answerRead('他推开门。\n\n雨还没有停。\n\n灯还亮着。\n', 'b.txt');
     const cols = [...h.diff().querySelectorAll('.vd-col')].map((c) => c.textContent);
-    assert.match(cols[0], /2 小时前/);
-    assert.match(cols[1], /3 分钟前/);
+    assert.match(cols[0], new RegExp(sinceLabel(entries[1].time, '2 小时前')));
+    assert.match(cols[1], new RegExp(sinceLabel(entries[0].time, '3 分钟前')));
     assert.equal(h.changes().length, 1);
     assert.equal(h.diff().querySelector('.vd-revert'), null);
     assert.ok(h.diff().querySelector('.vd-restore').classList.contains('hidden'));
