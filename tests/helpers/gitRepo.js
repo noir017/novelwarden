@@ -12,17 +12,21 @@ const path = require('node:path');
 const HAS_GIT = spawnSync('git', ['--version']).status === 0;
 
 /**
- * 不跑钩子：hooksPath 指向一个空目录。不能用 `os.devNull`——Windows 上它是 `\\.\nul`，
- * git 当目录打不开，连 `git init` 都失败。
+ * 与本机 git 配置隔开用的一个空目录与一份空配置：hooksPath 指向前者，`GIT_CONFIG_GLOBAL` 指向后者。
+ * 不能用 `os.devNull`——Windows 上它是 `\\.\nul`，git 既不能当目录、也不能当配置文件打开，连 `git init` 都失败。
  */
-const NO_HOOKS = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-no-hooks-'));
-process.on('exit', () => fs.rmSync(NO_HOOKS, { recursive: true, force: true }));
+const ISOLATE = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-git-isolate-'));
+const NO_HOOKS = path.join(ISOLATE, 'hooks');
+const EMPTY_CONFIG = path.join(ISOLATE, 'gitconfig');
+fs.mkdirSync(NO_HOOKS);
+fs.writeFileSync(EMPTY_CONFIG, '');
+process.on('exit', () => fs.rmSync(ISOLATE, { recursive: true, force: true }));
 
 function env(time) {
   const date = time === undefined ? undefined : `${time} +0800`;
   return {
     ...process.env,
-    GIT_CONFIG_GLOBAL: os.devNull,
+    GIT_CONFIG_GLOBAL: EMPTY_CONFIG,
     GIT_CONFIG_NOSYSTEM: '1',
     GIT_AUTHOR_NAME: '作者',
     GIT_AUTHOR_EMAIL: 'author@example.com',
