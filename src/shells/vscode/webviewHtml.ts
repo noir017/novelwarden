@@ -1,5 +1,6 @@
 import { makeNonce } from '../../core/protocol';
 import {
+  agentPane,
   chatPane,
   historyPane,
   logsPane,
@@ -34,6 +35,7 @@ export interface WebviewHtmlOptions {
 export function renderHtml(opts: WebviewHtmlOptions): string {
   const nonce = makeNonce();
   const { asset, cspSource } = opts;
+  const caps = { selectionFromEditor: true, nativeSettings: true, hostedAgents: true };
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -47,6 +49,7 @@ export function renderHtml(opts: WebviewHtmlOptions): string {
 <body data-vscode-context='{"preventDefaultContextMenuItems": true}'>
 ${tabbar([
   { tab: 'chat', label: '对话' },
+  ...(caps.hostedAgents ? [{ tab: 'agent', label: 'Agent' }] : []),
   { tab: 'project', label: '工程' },
   { tab: 'history', label: '历史' },
   { tab: 'logs', label: '日志' },
@@ -55,7 +58,9 @@ ${tabbar([
 
 ${taskBar()}
 
-${chatPane({ selectionFromEditor: true })}
+${chatPane(caps)}
+
+${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}
 
 ${projectPane()}
 
@@ -63,7 +68,7 @@ ${historyPane()}
 
 ${logsPane()}
 
-${settingsPane({ nativeSettings: true })}
+${settingsPane(caps)}
 
 ${providerModal()}
 

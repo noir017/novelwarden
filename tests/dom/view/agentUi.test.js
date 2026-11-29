@@ -1,13 +1,12 @@
 /**
- * 托管 ACP agent 前端界面（media/src/view/agent.ts、settings/agents.ts 及对话页集成）：
- * 1. 新建会话选择器（agents 为空不渲染；非空列出普通会话与各 agent，不可用置灰并指去设置页）
- * 2. 托管会话头部（名称、状态、停止、关闭进程）、动态选项（按 category 排序、发 setAgentOption）与用量
- * 3. 轮次渲染（文字、thought 折叠、plan 就地更新、原生工具与 MCP 工具交替、轮尾用量/撤销这一轮/错误/notice）
- * 4. 待答卡片（权限卡与扁平 JSON Schema elicitation 表单卡、刷新后从 agentState 还原）
- * 5. 输入框斜杠补全切换为 agent commands、@ 附件照旧、阶段命令隐藏
- * 6. 会话列表带 agent 标记
+ * 托管 ACP agent 独立页前端界面（media/src/view/agent.ts、settings/agents.ts、对话页隔离与窄屏入口）：
+ * 1. 对话页回归纯普通会话 & Agent 页签/新建选择器（全部不可用时页签仍在、展示原因与设置页入口）
+ * 2. Agent 页头部（托管会话切换、agent 名称与状态、关闭进程）、动态选项（按 category 排序）与停止/用量
+ * 3. 轮次渲染与按页隔离（托管流只进 #agentMessages、外部 MCP 气泡只进 #messages、轮尾用量/撤销这一轮/错误/notice）
+ * 4. 待答卡片（权限卡与扁平 JSON Schema elicitation 表单卡在 #agentGateDock、刷新后从 agentState 还原）
+ * 5. Agent 页输入框斜杠补全与 @ 附件、历史页不列托管会话
+ * 6. 刷新还原两页各自会话 & 窄屏「更多」菜单进入 Agent 页
  * 7. 设置页「托管 Agent」一节（harness 列表与刷新、内置覆盖、自定义增删改含 selfLocked、额外 MCP、运行参数）
- * 8. 独立版与窄屏挂载可用
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
@@ -106,30 +105,58 @@ function agentStateView(extra) {
   );
 }
 
-describe('1. 新建会话选择器', { skip: JSDOM_SKIP }, () => {
-  test('ViewState.agents 为空时直接发 newSession，不渲染选择器', () => {
+function agentBubble(ui, turnId) {
+  return ui.doc.querySelector(`#agentMessages .msg[data-turn="${turnId}"]`);
+}
+
+describe('1. 对话页回归纯普通会话 & Agent 页签/新建选择器', { skip: JSDOM_SKIP }, () => {
+  test('对话页不含 agent 元素，点 #newSessionBtn 直接发 newSession 不弹菜单', () => {
     const ui = mount({ body: 'standalone' });
-    ui.post({ type: 'init', state: viewState({ agents: [] }) });
+    ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
     ui.post({ type: 'session', session: emptySession() });
+
+    const chatPane = ui.doc.getElementById('pane-chat');
+    assert.equal(chatPane.querySelector('#agentBar'), null);
+    assert.equal(chatPane.querySelector('#agentOptions'), null);
 
     ui.clickEl(ui.doc.getElementById('newSessionBtn'));
     assert.equal(ui.doc.querySelector('.new-session-menu'), null);
     assert.deepEqual(plain(ui.last('newSession')), { type: 'newSession' });
   });
 
-  test('ViewState.agents 非空时弹出菜单：可选普通会话或可用 agent，不可用置灰并指向设置页', () => {
+  test('独立版与 VS Code 都渲染 Agent 页签，且全部不可用时页签照样在并给出原因与设置入口', () => {
+    for (const body of ['standalone', 'vscode']) {
+      const ui = mount({ body });
+      const tab = ui.doc.querySelector('#tabbar button[data-tab="agent"]');
+      assert.ok(tab, `${body} 应渲染 Agent 页签`);
+      assert.ok(ui.doc.getElementById('pane-agent'), `${body} 应渲染 #pane-agent`);
+
+      ui.post({ type: 'init', state: viewState({ agents: [HARNESSES[1]] }) });
+      ui.post({ type: 'agentSessions', list: [] });
+      ui.post({ type: 'agentSession', session: null });
+
+      const guide = ui.doc.getElementById('agentMessages').textContent;
+      assert.ok(guide.includes('Gemini CLI'));
+      assert.ok(guide.includes('未找到可执行命令'));
+      assert.ok(guide.includes('npm i -g @google/gemini-cli'));
+    }
+  });
+
+  test('Agent 页点新建弹出菜单：可用直接建，不可用置灰并指向设置页', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
     ui.post({ type: 'session', session: emptySession() });
+    ui.post({ type: 'agentSessions', list: [] });
+    ui.post({ type: 'agentSession', session: null });
 
-    ui.clickEl(ui.doc.getElementById('newSessionBtn'));
+    ui.clickEl(ui.doc.getElementById('newAgentSessionBtn'));
     const menu = ui.doc.querySelector('.new-session-menu');
-    assert.ok(menu, '应渲染新建会话菜单');
+    assert.ok(menu, '应渲染新建托管会话菜单');
 
-    const normal = menu.querySelector('[data-new-session="normal"]');
+    assert.equal(menu.querySelector('[data-new-session="normal"]'), null, 'Agent 页新建菜单不含普通会话');
     const claude = menu.querySelector('[data-agent-harness="claude"]');
     const gemini = menu.querySelector('[data-agent-harness="gemini"]');
-    assert.ok(normal && claude && gemini);
+    assert.ok(claude && gemini);
     assert.ok(gemini.classList.contains('is-disabled'));
     assert.equal(gemini.hasAttribute('aria-disabled'), false);
     assert.equal(gemini.querySelector('.new-session-settings-link').disabled, false);
@@ -143,42 +170,50 @@ describe('1. 新建会话选择器', { skip: JSDOM_SKIP }, () => {
     assert.equal(ui.last('switchTab').tab, 'settings');
 
     // 重新点开选可用 agent
-    ui.clickEl(ui.doc.getElementById('newSessionBtn'));
-    ui.clickEl(ui.doc.querySelector('[data-agent-harness="claude"]'));
+    ui.clickEl(ui.doc.getElementById('newAgentSessionBtn'));
+    ui.clickEl(ui.doc.querySelector('.new-session-menu [data-agent-harness="claude"]'));
     assert.deepEqual(plain(ui.last('newSession')), { type: 'newSession', agentHarnessId: 'claude' });
   });
 });
 
-describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: JSDOM_SKIP }, () => {
+describe('2. Agent 页头部、会话切换、动态选项与停止/关闭进程', { skip: JSDOM_SKIP }, () => {
   let ui;
 
   before(() => {
     ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
-    ui.post({ type: 'session', session: agentSession() });
+    ui.post({ type: 'session', session: emptySession({ id: 's-normal' }) });
+    ui.post({
+      type: 'agentSessions',
+      list: [
+        { id: 's-agent', title: '托管对话', updatedAt: '2026-11-29T10:00:00Z', turnCount: 0, preview: '', active: true, agent: 'claude' },
+        { id: 's-agent-2', title: '第二托管', updatedAt: '2026-11-29T09:00:00Z', turnCount: 1, preview: 'hi', active: false, agent: 'claude' },
+      ],
+    });
+    ui.post({ type: 'agentSession', session: agentSession() });
     ui.post({ type: 'agentState', state: agentStateView({ phase: 'idle' }) });
   });
 
-  test('显示 agent 名称与状态，隐藏普通会话下拉与下一步条', () => {
+  test('Agent 页显示会话切换器、agent 名称与状态，对话页控件完整保留不受影响', () => {
+    const sel = ui.doc.getElementById('agentSessionSelect');
+    assert.equal(sel.options.length, 2);
+    assert.ok(sel.options[0].textContent.includes('Claude Code'));
+
     const bar = ui.doc.getElementById('agentBar');
     assert.equal(bar.classList.contains('hidden'), false);
     assert.ok(bar.textContent.includes('Claude Code 0.81.2'));
     assert.equal(bar.querySelector('.agent-phase').textContent, '空闲');
-    assert.equal(ui.doc.getElementById('modelSelect').classList.contains('hidden'), true);
-    assert.equal(ui.doc.getElementById('thinkSelect').classList.contains('hidden'), true);
-    assert.equal(ui.doc.getElementById('targetSelect').classList.contains('hidden'), true);
-    assert.equal(ui.doc.getElementById('nextStep').classList.contains('hidden'), true);
-    assert.ok(ui.doc.querySelector('.agent-empty-hint'), '空托管会话应显示托管引导而非单步引导');
-    assert.equal(ui.doc.getElementById('emptyHint'), null);
+    assert.ok(ui.doc.querySelector('#agentMessages .agent-empty-hint'), '空托管会话应显示托管引导');
 
-    // 收到 pipeline + workbench 推送后，托管会话头部仍保持隐藏「当前产物」入口
-    ui.post({
-      type: 'pipeline',
-      pipeline: null,
-      next: null,
-      workbench: { layer: '情节大纲', title: '情节大纲', text: '测试', empty: false },
-    });
-    assert.equal(ui.doc.getElementById('workbench').classList.contains('hidden'), true);
+    // 对话页的模型/思考/目标下拉保持显示
+    assert.equal(ui.doc.getElementById('modelSelect').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('thinkSelect').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('targetSelect').classList.contains('hidden'), false);
+
+    // 切换托管会话发 openSession
+    sel.value = 's-agent-2';
+    sel.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    assert.deepEqual(plain(ui.last('openSession')), { type: 'openSession', id: 's-agent-2' });
   });
 
   test('AgentOption 按 category 排（model → mode → thought_level → 其他），改了发 setAgentOption', () => {
@@ -193,23 +228,21 @@ describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: J
       type: 'setAgentOption',
       optionId: 'opt-model',
       value: 'opus',
+      sessionId: 's-agent',
     });
   });
 
-  test('运行中显示停止按钮（发 stop），空闲/运行中可关闭进程（发 closeAgentSession）', () => {
+  test('运行中显示 Agent 停止按钮（发 agentStop），不影响对话页发送按钮；可关闭进程（发 closeAgentSession）', () => {
     ui.post({ type: 'agentState', state: agentStateView({ phase: 'running' }) });
     assert.equal(ui.doc.getElementById('agentBar').querySelector('.agent-phase').textContent, '运行中');
-    assert.equal(ui.doc.getElementById('stopBtn').classList.contains('hidden'), false);
-    assert.equal(ui.doc.getElementById('sendBtn').classList.contains('hidden'), true);
-    // 托管 agent 运行在后台，不禁用「新建会话」按钮，允许作者切去开普通会话
-    assert.equal(ui.doc.getElementById('newSessionBtn').disabled, false);
-    ui.clickEl(ui.doc.getElementById('newSessionBtn'));
-    assert.ok(ui.doc.querySelector('.new-session-menu'), '托管 agent 运行中也应能打开新建会话菜单');
-    ui.clickEl(ui.doc.querySelector('[data-new-session="normal"]'));
-    assert.deepEqual(plain(ui.last('newSession')), { type: 'newSession' });
+    assert.equal(ui.doc.getElementById('agentStopBtn').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('agentSendBtn').classList.contains('hidden'), true);
+    // 对话页发送按钮不受 Agent 运行态影响
+    assert.equal(ui.doc.getElementById('sendBtn').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('stopBtn').classList.contains('hidden'), true);
 
-    ui.clickEl(ui.doc.getElementById('stopBtn'));
-    assert.deepEqual(plain(ui.last('stop')), { type: 'stop' });
+    ui.clickEl(ui.doc.getElementById('agentStopBtn'));
+    assert.deepEqual(plain(ui.last('agentStop')), { type: 'agentStop', sessionId: 's-agent' });
 
     ui.clickEl(ui.doc.querySelector('.agent-close-btn'));
     assert.deepEqual(plain(ui.last('closeAgentSession')), {
@@ -222,28 +255,25 @@ describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: J
     assert.equal(ui.doc.querySelector('.agent-close-btn'), null);
   });
 
-  test('切换托管会话时不残留上一个会话的实时用量，切回普通会话恢复当前产物入口', () => {
-    ui.post({ type: 'session', session: agentSession({ id: 's-opencode', agent: { harnessId: 'claude' } }) });
+  test('切换托管会话时不残留上一个会话的实时用量', () => {
+    ui.post({ type: 'agentSession', session: agentSession({ id: 's-opencode', agent: { harnessId: 'claude' } }) });
     ui.post({ type: 'agentState', state: agentStateView({ sessionId: 's-opencode', phase: 'idle' }) });
     ui.post({
       type: 'agentUsage',
+      sessionId: 's-opencode',
       turnId: 't1',
       usage: { inputTokens: 999, outputTokens: 111, cost: { amount: 0.1234, currency: 'USD' } },
     });
     assert.ok(ui.doc.getElementById('agentBar').textContent.includes('$0.1234'));
 
     // 切到另一个空托管会话，头部用量必须清空
-    ui.post({ type: 'session', session: agentSession({ id: 's-codex', agent: { harnessId: 'claude' } }) });
+    ui.post({ type: 'agentSession', session: agentSession({ id: 's-codex', agent: { harnessId: 'claude' } }) });
     ui.post({ type: 'agentState', state: agentStateView({ sessionId: 's-codex', phase: 'running' }) });
     assert.equal(ui.doc.getElementById('agentBar').textContent.includes('$0.1234'), false);
-
-    // 切回普通会话，当前产物入口恢复显示
-    ui.post({ type: 'session', session: emptySession({ id: 's-normal' }) });
-    assert.equal(ui.doc.getElementById('workbench').classList.contains('hidden'), false);
   });
 });
 
-describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮/错误/notice', { skip: JSDOM_SKIP }, () => {
+describe('3. 托管轮次渲染与按页隔离：流式段交替、轮尾用量/撤销这一轮/错误/notice', { skip: JSDOM_SKIP }, () => {
   const CHANGES = {
     files: [
       {
@@ -257,15 +287,16 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     ],
   };
 
-  test('流式 thought（默认收起、显示思考中）、plan 就地更新、原生工具与 MCP 工具交替、用量与 warn notice', () => {
+  test('托管流只进 #agentMessages，外部 MCP 气泡只进 #messages，两者互不串', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
-    ui.post({ type: 'session', session: agentSession() });
+    ui.post({ type: 'session', session: emptySession({ id: 's-normal' }) });
+    ui.post({ type: 'agentSession', session: agentSession() });
     ui.post({ type: 'agentState', state: agentStateView({ phase: 'running' }) });
-    ui.post({ type: 'turnDone', turn: turn('a1', 'assistant', '', { agent: true, segments: [] }) });
+    ui.post({ type: 'turnDone', sessionId: 's-agent', turn: turn('a1', 'assistant', '', { agent: true, segments: [] }) });
 
-    ui.post({ type: 'agentThought', turnId: 'a1', text: '先读一下大纲。' });
-    const bubble = ui.bubble('a1');
+    ui.post({ type: 'agentThought', sessionId: 's-agent', turnId: 'a1', text: '先读一下大纲。' });
+    const bubble = agentBubble(ui, 'a1');
     const thought = bubble.querySelector('details.agent-thought');
     assert.ok(thought);
     assert.equal(thought.open, false);
@@ -273,6 +304,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
 
     ui.post({
       type: 'agentPlan',
+      sessionId: 's-agent',
       turnId: 'a1',
       entries: [
         { content: '读大纲', status: 'in_progress', priority: 'high' },
@@ -285,6 +317,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     // 就地更新 plan，不新增第二个 .agent-plan
     ui.post({
       type: 'agentPlan',
+      sessionId: 's-agent',
       turnId: 'a1',
       entries: [
         { content: '读大纲', status: 'completed' },
@@ -297,6 +330,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     // 原生工具（read，无撤销）与本工程 MCP 工具（带 changes，有撤销）交替
     ui.post({
       type: 'toolCall',
+      sessionId: 's-agent',
       turnId: 'a1',
       callId: 'n1',
       name: 'read',
@@ -306,6 +340,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     });
     ui.post({
       type: 'toolResult',
+      sessionId: 's-agent',
       turnId: 'a1',
       callId: 'n1',
       name: 'read',
@@ -317,6 +352,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     });
     ui.post({
       type: 'toolCall',
+      sessionId: 's-agent',
       turnId: 'a1',
       callId: 'm1',
       name: 'write',
@@ -324,6 +360,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     });
     ui.post({
       type: 'toolResult',
+      sessionId: 's-agent',
       turnId: 'a1',
       callId: 'm1',
       name: 'write',
@@ -332,13 +369,14 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
       elapsedMs: 80,
       changes: CHANGES,
     });
-    ui.post({ type: 'delta', turnId: 'a1', text: '已经为你更新第 1 章。' });
+    ui.post({ type: 'delta', sessionId: 's-agent', turnId: 'a1', text: '已经为你更新第 1 章。' });
     ui.post({
       type: 'agentUsage',
+      sessionId: 's-agent',
       turnId: 'a1',
       usage: { inputTokens: 1200, outputTokens: 300, totalTokens: 1500, cost: { amount: 0.02, currency: 'USD' } },
     });
-    ui.post({ type: 'agentNotice', turnId: 'a1', level: 'warn', text: '前情摘要截断了 2 轮。' });
+    ui.post({ type: 'agentNotice', sessionId: 's-agent', turnId: 'a1', level: 'warn', text: '前情摘要截断了 2 轮。' });
 
     const nativeRow = bubble.querySelector('.tool-row[data-call="n1"]');
     const mcpRow = bubble.querySelector('.tool-row[data-call="m1"]');
@@ -351,13 +389,26 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     assert.ok(notice && notice.textContent.includes('前情摘要截断了 2 轮'));
     assert.ok(bubble.querySelector('.agent-usage').textContent.includes('$0.02'));
     assert.ok(ui.doc.getElementById('agentBar').textContent.includes('$0.02'));
+    // 对话页没有任何托管气泡
+    assert.equal(ui.doc.querySelector('#messages .msg[data-turn="a1"]'), null);
+
+    // 外部 MCP 气泡（不带 sessionId）只进对话页 #messages，不进 #agentMessages
+    ui.post({
+      type: 'turnDone',
+      turn: turn('ext1', 'assistant', '', {
+        mcp: true,
+        segments: [toolSeg({ callId: 'ext-c1', name: 'write', title: '外部写入', ok: true, summary: 'ok', elapsedMs: 10 })],
+      }),
+    });
+    assert.ok(ui.doc.querySelector('#messages .msg[data-turn="ext1"]'));
+    assert.equal(ui.doc.querySelector('#agentMessages .msg[data-turn="ext1"]'), null);
   });
 
   test('回放轮尾：撤销这一轮（有可撤 MCP 步骤才出现）与结构化错误（kind/hint/stderr）', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
     ui.post({
-      type: 'session',
+      type: 'agentSession',
       session: agentSession({
         turns: [
           turn('a1', 'assistant', '完成', {
@@ -388,7 +439,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     });
 
     // a1 有可撤 MCP 步骤 → 显示「撤销这一轮」，两段式确认后发 undoAgentTurn
-    const undoBtn = ui.bubble('a1').querySelector('.agent-undo-turn');
+    const undoBtn = agentBubble(ui, 'a1').querySelector('.agent-undo-turn');
     assert.ok(undoBtn);
     ui.clickEl(undoBtn);
     assert.equal(ui.last('undoAgentTurn'), undefined);
@@ -396,12 +447,13 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
     assert.deepEqual(plain(ui.last('undoAgentTurn')), {
       type: 'undoAgentTurn',
       turnId: 'a1',
+      sessionId: 's-agent',
       dirty: [],
     });
 
     // a2 只有原生工具，无「撤销这一轮」；展示结构化 agentError
-    assert.equal(ui.bubble('a2').querySelector('.agent-undo-turn'), null);
-    const errBox = ui.bubble('a2').querySelector('.agent-error');
+    assert.equal(agentBubble(ui, 'a2').querySelector('.agent-undo-turn'), null);
+    const errBox = agentBubble(ui, 'a2').querySelector('.agent-error');
     assert.ok(errBox);
     assert.equal(errBox.dataset.errorKind, 'crash');
     assert.ok(errBox.textContent.includes('进程异常退出'));
@@ -412,7 +464,7 @@ describe('3. 托管轮次渲染：流式段交替、轮尾用量/撤销这一轮
   });
 });
 
-describe('4. 待答卡片：权限卡、Elicitation 表单卡与刷新还原', { skip: JSDOM_SKIP }, () => {
+describe('4. 待答卡片（#agentGateDock）：权限卡、Elicitation 表单卡与刷新还原', { skip: JSDOM_SKIP }, () => {
   const PERM = {
     requestId: 'ap1',
     sessionId: 's-agent',
@@ -446,10 +498,10 @@ describe('4. 待答卡片：权限卡、Elicitation 表单卡与刷新还原', {
 
   test('权限卡点选后发 agentPermissionResult 并在气泡显示结果', () => {
     const ui = mount({ body: 'standalone' });
-    ui.post({ type: 'session', session: agentSession({ turns: [turn('a1', 'assistant', '', { agent: true })] }) });
+    ui.post({ type: 'agentSession', session: agentSession({ turns: [turn('a1', 'assistant', '', { agent: true })] }) });
     ui.post({ type: 'agentPermission', request: PERM });
 
-    const card = ui.doc.querySelector('.agent-perm-card[data-request-id="ap1"]');
+    const card = ui.doc.querySelector('#agentGateDock .agent-perm-card[data-request-id="ap1"]');
     assert.ok(card);
     assert.ok(card.textContent.includes('允许联网抓取参考资料'));
     assert.ok(card.textContent.includes('https://example.com/ref'));
@@ -461,15 +513,15 @@ describe('4. 待答卡片：权限卡、Elicitation 表单卡与刷新还原', {
       optionId: 'allow-once',
     });
     assert.equal(ui.doc.querySelector('.agent-perm-card[data-request-id="ap1"]'), null);
-    assert.ok(ui.bubble('a1').querySelector('.agent-card-note').textContent.includes('仅本次允许'));
+    assert.ok(agentBubble(ui, 'a1').querySelector('.agent-card-note').textContent.includes('仅本次允许'));
   });
 
   test('Elicitation 表单卡按扁平 JSON Schema 渲染、校验必填、提交类型化结果并支持拒绝/取消', () => {
     const ui = mount({ body: 'standalone' });
-    ui.post({ type: 'session', session: agentSession({ turns: [turn('a1', 'assistant', '', { agent: true })] }) });
+    ui.post({ type: 'agentSession', session: agentSession({ turns: [turn('a1', 'assistant', '', { agent: true })] }) });
     ui.post({ type: 'agentElicitation', request: ELICIT });
 
-    const card = ui.doc.querySelector('.agent-elicit-card[data-request-id="ae1"]');
+    const card = ui.doc.querySelector('#agentGateDock .agent-elicit-card[data-request-id="ae1"]');
     assert.ok(card);
 
     // 必填项 title 为空时拦截提交
@@ -511,7 +563,7 @@ describe('4. 待答卡片：权限卡、Elicitation 表单卡与刷新还原', {
 
   test('刷新页面后从 agentState.pendingPermissions / pendingElicitations 还原待答卡片', () => {
     const ui = mount({ body: 'standalone' });
-    ui.post({ type: 'session', session: agentSession() });
+    ui.post({ type: 'agentSession', session: agentSession() });
     ui.post({
       type: 'agentState',
       state: agentStateView({
@@ -521,20 +573,21 @@ describe('4. 待答卡片：权限卡、Elicitation 表单卡与刷新还原', {
       }),
     });
 
-    assert.ok(ui.doc.querySelector('.agent-perm-card[data-request-id="ap1"]'));
-    assert.ok(ui.doc.querySelector('.agent-elicit-card[data-request-id="ae1"]'));
-    assert.equal(ui.doc.getElementById('gateDock').classList.contains('hidden'), false);
+    assert.ok(ui.doc.querySelector('#agentGateDock .agent-perm-card[data-request-id="ap1"]'));
+    assert.ok(ui.doc.querySelector('#agentGateDock .agent-elicit-card[data-request-id="ae1"]'));
+    assert.equal(ui.doc.getElementById('agentGateDock').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('gateDock').classList.contains('hidden'), true);
   });
 });
 
-describe('5. 输入框斜杠补全与 @ 附件；6. 会话列表 agent 标记', { skip: JSDOM_SKIP }, () => {
-  test('托管会话斜杠补全换成 agent commands、不出现阶段命令、@ 照旧', () => {
+describe('5. Agent 输入框斜杠补全与 @ 附件；6. 刷新还原与窄屏入口', { skip: JSDOM_SKIP }, () => {
+  test('Agent 页斜杠补全展示 agent commands、不出现阶段命令、@ 附件带 target=agent', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
-    ui.post({ type: 'session', session: agentSession() });
+    ui.post({ type: 'agentSession', session: agentSession() });
     ui.post({ type: 'agentState', state: agentStateView() });
 
-    const input = ui.doc.getElementById('input');
+    const input = ui.doc.getElementById('agentInput');
     input.value = '/';
     input.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
 
@@ -549,31 +602,65 @@ describe('5. 输入框斜杠补全与 @ 附件；6. 会话列表 agent 标记', 
     ui.clickEl(panel.querySelector('[data-agent-command="compact"]'));
     assert.equal(input.value, '/compact ');
 
-    // @ 附件照旧
-    ui.clickEl(ui.doc.getElementById('atBtn'));
-    assert.deepEqual(plain(ui.last('pickAttachment')), { type: 'pickAttachment' });
+    // @ 附件带 target: 'agent'
+    ui.clickEl(ui.doc.getElementById('agentAtBtn'));
+    assert.deepEqual(plain(ui.last('pickAttachment')), { type: 'pickAttachment', target: 'agent' });
 
     // commands 为空时 / 按钮禁用
     ui.post({ type: 'agentState', state: agentStateView({ commands: [] }) });
-    assert.equal(ui.doc.getElementById('cmdBtn').disabled, true);
+    assert.equal(ui.doc.getElementById('agentCmdBtn').disabled, true);
   });
 
-  test('会话列表托管会话带 agent 标记，普通会话不带', () => {
+  test('刷新同时还原两页各自会话，历史页不含托管会话', () => {
     const ui = mount({ body: 'standalone' });
-    ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
+    ui.post({ type: 'init', state: viewState({ agents: HARNESSES, chatSessionId: 's-chat', agentSessionId: 's-agent' }) });
+    ui.post({
+      type: 'session',
+      session: emptySession({
+        id: 's-chat',
+        turns: [turn('c1', 'user', '普通会话提问'), turn('c2', 'assistant', '普通会话回答')],
+      }),
+    });
+    ui.post({
+      type: 'agentSession',
+      session: agentSession({
+        id: 's-agent',
+        turns: [turn('a1', 'user', '托管提问'), turn('a2', 'assistant', '托管回答', { agent: true })],
+      }),
+    });
     ui.post({
       type: 'sessions',
       list: [
-        { id: 's1', title: '托管讨论', updatedAt: '2026-11-29T10:00:00Z', turnCount: 2, preview: '你好', active: true, agent: 'claude' },
-        { id: 's2', title: '普通讨论', updatedAt: '2026-11-29T09:00:00Z', turnCount: 1, preview: '大纲', active: false },
+        { id: 's-chat', title: '普通讨论', updatedAt: '2026-11-29T09:00:00Z', turnCount: 2, preview: '大纲', active: true },
       ],
     });
+
+    assert.ok(ui.doc.querySelector('#messages .msg[data-turn="c2"]'));
+    assert.equal(ui.doc.querySelector('#messages .msg[data-turn="a2"]'), null);
+    assert.ok(ui.doc.querySelector('#agentMessages .msg[data-turn="a2"]'));
+    assert.equal(ui.doc.querySelector('#agentMessages .msg[data-turn="c2"]'), null);
+
     const rows = [...ui.doc.querySelectorAll('#sessionList > li')];
-    assert.equal(rows.length, 2);
-    const tag = rows[0].querySelector('.s-agent-tag');
-    assert.ok(tag);
-    assert.equal(tag.textContent, 'Claude Code');
-    assert.equal(rows[1].querySelector('.s-agent-tag'), null);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].querySelector('.s-agent-tag'), null);
+  });
+
+  test('窄屏下底栏「更多」菜单包含 Agent 入口并可切入 #pane-agent', () => {
+    const ui = mount({ body: 'standalone', shims: ['narrow'] });
+    ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
+    ui.post({ type: 'session', session: emptySession() });
+    ui.post({ type: 'agentSession', session: agentSession() });
+
+    const moreBtn = ui.doc.querySelector('#tabbar button[data-nav="more"]');
+    assert.ok(moreBtn, '窄屏应有「更多」入口');
+    ui.clickEl(moreBtn);
+
+    const menuItems = [...ui.doc.querySelectorAll('.ctx-menu button, .menu-item, .more-sheet button, [role="menuitem"]')];
+    const agentItem = menuItems.find((b) => b.textContent.trim().includes('Agent'));
+    assert.ok(agentItem, '「更多」菜单应包含 Agent 项');
+    ui.clickEl(agentItem);
+    assert.equal(ui.doc.getElementById('pane-agent').classList.contains('active'), true);
+    assert.equal(ui.last('switchTab')?.tab, 'agent');
   });
 });
 

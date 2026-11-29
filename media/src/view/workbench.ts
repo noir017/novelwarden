@@ -32,7 +32,6 @@ import { el as mk, closestFrom, setHidden } from '../dom';
 import type { WorkbenchView } from '../protocol';
 import { el } from './refs';
 import { openPath } from './store';
-import { isAgentSession } from './store';
 import { placeTip } from './tip';
 import { lastPointerWasTouch } from '../touch';
 
@@ -78,7 +77,7 @@ export function renderWorkbench(view: WorkbenchView | null): void {
 function redrawEntry(): void {
   const box = el.workbench;
   box.innerHTML = '';
-  if (!current || isAgentSession()) {
+  if (!current) {
     setHidden(box, true);
     hideWorkbenchTip();
     return;
@@ -96,11 +95,6 @@ function redrawEntry(): void {
     box.appendChild(mk('span', 'wbt-entry-mark is-notice', '◌'));
   }
   box.title = `${current.title}——悬停查看这一层的产物，点击钉住`;
-}
-
-/** 会话在普通/托管之间切换时同步入口显隐。 */
-export function syncWorkbenchVisibility(): void {
-  redrawEntry();
 }
 
 // ---------------------------------------------------------------- 浮窗

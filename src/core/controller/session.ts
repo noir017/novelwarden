@@ -26,21 +26,26 @@ export async function setThinking(c: ChatController, depth: ThinkingDepth): Prom
   c.current.thinking = next;
   log.info(`思考深度改为「${THINKING_LABEL[next]}」`, `会话 ${c.current.id}`);
   await persist(c);
-  // 第 26 条：托管会话只在 agent 报了 category 为 thought_level 的选项时同步过去。
-  if (c.current.agent) {
-    await c.agents.syncThinking(c.current, next);
-  }
   c.post({ type: 'session', session: serializeSession(c.current) });
 }
 
 export async function newSession(c: ChatController, agentHarnessId?: string): Promise<void> {
-  if (c.busy) {
-    c.toast('正在生成，请先停止。', 'error');
+  const harnessId = typeof agentHarnessId === 'string' && agentHarnessId.trim() ? agentHarnessId.trim() : undefined;
+  if (harnessId) {
+    if (!c.agents.attached) {
+      c.toast('当前环境未启用托管 agent。', 'error');
+      return;
+    }
+    // 托管会话属于 Agent 页：独立于对话页 c.current，不占单步生成锁，也不清对话页的草稿与闸门。
+    const session = c.store.create({ agent: { harnessId } });
+    c.agents.setCurrent(session);
+    c.tab = 'agent';
+    c.post({ type: 'tab', tab: 'agent' });
+    await c.pushAgentSessions();
     return;
   }
-  const harnessId = typeof agentHarnessId === 'string' && agentHarnessId.trim() ? agentHarnessId.trim() : undefined;
-  if (harnessId && !c.agents.attached) {
-    c.toast('当前环境未启用托管 agent。', 'error');
+  if (c.busy) {
+    c.toast('正在生成，请先停止。', 'error');
     return;
   }
   await persist(c);
@@ -54,26 +59,33 @@ export async function newSession(c: ChatController, agentHarnessId?: string): Pr
     stage: c.current.stage,
     targetNo: c.current.targetNo,
     thinking: c.current.thinking,
-    ...(harnessId ? { agent: { harnessId } } : {}),
   });
   c.pending = [];
   c.tab = 'chat';
   c.post({ type: 'tab', tab: 'chat' });
   c.post({ type: 'session', session: serializeSession(c.current) });
   c.post({ type: 'attachments', items: [] });
-  c.agents.pushStateForCurrent();
 }
 
 export async function openSession(c: ChatController, id: string): Promise<void> {
-  if (c.busy) {
-    c.toast('正在生成，请先停止。', 'error');
-    return;
-  }
   // 如果目标会话正有活着的托管 agent 在跑，优先取内存里最新的会话对象，避免丢掉进行中的段。
   const loaded = c.agents.liveSession(id) ?? (await c.store.read(id));
   if (!loaded) {
     c.toast('这个会话读不出来，可能已被删除或损坏。', 'error');
     await c.pushSessions();
+    await c.pushAgentSessions();
+    return;
+  }
+  // 按会话有没有 agent 字段自动归页：托管会话归 Agent 页，不碰对话页 c.current，也不受 c.busy 限制。
+  if (loaded.agent) {
+    c.agents.setCurrent(loaded);
+    c.tab = 'agent';
+    c.post({ type: 'tab', tab: 'agent' });
+    await c.pushAgentSessions();
+    return;
+  }
+  if (c.busy) {
+    c.toast('正在生成，请先停止。', 'error');
     return;
   }
   await persist(c);
@@ -90,12 +102,11 @@ export async function openSession(c: ChatController, id: string): Promise<void> 
   c.post({ type: 'tab', tab: 'chat' });
   c.post({ type: 'session', session: serializeSession(c.current) });
   c.post({ type: 'attachments', items: [] });
-  c.agents.resendForCurrent();
   await pushPipeline(c);
 }
 
 export async function deleteSession(c: ChatController, id: string): Promise<void> {
-  const target = await c.store.read(id);
+  const target = c.agents.liveSession(id) ?? (c.agents.currentId === id ? c.agents.current : undefined) ?? (await c.store.read(id));
   const pick = await getHost().confirm(
     `删除对话「${target?.title ?? id}」？`,
     ['删除'],
@@ -104,8 +115,18 @@ export async function deleteSession(c: ChatController, id: string): Promise<void
   if (pick !== '删除') {
     return;
   }
+  const isAgent = Boolean(target?.agent) || id === c.agents.currentId;
   await c.agents.closeSession(id, '删除会话');
   await c.store.delete(id);
+  if (isAgent) {
+    if (id === c.agents.currentId) {
+      const remaining = (await c.store.list()).find((s) => Boolean(s.agent) && s.id !== id);
+      const next = remaining ? (c.agents.liveSession(remaining.id) ?? (await c.store.read(remaining.id))) : null;
+      c.agents.setCurrent(next ?? null);
+    }
+    await c.pushAgentSessions();
+    return;
+  }
   if (id === c.current.id) {
     c.current = c.store.create({
       target: c.current.target,
@@ -114,13 +135,12 @@ export async function deleteSession(c: ChatController, id: string): Promise<void
       thinking: c.current.thinking,
     });
     c.post({ type: 'session', session: serializeSession(c.current) });
-    c.agents.pushStateForCurrent();
   }
   await c.pushSessions();
 }
 
 export async function renameSession(c: ChatController, id: string): Promise<void> {
-  const target = await c.store.read(id);
+  const target = c.agents.liveSession(id) ?? (c.agents.currentId === id ? c.agents.current : undefined) ?? (await c.store.read(id));
   if (!target) {
     return;
   }
@@ -133,6 +153,16 @@ export async function renameSession(c: ChatController, id: string): Promise<void
     return;
   }
   const updated = await c.store.rename(id, title);
+  const nextTitle = updated?.title ?? title.trim();
+  if (target.agent) {
+    target.title = nextTitle;
+    if (id === c.agents.currentId && c.agents.current) {
+      c.agents.current.title = nextTitle;
+      c.post({ type: 'agentSession', session: serializeSession(c.agents.current) });
+    }
+    await c.pushAgentSessions();
+    return;
+  }
   if (updated && id === c.current.id) {
     c.current.title = updated.title;
     c.post({ type: 'session', session: serializeSession(c.current) });

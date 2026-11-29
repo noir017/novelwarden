@@ -44,7 +44,12 @@ export type OutMessage =
   | { type: 'state'; state: ViewState }
   | { type: 'tab'; tab: Tab }
   | { type: 'session'; session: SerializedSession }
+  /** Agent 页当前托管会话（没有选中的托管会话时为 null）。 */
+  | { type: 'agentSession'; session: SerializedSession | null }
+  /** 历史页列表：仅列普通会话。 */
   | { type: 'sessions'; list: SessionListItem[] }
+  /** Agent 页会话切换列表：仅列托管会话，按更新时间倒序。 */
+  | { type: 'agentSessions'; list: SessionListItem[] }
   /**
    * 模型**自己说的话**的增量。前端追加到当前那一段文字上。
    *
@@ -52,14 +57,14 @@ export type OutMessage =
    * 几千字产物，从前它和这一条挤在同一条通道里，于是「我先看看工程结构」和
    * 一份 6104 字的大纲拼在同一个文本节点里，谁也认不出边界在哪。
    */
-  | { type: 'delta'; turnId: string; text: string }
+  | { type: 'delta'; turnId: string; text: string; sessionId?: string }
   /**
    * 某个工具产出的正文增量（目前只有 `generate`）。前端追加到那一次调用的卡片里。
    *
    * 认 `callId` 而不认 turnId 就够了那一半：一轮里可能连着生成好几份，各自
    * 一张卡。
    */
-  | { type: 'toolDelta'; turnId: string; callId: string; text: string }
+  | { type: 'toolDelta'; turnId: string; callId: string; text: string; sessionId?: string }
   | { type: 'reasoning'; turnId: string; text: string }
   /**
    * 写正文的进度（W7）：第几轮（0 = 第一次调用，k = 自动续写第 k 轮）、这一章写到多少字了、
@@ -88,6 +93,8 @@ export type OutMessage =
       /** 托管 agent 的原生工具（无改动账、无撤销）。 */
       native?: boolean;
       toolKind?: string;
+      /** 托管会话发出的工具调用带上其 sessionId，前端据此路由到 Agent 页；外部 MCP 不带，留在对话页。 */
+      sessionId?: string;
     }
   /**
    * 工具跑完了。`summary` 是那一行上的**展示摘要**（几行、几处命中）。
@@ -112,28 +119,30 @@ export type OutMessage =
       changes?: AgentStepChanges;
       answers?: AgentAnswer[];
       undone?: AgentStepUndo;
+      /** 托管会话的工具结果带上其 sessionId，前端据此路由到 Agent 页。 */
+      sessionId?: string;
     }
   /**
-   * 当前会话的托管 ACP agent 运行态快照（phase、选项、斜杠命令、待答卡片）。
-   * 切到普通会话或未 attachAgents 时推 `state: null`。
+   * Agent 页当前托管会话的运行态快照（phase、选项、斜杠命令、待答卡片）。
+   * 无当前托管会话或未 attachAgents 时推 `state: null`。
    */
   | { type: 'agentState'; state: AgentSessionStateView | null }
   /** 托管 agent 思考过程的流式增量，追加到当前 `turnId` 最后一个 `thought` 段。 */
-  | { type: 'agentThought'; turnId: string; text: string }
+  | { type: 'agentThought'; turnId: string; text: string; sessionId: string }
   /** 托管 agent 计划列表更新（全量快照），替换当前 `turnId` 最后一个 `plan` 段或追加新段。 */
-  | { type: 'agentPlan'; turnId: string; entries: TurnPlanEntry[] }
+  | { type: 'agentPlan'; turnId: string; entries: TurnPlanEntry[]; sessionId: string }
   /** 托管 agent 用量更新（token / contextSize / cost），用于更新那一轮的用量条。 */
-  | { type: 'agentUsage'; turnId: string; usage: AgentTurnUsage }
+  | { type: 'agentUsage'; turnId: string; usage: AgentTurnUsage; sessionId: string }
   /** 托管 agent 通知（如恢复选项失败、启动提示等）。 */
-  | { type: 'agentNotice'; turnId?: string; level: 'info' | 'warn'; text: string }
+  | { type: 'agentNotice'; turnId?: string; level: 'info' | 'warn'; text: string; sessionId?: string }
   /** 托管 agent 权限询问待答卡片：展示在输入框上方，作者点选后回 `agentPermissionResult`。 */
   | { type: 'agentPermission'; request: AgentPermissionCard }
   /** 权限卡片已结算（作者回答、超时、或本轮取消），所有视图据此收起卡片。 */
-  | { type: 'agentPermissionDone'; requestId: string; optionId?: string; cancelled?: boolean }
+  | { type: 'agentPermissionDone'; requestId: string; sessionId?: string; optionId?: string; cancelled?: boolean }
   /** 托管 agent 表单（elicitation）待答卡片：展示在输入框上方，作者提交后回 `agentElicitationResult`。 */
   | { type: 'agentElicitation'; request: AgentElicitationCard }
   /** 表单卡片已结算（作者回答、超时、或本轮取消），所有视图据此收起卡片。 */
-  | { type: 'agentElicitationDone'; requestId: string; action: 'accept' | 'decline' | 'cancel' }
+  | { type: 'agentElicitationDone'; requestId: string; sessionId?: string; action: 'accept' | 'decline' | 'cancel' }
   /**
    * 要动手了，等作者点头。**问在对话页里，不是一个盖住整个窗口的模态框。**
    *
@@ -189,7 +198,7 @@ export type OutMessage =
    * 一边收卡片的话，另一边会留着一张点了没反应的卡。
    */
   | { type: 'gateDone'; requestId: string; verdict: 'proceed' | 'skip' | 'cancelled' }
-  | { type: 'turnDone'; turn: SerializedTurn }
+  | { type: 'turnDone'; turn: SerializedTurn; sessionId?: string }
   | { type: 'context'; turnId: string; digest: SerializedDigest }
   /**
    * 回 `copyContext`：拼好的完整上下文（`model/session.ts` 的 `renderContextText`），或者为什么
@@ -198,6 +207,8 @@ export type OutMessage =
   | { type: 'contextText'; requestId: string; text?: string; error?: string }
   | { type: 'busy'; value: boolean }
   | { type: 'attachments'; items: SerializedAttachment[] }
+  /** Agent 页待发送的附件列表（与对话页 `attachments` 隔离）。 */
+  | { type: 'agentAttachments'; items: SerializedAttachment[] }
   | { type: 'project'; tree: ProjectTree }
   /**
    * 内置编辑器的章节索引（章节条、上一章 / 下一章）：一个章号一行，升序。**哪个页签都推**——工程树只在

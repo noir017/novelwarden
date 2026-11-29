@@ -26,6 +26,7 @@ import { isTabActive, revealTab } from './tabs';
 
 /** 「更多」里的几页（窄屏底栏上不单独露）。 */
 const MORE_TABS: { tab: Tab; label: string }[] = [
+  { tab: 'agent', label: 'Agent' },
   { tab: 'files', label: '文件' },
   { tab: 'history', label: '历史' },
   { tab: 'logs', label: '日志' },
@@ -43,6 +44,7 @@ const LAYERS = [
   '.ctx-menu',
   '.wb-menu-drop',
   '.msg-menu',
+  '.new-session-menu',
   '.qo-panel',
   '.ed-look-overlay',
   '.ed-check-panel',

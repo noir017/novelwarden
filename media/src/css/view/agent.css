@@ -1,6 +1,77 @@
-/* 托管 ACP agent：会话头部、动态选项、新建会话选择器、段与轮尾、待答卡片、历史标记与设置项。 */
+/* 托管 ACP agent（Agent 页）：头部、会话切换、引导状态、动态选项、新建选择器、段与轮尾、待答卡片与设置项。 */
 
 /* ---------------------------------------------------------------- 托管会话头部 */
+
+#pane-agent {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.agent-head {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  min-width: 0;
+}
+
+.agent-head-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-session-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 0;
+  max-width: 100%;
+  height: var(--nf-ctl-height, 26px);
+}
+
+.agent-empty-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.agent-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius);
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.05));
+}
+
+.agent-guide-card.is-disabled {
+  opacity: 0.78;
+}
+
+.agent-guide-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-guide-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
 
 .agent-bar {
   display: flex;

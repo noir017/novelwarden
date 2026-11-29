@@ -36,6 +36,11 @@ export interface PaneOptions {
    * 放「新窗口中打开项目」。插件一个窗口就是一个 VS Code 工作区，没有这一项。
    */
   multiWindow?: boolean;
+  /**
+   * 宿主支持托管外部 ACP agent（独立版与 VS Code 均支持）。
+   * 有这个能力才渲染「Agent」页签与 `pane-agent`；没有时不渲染。
+   */
+  hostedAgents?: boolean;
 }
 
 /** 活动栏/标签栏的一项。 */
@@ -119,8 +124,6 @@ export function chatPane(opts: PaneOptions = {}): string {
       <button class="pipeline-new hidden" id="renamePlotBtn" title="重命名当前章节" aria-label="重命名当前章节">✎</button>
       <button class="pipeline-new" id="newSessionBtn" title="开始新对话" aria-label="开始新对话">＋</button>
     </div>
-    <!-- 托管 ACP agent 会话的头部：名称、运行态、用量与关闭进程。普通会话里隐藏。 -->
-    <div class="agent-bar hidden" id="agentBar"></div>
     <!-- 大纲 / 细纲 / 正文三格（可点）与同步状态（只读）。内容由 view/pipeline.ts 画。 -->
     <div class="pipeline-stages" id="pipelineStages"></div>
     <!-- 「当前产物」的入口：一行标题。悬停浮出这一层的产物，点击钉住。
@@ -174,13 +177,53 @@ export function chatPane(opts: PaneOptions = {}): string {
       <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
       <select id="thinkSelect" title="让模型想多深"></select>
       <select id="targetSelect" title="当前创作目标"></select>
-      <!-- 托管 ACP agent 会话的动态选项下拉（按 category 排）。普通会话里隐藏。 -->
-      <div class="agent-options hidden" id="agentOptions"></div>
       <span class="spacer"></span>
       <button class="primary" id="sendBtn">发送</button>
       <button class="danger hidden" id="stopBtn">停止</button>
     </div>
     <div class="composer-meta" id="providerMeta"></div>
+  </div>
+</section>`;
+}
+
+/**
+ * Agent 页：专门承载托管外部 ACP agent 会话（与对话页隔离）。
+ *
+ * 头部（会话切换、新建、名称/运行态/用量/关闭进程）+ 消息流 + 输入区（权限/表单卡片、
+ * 附件、斜杠命令、动态选项、发送/停止）。没有流水线条、主按钮与普通对话的三个下拉框。
+ */
+export function agentPane(opts: PaneOptions = {}): string {
+  const selTitle = opts.selectionFromEditor
+    ? '把编辑器中选中的文字加入上下文'
+    : '把编辑器中选中的文字加入上下文（没有选中时粘贴一段原文）';
+  return `<section class="pane" id="pane-agent">
+  <div class="agent-head" id="agentHead">
+    <div class="agent-head-top">
+      <select class="agent-session-select" id="agentSessionSelect" title="切换托管 Agent 会话" aria-label="切换托管 Agent 会话"></select>
+      <button class="pipeline-new hidden" id="agentSessionMenuBtn" title="当前会话操作" aria-label="当前会话操作">⋯</button>
+      <button class="pipeline-new" id="newAgentSessionBtn" title="新建托管 Agent 会话" aria-label="新建托管 Agent 会话">＋</button>
+    </div>
+    <div class="agent-bar hidden" id="agentBar"></div>
+  </div>
+
+  <div class="messages" id="agentMessages"></div>
+
+  <div class="composer" id="agentComposer">
+    <div class="gate-dock hidden" id="agentGateDock"></div>
+    <div class="chips" id="agentChips"></div>
+    <div class="composer-input" id="agentComposerInput">
+      <textarea id="agentInput" rows="3" placeholder="向托管 Agent 发消息…（Enter 发送，Shift+Enter 换行，打 / 看命令，@ 引用文件）"></textarea>
+    </div>
+    <div class="composer-bar">
+      <button class="composer-tool key-only" id="agentAtBtn" title="引用文件或正文（在输入框里打 @ 也一样）" aria-label="引用文件或正文"><span class="tool-key">@</span></button>
+      <button class="composer-tool" id="agentSelBtn" title="${selTitle}">加入选区</button>
+      <button class="composer-tool key-only" id="agentCmdBtn" title="Agent 命令（在输入框里直接打 / 也一样）" aria-label="Agent 命令"><span class="tool-key">/</span></button>
+      <div class="agent-options hidden" id="agentOptions"></div>
+      <span class="spacer"></span>
+      <button class="primary" id="agentSendBtn">发送</button>
+      <button class="danger hidden" id="agentStopBtn">停止</button>
+    </div>
+    <div class="composer-meta" id="agentMeta"></div>
   </div>
 </section>`;
 }
@@ -458,7 +501,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
       <button type="button" class="secondary small" id="refreshAgentsBtn">刷新</button>
     </div>
     <div class="hint">
-      托管 Agent 以子进程方式在对话页里工作，本工程能力经 <code>novelwarden-project</code> MCP 注入，写盘操作自动留存快照并可随时撤销。
+      托管 Agent 以子进程方式在 Agent 页里工作，本工程能力经 <code>novelwarden-project</code> MCP 注入，写盘操作自动留存快照并可随时撤销。
     </div>
     <div id="agentHarnessList"></div>
 

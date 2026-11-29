@@ -1,30 +1,54 @@
 /**
- * 托管 ACP agent 的对话页 UI：
- * - 新建会话选择器（ViewState.agents 非空时弹出「普通会话」+ 各托管 agent，不可用的置灰并给原因与安装提示）
- * - 托管会话头部状态栏（名称、阶段、用量、关闭进程）与输入区动态选项（按 category 排序）
- * - 待答卡片：权限询问卡（agentPermission）与扁平 JSON Schema 表单卡（agentElicitation），挂在 #gateDock
+ * 托管 ACP agent 独立页面（`#pane-agent`）：
+ * - 头部：托管会话切换列表（按更新时间倒序、带 agent 名）、重命名/删除、新建（选 agent，不可用置灰带原因与安装提示）、
+ *   agent 名与运行状态（未启动 / 启动中 / 运行中 / 空闲）、用量、关闭进程
+ * - 消息区：托管轮次的全部渲染（复用 messages.ts 的段、思考、计划、原生工具与 MCP 工具条、用量、撤销这一轮、错误与通知），
+ *   无会话或无可用 agent 时给清晰引导与设置页入口
+ * - 输入区：文字、@ 引用、加入选区、agent 斜杠命令补全、动态选项下拉（按 category 排）、发送/停止、
+ *   固定在输入框上方的权限卡与 elicitation 表单卡（#agentGateDock）
+ *
+ * 遵守壳契约：通过 `maybeById('pane-agent')` 能力探测，不存在时所有导出函数静默跳过。
  */
-import { clear, el as mk, setHidden, spacer } from '../dom';
+import { clear, closestFrom, el as mk, maybeById, setHidden, spacer } from '../dom';
+import { querySelection } from '../globals';
 import type {
+  AgentCommand,
   AgentElicitationCard,
   AgentOption,
   AgentPermissionCard,
   AgentSessionPhase,
   AgentSessionStateView,
   AgentTurnUsage,
+  SerializedSession,
+  SerializedToolCall,
+  SerializedTurn,
+  SessionListItem,
+  TurnPlanEntry,
 } from '../protocol';
-import { syncCommandsAvailability } from './commands';
-import { clearPendingCommand } from './composer';
+import { slashQuery } from './commands';
 import { fmt } from './format';
-import { syncDock } from './gate';
+import { toggleButtonMenu } from './menu';
 import { placeAtPoint, visibleArea } from './menuPlace';
-import { bubbleOf, scrollToBottom } from './messages';
-import { el } from './refs';
+import {
+  appendAgentNotice as appendNoticeToBubble,
+  appendAgentThought as appendThoughtToBubble,
+  bubbleOf,
+  buildGenCard,
+  buildPendingToolRow,
+  buildTextBlock,
+  buildToolRow,
+  buildTurn,
+  dropEmptyText,
+  lastSegment,
+  segmentAnchor,
+  toolStripOf,
+  updateAgentPlan as updatePlanInBubble,
+  updateAgentUsage as updateUsageInBubble,
+} from './messages';
 import { showSettingsCategory } from './settings';
-import { syncBusyUI } from './state';
-import { agentDisplayName, hasWorkspace, isAgentSession, store, vscode } from './store';
+import { agentDisplayName, hasWorkspace, isAgentBusy, store, vscode } from './store';
 import { showTab } from './tabs';
-import { syncWorkbenchVisibility } from './workbench';
+import { toast } from './toast';
 
 // ---------------------------------------------------------------- 标签与格式化
 
@@ -101,76 +125,284 @@ export function formatAgentUsage(usage?: AgentTurnUsage): string {
   return parts.join(' · ');
 }
 
+// ---------------------------------------------------------------- DOM 探测（能力式）
+
+interface AgentDom {
+  pane: HTMLElement;
+  sessionSelect: HTMLSelectElement;
+  sessionMenuBtn: HTMLButtonElement;
+  newSessionBtn: HTMLButtonElement;
+  bar: HTMLElement;
+  messages: HTMLElement;
+  gateDock: HTMLElement;
+  chips: HTMLElement;
+  composerInput: HTMLElement;
+  input: HTMLTextAreaElement;
+  atBtn: HTMLButtonElement;
+  selBtn: HTMLButtonElement;
+  cmdBtn: HTMLButtonElement;
+  options: HTMLElement;
+  sendBtn: HTMLButtonElement;
+  stopBtn: HTMLButtonElement;
+  meta: HTMLElement;
+}
+
+function getDom(): AgentDom | null {
+  const pane = maybeById('pane-agent');
+  if (!pane) {
+    return null;
+  }
+  const sessionSelect = maybeById<HTMLSelectElement>('agentSessionSelect');
+  const sessionMenuBtn = maybeById<HTMLButtonElement>('agentSessionMenuBtn');
+  const newSessionBtn = maybeById<HTMLButtonElement>('newAgentSessionBtn');
+  const bar = maybeById('agentBar');
+  const messages = maybeById('agentMessages');
+  const gateDock = maybeById('agentGateDock');
+  const chips = maybeById('agentChips');
+  const composerInput = maybeById('agentComposerInput');
+  const input = maybeById<HTMLTextAreaElement>('agentInput');
+  const atBtn = maybeById<HTMLButtonElement>('agentAtBtn');
+  const selBtn = maybeById<HTMLButtonElement>('agentSelBtn');
+  const cmdBtn = maybeById<HTMLButtonElement>('agentCmdBtn');
+  const options = maybeById('agentOptions');
+  const sendBtn = maybeById<HTMLButtonElement>('agentSendBtn');
+  const stopBtn = maybeById<HTMLButtonElement>('agentStopBtn');
+  const meta = maybeById('agentMeta');
+  if (
+    !sessionSelect ||
+    !sessionMenuBtn ||
+    !newSessionBtn ||
+    !bar ||
+    !messages ||
+    !gateDock ||
+    !chips ||
+    !composerInput ||
+    !input ||
+    !atBtn ||
+    !selBtn ||
+    !cmdBtn ||
+    !options ||
+    !sendBtn ||
+    !stopBtn ||
+    !meta
+  ) {
+    return null;
+  }
+  return {
+    pane,
+    sessionSelect,
+    sessionMenuBtn,
+    newSessionBtn,
+    bar,
+    messages,
+    gateDock,
+    chips,
+    composerInput,
+    input,
+    atBtn,
+    selBtn,
+    cmdBtn,
+    options,
+    sendBtn,
+    stopBtn,
+    meta,
+  };
+}
+
+// ---------------------------------------------------------------- 滚动与用量
+
+const AT_BOTTOM_SLACK = 40;
+let agentFollow = true;
+
+function isAgentAtBottom(box: HTMLElement): boolean {
+  return box.scrollHeight - box.scrollTop - box.clientHeight < AT_BOTTOM_SLACK;
+}
+
+export function scrollAgentToBottom(force = false): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  if (!force && !agentFollow) {
+    return;
+  }
+  dom.messages.scrollTop = dom.messages.scrollHeight;
+  agentFollow = true;
+}
+
+let liveUsage: AgentTurnUsage | undefined;
+let liveUsageSessionId: string | null = null;
+
 function latestSessionUsage(): AgentTurnUsage | undefined {
-  for (let i = store.session.turns.length - 1; i >= 0; i -= 1) {
-    const u = store.session.turns[i].agentUsage;
+  const session = store.agentSession;
+  if (!session) {
+    return undefined;
+  }
+  for (let i = session.turns.length - 1; i >= 0; i -= 1) {
+    const u = session.turns[i].agentUsage;
     if (u) {
       return u;
     }
   }
-  return liveUsageSessionId === store.session.id ? liveUsage : undefined;
+  return liveUsageSessionId === session.id ? liveUsage : undefined;
 }
 
-/** 当前会话正在流式更新的用量（还没写进 session.turns 时用于在头部回显）。 */
-let liveUsage: AgentTurnUsage | undefined;
-let liveUsageSessionId: string | null = null;
+// ---------------------------------------------------------------- 会话、列表与状态同步
 
-export function updateHeaderAgentUsage(usage: AgentTurnUsage): void {
-  liveUsage = usage;
-  liveUsageSessionId = store.session.id || null;
-  if (isAgentSession()) {
-    renderAgentBar();
-    renderAgentMeta();
+export function renderAgentSessions(list: SessionListItem[]): void {
+  store.agentSessions = list;
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  clear(dom.sessionSelect);
+  if (list.length === 0) {
+    const opt = mk('option', undefined, '暂无托管会话');
+    opt.value = '';
+    opt.disabled = true;
+    opt.selected = true;
+    dom.sessionSelect.appendChild(opt);
+    dom.sessionSelect.disabled = true;
+    return;
+  }
+  dom.sessionSelect.disabled = !hasWorkspace();
+  const activeId = store.agentSession?.id ?? list.find((s) => s.active)?.id ?? '';
+  for (const s of list) {
+    const agentLabel = s.agent ? agentDisplayName(s.agent) : 'Agent';
+    const opt = mk('option', undefined, `[${agentLabel}] ${s.title}`);
+    opt.value = s.id;
+    opt.dataset.agentHarness = s.agent ?? '';
+    dom.sessionSelect.appendChild(opt);
+  }
+  if (activeId && list.some((s) => s.id === activeId)) {
+    dom.sessionSelect.value = activeId;
   }
 }
 
-// ---------------------------------------------------------------- 运行态与头部/选项
+export function renderAgentSession(session: SerializedSession | null): void {
+  store.agentSession = session;
+  if (!session || (store.agentState && store.agentState.sessionId !== session.id)) {
+    store.agentState = null;
+  }
+  if (liveUsageSessionId && liveUsageSessionId !== session?.id) {
+    liveUsage = undefined;
+    liveUsageSessionId = null;
+  }
+
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  clear(dom.messages);
+  if (!session) {
+    dom.messages.appendChild(buildNoSessionGuide());
+  } else if (session.turns.length === 0) {
+    dom.messages.appendChild(buildAgentEmptyHint());
+  } else {
+    for (const turn of session.turns) {
+      dom.messages.appendChild(buildTurn(turn, { sessionId: session.id }));
+    }
+  }
+
+  renderAgentSessions(store.agentSessions);
+  syncAgentUI();
+  scrollAgentToBottom(true);
+}
 
 export function applyAgentState(state: AgentSessionStateView | null): void {
-  if (state && store.session.id && state.sessionId !== store.session.id && store.session.agent) {
-    // 忽略过期会话推来的状态
+  if (state && store.agentSession?.id && state.sessionId !== store.agentSession.id) {
     return;
   }
   store.agentState = state;
-  syncAgentChrome();
+  syncAgentUI();
   syncPendingAgentCards(state);
-  syncBusyUI();
-  syncCommandsAvailability();
 }
 
-/** 会话切换或 ViewState 刷新后同步托管会话的头部、输入框控件与用量条。 */
-export function syncAgentChrome(): void {
-  const active = isAgentSession();
-  const pane = document.getElementById('pane-chat');
-  pane?.classList.toggle('is-agent-session', active);
-
-  setHidden(el.agentBar, !active);
-  setHidden(el.agentOptions, !active);
-  setHidden(el.modelSelect, active);
-  setHidden(el.thinkSelect, active);
-  setHidden(el.targetSelect, active);
-  syncWorkbenchVisibility();
-
-  if (!active) {
-    liveUsage = undefined;
-    liveUsageSessionId = null;
-    clearAgentCards();
+export function onAgentViewStateUpdated(): void {
+  const dom = getDom();
+  if (!dom) {
     return;
   }
-
-  if (liveUsageSessionId && liveUsageSessionId !== store.session.id) {
-    liveUsage = undefined;
-    liveUsageSessionId = null;
+  renderAgentSessions(store.agentSessions);
+  if (!store.agentSession) {
+    clear(dom.messages);
+    dom.messages.appendChild(buildNoSessionGuide());
   }
-  clearPendingCommand();
-  renderAgentBar();
-  renderAgentOptions();
-  renderAgentMeta();
+  syncAgentUI();
 }
 
-function renderAgentBar(): void {
-  clear(el.agentBar);
-  if (!isAgentSession()) {
+export function renderAgentChips(): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  clear(dom.chips);
+  for (const att of store.agentAttachments) {
+    const chip = mk('span', 'chip');
+    const label = mk('span', 'chip-label', att.label);
+    label.title = att.relPath || att.label;
+    chip.appendChild(label);
+
+    const x = mk('button', 'chip-x', '×');
+    x.type = 'button';
+    x.title = '移除';
+    x.addEventListener('click', () => {
+      store.agentAttachments = store.agentAttachments.filter((a) => a.id !== att.id);
+      renderAgentChips();
+    });
+    chip.appendChild(x);
+    dom.chips.appendChild(chip);
+  }
+}
+
+export function syncAgentUI(): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  const session = store.agentSession;
+  const hasSession = Boolean(session);
+  const initialized = store.state ? store.state.initialized : true;
+  const locked = !hasWorkspace() || !initialized;
+  const busy = isAgentBusy();
+
+  setHidden(dom.sessionMenuBtn, !hasSession || locked);
+  dom.newSessionBtn.disabled = locked;
+  dom.sessionSelect.disabled = locked || store.agentSessions.length === 0;
+
+  setHidden(dom.bar, !hasSession);
+  if (hasSession) {
+    renderAgentBar(dom);
+    renderAgentOptions(dom);
+    dom.input.placeholder = `向 ${agentDisplayName()} 发消息…（Enter 发送，Shift+Enter 换行，打 / 看命令，@ 引用文件）`;
+  } else {
+    clear(dom.bar);
+    clear(dom.options);
+    setHidden(dom.options, true);
+    clearAgentCards();
+    dom.input.placeholder = '先在上方点「＋」新建一个托管 Agent 会话…';
+  }
+
+  dom.input.disabled = locked || !hasSession;
+  setHidden(dom.sendBtn, busy);
+  setHidden(dom.stopBtn, !busy);
+  dom.sendBtn.disabled = locked || !hasSession || busy;
+  dom.stopBtn.disabled = !busy;
+  dom.atBtn.disabled = locked || !hasSession || busy;
+  dom.selBtn.disabled = locked || !hasSession || busy;
+
+  const noCmds = !hasSession || (store.agentState?.commands?.length ?? 0) === 0;
+  dom.cmdBtn.disabled = locked || busy || noCmds;
+  if (dom.cmdBtn.disabled) {
+    closeAgentCommands();
+  }
+
+  renderAgentMeta(dom);
+}
+
+function renderAgentBar(dom: AgentDom): void {
+  clear(dom.bar);
+  if (!store.agentSession) {
     return;
   }
   const phase: AgentSessionPhase = store.agentState?.phase ?? 'closed';
@@ -186,7 +418,7 @@ function renderAgentBar(): void {
   if (usageText) {
     left.appendChild(mk('span', 'agent-bar-usage', usageText));
   }
-  el.agentBar.appendChild(left);
+  dom.bar.appendChild(left);
 
   if (phase !== 'closed') {
     const closeBtn = mk('button', 'secondary small agent-close-btn', '关闭进程');
@@ -195,10 +427,10 @@ function renderAgentBar(): void {
     closeBtn.addEventListener('click', () => {
       vscode.postMessage({
         type: 'closeAgentSession',
-        ...(store.session.id ? { sessionId: store.session.id } : {}),
+        ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
       });
     });
-    el.agentBar.appendChild(closeBtn);
+    dom.bar.appendChild(closeBtn);
   }
 }
 
@@ -213,14 +445,14 @@ function sortOptions(options: AgentOption[]): AgentOption[] {
   });
 }
 
-function renderAgentOptions(): void {
-  clear(el.agentOptions);
+function renderAgentOptions(dom: AgentDom): void {
+  clear(dom.options);
   const options = sortOptions(store.agentState?.options ?? []);
   if (options.length === 0) {
-    setHidden(el.agentOptions, true);
+    setHidden(dom.options, true);
     return;
   }
-  setHidden(el.agentOptions, false);
+  setHidden(dom.options, false);
   for (const opt of options) {
     const select = mk('select', 'agent-option-select');
     select.dataset.optionId = opt.id;
@@ -247,14 +479,36 @@ function renderAgentOptions(): void {
     select.value = opt.current;
     select.disabled = !hasWorkspace();
     select.addEventListener('change', () => {
-      vscode.postMessage({ type: 'setAgentOption', optionId: opt.id, value: select.value });
+      vscode.postMessage({
+        type: 'setAgentOption',
+        optionId: opt.id,
+        value: select.value,
+        ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
+      });
     });
-    el.agentOptions.appendChild(select);
+    dom.options.appendChild(select);
   }
 }
 
-export function renderAgentMeta(): void {
-  if (!isAgentSession()) {
+function renderAgentMeta(dom: AgentDom): void {
+  if (!hasWorkspace()) {
+    dom.meta.textContent = '请先打开一个小说工程。';
+    dom.meta.classList.remove('warn');
+    return;
+  }
+  if (store.state && !store.state.initialized) {
+    dom.meta.textContent = '当前工作区还不是小说工程。';
+    dom.meta.classList.remove('warn');
+    return;
+  }
+  if (!store.agentSession) {
+    const agents = store.state?.agents ?? [];
+    const avail = agents.filter((a) => a.available).length;
+    dom.meta.textContent =
+      avail > 0
+        ? `已探测到 ${avail} 个可用托管 Agent，点上方「＋」开始对话。`
+        : '暂无可用托管 Agent，请安装或在设置页配置。';
+    dom.meta.classList.toggle('warn', avail === 0);
     return;
   }
   const phase: AgentSessionPhase = store.agentState?.phase ?? 'closed';
@@ -263,117 +517,413 @@ export function renderAgentMeta(): void {
   if (usageText) {
     parts.push(usageText);
   }
-  el.providerMeta.textContent = parts.join(' · ');
-  el.providerMeta.classList.remove('warn');
+  dom.meta.textContent = parts.join(' · ');
+  dom.meta.classList.remove('warn');
 }
 
-// ---------------------------------------------------------------- 新建会话选择器
-
-let newSessionMenu: HTMLElement | null = null;
-
-export function closeNewSessionMenu(): void {
-  if (!newSessionMenu) {
-    return;
-  }
-  newSessionMenu.remove();
-  newSessionMenu = null;
-  document.removeEventListener('click', onNewSessionDocClick);
-  document.removeEventListener('keydown', onNewSessionKeyDown);
-}
-
-function onNewSessionDocClick(e: MouseEvent): void {
-  if (!newSessionMenu) {
-    return;
-  }
-  const target = e.target as Node | null;
-  if (target && (newSessionMenu.contains(target) || el.newSessionBtn.contains(target))) {
-    return;
-  }
-  closeNewSessionMenu();
-}
-
-function onNewSessionKeyDown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    closeNewSessionMenu();
-  }
-}
+// ---------------------------------------------------------------- 空状态与引导
 
 function openAgentsSettings(): void {
-  closeNewSessionMenu();
+  closeNewAgentMenu();
   showTab('settings');
   vscode.postMessage({ type: 'switchTab', tab: 'settings' });
   showSettingsCategory('agents');
 }
 
-/** 弹出新建会话选择器：普通会话 + ViewState.agents 里的托管 agent。 */
-export function toggleNewSessionMenu(anchor: HTMLElement): void {
-  if (newSessionMenu) {
-    closeNewSessionMenu();
+function buildNoSessionGuide(): HTMLElement {
+  const box = mk('div', 'empty agent-empty-guide');
+  const agents = store.state?.agents ?? [];
+  const available = agents.filter((a) => a.available);
+
+  const p1 = document.createElement('p');
+  const strong = document.createElement('strong');
+  strong.textContent =
+    available.length > 0
+      ? '托管外部 Agent（ACP）：选择一个 Agent 开始新会话'
+      : '当前没有可用的托管 Agent';
+  p1.appendChild(strong);
+  box.appendChild(p1);
+
+  box.appendChild(
+    mk(
+      'p',
+      undefined,
+      available.length > 0
+        ? '托管 Agent 与对话页互不干扰；工程文件只经 novelwarden-project 工具读写，每次写盘自动留存快照并支持按步或整轮撤销。'
+        : '安装并登录支持的外部 Agent CLI 后即可在此直接对话，或在设置页覆盖命令路径与自定义 Agent。'
+    )
+  );
+
+  if (agents.length > 0) {
+    const list = mk('div', 'agent-guide-list');
+    for (const h of agents) {
+      const card = mk('div', `agent-guide-card${h.available ? '' : ' is-disabled'}`);
+      card.dataset.agentHarness = h.id;
+      const head = mk('div', 'agent-guide-card-head');
+      head.appendChild(mk('span', 'new-session-name', h.name));
+      if (h.available) {
+        if (h.version) {
+          head.appendChild(mk('span', 'new-session-ver', h.version));
+        }
+        if (h.custom) {
+          head.appendChild(mk('span', 'new-session-badge', '自定义'));
+        }
+        head.appendChild(spacer());
+        const startBtn = mk('button', 'primary small', '新建会话');
+        startBtn.type = 'button';
+        startBtn.disabled = !hasWorkspace() || (store.state ? !store.state.initialized : false);
+        startBtn.addEventListener('click', () => {
+          vscode.postMessage({ type: 'newSession', agentHarnessId: h.id });
+        });
+        head.appendChild(startBtn);
+      } else {
+        head.appendChild(mk('span', 'new-session-badge unavailable', '不可用'));
+      }
+      card.appendChild(head);
+      if (!h.available) {
+        if (h.reason) {
+          card.appendChild(mk('div', 'new-session-reason', h.reason));
+        }
+        if (h.installHint) {
+          card.appendChild(mk('div', 'new-session-hint', h.installHint));
+        }
+      }
+      list.appendChild(card);
+    }
+    box.appendChild(list);
+  }
+
+  const actions = mk('div', 'agent-guide-actions');
+  const go = mk('button', 'secondary small agent-guide-settings-btn', '前往设置（托管 Agent）');
+  go.type = 'button';
+  go.addEventListener('click', openAgentsSettings);
+  actions.appendChild(go);
+  box.appendChild(actions);
+
+  return box;
+}
+
+function buildAgentEmptyHint(): HTMLElement {
+  const box = mk('div', 'empty-hint agent-empty-hint');
+  const p1 = document.createElement('p');
+  const strong = document.createElement('strong');
+  strong.textContent = `当前是托管 Agent 会话（${agentDisplayName()}）：直接发消息即可让它阅读工程或修改文件`;
+  p1.appendChild(strong);
+  box.appendChild(p1);
+  box.appendChild(
+    mk(
+      'p',
+      undefined,
+      '工程内的写盘都经 novelwarden-project 留存修改前快照，可在 Agent 页按步或整轮撤销；原生写盘与 shell 执行已在启动时禁用。'
+    )
+  );
+  box.appendChild(
+    mk(
+      'p',
+      undefined,
+      '用 @ 引用正文、角色卡或任意文件；启动后可在输入框旁切换模型与模式，打 / 查看该 Agent 提供的命令。'
+    )
+  );
+  return box;
+}
+
+// ---------------------------------------------------------------- 流式更新（按 sessionId 路由）
+
+function matchesCurrent(sessionId: string): boolean {
+  return Boolean(store.agentSession && store.agentSession.id === sessionId);
+}
+
+export function upsertAgentTurn(sessionId: string, turn: SerializedTurn): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  store.agentStreamingId =
+    isAgentBusy() &&
+    turn.role === 'assistant' &&
+    !turn.content &&
+    !(turn.segments && turn.segments.length > 0) &&
+    !turn.error &&
+    !turn.agentError
+      ? turn.id
+      : null;
+
+  dom.messages.querySelector('.agent-empty-hint, .agent-empty-guide')?.remove();
+  const existing = bubbleOf(turn.id, dom.messages);
+  const node = buildTurn(turn, { sessionId });
+  if (existing) {
+    existing.replaceWith(node);
+  } else {
+    dom.messages.appendChild(node);
+  }
+  const turns = store.agentSession!.turns;
+  const idx = turns.findIndex((t) => t.id === turn.id);
+  if (idx === -1) {
+    turns.push(turn);
+  } else {
+    turns[idx] = turn;
+  }
+  scrollAgentToBottom();
+}
+
+export function appendAgentText(sessionId: string, turnId: string, text: string): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  store.agentStreamingId = turnId;
+  const node = bubbleOf(turnId, dom.messages);
+  if (!node) {
+    return;
+  }
+  node.classList.add('streaming');
+  const blocks = node.querySelectorAll<HTMLElement>('.msg-body[data-seg="text"]');
+  const last = blocks[blocks.length - 1];
+  if (last && last === lastSegment(node)) {
+    last.textContent += text;
+  } else {
+    node.insertBefore(buildTextBlock(text), segmentAnchor(node));
+  }
+  scrollAgentToBottom();
+}
+
+export function appendAgentGenerated(sessionId: string, turnId: string, callId: string, text: string): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  const body = bubbleOf(turnId, dom.messages)?.querySelector<HTMLElement>(`.gen[data-call="${callId}"] .gen-body`);
+  if (!body) {
+    return;
+  }
+  body.textContent += text;
+  body.scrollTop = body.scrollHeight;
+}
+
+export function appendAgentToolCall(
+  sessionId: string,
+  turnId: string,
+  callId: string,
+  name: string,
+  title: string,
+  detail?: string,
+  argsText?: string,
+  native?: boolean,
+  toolKind?: string
+): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  const node = bubbleOf(turnId, dom.messages);
+  if (!node) {
+    return;
+  }
+  dropEmptyText(node);
+  if (name === 'generate') {
+    node.insertBefore(
+      buildGenCard({ callId, name, title, ok: true, summary: '', elapsedMs: -1, argsText, output: '' }),
+      segmentAnchor(node)
+    );
+    scrollAgentToBottom();
+    return;
+  }
+  const strip = toolStripOf(turnId, dom.messages);
+  if (!strip) {
+    return;
+  }
+  strip.appendChild(buildPendingToolRow(callId, title, detail, argsText, native, toolKind));
+  scrollAgentToBottom();
+}
+
+export function settleAgentToolCall(
+  sessionId: string,
+  turnId: string,
+  result: Omit<SerializedToolCall, 'title' | 'output'>
+): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  const node = bubbleOf(turnId, dom.messages);
+  const card = node?.querySelector<HTMLDetailsElement>(`.gen[data-call="${result.callId}"]`);
+  if (card) {
+    const title = card.querySelector('.gen-title')?.textContent ?? result.name;
+    const output = card.querySelector('.gen-body')?.textContent ?? '';
+    card.replaceWith(buildGenCard({ ...result, title, output, open: card.open }));
+    scrollAgentToBottom();
+    return;
+  }
+  const row = node?.querySelector<HTMLElement>(`.tool-row[data-call="${result.callId}"]`);
+  if (!row) {
+    return;
+  }
+  const title = row.querySelector('.tool-title')?.textContent ?? result.name;
+  const open = row instanceof HTMLDetailsElement && row.open;
+  row.replaceWith(buildToolRow({ ...result, title, open }));
+  scrollAgentToBottom();
+}
+
+export function onAgentThought(sessionId: string, turnId: string, text: string): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  store.agentStreamingId = turnId;
+  appendThoughtToBubble(turnId, text, dom.messages, () => scrollAgentToBottom());
+}
+
+export function onAgentPlan(sessionId: string, turnId: string, entries: TurnPlanEntry[]): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  updatePlanInBubble(turnId, entries, dom.messages, () => scrollAgentToBottom());
+}
+
+export function onAgentUsage(sessionId: string, turnId: string, usage: AgentTurnUsage): void {
+  if (!matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  updateUsageInBubble(turnId, usage, dom.messages);
+  liveUsage = usage;
+  liveUsageSessionId = sessionId;
+  renderAgentBar(dom);
+  renderAgentMeta(dom);
+}
+
+export function onAgentNotice(
+  sessionId: string | undefined,
+  turnId: string | undefined,
+  level: 'info' | 'warn',
+  text: string
+): void {
+  if (sessionId && !matchesCurrent(sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    toast(text, level === 'warn');
+    return;
+  }
+  appendNoticeToBubble(turnId, level, text, dom.messages, () => scrollAgentToBottom());
+}
+
+// ---------------------------------------------------------------- 新建托管会话菜单
+
+let newAgentMenu: HTMLElement | null = null;
+
+export function closeNewAgentMenu(): void {
+  if (!newAgentMenu) {
+    return;
+  }
+  newAgentMenu.remove();
+  newAgentMenu = null;
+  document.removeEventListener('click', onNewAgentDocClick);
+  document.removeEventListener('keydown', onNewAgentKeyDown);
+}
+
+function onNewAgentDocClick(e: MouseEvent): void {
+  if (!newAgentMenu) {
+    return;
+  }
+  const target = e.target as Node | null;
+  const btn = maybeById('newAgentSessionBtn');
+  if (target && (newAgentMenu.contains(target) || btn?.contains(target))) {
+    return;
+  }
+  closeNewAgentMenu();
+}
+
+function onNewAgentKeyDown(e: KeyboardEvent): void {
+  if (e.key === 'Escape') {
+    closeNewAgentMenu();
+  }
+}
+
+function toggleNewAgentMenu(anchor: HTMLElement): void {
+  if (newAgentMenu) {
+    closeNewAgentMenu();
     return;
   }
   const agents = store.state?.agents ?? [];
-  if (agents.length === 0) {
-    vscode.postMessage({ type: 'newSession' });
-    return;
-  }
 
   const menu = mk('div', 'new-session-menu');
   menu.setAttribute('role', 'menu');
 
-  const normalBtn = mk('button', 'new-session-item');
-  normalBtn.type = 'button';
-  normalBtn.dataset.newSession = 'normal';
-  normalBtn.appendChild(mk('span', 'new-session-name', '普通会话'));
-  normalBtn.appendChild(mk('span', 'new-session-desc', '单步创作与讨论'));
-  normalBtn.addEventListener('click', () => {
-    closeNewSessionMenu();
-    vscode.postMessage({ type: 'newSession' });
-  });
-  menu.appendChild(normalBtn);
-
-  menu.appendChild(mk('div', 'menu-sep'));
-
-  for (const h of agents) {
-    if (h.available) {
-      const btn = mk('button', 'new-session-item');
-      btn.type = 'button';
-      btn.dataset.agentHarness = h.id;
-      const head = mk('div', 'new-session-head');
-      head.appendChild(mk('span', 'new-session-name', h.name));
-      if (h.version) {
-        head.appendChild(mk('span', 'new-session-ver', h.version));
+  if (agents.length === 0) {
+    const empty = mk('div', 'new-session-item is-disabled');
+    empty.appendChild(mk('div', 'new-session-name', '暂无已探测的托管 Agent'));
+    empty.appendChild(mk('div', 'new-session-hint', '请先在终端安装支持的 Agent CLI 或在设置页配置自定义 Agent。'));
+    menu.appendChild(empty);
+  } else {
+    for (const h of agents) {
+      if (h.available) {
+        const btn = mk('button', 'new-session-item');
+        btn.type = 'button';
+        btn.dataset.agentHarness = h.id;
+        const head = mk('div', 'new-session-head');
+        head.appendChild(mk('span', 'new-session-name', h.name));
+        if (h.version) {
+          head.appendChild(mk('span', 'new-session-ver', h.version));
+        }
+        if (h.custom) {
+          head.appendChild(mk('span', 'new-session-badge', '自定义'));
+        }
+        btn.appendChild(head);
+        btn.addEventListener('click', () => {
+          closeNewAgentMenu();
+          vscode.postMessage({ type: 'newSession', agentHarnessId: h.id });
+        });
+        menu.appendChild(btn);
+      } else {
+        const row = mk('div', 'new-session-item is-disabled');
+        row.dataset.agentHarness = h.id;
+        const head = mk('div', 'new-session-head');
+        head.setAttribute('aria-disabled', 'true');
+        head.appendChild(mk('span', 'new-session-name', h.name));
+        head.appendChild(mk('span', 'new-session-badge unavailable', '不可用'));
+        row.appendChild(head);
+        if (h.reason) {
+          row.appendChild(mk('div', 'new-session-reason', h.reason));
+        }
+        if (h.installHint) {
+          row.appendChild(mk('div', 'new-session-hint', h.installHint));
+        }
+        const go = mk('button', 'link new-session-settings-link', '前往设置');
+        go.type = 'button';
+        go.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openAgentsSettings();
+        });
+        row.appendChild(go);
+        menu.appendChild(row);
       }
-      if (h.custom) {
-        head.appendChild(mk('span', 'new-session-badge', '自定义'));
-      }
-      btn.appendChild(head);
-      btn.addEventListener('click', () => {
-        closeNewSessionMenu();
-        vscode.postMessage({ type: 'newSession', agentHarnessId: h.id });
-      });
-      menu.appendChild(btn);
-    } else {
-      const row = mk('div', 'new-session-item is-disabled');
-      row.dataset.agentHarness = h.id;
-      const head = mk('div', 'new-session-head');
-      head.setAttribute('aria-disabled', 'true');
-      head.appendChild(mk('span', 'new-session-name', h.name));
-      head.appendChild(mk('span', 'new-session-badge unavailable', '不可用'));
-      row.appendChild(head);
-      if (h.reason) {
-        row.appendChild(mk('div', 'new-session-reason', h.reason));
-      }
-      if (h.installHint) {
-        row.appendChild(mk('div', 'new-session-hint', h.installHint));
-      }
-      const go = mk('button', 'link new-session-settings-link', '前往设置');
-      go.type = 'button';
-      go.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openAgentsSettings();
-      });
-      row.appendChild(go);
-      menu.appendChild(row);
     }
   }
 
@@ -386,7 +936,7 @@ export function toggleNewSessionMenu(anchor: HTMLElement): void {
   menu.style.left = '0px';
   menu.style.top = '0px';
   document.body.appendChild(menu);
-  newSessionMenu = menu;
+  newAgentMenu = menu;
 
   const rect = anchor.getBoundingClientRect();
   const place = placeAtPoint(rect.left, rect.bottom + 4, menu.offsetWidth, menu.offsetHeight, visibleArea());
@@ -397,21 +947,191 @@ export function toggleNewSessionMenu(anchor: HTMLElement): void {
   }
 
   setTimeout(() => {
-    document.addEventListener('click', onNewSessionDocClick);
-    document.addEventListener('keydown', onNewSessionKeyDown);
+    document.addEventListener('click', onNewAgentDocClick);
+    document.addEventListener('keydown', onNewAgentKeyDown);
   }, 0);
 }
 
-// ---------------------------------------------------------------- 待答卡片：权限与表单
+// ---------------------------------------------------------------- Agent 斜杠命令面板
+
+let cmdPanel: HTMLElement | null = null;
+let cmdItems: AgentCommand[] = [];
+let cmdActive = 0;
+let cmdDismissed = false;
+
+function closeAgentCommands(): void {
+  cmdPanel?.remove();
+  cmdPanel = null;
+  cmdActive = 0;
+  maybeById('agentCmdBtn')?.classList.remove('active');
+}
+
+function syncAgentCommandPalette(dom: AgentDom): void {
+  const q = slashQuery(dom.input.value);
+  if (q === null) {
+    cmdDismissed = false;
+    closeAgentCommands();
+    return;
+  }
+  if (cmdDismissed) {
+    return;
+  }
+  if (cmdPanel) {
+    redrawAgentCommands(dom);
+  } else {
+    openAgentCommands(dom);
+  }
+}
+
+function toggleAgentCommands(dom: AgentDom): void {
+  if (cmdPanel) {
+    cmdDismissed = true;
+    closeAgentCommands();
+    return;
+  }
+  cmdDismissed = false;
+  if (dom.input.value === '') {
+    dom.input.value = '/';
+  }
+  dom.input.focus();
+  openAgentCommands(dom);
+}
+
+function openAgentCommands(dom: AgentDom): void {
+  closeAgentCommands();
+  const all = store.agentState?.commands ?? [];
+  if (all.length === 0) {
+    return;
+  }
+  cmdPanel = mk('div', 'cmd-panel');
+  cmdPanel.setAttribute('role', 'listbox');
+  dom.composerInput.appendChild(cmdPanel);
+  dom.cmdBtn.classList.add('active');
+  redrawAgentCommands(dom);
+  setTimeout(() => document.addEventListener('click', onAgentCmdDocClick), 0);
+}
+
+function onAgentCmdDocClick(e: MouseEvent): void {
+  if (!cmdPanel) {
+    document.removeEventListener('click', onAgentCmdDocClick);
+    return;
+  }
+  if (!cmdPanel.contains(e.target as Node) && !closestFrom(e.target, '#agentCmdBtn')) {
+    cmdDismissed = true;
+    closeAgentCommands();
+    document.removeEventListener('click', onAgentCmdDocClick);
+  }
+}
+
+function redrawAgentCommands(dom: AgentDom): void {
+  if (!cmdPanel) {
+    return;
+  }
+  clear(cmdPanel);
+  const filter = (slashQuery(dom.input.value) ?? '').trim().toLowerCase();
+  const all = store.agentState?.commands ?? [];
+  cmdItems = filter
+    ? all.filter(
+        (c) => c.name.toLowerCase().includes(filter) || (c.description?.toLowerCase().includes(filter) ?? false)
+      )
+    : all;
+  cmdActive = Math.min(cmdActive, Math.max(0, cmdItems.length - 1));
+
+  const head = mk('div', 'cmd-head');
+  head.appendChild(mk('span', 'cmd-head-title', 'Agent 命令'));
+  head.appendChild(mk('span', 'meta', cmdItems.length > 0 ? '↑↓ 选择 · Enter 确认' : '没有匹配的命令'));
+  cmdPanel.appendChild(head);
+
+  cmdItems.forEach((cmd, i) => {
+    const row = mk('button', `cmd-item${i === cmdActive ? ' active' : ''}`);
+    row.type = 'button';
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', i === cmdActive ? 'true' : 'false');
+    row.dataset.agentCommand = cmd.name;
+
+    const line = mk('span', 'cmd-line');
+    line.appendChild(mk('span', 'cmd-label', `/${cmd.name}`));
+    if (cmd.hint) {
+      line.appendChild(mk('span', 'cmd-tag', cmd.hint));
+    }
+    row.appendChild(line);
+    if (cmd.description) {
+      row.appendChild(mk('span', 'cmd-hint', cmd.description));
+    }
+    row.addEventListener('mouseenter', () => {
+      if (cmdActive !== i) {
+        cmdActive = i;
+        redrawAgentCommands(dom);
+      }
+    });
+    row.addEventListener('click', () => pickAgentCommand(dom, cmd));
+    cmdPanel!.appendChild(row);
+  });
+}
+
+function pickAgentCommand(dom: AgentDom, cmd: AgentCommand): void {
+  dom.input.value = `/${cmd.name} `;
+  cmdDismissed = false;
+  closeAgentCommands();
+  document.removeEventListener('click', onAgentCmdDocClick);
+  dom.input.focus();
+}
+
+function handleAgentCommandKey(dom: AgentDom, e: KeyboardEvent): boolean {
+  if (!cmdPanel) {
+    return false;
+  }
+  switch (e.key) {
+    case 'Escape':
+      cmdDismissed = true;
+      closeAgentCommands();
+      return true;
+    case 'ArrowDown':
+      cmdActive = cmdItems.length === 0 ? 0 : (cmdActive + 1) % cmdItems.length;
+      redrawAgentCommands(dom);
+      return true;
+    case 'ArrowUp':
+      cmdActive = cmdItems.length === 0 ? 0 : (cmdActive - 1 + cmdItems.length) % cmdItems.length;
+      redrawAgentCommands(dom);
+      return true;
+    case 'Tab':
+    case 'Enter':
+      if (cmdItems[cmdActive]) {
+        pickAgentCommand(dom, cmdItems[cmdActive]);
+      }
+      return true;
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------- 待答卡片：权限与表单（挂在 #agentGateDock）
+
+function syncAgentDock(): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  const total = dom.gateDock.querySelectorAll('.agent-perm-card, .agent-elicit-card').length;
+  setHidden(dom.gateDock, total === 0);
+}
 
 function clearAgentCards(): void {
-  for (const node of el.gateDock.querySelectorAll('.agent-perm-card, .agent-elicit-card')) {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  for (const node of dom.gateDock.querySelectorAll('.agent-perm-card, .agent-elicit-card')) {
     node.remove();
   }
-  syncDock();
+  syncAgentDock();
 }
 
 function syncPendingAgentCards(state: AgentSessionStateView | null): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
   if (!state) {
     clearAgentCards();
     return;
@@ -419,12 +1139,12 @@ function syncPendingAgentCards(state: AgentSessionStateView | null): void {
   const permIds = new Set(state.pendingPermissions.map((p) => p.requestId));
   const elicitIds = new Set(state.pendingElicitations.map((e) => e.requestId));
 
-  for (const node of el.gateDock.querySelectorAll<HTMLElement>('.agent-perm-card')) {
+  for (const node of dom.gateDock.querySelectorAll<HTMLElement>('.agent-perm-card')) {
     if (!permIds.has(node.dataset.requestId ?? '')) {
       node.remove();
     }
   }
-  for (const node of el.gateDock.querySelectorAll<HTMLElement>('.agent-elicit-card')) {
+  for (const node of dom.gateDock.querySelectorAll<HTMLElement>('.agent-elicit-card')) {
     if (!elicitIds.has(node.dataset.requestId ?? '')) {
       node.remove();
     }
@@ -435,15 +1155,21 @@ function syncPendingAgentCards(state: AgentSessionStateView | null): void {
   for (const e of state.pendingElicitations) {
     showAgentElicitation(e);
   }
-  syncDock();
+  syncAgentDock();
 }
 
-/** 权限卡片信息缓存：用于 agentPermissionDone 到达时展示选项名。 */
 const permMeta = new Map<string, { turnId: string; title: string; options: Map<string, string> }>();
 const elicitMeta = new Map<string, { turnId: string; message: string }>();
 
 export function showAgentPermission(card: AgentPermissionCard): void {
-  if (el.gateDock.querySelector(`.agent-perm-card[data-request-id="${card.requestId}"]`)) {
+  if (!matchesCurrent(card.sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  if (dom.gateDock.querySelector(`.agent-perm-card[data-request-id="${card.requestId}"]`)) {
     return;
   }
   permMeta.set(card.requestId, {
@@ -472,8 +1198,7 @@ export function showAgentPermission(card: AgentPermissionCard): void {
   const actions = mk('div', 'gate-actions');
   actions.appendChild(spacer());
   for (const opt of card.options) {
-    const isAllow = opt.kind === 'allow_once' || opt.kind === 'allow_always';
-    const cls = opt.kind === 'allow_once' ? 'primary' : isAllow ? 'secondary' : 'secondary';
+    const cls = opt.kind === 'allow_once' ? 'primary' : 'secondary';
     const btn = mk('button', cls, opt.name);
     btn.type = 'button';
     btn.dataset.optionId = opt.id;
@@ -496,13 +1221,14 @@ export function showAgentPermission(card: AgentPermissionCard): void {
   actions.appendChild(cancelBtn);
 
   box.appendChild(actions);
-  el.gateDock.appendChild(box);
-  syncDock();
-  scrollToBottom();
+  dom.gateDock.appendChild(box);
+  syncAgentDock();
+  scrollAgentToBottom();
 }
 
 export function settleAgentPermission(requestId: string, optionId?: string, cancelled?: boolean): boolean {
-  const card = el.gateDock.querySelector<HTMLElement>(`.agent-perm-card[data-request-id="${requestId}"]`);
+  const dom = getDom();
+  const card = dom?.gateDock.querySelector<HTMLElement>(`.agent-perm-card[data-request-id="${requestId}"]`);
   const meta = permMeta.get(requestId);
   if (!card) {
     permMeta.delete(requestId);
@@ -510,7 +1236,7 @@ export function settleAgentPermission(requestId: string, optionId?: string, canc
   }
   card.remove();
   permMeta.delete(requestId);
-  syncDock();
+  syncAgentDock();
 
   if (meta) {
     const label = cancelled || !optionId ? '已取消' : meta.options.get(optionId) ?? optionId;
@@ -518,8 +1244,6 @@ export function settleAgentPermission(requestId: string, optionId?: string, canc
   }
   return true;
 }
-
-// ---------------------------------------------------------------- Elicitation 扁平 JSON Schema 表单卡
 
 interface SchemaProp {
   type?: string;
@@ -532,7 +1256,14 @@ interface SchemaProp {
 }
 
 export function showAgentElicitation(card: AgentElicitationCard): void {
-  if (el.gateDock.querySelector(`.agent-elicit-card[data-request-id="${card.requestId}"]`)) {
+  if (!matchesCurrent(card.sessionId)) {
+    return;
+  }
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+  if (dom.gateDock.querySelector(`.agent-elicit-card[data-request-id="${card.requestId}"]`)) {
     return;
   }
   elicitMeta.set(card.requestId, { turnId: card.turnId, message: card.message });
@@ -739,9 +1470,9 @@ export function showAgentElicitation(card: AgentElicitationCard): void {
   });
 
   box.appendChild(form);
-  el.gateDock.appendChild(box);
-  syncDock();
-  scrollToBottom();
+  dom.gateDock.appendChild(box);
+  syncAgentDock();
+  scrollAgentToBottom();
 }
 
 function showElicitError(box: HTMLElement, text: string): void {
@@ -756,7 +1487,8 @@ const ELICIT_SETTLED: Record<'accept' | 'decline' | 'cancel', string> = {
 };
 
 export function settleAgentElicitation(requestId: string, action: 'accept' | 'decline' | 'cancel'): boolean {
-  const card = el.gateDock.querySelector<HTMLElement>(`.agent-elicit-card[data-request-id="${requestId}"]`);
+  const dom = getDom();
+  const card = dom?.gateDock.querySelector<HTMLElement>(`.agent-elicit-card[data-request-id="${requestId}"]`);
   const meta = elicitMeta.get(requestId);
   if (!card) {
     elicitMeta.delete(requestId);
@@ -764,7 +1496,7 @@ export function settleAgentElicitation(requestId: string, action: 'accept' | 'de
   }
   card.remove();
   elicitMeta.delete(requestId);
-  syncDock();
+  syncAgentDock();
 
   if (meta) {
     appendCardResultNote(meta.turnId, `表单询问「${meta.message}」：${ELICIT_SETTLED[action]}`, action !== 'accept');
@@ -773,7 +1505,8 @@ export function settleAgentElicitation(requestId: string, action: 'accept' | 'de
 }
 
 function appendCardResultNote(turnId: string, text: string, declined: boolean): void {
-  const bubble = turnId ? bubbleOf(turnId) : null;
+  const dom = getDom();
+  const bubble = dom && turnId ? bubbleOf(turnId, dom.messages) : null;
   if (!bubble) {
     return;
   }
@@ -781,4 +1514,106 @@ function appendCardResultNote(turnId: string, text: string, declined: boolean): 
   note.appendChild(mk('span', 'gate-note-icon', declined ? '⊘' : '✓'));
   note.appendChild(mk('span', 'gate-note-text', text));
   bubble.insertBefore(note, bubble.querySelector('.agent-notices, .agent-usage, .agent-error, .ctx, .msg-actions'));
+}
+
+// ---------------------------------------------------------------- 发送与装配
+
+function sendAgentMessage(dom: AgentDom): void {
+  if (isAgentBusy() || !hasWorkspace() || !store.agentSession) {
+    return;
+  }
+  const text = dom.input.value;
+  if (!text.trim()) {
+    toast('请先输入内容。', true);
+    dom.input.focus();
+    return;
+  }
+  vscode.postMessage({
+    type: 'agentSend',
+    text,
+    attachments: store.agentAttachments,
+    sessionId: store.agentSession.id,
+  });
+  dom.input.value = '';
+  store.agentAttachments = [];
+  closeAgentCommands();
+  renderAgentChips();
+  scrollAgentToBottom(true);
+}
+
+export function installAgentPage(): void {
+  const dom = getDom();
+  if (!dom) {
+    return;
+  }
+
+  dom.messages.addEventListener('scroll', () => {
+    agentFollow = isAgentAtBottom(dom.messages);
+  });
+
+  dom.sessionSelect.addEventListener('change', () => {
+    const id = dom.sessionSelect.value;
+    if (id && id !== store.agentSession?.id) {
+      vscode.postMessage({ type: 'openSession', id });
+    }
+  });
+
+  dom.sessionMenuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const sid = store.agentSession?.id;
+    if (!sid) {
+      return;
+    }
+    toggleButtonMenu(dom.sessionMenuBtn, [
+      { label: '重命名会话', run: () => vscode.postMessage({ type: 'renameSession', id: sid }) },
+      { label: '删除会话', danger: true, run: () => vscode.postMessage({ type: 'deleteSession', id: sid }) },
+    ]);
+  });
+
+  dom.newSessionBtn.addEventListener('click', () => {
+    if (!hasWorkspace()) {
+      return;
+    }
+    toggleNewAgentMenu(dom.newSessionBtn);
+  });
+
+  dom.sendBtn.addEventListener('click', () => sendAgentMessage(dom));
+  dom.stopBtn.addEventListener('click', () =>
+    vscode.postMessage({
+      type: 'agentStop',
+      ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
+    })
+  );
+  dom.atBtn.addEventListener('click', () => vscode.postMessage({ type: 'pickAttachment', target: 'agent' }));
+  dom.selBtn.addEventListener('click', () => {
+    const selection = querySelection();
+    vscode.postMessage(
+      selection
+        ? { type: 'addSelection', selection, target: 'agent' }
+        : { type: 'addSelection', target: 'agent' }
+    );
+  });
+  dom.cmdBtn.addEventListener('click', () => toggleAgentCommands(dom));
+
+  dom.input.addEventListener('input', () => {
+    syncAgentCommandPalette(dom);
+  });
+
+  dom.input.addEventListener('keydown', (e) => {
+    if (cmdPanel && handleAgentCommandKey(dom, e)) {
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendAgentMessage(dom);
+      return;
+    }
+    if (e.key === '@') {
+      e.preventDefault();
+      vscode.postMessage({ type: 'pickAttachment', target: 'agent' });
+    }
+  });
+
+  renderAgentSession(null);
 }

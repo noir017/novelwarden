@@ -1,4 +1,5 @@
 import {
+  agentPane,
   chatPane,
   escapeHtml,
   filesPane,
@@ -41,7 +42,13 @@ const LOGO_SVG =
 export function standalonePage(root?: string, version = '0.0.0'): string {
   // 有内置编辑器、但宿主取不到原生编辑器选区（「加入选区」由前端问内置编辑器要，没选中才弹粘贴框），
   // 也没有原生设置界面可跳；一个进程能同时开几个工程、每个窗口一个——这几个能力位就是这个壳与插件壳的全部界面差异。
-  const caps = { builtinEditor: true, selectionFromEditor: false, nativeSettings: false, multiWindow: true };
+  const caps = {
+    builtinEditor: true,
+    selectionFromEditor: false,
+    nativeSettings: false,
+    multiWindow: true,
+    hostedAgents: true,
+  };
   const bodyClass = root ? 'workbench' : 'workbench no-workspace';
   return `<!DOCTYPE html>
 <html lang="zh-CN" data-theme="dark">
@@ -79,6 +86,7 @@ export function standalonePage(root?: string, version = '0.0.0'): string {
   <!-- 窄屏上它是底栏（narrow.css）：「正文」「更多」只在那儿出现，文件 / 历史 / 日志 / 设置收进「更多」（view/mobileNav.ts）。 -->
 ${tabbar([
   { tab: 'chat', label: '对话', icon: '✎' },
+  ...(caps.hostedAgents ? [{ tab: 'agent', label: 'Agent', icon: '✦' }] : []),
   { tab: 'project', label: '工程', icon: '❐', dotId: 'projectStaleDot' },
   { tab: 'editor', label: '正文', icon: '¶', nav: true },
   { tab: 'files', label: '文件', icon: '🗀' },
@@ -96,6 +104,7 @@ ${taskBar()}
 
 ${chatPane(caps)}
 
+${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}
 ${projectPane()}
 
 <!-- 文件页：插件形态由 VS Code 自己的资源管理器承担，那边不装配这一块。 -->

@@ -42,7 +42,7 @@ function toolCallsOf(turn) {
 async function waitTurnFinished(conn, sessionId, expectedAssistantCount, label) {
   const msg = await conn.waitFor(
     (m) =>
-      m.type === 'session' &&
+      m.type === 'agentSession' &&
       m.session?.id === sessionId &&
       (m.session.turns ?? []).filter((t) => t.role === 'assistant').length >= expectedAssistantCount,
     label
@@ -284,12 +284,12 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
   test('完整链路：write + edit 经注入 HTTP MCP 落入 agent 轮、存历史版本、undoAgentTurn 撤回，且子进程无 NOVELWARDEN_TOKEN、令牌不能访问 /api 与页面', async () => {
     conn.drain();
     conn.send({ type: 'newSession', agentHarnessId: 'fake-main' });
-    const sessMsg = await conn.waitFor((m) => m.type === 'session' && m.session?.agent?.harnessId === 'fake-main', 'newSession');
+    const sessMsg = await conn.waitFor((m) => m.type === 'agentSession' && m.session?.agent?.harnessId === 'fake-main', 'newSession');
     const sessionId = sessMsg.session.id;
 
     // 第 1 轮：假 agent 调 write 建文件
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('请新建托管笔记') });
+    conn.send({ type: 'agentSend', text: '请新建托管笔记', attachments: [], sessionId });
     const turn1 = await waitTurnFinished(conn, sessionId, 1, 'turnDone write');
     assert.ok(!turn1.error, `第一轮不应报错：${turn1.error}`);
     const calls1 = toolCallsOf(turn1);
@@ -319,7 +319,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
 
     // 第 2 轮：假 agent 调 edit 改文件（网关应存改前历史版本）
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('请改第一句') });
+    conn.send({ type: 'agentSend', text: '请改第一句', attachments: [], sessionId });
     const turn2 = await waitTurnFinished(conn, sessionId, 2, 'turnDone edit');
     assert.ok(!turn2.error, `第二轮不应报错：${turn2.error}`);
     const calls2 = toolCallsOf(turn2);
@@ -332,7 +332,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
 
     // undoAgentTurn 撤回第 2 轮的 edit
     conn.drain();
-    conn.send({ type: 'undoAgentTurn', turnId: turn2.id });
+    conn.send({ type: 'undoAgentTurn', turnId: turn2.id, sessionId });
     await conn.waitFor((m) => m.type === 'toast' && /撤销|撤回/.test(m.message), 'undo toast');
     assert.ok(fs.readFileSync(notePath, 'utf8').includes('第一句原文。'), 'undoAgentTurn 后应恢复原文');
 
@@ -342,7 +342,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
       'idle reap closed'
     );
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('回收后再来一句') });
+    conn.send({ type: 'agentSend', text: '回收后再来一句', attachments: [], sessionId });
     const turn3 = await waitTurnFinished(conn, sessionId, 3, 'turnDone resumed');
     assert.ok(!turn3.error, `续上轮不应报错：${turn3.error}`);
     const recAfter = JSON.parse(fs.readFileSync(path.join(scriptsDir, 'main-record.json'), 'utf8'));
@@ -354,14 +354,14 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
     conn.drain();
     conn.send({ type: 'newSession', agentHarnessId: 'fake-cancel' });
     const cancelSess = await conn.waitFor(
-      (m) => m.type === 'session' && m.session?.agent?.harnessId === 'fake-cancel',
+      (m) => m.type === 'agentSession' && m.session?.agent?.harnessId === 'fake-cancel',
       'newSession cancel'
     );
 
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('等我叫停') });
-    await conn.waitFor((m) => m.type === 'delta' && m.text?.includes('正在处理中'), 'prompt started');
-    conn.send({ type: 'stop' });
+    conn.send({ type: 'agentSend', text: '等我叫停', attachments: [], sessionId: cancelSess.session.id });
+    await conn.waitFor((m) => m.type === 'delta' && m.sessionId === cancelSess.session.id && m.text?.includes('正在处理中'), 'prompt started');
+    conn.send({ type: 'agentStop', sessionId: cancelSess.session.id });
     const turn = await waitTurnFinished(conn, cancelSess.session.id, 1, 'turnDone cancel');
     assert.equal(turn.interrupted, true, '叫停后该轮应标记 interrupted');
 
@@ -373,12 +373,12 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
     conn.drain();
     conn.send({ type: 'newSession', agentHarnessId: 'fake-crash' });
     const crashSess = await conn.waitFor(
-      (m) => m.type === 'session' && m.session?.agent?.harnessId === 'fake-crash',
+      (m) => m.type === 'agentSession' && m.session?.agent?.harnessId === 'fake-crash',
       'newSession crash'
     );
 
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('第一句触发崩溃') });
+    conn.send({ type: 'agentSend', text: '第一句触发崩溃', attachments: [], sessionId: crashSess.session.id });
     const turnCrash = await waitTurnFinished(conn, crashSess.session.id, 1, 'turnDone crash');
     assert.equal(turnCrash.agentError?.kind, 'crash');
     assert.ok((turnCrash.agentError?.stderrTail ?? '').includes('boom from fake agent'));
@@ -399,7 +399,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
     });
 
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('崩溃后下一句') });
+    conn.send({ type: 'agentSend', text: '崩溃后下一句', attachments: [], sessionId: crashSess.session.id });
     const turnRecover = await waitTurnFinished(conn, crashSess.session.id, 2, 'turnDone recover');
     assert.ok(!turnRecover.error, `重启后不应报错：${turnRecover.error}`);
     assert.ok(turnRecover.content.includes('重启后恢复正常'));
@@ -408,11 +408,11 @@ describe('独立版托管 ACP agent 端到端（Bun）', () => {
   test('切到别的会话时后台托管会话照样写盘并持久化', async () => {
     conn.drain();
     conn.send({ type: 'newSession', agentHarnessId: 'fake-bg' });
-    const bgSess = await conn.waitFor((m) => m.type === 'session' && m.session?.agent?.harnessId === 'fake-bg', 'newSession bg');
+    const bgSess = await conn.waitFor((m) => m.type === 'agentSession' && m.session?.agent?.harnessId === 'fake-bg', 'newSession bg');
     const bgId = bgSess.session.id;
 
     conn.drain();
-    conn.send({ type: 'send', payload: makeSendPayload('后台写入一页笔记') });
+    conn.send({ type: 'agentSend', text: '后台写入一页笔记', attachments: [], sessionId: bgId });
     await conn.waitFor((m) => m.type === 'agentState' && m.state?.sessionId === bgId && m.state?.phase === 'starting', 'bg starting');
 
     // 立刻切到普通新会话

@@ -19,8 +19,6 @@ import { installMenubar } from './menubar';
 import { installMenus } from './menu';
 import { installMobileNav } from './mobileNav';
 import {
-  appendAgentNotice,
-  appendAgentThought,
   bindPayload,
   buildContextDetails,
   buildGenCard,
@@ -37,17 +35,27 @@ import {
   scrollToBottom,
   segmentAnchor,
   toolStripOf,
-  updateAgentPlan,
-  updateAgentUsage,
   upsertTurn,
 } from './messages';
 import {
+  appendAgentGenerated,
+  appendAgentText,
+  appendAgentToolCall,
   applyAgentState,
+  installAgentPage,
+  onAgentNotice,
+  onAgentPlan,
+  onAgentThought,
+  onAgentUsage,
+  renderAgentChips,
+  renderAgentSession,
+  renderAgentSessions,
+  settleAgentToolCall,
   settleAgentElicitation,
   settleAgentPermission,
   showAgentElicitation,
   showAgentPermission,
-  updateHeaderAgentUsage,
+  upsertAgentTurn,
 } from './agent';
 import { settleGate, showGate } from './gate';
 import { applySummary, installProject, invalidateSummaries, renderProject } from './project';
@@ -59,7 +67,7 @@ import { installSettings, renderSettings } from './settings';
 import { renderSkillInspection, renderSkills } from './settings/skills';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
 import { renderState, setBusy } from './state';
-import { isEffectiveBusy, restoreDraft, store, vscode } from './store';
+import { restoreDraft, store, vscode } from './store';
 import { installTabs, isTabActive, showTab } from './tabs';
 import { renderTasks } from './tasks';
 import { countWords } from './format';
@@ -78,6 +86,7 @@ installMenus(baseMenuItems);
 installTabs();
 installComposer();
 installMessages();
+installAgentPage();
 bindPayload(payload);
 // 主按钮走 composer 的发送路径（它管附件、草稿、busy）；`/` 面板挑中的命令
 // 变成待执行 chip。两条线都不在各自模块里另起一套发送逻辑。
@@ -114,8 +123,16 @@ onMessage((msg) => {
       renderSession(msg.session);
       break;
 
+    case 'agentSession':
+      renderAgentSession(msg.session);
+      break;
+
     case 'sessions':
       renderSessions(msg.list);
+      break;
+
+    case 'agentSessions':
+      renderAgentSessions(msg.list);
       break;
 
     case 'project':
@@ -140,12 +157,25 @@ onMessage((msg) => {
       renderChips();
       break;
 
+    case 'agentAttachments':
+      store.agentAttachments = msg.items;
+      renderAgentChips();
+      break;
+
     case 'delta':
+      if (msg.sessionId) {
+        appendAgentText(msg.sessionId, msg.turnId, msg.text);
+        break;
+      }
       store.streamingId = msg.turnId;
       appendText(msg.turnId, msg.text);
       break;
 
     case 'toolDelta':
+      if (msg.sessionId) {
+        appendAgentGenerated(msg.sessionId, msg.turnId, msg.callId, msg.text);
+        break;
+      }
       appendGenerated(msg.turnId, msg.callId, msg.text);
       break;
 
@@ -163,6 +193,20 @@ onMessage((msg) => {
       break;
 
     case 'toolCall':
+      if (msg.sessionId) {
+        appendAgentToolCall(
+          msg.sessionId,
+          msg.turnId,
+          msg.callId,
+          msg.name,
+          msg.title ?? msg.name,
+          msg.detail,
+          msg.argsText,
+          msg.native,
+          msg.toolKind
+        );
+        break;
+      }
       appendToolCall(
         msg.turnId,
         msg.callId,
@@ -176,6 +220,10 @@ onMessage((msg) => {
       break;
 
     case 'toolResult':
+      if (msg.sessionId) {
+        settleAgentToolCall(msg.sessionId, msg.turnId, msg);
+        break;
+      }
       settleToolCall(msg.turnId, msg);
       break;
 
@@ -184,27 +232,25 @@ onMessage((msg) => {
       break;
 
     case 'agentThought':
-      store.streamingId = msg.turnId;
-      appendAgentThought(msg.turnId, msg.text);
+      onAgentThought(msg.sessionId, msg.turnId, msg.text);
       break;
 
     case 'agentPlan':
-      updateAgentPlan(msg.turnId, msg.entries);
+      onAgentPlan(msg.sessionId, msg.turnId, msg.entries);
       break;
 
     case 'agentUsage':
-      updateAgentUsage(msg.turnId, msg.usage);
-      updateHeaderAgentUsage(msg.usage);
+      onAgentUsage(msg.sessionId, msg.turnId, msg.usage);
       break;
 
     case 'agentNotice':
-      appendAgentNotice(msg.turnId, msg.level, msg.text);
+      onAgentNotice(msg.sessionId, msg.turnId, msg.level, msg.text);
       break;
 
     case 'agentPermission':
       showAgentPermission(msg.request);
-      if (!isTabActive('chat')) {
-        toast('托管 Agent 正在等你确认，去对话页看看。');
+      if (!isTabActive('agent')) {
+        toast('托管 Agent 正在等你确认，去 Agent 页看看。');
       }
       break;
 
@@ -214,8 +260,8 @@ onMessage((msg) => {
 
     case 'agentElicitation':
       showAgentElicitation(msg.request);
-      if (!isTabActive('chat')) {
-        toast('托管 Agent 正在等你填写表单，去对话页看看。');
+      if (!isTabActive('agent')) {
+        toast('托管 Agent 正在等你填写表单，去 Agent 页看看。');
       }
       break;
 
@@ -244,12 +290,16 @@ onMessage((msg) => {
       break;
 
     case 'turnDone':
+      if (msg.sessionId) {
+        upsertAgentTurn(msg.sessionId, msg.turn);
+        break;
+      }
       // 生成开始时控制器先插一条空回复，后续 delta 都挂在它上面。
       // 必须在这一刻就标成 streaming：否则气泡会以「可编辑」建出来，
       // 用户在生成途中的改动会被随后的 delta 追加和收尾重建冲掉。
       // 收尾的那次 turnDone 带着完整内容、busy 已为 false，于是解锁。
       store.streamingId =
-        isEffectiveBusy() &&
+        store.busy &&
         msg.turn.role === 'assistant' &&
         !msg.turn.content &&
         !(msg.turn.segments && msg.turn.segments.length > 0) &&

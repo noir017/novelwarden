@@ -4,14 +4,15 @@ import type { SessionListItem } from '../protocol';
 import { linkBtn } from './buttons';
 import { timeLabel } from './format';
 import { el } from './refs';
-import { agentDisplayName, vscode } from './store';
+import { vscode } from './store';
 import { showTab } from './tabs';
 
 export function renderSessions(list: SessionListItem[]): void {
+  const normal = list.filter((s) => !s.agent);
   el.sessionList.innerHTML = '';
-  el.historyMeta.textContent = `${list.length} 个会话`;
+  el.historyMeta.textContent = `${normal.length} 个会话`;
 
-  if (list.length === 0) {
+  if (normal.length === 0) {
     // 空页写出去哪儿（W12）：会话是在对话页里说出第一句话时才存下来的。
     const li = mk('li', 'hint history-empty', '还没有保存的对话。在对话页跟着主按钮走，发出第一条消息后会自动保存在这里。');
     const go = mk('button', 'chip-btn', '去对话页');
@@ -23,7 +24,7 @@ export function renderSessions(list: SessionListItem[]): void {
     el.sessionList.appendChild(li);
     return;
   }
-  for (const s of list) {
+  for (const s of normal) {
     el.sessionList.appendChild(buildSessionRow(s));
   }
 }
@@ -39,12 +40,6 @@ function buildSessionRow(s: SessionListItem): HTMLElement {
   });
 
   const head = mk('div', 's-head');
-  if (s.agent) {
-    const tag = mk('span', 's-agent-tag', agentDisplayName(s.agent));
-    tag.dataset.agentHarness = s.agent;
-    tag.title = `托管 Agent 会话（${s.agent}）`;
-    head.appendChild(tag);
-  }
   head.appendChild(mk('span', 's-title', s.title));
   head.appendChild(mk('span', 'meta', `${s.turnCount} 条 · ${timeLabel(s.updatedAt)}`));
 

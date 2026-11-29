@@ -145,11 +145,19 @@ function undoButton(call: Step): HTMLButtonElement {
     armed = false;
     btn.disabled = true;
     btn.textContent = '撤销中…';
-    const turnId = btn.closest<HTMLElement>('[data-turn]')?.dataset.turn;
+    const turnEl = btn.closest<HTMLElement>('[data-turn]');
+    const turnId = turnEl?.dataset.turn;
+    const sessionId = turnEl?.dataset.session;
     if (!turnId) {
       return;
     }
-    vscode.postMessage({ type: 'undoAgentStep', turnId, callId: call.callId, dirty: queryDirtyPaths() });
+    vscode.postMessage({
+      type: 'undoAgentStep',
+      turnId,
+      callId: call.callId,
+      dirty: queryDirtyPaths(),
+      ...(sessionId ? { sessionId } : {}),
+    });
   });
   btn.addEventListener('blur', () => {
     if (armed) {

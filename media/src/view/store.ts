@@ -6,7 +6,13 @@
  * 纯 UI 的东西——没发出去的草稿、正在流式接收的是哪一条。
  */
 import { DEFAULT_THINKING_DEPTH } from '../protocol';
-import type { AgentSessionStateView, SerializedAttachment, SerializedSession, ViewState } from '../protocol';
+import type {
+  AgentSessionStateView,
+  SerializedAttachment,
+  SerializedSession,
+  SessionListItem,
+  ViewState,
+} from '../protocol';
 import { acquireApi } from '../vscodeApi';
 import { el } from './refs';
 
@@ -36,7 +42,15 @@ export const store: {
   openInNewWindow: boolean;
   /** 「新建一本书」的「放在」缺省值（独立版，随 `workspaces` 推来）。 */
   newProjectParent?: string;
-  /** 当前托管 ACP agent 会话的运行态（非托管会话为 null）。 */
+  /** Agent 页当前托管会话（未选中或尚无托管会话时为 null）。 */
+  agentSession: SerializedSession | null;
+  /** Agent 页会话切换列表（仅托管会话，按更新时间倒序）。 */
+  agentSessions: SessionListItem[];
+  /** Agent 页待发送附件（与对话页 `attachments` 独立）。 */
+  agentAttachments: SerializedAttachment[];
+  /** Agent 页正在流式接收的那条消息 id。 */
+  agentStreamingId: string | null;
+  /** Agent 页当前托管 ACP agent 会话的运行态（无当前托管会话或未启用时为 null）。 */
   agentState: AgentSessionStateView | null;
   /** 流式 notice 的级别记录（`${turnId}\0${text}` → level），用于 turnDone 重建后保留 warn 醒目样式。 */
   agentNoticeLevels: Map<string, 'info' | 'warn'>;
@@ -60,6 +74,10 @@ export const store: {
   currentId: undefined,
   recents: [],
   openInNewWindow: true,
+  agentSession: null,
+  agentSessions: [],
+  agentAttachments: [],
+  agentStreamingId: null,
   agentState: null,
   agentNoticeLevels: new Map(),
 };
@@ -69,24 +87,14 @@ export function hasWorkspace(): boolean {
   return store.currentId !== null;
 }
 
-/** 当前会话是否绑定了托管 ACP agent。 */
-export function isAgentSession(): boolean {
-  return Boolean(store.session.agent);
-}
-
-/** 当前托管会话是否正在启动或执行一轮。 */
+/** Agent 页当前托管会话是否正在启动或执行一轮。 */
 export function isAgentBusy(): boolean {
   return store.agentState?.phase === 'starting' || store.agentState?.phase === 'running';
 }
 
-/** 界面是否处于忙碌状态（普通生成或托管 agent 运行中）。 */
-export function isEffectiveBusy(): boolean {
-  return store.busy || isAgentBusy();
-}
-
 /** 托管 agent 的展示名称（优先运行时 agentName，其次 harness 表里的 name，最后 harnessId）。 */
 export function agentDisplayName(harnessId?: string): string {
-  const id = harnessId ?? store.agentState?.harnessId ?? store.session.agent?.harnessId ?? '';
+  const id = harnessId ?? store.agentState?.harnessId ?? store.agentSession?.agent?.harnessId ?? '';
   if (!harnessId && store.agentState?.agentName) {
     return store.agentState.agentName;
   }

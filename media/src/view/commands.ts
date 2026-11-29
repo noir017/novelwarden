@@ -33,18 +33,14 @@
  */
 import { el as mk, clear, closestFrom } from '../dom';
 import { commandsFor } from '../protocol';
-import type { AgentCommand, StageCommand } from '../protocol';
+import type { StageCommand } from '../protocol';
 import { el } from './refs';
-import { hasWorkspace, isAgentSession, isEffectiveBusy, store } from './store';
-
-type PaletteEntry =
-  | { kind: 'stage'; cmd: StageCommand }
-  | { kind: 'agent'; cmd: AgentCommand };
+import { store } from './store';
 
 /** 当前打开的面板。同时只允许一个。 */
 let panel: HTMLElement | null = null;
 let onPick: (cmd: StageCommand) => void = () => {};
-let items: PaletteEntry[] = [];
+let items: StageCommand[] = [];
 let active = 0;
 /**
  * Esc 关过之后不该马上弹回来。
@@ -128,10 +124,6 @@ export function toggleCommands(): void {
 
 export function openCommands(): void {
   closeCommands();
-  if (currentEntries('').length === 0) {
-    return;
-  }
-
   panel = mk('div', 'cmd-panel');
   panel.setAttribute('role', 'listbox');
   // 挂在输入框那一格里（它是 position: relative），面板从输入框上沿往上浮。
@@ -163,48 +155,34 @@ function redraw(): void {
   clear(panel);
 
   const filter = slashQuery(el.input.value) ?? '';
-  items = currentEntries(filter);
+  items = matching(commandsFor(store.session.stage, store.session.target), filter);
   active = Math.min(active, Math.max(0, items.length - 1));
 
   const head = mk('div', 'cmd-head');
-  head.appendChild(mk('span', 'cmd-head-title', isAgentSession() ? 'Agent 命令' : '命令'));
+  head.appendChild(mk('span', 'cmd-head-title', '命令'));
   head.appendChild(mk('span', 'meta', items.length > 0 ? '↑↓ 选择 · Enter 确认' : '没有匹配的命令'));
   panel.appendChild(head);
 
-  items.forEach((entry, i) => {
+  items.forEach((cmd, i) => {
     const row = mk('button', `cmd-item${i === active ? ' active' : ''}`);
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', i === active ? 'true' : 'false');
+    row.dataset.capability = cmd.capability;
 
     const line = mk('span', 'cmd-line');
-    if (entry.kind === 'agent') {
-      const cmd = entry.cmd;
-      row.dataset.agentCommand = cmd.name;
-      line.appendChild(mk('span', 'cmd-label', `/${cmd.name}`));
-      if (cmd.hint) {
-        line.appendChild(mk('span', 'cmd-tag', cmd.hint));
-      }
-      row.appendChild(line);
-      if (cmd.description) {
-        row.appendChild(mk('span', 'cmd-hint', cmd.description));
-      }
+    // 名字前面带上斜杠：面板里挑的和输入框里打的是同一样东西。
+    line.appendChild(mk('span', 'cmd-label', `/${cmd.label}`));
+    // 面板里的命令几乎都会写文件（讨论不是命令，打字就是）——每条都标出来：点了会花钱，
+    // 而且会在磁盘上留下东西。**审稿是例外**：只出一份报告、不写文件（五期 D22），挂一样的
+    // 「写文件」会让作者以为点了它正文就被改了。
+    if (cmd.capability === 'review') {
+      line.appendChild(mk('span', 'cmd-tag', '只出报告'));
     } else {
-      const cmd = entry.cmd;
-      row.dataset.capability = cmd.capability;
-      // 名字前面带上斜杠：面板里挑的和输入框里打的是同一样东西。
-      line.appendChild(mk('span', 'cmd-label', `/${cmd.label}`));
-      // 面板里的命令几乎都会写文件（讨论不是命令，打字就是）——每条都标出来：点了会花钱，
-      // 而且会在磁盘上留下东西。**审稿是例外**：只出一份报告、不写文件（五期 D22），挂一样的
-      // 「写文件」会让作者以为点了它正文就被改了。
-      if (cmd.capability === 'review') {
-        line.appendChild(mk('span', 'cmd-tag', '只出报告'));
-      } else {
-        row.classList.add('cmd-writes');
-        line.appendChild(mk('span', 'cmd-tag', '写文件'));
-      }
-      row.appendChild(line);
-      row.appendChild(mk('span', 'cmd-hint', cmd.hint));
+      row.classList.add('cmd-writes');
+      line.appendChild(mk('span', 'cmd-tag', '写文件'));
     }
+    row.appendChild(line);
+    row.appendChild(mk('span', 'cmd-hint', cmd.hint));
 
     row.addEventListener('mouseenter', () => {
       if (active !== i) {
@@ -212,28 +190,9 @@ function redraw(): void {
         redraw();
       }
     });
-    row.addEventListener('click', () => pick(entry));
+    row.addEventListener('click', () => pick(cmd));
     panel!.appendChild(row);
   });
-}
-
-function currentEntries(q: string): PaletteEntry[] {
-  if (isAgentSession()) {
-    const all = store.agentState?.commands ?? [];
-    const needle = q.trim().toLowerCase();
-    const filtered = needle
-      ? all.filter(
-          (c) =>
-            c.name.toLowerCase().includes(needle) ||
-            (c.description?.toLowerCase().includes(needle) ?? false)
-        )
-      : all;
-    return filtered.map((cmd) => ({ kind: 'agent', cmd }));
-  }
-  return matching(commandsFor(store.session.stage, store.session.target), q).map((cmd) => ({
-    kind: 'stage',
-    cmd,
-  }));
 }
 
 /** 中文标签、ascii 全拼、拼音首字母都认，大小写不敏感。 */
@@ -247,16 +206,7 @@ function matching(all: StageCommand[], q: string): StageCommand[] {
   );
 }
 
-function pick(entry: PaletteEntry): void {
-  if (entry.kind === 'agent') {
-    // 托管 agent 的斜杠命令发出时原样作为文本发给 agent。
-    el.input.value = `/${entry.cmd.name} `;
-    dismissed = false;
-    closeCommands();
-    document.removeEventListener('click', onDocClick);
-    el.input.focus();
-    return;
-  }
+function pick(cmd: StageCommand): void {
   // 命令那几个字是用来挑命令的，不是要发给模型的话——挑完就收走，
   // 剩下的输入框留给补充要求。输入框里本来就是别人的正文时（按钮开的面板）
   // 一个字都不动。
@@ -266,7 +216,7 @@ function pick(entry: PaletteEntry): void {
   dismissed = false;
   closeCommands();
   document.removeEventListener('click', onDocClick);
-  onPick(entry.cmd);
+  onPick(cmd);
 }
 
 /**
@@ -307,14 +257,8 @@ export function handleCommandKey(e: KeyboardEvent): boolean {
 
 /** 面板与「/ 命令」按钮在生成期间都该停手——两者都会发起新的一轮。 */
 export function setCommandsDisabled(disabled: boolean): void {
-  const noAgentCmds = isAgentSession() && (store.agentState?.commands?.length ?? 0) === 0;
-  el.cmdBtn.disabled = disabled || noAgentCmds;
-  if (disabled || noAgentCmds) {
+  el.cmdBtn.disabled = disabled;
+  if (disabled) {
     closeCommands();
   }
-}
-
-/** 托管会话命令列表变化后同步「/」按钮可用状态。 */
-export function syncCommandsAvailability(): void {
-  setCommandsDisabled(isEffectiveBusy() || !hasWorkspace());
 }

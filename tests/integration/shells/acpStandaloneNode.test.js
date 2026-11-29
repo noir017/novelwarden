@@ -177,25 +177,19 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
     conn.drain();
     conn.send({ type: 'newSession', agentHarnessId: 'fake-node' });
     const sessMsg = await conn.waitFor(
-      (m) => m.type === 'session' && m.session?.agent?.harnessId === 'fake-node',
+      (m) => m.type === 'agentSession' && m.session?.agent?.harnessId === 'fake-node',
       'newSession'
     );
     const sessionId = sessMsg.session.id;
 
     conn.drain();
     conn.send({
-      type: 'send',
-      payload: {
-        text: '写入一篇 Node 笔记',
-        stage: 'outline',
-        capability: 'discuss',
-        target: { kind: 'outline' },
-        targetNo: 1,
-        attachments: [],
-        excludedIds: [],
-      },
+      type: 'agentSend',
+      text: '写入一篇 Node 笔记',
+      attachments: [],
+      sessionId,
     });
-    const finished = await conn.waitFor((m) => m.type === 'session' && m.session?.id === sessionId, 'turn finished');
+    const finished = await conn.waitFor((m) => m.type === 'agentSession' && m.session?.id === sessionId, 'turn finished');
     const turn = [...(finished.session.turns ?? [])].reverse().find((t) => t.role === 'assistant');
     assert.ok(turn && !turn.error, `不应报错：${turn?.error}`);
     const calls = (turn.segments ?? []).filter((s) => s.kind === 'tool').map((s) => s.call);
@@ -212,7 +206,7 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
 
     // 撤回
     conn.drain();
-    conn.send({ type: 'undoAgentTurn', turnId: turn.id });
+    conn.send({ type: 'undoAgentTurn', turnId: turn.id, sessionId });
     const undoToast = await conn.waitFor((m) => m.type === 'toast' && /撤销|撤回/.test(m.message), 'undo toast');
     assert.equal(fs.existsSync(notePath), false, `新建文件撤回后应移入回收站（toast: ${undoToast.message}）`);
 

@@ -38,7 +38,7 @@ import type {
   SerializedTurn,
   TurnPlanEntry,
 } from '../protocol';
-import { formatAgentUsage, syncAgentChrome, toolKindIcon, toolKindLabel } from './agent';
+import { formatAgentUsage, toolKindIcon, toolKindLabel } from './agent';
 import { linkBtn } from './buttons';
 import { countWords, fmt, timeLabel } from './format';
 import { toggleButtonMenu } from './menu';
@@ -64,18 +64,11 @@ export function bindPayload(fn: () => SendPayload): void {
 export function renderSession(session: typeof store.session): void {
   store.session = session;
   store.excluded = new Set();
-  if (!session.agent || (store.agentState && store.agentState.sessionId !== session.id)) {
-    store.agentState = null;
-  }
   el.messages.innerHTML = '';
 
   if (session.turns.length === 0) {
-    if (session.agent) {
-      el.messages.appendChild(buildAgentEmptyHint());
-    } else {
-      el.messages.appendChild(el.emptyHint);
-      el.emptyHint.classList.remove('hidden');
-    }
+    el.messages.appendChild(el.emptyHint);
+    el.emptyHint.classList.remove('hidden');
   }
   // 「还不是小说工程」那一块常驻在消息区里，显不显示由 #messages 的 uninit 类决定（state.ts）。
   el.messages.appendChild(el.initHint);
@@ -88,7 +81,6 @@ export function renderSession(session: typeof store.session): void {
   if (store.state) {
     renderState(store.state);
   }
-  syncAgentChrome();
   syncBusyUI();
   onSessionChanged();
   // 切会话 / 重放整份：人是要看最新的，强制贴底。
@@ -97,7 +89,6 @@ export function renderSession(session: typeof store.session): void {
 
 export function upsertTurn(turn: SerializedTurn): void {
   el.emptyHint.classList.add('hidden');
-  el.messages.querySelector('.agent-empty-hint')?.remove();
   const existing = el.messages.querySelector(`[data-turn="${turn.id}"]`);
   const node = buildTurn(turn);
   if (existing) {
@@ -114,8 +105,8 @@ export function upsertTurn(turn: SerializedTurn): void {
   scrollToBottom();
 }
 
-export function bubbleOf(turnId: string): HTMLElement | null {
-  return el.messages.querySelector(`[data-turn="${turnId}"]`);
+export function bubbleOf(turnId: string, container: HTMLElement = el.messages): HTMLElement | null {
+  return container.querySelector(`[data-turn="${turnId}"]`);
 }
 
 /**
@@ -130,8 +121,8 @@ export function bubbleOf(turnId: string): HTMLElement | null {
  * 就地追加而不是重建气泡：重建会把正在流的内容冲掉（文字块是纯文本节点，
  * delta 靠 `textContent +=` 追加）。
  */
-export function toolStripOf(turnId: string): HTMLElement | null {
-  const node = bubbleOf(turnId);
+export function toolStripOf(turnId: string, container: HTMLElement = el.messages): HTMLElement | null {
+  const node = bubbleOf(turnId, container);
   if (!node) {
     return null;
   }
@@ -230,14 +221,17 @@ export function installMessages(): void {
   });
 }
 
-function buildTurn(turn: SerializedTurn): HTMLElement {
+export function buildTurn(turn: SerializedTurn, opts?: { sessionId?: string }): HTMLElement {
   const wrap = mk('div', `msg ${turn.role}`);
   wrap.dataset.turn = turn.id;
+  if (opts?.sessionId) {
+    wrap.dataset.session = opts.sessionId;
+  }
   if (turn.error) {
     wrap.classList.add('msg-error');
   }
 
-  wrap.appendChild(buildHead(turn));
+  wrap.appendChild(buildHead(turn, opts?.sessionId));
 
   if (turn.attachments && turn.attachments.length > 0) {
     wrap.appendChild(buildAttachments(turn.attachments));
@@ -258,12 +252,17 @@ function buildTurn(turn: SerializedTurn): HTMLElement {
     }
   } else if (turn.role === 'assistant' && turn.agentError && !turn.content) {
     // 托管 agent 启动失败或崩溃且无正文时，由轮尾的 agentError 卡片展示，不再画空正文块。
-  } else if (turn.role === 'user' || turn.content || turn.error || store.streamingId === turn.id) {
+  } else if (
+    turn.role === 'user' ||
+    turn.content ||
+    turn.error ||
+    (opts?.sessionId ? store.agentStreamingId : store.streamingId) === turn.id
+  ) {
     // 空的 assistant 正文**只在这一轮正流着的时候**画：推理模型常常先想几十秒
     // 才吐第一个字，那段时间界面上得有个东西说「内容长在这儿」。已经结束、又
     // 什么都没说的轮次不画那个空盒子；第一段是工具调用时，它会被
     // `appendToolCall` 就地撤掉（一个字都没写过的块留着只是挡路）。
-    wrap.appendChild(buildBody(turn));
+    wrap.appendChild(buildBody(turn, opts?.sessionId));
   }
 
   if (turn.agentNotes && turn.agentNotes.length > 0) {
@@ -278,11 +277,11 @@ function buildTurn(turn: SerializedTurn): HTMLElement {
   if (turn.context) {
     wrap.appendChild(buildContextDetails(turn.context, turn.fullContext ? turn.id : undefined));
   }
-  wrap.appendChild(buildActions(turn));
+  wrap.appendChild(buildActions(turn, wrap, opts?.sessionId));
   return wrap;
 }
 
-function buildHead(turn: SerializedTurn): HTMLElement {
+function buildHead(turn: SerializedTurn, sessionId?: string): HTMLElement {
   const head = mk('div', 'msg-head');
   const role =
     turn.role === 'user'
@@ -320,7 +319,7 @@ function buildHead(turn: SerializedTurn): HTMLElement {
   // 低频且有破坏性的操作（重新生成/删除）收进右上角的 ⋯，
   // 不和行尾的「打开」「复制」挤在一起。
   head.appendChild(spacer());
-  head.appendChild(buildMenuBtn(turn));
+  head.appendChild(buildMenuBtn(turn, sessionId));
   return head;
 }
 
@@ -335,7 +334,7 @@ function buildHead(turn: SerializedTurn): HTMLElement {
  * 有段的那一轮画的是 `buildTextBlock`（只读）：`editTurn` 换的是**整轮内容**，
  * 而那时正文分成好几块，改哪一块都映射不回去。
  */
-function buildBody(turn: SerializedTurn): HTMLElement {
+function buildBody(turn: SerializedTurn, sessionId?: string): HTMLElement {
   const body = mk('div', 'msg-body');
   body.dataset.seg = 'text';
 
@@ -347,8 +346,9 @@ function buildBody(turn: SerializedTurn): HTMLElement {
   body.textContent = turn.error ? turn.error : turn.content;
 
   // 结束后（turnDone 会重建这个节点）才放开就地编辑：结果可以改完再采纳。
-  const streaming = store.streamingId === turn.id;
-  if (!turn.error && !streaming) {
+  // 托管 agent 轮次（带 sessionId）不就地编辑。
+  const streaming = (sessionId ? store.agentStreamingId : store.streamingId) === turn.id;
+  if (!sessionId && !turn.error && !streaming) {
     body.setAttribute('contenteditable', 'true');
     body.spellcheck = false;
     body.addEventListener('blur', () => {
@@ -417,7 +417,7 @@ function buildAttachments(attachments: NonNullable<SerializedTurn['attachments']
  *
  * 留下的是记录：写了的说写到哪（可点开），没写的标一句「未采纳」。
  */
-function buildActions(turn: SerializedTurn): HTMLElement {
+function buildActions(turn: SerializedTurn, wrap: HTMLElement, sessionId?: string): HTMLElement {
   const bar = mk('div', 'msg-actions');
   const canUndoTurn = turn.role === 'assistant' && hasUndoableTurnSteps(turn);
   const hasCopyable = turn.role === 'assistant' && Boolean(turn.content) && !turn.error;
@@ -433,7 +433,7 @@ function buildActions(turn: SerializedTurn): HTMLElement {
    * 产物有自己的落点。
    */
   const currentText = () => {
-    const blocks = [...(bubbleOf(turn.id)?.querySelectorAll<HTMLElement>('.msg-body[data-seg="text"]') ?? [])];
+    const blocks = [...wrap.querySelectorAll<HTMLElement>('.msg-body[data-seg="text"]')];
     const text = blocks
       .map((b) => b.textContent?.trim() ?? '')
       .filter((t) => t.length > 0)
@@ -462,7 +462,7 @@ function buildActions(turn: SerializedTurn): HTMLElement {
   }
 
   if (canUndoTurn) {
-    bar.appendChild(buildUndoTurnButton(turn.id));
+    bar.appendChild(buildUndoTurnButton(turn.id, sessionId));
   }
   if (hasCopyable) {
     bar.appendChild(
@@ -477,23 +477,23 @@ function buildActions(turn: SerializedTurn): HTMLElement {
 
 // ---------------------------------------------------- 气泡右上角的 ⋯ 菜单
 
-function buildMenuBtn(turn: SerializedTurn): HTMLElement {
+function buildMenuBtn(turn: SerializedTurn, sessionId?: string): HTMLElement {
   const btn = mk('button', 'msg-menu-btn', '⋯');
   btn.title = '更多操作';
   btn.setAttribute('aria-label', '更多操作');
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    toggleButtonMenu(btn, menuItemsFor(turn));
+    toggleButtonMenu(btn, menuItemsFor(turn, sessionId));
   });
   return btn;
 }
 
 /** 这条消息在 ⋯ 菜单里能做什么。 */
-function menuItemsFor(turn: SerializedTurn) {
+function menuItemsFor(turn: SerializedTurn, sessionId?: string) {
   const items = [];
   // 「重新生成」只对用户消息有意义：重来是从那一条分叉，
-  // 丢掉它之后的所有轮次再跑一遍。
-  if (turn.role === 'user') {
+  // 丢掉它之后的所有轮次再跑一遍。托管 agent 会话无单步 retry。
+  if (turn.role === 'user' && !sessionId) {
     items.push({
       label: '重新生成',
       run: () => {
@@ -508,7 +508,7 @@ function menuItemsFor(turn: SerializedTurn) {
   items.push({
     label: '删除',
     danger: true,
-    run: () => vscode.postMessage({ type: 'deleteTurn', turnId: turn.id }),
+    run: () => vscode.postMessage({ type: 'deleteTurn', turnId: turn.id, ...(sessionId ? { sessionId } : {}) }),
   });
   return items;
 }
@@ -863,8 +863,13 @@ function fillPlanBlock(box: HTMLElement, entries: TurnPlanEntry[]): void {
 }
 
 /** 流式思考增量：接在末尾的 thought 段上，否则新开一段。 */
-export function appendAgentThought(turnId: string, text: string): void {
-  const node = bubbleOf(turnId);
+export function appendAgentThought(
+  turnId: string,
+  text: string,
+  container: HTMLElement = el.messages,
+  onScroll: () => void = () => scrollToBottom()
+): void {
+  const node = bubbleOf(turnId, container);
   if (!node) {
     return;
   }
@@ -890,12 +895,17 @@ export function appendAgentThought(turnId: string, text: string): void {
       body.scrollTop = body.scrollHeight;
     }
   }
-  scrollToBottom();
+  onScroll();
 }
 
 /** 流式计划更新：末尾是 plan 段就地替换，否则新开一段。 */
-export function updateAgentPlan(turnId: string, entries: TurnPlanEntry[]): void {
-  const node = bubbleOf(turnId);
+export function updateAgentPlan(
+  turnId: string,
+  entries: TurnPlanEntry[],
+  container: HTMLElement = el.messages,
+  onScroll: () => void = () => scrollToBottom()
+): void {
+  const node = bubbleOf(turnId, container);
   if (!node) {
     return;
   }
@@ -906,7 +916,7 @@ export function updateAgentPlan(turnId: string, entries: TurnPlanEntry[]): void 
   } else {
     node.insertBefore(buildPlanBlock(entries), segmentAnchor(node));
   }
-  scrollToBottom();
+  onScroll();
 }
 
 /** 轮尾用量条。 */
@@ -917,8 +927,12 @@ function buildAgentUsage(usage: AgentTurnUsage): HTMLElement {
 }
 
 /** 流式用量更新：就地刷新那一轮的用量条。 */
-export function updateAgentUsage(turnId: string, usage: AgentTurnUsage): void {
-  const node = bubbleOf(turnId);
+export function updateAgentUsage(
+  turnId: string,
+  usage: AgentTurnUsage,
+  container: HTMLElement = el.messages
+): void {
+  const node = bubbleOf(turnId, container);
   if (!node) {
     return;
   }
@@ -973,13 +987,19 @@ function buildAgentNoticeItem(level: 'info' | 'warn', text: string): HTMLElement
 }
 
 /** 流式 notice：有 turnId 挂在该轮轮尾，无 turnId 弹 toast。 */
-export function appendAgentNotice(turnId: string | undefined, level: 'info' | 'warn', text: string): void {
+export function appendAgentNotice(
+  turnId: string | undefined,
+  level: 'info' | 'warn',
+  text: string,
+  container: HTMLElement = el.messages,
+  onScroll: () => void = () => scrollToBottom()
+): void {
   if (!turnId) {
     toast(text, level === 'warn');
     return;
   }
   store.agentNoticeLevels.set(`${turnId}\0${text}`, level);
-  const node = bubbleOf(turnId);
+  const node = bubbleOf(turnId, container);
   if (!node) {
     toast(text, level === 'warn');
     return;
@@ -990,7 +1010,7 @@ export function appendAgentNotice(turnId: string | undefined, level: 'info' | 'w
     node.insertBefore(box, node.querySelector('.agent-usage, .agent-error, .ctx, .msg-actions'));
   }
   box.appendChild(buildAgentNoticeItem(level, text));
-  scrollToBottom();
+  onScroll();
 }
 
 /** 这一轮是否有尚未撤销的 MCP 写盘步骤（原生工具不算）。 */
@@ -1008,7 +1028,7 @@ function hasUndoableTurnSteps(turn: SerializedTurn): boolean {
 }
 
 /** 轮尾「撤销这一轮」按钮（两段式确认，发 undoAgentTurn）。 */
-function buildUndoTurnButton(turnId: string): HTMLButtonElement {
+function buildUndoTurnButton(turnId: string, sessionId?: string): HTMLButtonElement {
   const btn = mk('button', 'link agent-undo-turn', '撤销这一轮');
   btn.type = 'button';
   btn.title = '按发生顺序倒序撤销本轮所有未撤销的 MCP 写盘步骤';
@@ -1023,7 +1043,12 @@ function buildUndoTurnButton(turnId: string): HTMLButtonElement {
     armed = false;
     btn.disabled = true;
     btn.textContent = '撤销中…';
-    vscode.postMessage({ type: 'undoAgentTurn', turnId, dirty: queryDirtyPaths() });
+    vscode.postMessage({
+      type: 'undoAgentTurn',
+      turnId,
+      dirty: queryDirtyPaths(),
+      ...(sessionId ? { sessionId } : {}),
+    });
   });
   btn.addEventListener('blur', () => {
     if (armed) {
@@ -1033,30 +1058,6 @@ function buildUndoTurnButton(turnId: string): HTMLButtonElement {
     }
   });
   return btn;
-}
-
-function buildAgentEmptyHint(): HTMLElement {
-  const box = mk('div', 'empty-hint agent-empty-hint');
-  const p1 = document.createElement('p');
-  const strong = document.createElement('strong');
-  strong.textContent = `当前是托管 Agent 会话（${agentDisplayName()}）：直接发消息即可让它阅读工程或修改文件`;
-  p1.appendChild(strong);
-  box.appendChild(p1);
-  box.appendChild(
-    mk(
-      'p',
-      undefined,
-      '工程内的写盘都经 novelwarden-project 留存修改前快照，可在对话页按步或整轮撤销；原生写盘与 shell 执行已在启动时禁用。'
-    )
-  );
-  box.appendChild(
-    mk(
-      'p',
-      undefined,
-      '用 @ 引用正文、角色卡或任意文件；启动后可在输入框旁切换模型与模式，打 / 查看该 Agent 提供的命令。'
-    )
-  );
-  return box;
 }
 
 function formatElapsed(ms: number): string {
