@@ -36,7 +36,7 @@ import {
 import { openIdeaForm } from './forms';
 import { scrollToBottom } from './messages';
 import { el } from './refs';
-import { persistDraft, store, vscode, hasWorkspace } from './store';
+import { hasWorkspace, isAgentSession, isEffectiveBusy, persistDraft, store, vscode } from './store';
 import { setBusy } from './state';
 import { toast } from './toast';
 
@@ -128,10 +128,25 @@ function renderPending(): void {
 // ---------------------------------------------------------------- 发送
 
 function send(): void {
-  if (store.busy || !hasWorkspace()) {
+  if (isEffectiveBusy() || !hasWorkspace()) {
     return;
   }
   const p = payload();
+  if (isAgentSession()) {
+    if (!p.text.trim()) {
+      toast('请先输入内容。', true);
+      el.input.focus();
+      return;
+    }
+    vscode.postMessage({ type: 'send', payload: p });
+    el.input.value = '';
+    store.attachments = [];
+    clearPendingCommand();
+    renderChips();
+    persistDraft();
+    scrollToBottom(true);
+    return;
+  }
   // 空输入只挡「讨论」——讨论的全部内容就是你那句话，而它不是命令，
   // `commandOf` 查不到它。命令（写细纲、写正文）本来就不需要
   // 作者再说什么。后端也有同一道判断。

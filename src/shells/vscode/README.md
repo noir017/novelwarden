@@ -7,7 +7,8 @@
 
 | 文件 | 职责 |
 |---|---|
-| [extension.ts](extension.ts) | ★ `activate()`：注册全部 `novel.*` 命令、「Novelwarden」输出面板（core 日志的 sink）、FileSystemWatcher（章节保存 → 刷新定稿状态：正文改了，那一章的定稿就对不上了）、旧目录 `.novelforge/` / `.novel/` → `.novelwarden/` 迁移询问、无工作区时的占位视图。 |
+| [extension.ts](extension.ts) | ★ `activate()`：注册全部 `novel.*` 命令、「Novelwarden」输出面板（core 日志的 sink）、`ChatController.attachAgents` 托管 ACP 接线、FileSystemWatcher（章节保存 → 刷新定稿状态）、工作区切换与停用清理、旧目录 `.novelforge/` / `.novel/` → `.novelwarden/` 迁移询问、无工作区时的占位视图。 |
+| [mcpServer.ts](mcpServer.ts) | 懒启动本机 `127.0.0.1` 随机端口 `node:http` `/mcp` 服务：只认 `McpGrantStore` 授权令牌、透传 `origin`、仅提供 `novelwarden-project` HTTP 形状（不给 `stdio`），停用或换工作区时关闭服务与作废令牌。 |
 | [vscodeHost.ts](vscodeHost.ts) | `Host` 的实现：弹窗/进度/文件监听接回原生 API。`openFile` 开在第一栏，`openBeside` 用 `ViewColumn.Beside` 让草稿与正文并排。`confirmCall`（调模型之前的那一问）：原生模态框放不了下拉框，多一颗「换模型 / 详细度…」，点了依次弹 QuickPick（Esc 是不改那一项），选完回到模态框；补充说明末尾写着「按分档」时各项活交给谁与「这一次：……」。 |
 | [chatViewProvider.ts](chatViewProvider.ts) | 侧边栏宿主（`WebviewViewProvider`，视图 id `novelForge.chat`）。实现 `ViewHost` 挂到 `ChatController`。 |
 | [chatPanel.ts](chatPanel.ts) | 编辑器宿主（`WebviewPanel` 单例）。侧边栏太窄时用 ⧉ 打开，两边是同一个会话。 |

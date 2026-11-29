@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { initProjectFlow, newPlotFlow } from '../../core/actions';
+import { createAcpRuntime } from '../../core/acp';
 import { characterChoices, plotChoices } from '../../core/choices';
-import { ChatController } from '../../core/controller';
-import { promoteModel, setLegacyConfigReader } from '../../core/config';
+import { ChatController, createMcpBackend } from '../../core/controller';
+import { promoteModel, readAgentRuntimeConfig, setLegacyConfigReader } from '../../core/config';
 import { extractCharacters, newCharacter, newLore } from '../../core/features/characters';
 import { updateCharacterCard } from '../../core/features/characterCard';
 import { buildLoreEntries, integrateLore, organizeLore } from '../../core/features/lore';
@@ -26,9 +27,12 @@ import { legacySettingsReader, migrateVscodeSettings } from './migrate';
 import { FileConfigStore, FileSecretStore } from '../../core/stores';
 import { VsCodeHost } from './vscodeHost';
 import { VsCodeLmProvider } from './vscodeLmProvider';
+import { VscodeMcpServer } from './mcpServer';
 import { OUTLINE_SCHEME, OutlineFileSystem } from './outlineFs';
 
 const log = scoped('插件');
+/** 扩展停用时的收尾回调（关掉控制器、托管 agent 子进程与本机 MCP 服务）。 */
+let activeTeardown: (() => void) | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // 输出面板要最先建：激活途中（迁移、offerMigration）就已经在打日志了，
@@ -52,15 +56,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
   const chat = project ? new ChatController(project) : undefined;
 
-  if (chat) {
+  if (project && chat) {
+    const mcpServer = new VscodeMcpServer(project.root, createMcpBackend(chat));
+    chat.attachAgents({
+      runtime: createAcpRuntime(() => readAgentRuntimeConfig()),
+      mcpEndpoint: (origin) => mcpServer.endpoint(origin),
+    });
+    let tornDown = false;
+    const teardown = () => {
+      if (tornDown) {
+        return;
+      }
+      tornDown = true;
+      chat.dispose();
+      mcpServer.dispose();
+    };
+    activeTeardown = teardown;
+
     const viewProvider = new ChatViewProvider(context.extensionUri, chat);
     context.subscriptions.push(
       vscode.window.registerWebviewViewProvider(ChatViewProvider.viewType, viewProvider, {
         // 侧边栏被折叠时保留 webview 状态，否则草稿和流式内容会丢。
         webviewOptions: { retainContextWhenHidden: true },
       }),
-      { dispose: () => chat.dispose() }
+      { dispose: teardown }
     );
+    if (vscode.workspace.onDidChangeWorkspaceFolders) {
+      context.subscriptions.push(
+        vscode.workspace.onDidChangeWorkspaceFolders(() => {
+          const nextRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+          if (nextRoot !== project.root) {
+            log.info('工作区已变更，关闭托管 agent 子进程与本机 MCP 服务');
+            chat.agents.dispose();
+            mcpServer.dispose();
+          }
+        })
+      );
+    }
   } else {
     // 没有工作区就没有 controller，但视图仍在活动栏里挂着。
     // 不注册 provider 的话它会一直空转，用户看不出是缺了什么。
@@ -364,6 +396,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 export function deactivate(): void {
   ChatPanel.disposeInstance();
+  const teardown = activeTeardown;
+  activeTeardown = undefined;
+  teardown?.();
 }
 
 // ---------------------------------------------------------------- 日志

@@ -27,6 +27,7 @@ const { ROOT } = require('../helpers/load');
 
 const TOOLS = path.join(ROOT, 'src', 'core', 'tools');
 const MCP = path.join(ROOT, 'src', 'core', 'mcp');
+const ACP = path.join(ROOT, 'src', 'core', 'acp');
 
 function listTsFiles(dir) {
   const out = [];
@@ -106,5 +107,25 @@ describe('mcp 只认工具契约与运行时', () => {
       }
     }
     assert.deepEqual(bad, [], 'mcp 层钉死在某个宿主上了');
+  });
+});
+
+describe('acp 只认运行时与 Node 内建模块', () => {
+  const files = listTsFiles(ACP);
+
+  test('至少扫到了文件', () => {
+    assert.ok(files.length > 0, ACP);
+  });
+
+  // 同目录（./）、node 内建（node:）、../runtime/ 之外一律不许。
+  test('import 只来自 ./、node:、../runtime/', () => {
+    const ok = /^(\.\/|node:|\.\.\/runtime(\/|$))/;
+    const bad = [];
+    for (const f of files) {
+      for (const i of imports(f)) {
+        if (!ok.test(i.from)) bad.push(`${rel(f)} → ${i.from}`);
+      }
+    }
+    assert.deepEqual(bad, [], 'acp 层直接伸手进了别的层');
   });
 });

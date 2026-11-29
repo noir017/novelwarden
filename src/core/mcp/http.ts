@@ -27,6 +27,7 @@ import { scoped } from '../runtime/logger';
 import {
   JsonRpcMessage,
   JsonRpcResponse,
+  McpDispatchContext,
   McpServer,
   McpSession,
   RPC,
@@ -48,19 +49,22 @@ export interface McpHttpOptions {
   heartbeatMs?: number;
 }
 
+/** 宿主在单次 `/mcp` 请求上注入的上下文（授权令牌解析结果）。 */
+export type McpRequestContext = McpDispatchContext;
+
 export class McpHttpHandler {
   private readonly sessions = new Map<string, McpSession>();
 
   constructor(private readonly server: McpServer, private readonly opts: McpHttpOptions = {}) {}
 
-  async handle(req: Request): Promise<Response> {
+  async handle(req: Request, context?: McpRequestContext): Promise<Response> {
     if (this.opts.allowOrigin && !this.opts.allowOrigin(req.headers.get('origin'), req)) {
       log.warn('拒绝了一个跨源 MCP 请求', `Origin: ${req.headers.get('origin')}`);
       return new Response('Forbidden origin', { status: 403 });
     }
     switch (req.method) {
       case 'POST':
-        return this.post(req);
+        return this.post(req, context);
       case 'DELETE':
         return this.remove(req);
       default:
@@ -76,7 +80,7 @@ export class McpHttpHandler {
     this.sessions.clear();
   }
 
-  private async post(req: Request): Promise<Response> {
+  private async post(req: Request, context?: McpRequestContext): Promise<Response> {
     let body: unknown;
     try {
       body = JSON.parse(await req.text());
@@ -107,16 +111,17 @@ export class McpHttpHandler {
       session = new McpSession('');
     }
     // 地址上的 `?project=` 跟着每次请求走：客户端配置里改了地址、不必重新 initialize。
-    session.project = new URL(req.url).searchParams.get('project')?.trim() || undefined;
+    // 若宿主通过授权令牌锁定了工程，则以令牌绑定的工程为准。
+    session.project = context?.project ?? (new URL(req.url).searchParams.get('project')?.trim() || undefined);
 
     const headers: Record<string, string> = session.id ? { 'Mcp-Session-Id': session.id } : {};
     const long = messages.some((m) => m?.method === 'tools/call' && isRequest(m));
     if (long && (req.headers.get('accept') ?? '').includes('text/event-stream')) {
-      return this.stream(messages, session, req.signal, headers);
+      return this.stream(messages, session, req.signal, headers, context);
     }
 
     const replies = (
-      await Promise.all(messages.map((m) => this.server.dispatch(m, session, req.signal)))
+      await Promise.all(messages.map((m) => this.server.dispatch(m, session, req.signal, context)))
     ).filter((r): r is JsonRpcResponse => r !== undefined);
 
     if (replies.length === 0) {
@@ -130,7 +135,8 @@ export class McpHttpHandler {
     messages: JsonRpcMessage[],
     session: McpSession,
     signal: AbortSignal,
-    headers: Record<string, string>
+    headers: Record<string, string>,
+    context?: McpRequestContext
   ): Response {
     const tokens = messages
       .map((m) => (m?.params?._meta as { progressToken?: unknown } | undefined)?.progressToken)
@@ -160,7 +166,7 @@ export class McpHttpHandler {
         }, this.opts.heartbeatMs ?? HEARTBEAT_MS);
         try {
           const replies = await Promise.all(
-            messages.map((m) => this.server.dispatch(m, session, AbortSignal.any([signal, gone.signal])))
+            messages.map((m) => this.server.dispatch(m, session, AbortSignal.any([signal, gone.signal]), context))
           );
           for (const r of replies) {
             if (r !== undefined) {

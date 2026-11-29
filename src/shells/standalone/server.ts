@@ -8,6 +8,8 @@
  * 窗口网址上的 `?project=` 说它开的是哪个。ChatController 仍然一对一绑一份 NovelProject，
  * 没有工程时不造假实例。
  */
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { initHost } from '../../core/host';
 import { setTaskOwnerResolver } from '../../core/runtime/progress';
 import { initSecrets } from '../../core/llm/registry';
@@ -19,21 +21,178 @@ import {
   setSinkLevel,
 } from '../../core/runtime/logger';
 import { InMessage, OutMessage } from '../../core/protocol';
-import { API_PREFIX, MCP_PATH, createNovelMcp, createNovelRest } from '../../core/mcp';
+import type { AgentRuntime } from '../../core/acp';
+import {
+  API_PREFIX,
+  MCP_PATH,
+  McpGrantStore,
+  McpHttpHandler,
+  McpRestHandler,
+  createNovelMcp,
+  createNovelRest,
+  type McpCallOrigin,
+} from '../../core/mcp';
 import { FileConfigStore, FileSecretStore } from '../../core/stores';
 import { PRODUCT_VERSION, assetBytes } from './assets';
-import { LEGACY_TOKEN_ENV, LOGIN_PATH, TOKEN_ENV, handleLogin, isAllowedOrigin, isAuthorized, loginRequired } from './auth';
+import {
+  LEGACY_TOKEN_ENV,
+  LOGIN_PATH,
+  TOKEN_ENV,
+  bearerToken,
+  handleLogin,
+  isAllowedOrigin,
+  isAuthorized,
+  loginRequired,
+} from './auth';
 import { FileHost } from './fileHost';
+import { buildMcpEndpoint, type McpEndpoint, type McpHttpEndpoint, type McpStdioEndpoint } from './mcpEndpoint';
 import { standalonePage } from './page';
 import { currentScope, ScopedHost } from './scopedHost';
-import { serve, ServerSocket } from './serve';
+import { serve, ServeControl, ServerSocket } from './serve';
 import { WindowConn, WorkspaceHub } from './workspaceHub';
+
+export type { McpEndpoint, McpHttpEndpoint, McpStdioEndpoint };
 
 const log = scoped('服务');
 
 /** 终端 sink 只挂一次：端口被占时 main.ts 会重试着调 startServer，
  *  每次都挂会让同一条日志打印好几遍。 */
 let consoleSinkAttached = false;
+
+/** 当前正在监听的独立版服务的端点颁发器；未监听时为 undefined。 */
+let activeEndpointProvider:
+  | ((projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>)
+  | undefined;
+
+/** 为指定工程与托管会话颁发本机 `/mcp` 端点与一次性授权令牌；服务未监听时返回 undefined。 */
+export async function mcpEndpointFor(
+  projectRoot: string,
+  origin: McpCallOrigin
+): Promise<McpEndpoint | undefined> {
+  return activeEndpointProvider ? activeEndpointProvider(projectRoot, origin) : undefined;
+}
+
+/** 比较两个工程目录路径是否指向同一目录（兼容末尾斜杠、相对段与符号链接）。 */
+export function sameProjectPath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const resolved = path.resolve(p).replace(/[\\/]+$/, '');
+    return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  };
+  if (norm(a) === norm(b)) {
+    return true;
+  }
+  try {
+    return norm(fs.realpathSync.native(path.resolve(a))) === norm(fs.realpathSync.native(path.resolve(b)));
+  } catch {
+    return false;
+  }
+}
+
+export interface StandaloneFetchDeps {
+  token?: string;
+  grants: McpGrantStore;
+  mcp: McpHttpHandler;
+  rest: McpRestHandler;
+  defaultRoot(): string | undefined;
+  getPort(): number;
+}
+
+/** 独立版 HTTP 路由（抽出来便于单测/集成测试直接挂到 `serveNode` 上测鉴权与授权令牌）。 */
+export function createStandaloneFetch(
+  deps: StandaloneFetchDeps
+): (req: Request, server: ServeControl) => Response | undefined | Promise<Response | undefined> {
+  const { token, grants, mcp, rest } = deps;
+  return (req, server) => {
+    const url = new URL(req.url);
+    const isMcp = url.pathname === MCP_PATH;
+    // 授权令牌只认 `/mcp`；`/api/*`、页面、WebSocket 一律不认。
+    const grant = isMcp ? grants.verify(bearerToken(req)) : undefined;
+
+    if (token && !grant) {
+      // 静态资源与登录本身不设防：登录页要用 favicon，资源里也没有作者的东西。
+      if (url.pathname === LOGIN_PATH) {
+        return handleLogin(req, token);
+      }
+      const open = url.pathname.startsWith('/media/') || url.pathname === '/favicon.ico';
+      if (!open && !isAuthorized(req, token)) {
+        if (url.pathname === '/' || url.pathname === '/index.html') {
+          return loginRequired(url);
+        }
+        return new Response('Unauthorized', {
+          status: 401,
+          headers: { 'www-authenticate': 'Bearer realm="novelwarden"' },
+        });
+      }
+    }
+    if (isMcp) {
+      if (grant) {
+        const requested = url.searchParams.get('project')?.trim();
+        if (requested && !sameProjectPath(requested, grant.project)) {
+          return new Response('Forbidden project', { status: 403 });
+        }
+      }
+      // 一次工具调用可能跑几分钟（写一章），期间连接上一个字节都没有。Bun 缺省 10 秒
+      // 空闲就断，这里对这一个请求关掉。
+      server.timeout(req, 0);
+      return mcp.handle(
+        req,
+        grant ? { project: grant.project, origin: { sessionId: grant.sessionId } } : undefined
+      );
+    }
+    if (url.pathname === API_PREFIX || url.pathname.startsWith(`${API_PREFIX}/`)) {
+      server.timeout(req, 0);
+      return rest.handle(req);
+    }
+    if (url.pathname === '/ws') {
+      // 没配令牌时只靠「仅绑 127.0.0.1」保护。恶意网页无法读跨源
+      // WebSocket 的响应，但能发消息（WS 不受同源策略约束），
+      // 所以这里显式校验 Origin，把 DNS rebinding 一类的写入攻击挡在外面。
+      if (!isAllowedOrigin(req.headers.get('origin'), req, deps.getPort(), !!token)) {
+        log.warn('拒绝了一个跨源 WebSocket 连接', `Origin: ${req.headers.get('origin')}`);
+        return new Response('Forbidden origin', { status: 403 });
+      }
+      // 窗口开的是哪个工程：页面把自己网址上的 `?project=` 原样带过来。
+      const project = url.searchParams.get('project')?.trim() || undefined;
+      if (server.upgrade(req, { data: { project } })) {
+        return undefined;
+      }
+      return new Response('WebSocket upgrade failed', { status: 400 });
+    }
+    if (url.pathname === '/' || url.pathname === '/index.html') {
+      const project = url.searchParams.get('project')?.trim();
+      // 不带工程的网址落到最近操作的那个工程上，并把它写进网址：之后刷新、重连都认这一个，
+      // 别的窗口换了「最近操作」也不会把这个窗口带走。
+      // 只写路径：反代（https 终结在 nginx）后面 req.url 是 http，写全了会跳到 http 去，
+      // Android 壳看到源变了就当外链交给系统浏览器。
+      const fallback = project ? undefined : deps.defaultRoot();
+      if (fallback) {
+        const target = new URL(url);
+        target.searchParams.set('project', fallback);
+        return new Response(null, { status: 302, headers: { location: target.pathname + target.search } });
+      }
+      return new Response(standalonePage(project, PRODUCT_VERSION), {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
+    }
+    if (url.pathname.startsWith('/media/')) {
+      const asset = assetBytes(url.pathname.slice('/media/'.length));
+      if (asset) {
+        return new Response(asset.bytes, { headers: { 'content-type': asset.mime } });
+      }
+    }
+    // 浏览器会自动请求 /favicon.ico；不接住的话每次加载都在控制台留一条 404。
+    // icon.svg 用 currentColor（活动栏里要跟随主题），单独当 favicon 时没有
+    // 继承色可用，这里替换成品牌蓝，深浅色标签栏上都看得见。
+    if (url.pathname === '/favicon.ico') {
+      const icon = assetBytes('icon.svg');
+      if (icon) {
+        const svg = new TextDecoder().decode(icon.bytes).replaceAll('currentColor', '#4daafc');
+        return new Response(svg, { headers: { 'content-type': icon.mime } });
+      }
+    }
+    return new Response('Not Found', { status: 404 });
+  };
+}
 
 export interface ServeOptions {
   /** 小说工程目录。不传则按 window.json 恢复，或进空窗口。 */
@@ -47,9 +206,21 @@ export interface ServeOptions {
   verbose?: boolean;
   /** window.json 所在目录。测试注入，缺省为 ~/.novelwarden。 */
   windowDir?: string;
+  /** 托管 ACP agent 运行时。仅测试注入。 */
+  agentRuntime?: AgentRuntime;
+  /** 托管 agent 空闲回收时长（毫秒）。仅测试注入。 */
+  agentIdleTimeoutMs?: number;
 }
 
-export async function startServer(opts: ServeOptions): Promise<number> {
+/** 独立版服务句柄：用于优雅关闭（收掉全部工程与托管 agent 子进程、作废授权令牌、停监听）。 */
+export interface StandaloneServerHandle {
+  readonly port: number;
+  readonly hub: WorkspaceHub;
+  readonly grants: McpGrantStore;
+  stop(): Promise<void>;
+}
+
+export async function startStandaloneServer(opts: ServeOptions): Promise<StandaloneServerHandle> {
   // 终端只转 info 及以上（--verbose 时放开 debug）：debug 里有逐章进度，
   // 跑一次同步会刷屏，而网页的日志页本来就看得到那些。
   setSinkLevel(opts.verbose ? 'debug' : 'info');
@@ -72,7 +243,12 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   initHost(new ScopedHost(new FileHost(config, broadcast)));
   initSecrets(new FileSecretStore());
   setTaskOwnerResolver(() => currentScope()?.owner);
-  const hub = new WorkspaceHub({ config, windowDir: opts.windowDir });
+  const hub = new WorkspaceHub({
+    config,
+    windowDir: opts.windowDir,
+    agentRuntime: opts.agentRuntime,
+    agentIdleTimeoutMs: opts.agentIdleTimeoutMs,
+  });
   await hub.bootstrap(opts.root);
 
   // 外部 agent（Claude Code 之类）从这里接进来。地址带 `?project=<工程目录>` 就落到那个工程，
@@ -80,6 +256,7 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   let port = opts.port;
   const host = opts.host ?? '127.0.0.1';
   const token = opts.token;
+  const grants = new McpGrantStore();
   const allowOrigin = (origin: string | null, req: Request) => isAllowedOrigin(origin, req, port, !!token);
   const mcp = createNovelMcp((project) => hub.ensureMcpBackend(project), { allowOrigin });
   const rest = createNovelRest((project) => hub.ensureMcpBackend(project), {
@@ -91,83 +268,14 @@ export async function startServer(opts: ServeOptions): Promise<number> {
     port: opts.port,
     hostname: host,
 
-    fetch(req, server) {
-      const url = new URL(req.url);
-      if (token) {
-        // 静态资源与登录本身不设防：登录页要用 favicon，资源里也没有作者的东西。
-        if (url.pathname === LOGIN_PATH) {
-          return handleLogin(req, token);
-        }
-        const open = url.pathname.startsWith('/media/') || url.pathname === '/favicon.ico';
-        if (!open && !isAuthorized(req, token)) {
-          if (url.pathname === '/' || url.pathname === '/index.html') {
-            return loginRequired(url);
-          }
-          return new Response('Unauthorized', {
-            status: 401,
-            headers: { 'www-authenticate': 'Bearer realm="novelwarden"' },
-          });
-        }
-      }
-      if (url.pathname === MCP_PATH) {
-        // 一次工具调用可能跑几分钟（写一章），期间连接上一个字节都没有。Bun 缺省 10 秒
-        // 空闲就断，这里对这一个请求关掉。
-        server.timeout(req, 0);
-        return mcp.handle(req);
-      }
-      if (url.pathname === API_PREFIX || url.pathname.startsWith(`${API_PREFIX}/`)) {
-        server.timeout(req, 0);
-        return rest.handle(req);
-      }
-      if (url.pathname === '/ws') {
-        // 没配令牌时只靠「仅绑 127.0.0.1」保护。恶意网页无法读跨源
-        // WebSocket 的响应，但能发消息（WS 不受同源策略约束），
-        // 所以这里显式校验 Origin，把 DNS rebinding 一类的写入攻击挡在外面。
-        if (!isAllowedOrigin(req.headers.get('origin'), req, server.port, !!token)) {
-          log.warn('拒绝了一个跨源 WebSocket 连接', `Origin: ${req.headers.get('origin')}`);
-          return new Response('Forbidden origin', { status: 403 });
-        }
-        // 窗口开的是哪个工程：页面把自己网址上的 `?project=` 原样带过来。
-        const project = url.searchParams.get('project')?.trim() || undefined;
-        if (server.upgrade(req, { data: { project } })) {
-          return undefined;
-        }
-        return new Response('WebSocket upgrade failed', { status: 400 });
-      }
-      if (url.pathname === '/' || url.pathname === '/index.html') {
-        const project = url.searchParams.get('project')?.trim();
-        // 不带工程的网址落到最近操作的那个工程上，并把它写进网址：之后刷新、重连都认这一个，
-        // 别的窗口换了「最近操作」也不会把这个窗口带走。
-        // 只写路径：反代（https 终结在 nginx）后面 req.url 是 http，写全了会跳到 http 去，
-        // Android 壳看到源变了就当外链交给系统浏览器。
-        const fallback = project ? undefined : hub.defaultRoot();
-        if (fallback) {
-          const target = new URL(url);
-          target.searchParams.set('project', fallback);
-          return new Response(null, { status: 302, headers: { location: target.pathname + target.search } });
-        }
-        return new Response(standalonePage(project, PRODUCT_VERSION), {
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-        });
-      }
-      if (url.pathname.startsWith('/media/')) {
-        const asset = assetBytes(url.pathname.slice('/media/'.length));
-        if (asset) {
-          return new Response(asset.bytes, { headers: { 'content-type': asset.mime } });
-        }
-      }
-      // 浏览器会自动请求 /favicon.ico；不接住的话每次加载都在控制台留一条 404。
-      // icon.svg 用 currentColor（活动栏里要跟随主题），单独当 favicon 时没有
-      // 继承色可用，这里替换成品牌蓝，深浅色标签栏上都看得见。
-      if (url.pathname === '/favicon.ico') {
-        const icon = assetBytes('icon.svg');
-        if (icon) {
-          const svg = new TextDecoder().decode(icon.bytes).replaceAll('currentColor', '#4daafc');
-          return new Response(svg, { headers: { 'content-type': icon.mime } });
-        }
-      }
-      return new Response('Not Found', { status: 404 });
-    },
+    fetch: createStandaloneFetch({
+      token,
+      grants,
+      mcp,
+      rest,
+      defaultRoot: () => hub.defaultRoot(),
+      getPort: () => port,
+    }),
 
     websocket: {
       open(ws) {
@@ -203,6 +311,10 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   });
 
   port = server.port;
+  const provider = async (projectRoot: string, origin: McpCallOrigin): Promise<McpEndpoint | undefined> =>
+    buildMcpEndpoint({ host, port }, grants, projectRoot, origin);
+  activeEndpointProvider = provider;
+  hub.setMcpEndpointProvider(provider);
 
   // 走日志而不是裸 console.log：终端 sink 会把它打出来，网页的日志页也留一条。
   // 令牌本身绝不进日志（网页日志页、docker logs 都看得到）。带令牌的请求头写法也不打：
@@ -218,5 +330,28 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   const addCmd = `claude mcp add --transport http novelwarden ${base}${MCP_PATH}`;
   log.info(`MCP 已就绪：${base}${MCP_PATH}`, token ? `${addCmd}（另加 --header 带令牌，写法见 README「Docker 部署」）` : addCmd);
   log.info(`HTTP API 已就绪：${base}${API_PREFIX}/tools`, `CLI：novelwarden mcp status --url ${base}`);
-  return server.port;
+
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    if (activeEndpointProvider === provider) {
+      activeEndpointProvider = undefined;
+    }
+    hub.setMcpEndpointProvider(undefined);
+    await hub.closeAll();
+    grants.clear();
+    mcp.closeAll();
+    rest.closeAll();
+    server.stop();
+  };
+
+  return { port: server.port, hub, grants, stop };
+}
+
+export async function startServer(opts: ServeOptions): Promise<number> {
+  const handle = await startStandaloneServer(opts);
+  return handle.port;
 }

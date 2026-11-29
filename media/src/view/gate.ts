@@ -187,9 +187,10 @@ function gateCardOf(requestId: string): HTMLElement | null {
 }
 
 /** 空了就整格收起来（免得输入框上方常年多一道边）；顺手重编「第几张」。 */
-function syncDock(): void {
+export function syncDock(): void {
   const cards = [...el.gateDock.querySelectorAll<HTMLElement>('.gate')];
-  setHidden(el.gateDock, cards.length === 0);
+  const total = el.gateDock.querySelectorAll('.gate, .agent-perm-card, .agent-elicit-card').length;
+  setHidden(el.gateDock, total === 0);
   cards.forEach((card, i) => {
     const count = card.querySelector('.gate-count');
     if (count) {
