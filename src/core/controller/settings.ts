@@ -1,9 +1,11 @@
 import type { ChatController } from './index';
 import {
+  normalizeAgentsSettings,
   normalizeModelList,
   normalizeTaskTiers,
   normalizeTierModels,
   promoteModel,
+  readAgentsSettings,
   updateSettings,
   readConfig,
 } from '../config';
@@ -58,6 +60,7 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
       fallbackAttempts: cfg.fallbackAttempts,
       trimModifiers: cfg.trimModifiers,
       openInNewWindow: cfg.openInNewWindow,
+      agents: readAgentsSettings(),
     },
     keys: await apiKeyStatus(cfg.providers),
   });
@@ -105,6 +108,7 @@ export async function saveSettingsFrom(
     fallbackAttempts: s.fallbackAttempts,
     trimModifiers: s.trimModifiers === true,
     ...(typeof s.openInNewWindow === 'boolean' ? { openInNewWindow: s.openInNewWindow } : {}),
+    ...(s.agents !== undefined ? { agents: normalizeAgentsSettings(s.agents) } : {}),
   });
 
   // 删掉的服务商不该在钥匙串里留下孤儿 Key。

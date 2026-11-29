@@ -37,6 +37,10 @@ export type {
 } from './out';
 
 export type {
+  AgentElicitationCard,
+  AgentPermissionCard,
+  AgentSessionPhase,
+  AgentSessionStateView,
   ArchitectureRow,
   BookView,
   ChapterIndexEntry,

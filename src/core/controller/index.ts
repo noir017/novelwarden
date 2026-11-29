@@ -76,7 +76,8 @@ import {
   setThinking,
 } from './session';
 import { persist } from './persist';
-import { undoAgentStepFor } from './mcp';
+import { undoAgentStepFor, undoAgentTurnFor } from './mcp';
+import { AgentDeps, AgentSessionManager } from './agent';
 import { bindSkillFrom, inspectSkillFrom, installSkillFrom, pushSkillsTo, uninstallSkillFrom } from './skills';
 import {
   describeProvider,
@@ -98,6 +99,7 @@ import { bookFind, bookReplace, cancelBookFind } from './bookFind';
 
 export { describeProvider } from './serialize';
 export { createMcpBackend } from './mcp';
+export type { AgentDeps } from './agent';
 
 /** Webview 宿主需要提供的能力。侧边栏与编辑器面板各实现一份。 */
 export interface ViewHost {
@@ -135,6 +137,8 @@ export class ChatController {
   readonly gitSync: GitSyncManager;
   /** @internal controller/ 同包用；壳不要读。 */
   readonly store: SessionStore;
+  /** @internal controller/ 同包用；壳不要读。 */
+  readonly agents: AgentSessionManager;
   /**
    * 尚未采纳的产物。**并发控制与它无关**——那是 `currentAbort` 的活。
    * @internal controller/ 同包用；壳不要读。
@@ -198,6 +202,7 @@ export class ChatController {
     this.workspace = new Workspace(project);
     this.store = new SessionStore(project);
     this.current = this.store.create();
+    this.agents = new AgentSessionManager(this);
     this.gitSync = new GitSyncManager(project, {
       isBusy: () => this.busy || activeTasks(project.root).length > 0,
       onStatus: (status) => this.post({ type: 'gitSync', status }),
@@ -239,6 +244,11 @@ export class ChatController {
 
   detach(host: ViewHost): void {
     this.hosts.delete(host);
+  }
+
+  /** 注入托管 ACP agent 运行时与本工程 MCP 端点提供器（壳在二期调用；未调用时托管功能不出现）。 */
+  attachAgents(deps: AgentDeps): void {
+    this.agents.attach(deps);
   }
 
   // ---------------------------------------------------------------- 并发控制
@@ -286,11 +296,14 @@ export class ChatController {
       log.info('用户点了停止');
     }
     this.currentAbort?.abort(new CancelledError());
+    // 当前会话是托管 agent 且正在跑一轮时，一并取消它。
+    this.agents.stop();
   }
 
   dispose(): void {
     this.disposed = true;
     this.currentAbort?.abort(new CancelledError());
+    this.agents.dispose();
     this.gitSync.dispose();
     // 还在等回答的权限卡片：面板都没了，没人答得了它。
     cancelGates(this);
@@ -351,6 +364,7 @@ export class ChatController {
     // 还没答的权限卡片也要跟着回来：它挂在会话的气泡上（上面那条 session 已经
     // 把气泡带回来了），循环这会儿正卡在那里等回答。
     resendGates(this);
+    this.agents.resendForCurrent();
     this.post({ type: 'gitSync', status: this.gitSync.getStatus() });
     await this.pushTabData();
   }
@@ -367,7 +381,11 @@ export class ChatController {
         return;
 
       case 'send':
-        await send(this, msg.payload);
+        if (this.current.agent) {
+          await this.agents.send(msg.payload);
+        } else {
+          await send(this, msg.payload);
+        }
         return;
 
       case 'retry':
@@ -441,7 +459,7 @@ export class ChatController {
         return;
 
       case 'newSession':
-        await newSession(this);
+        await newSession(this, msg.agentHarnessId);
         return;
 
       case 'deleteSession':
@@ -594,6 +612,39 @@ export class ChatController {
         return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);
+        return;
+
+      case 'undoAgentTurn':
+        await undoAgentTurnFor(this, msg);
+        return;
+
+      case 'refreshAgents':
+        await this.agents.refreshHarnesses();
+        await this.pushState();
+        return;
+
+      case 'setAgentOption':
+        await this.agents.setOption(msg.optionId, msg.value);
+        return;
+
+      case 'closeAgentSession':
+        await this.agents.closeSession(msg.sessionId);
+        return;
+
+      case 'agentPermissionResult':
+        this.agents.resolvePermission(
+          msg.requestId,
+          msg.cancelled || !msg.optionId ? { cancelled: true } : { optionId: msg.optionId }
+        );
+        return;
+
+      case 'agentElicitationResult':
+        this.agents.resolveElicitation(
+          msg.requestId,
+          msg.action === 'accept'
+            ? { action: 'accept', content: msg.content ?? {} }
+            : { action: msg.action }
+        );
         return;
 
       // 全书查找替换（controller/bookFind.ts）：查找与预览只读；替换经网关逐份写，完了 pushState。
@@ -826,6 +877,7 @@ export class ChatController {
           contextWindow: 0,
           maxOutputTokens: 0,
           paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
+          agents: await this.agents.getHarnesses(),
         },
         chapters: [],
       };
@@ -858,6 +910,7 @@ export class ChatController {
         maxOutputTokens: config.maxOutputTokens,
         // 流水线索引那一趟已经读过 config.md，不另读。
         paragraphStyle: book.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
+        agents: await this.agents.getHarnesses(),
       },
       chapters: chapterIndexOf(pipelineRows),
       book,
@@ -949,6 +1002,7 @@ export class ChatController {
         turnCount: s.turnCount,
         preview: s.preview,
         active: s.id === this.current.id,
+        ...(s.agent ? { agent: s.agent } : {}),
       })),
     });
   }

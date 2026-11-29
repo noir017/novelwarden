@@ -119,6 +119,8 @@ export function chatPane(opts: PaneOptions = {}): string {
       <button class="pipeline-new hidden" id="renamePlotBtn" title="重命名当前章节" aria-label="重命名当前章节">✎</button>
       <button class="pipeline-new" id="newSessionBtn" title="开始新对话" aria-label="开始新对话">＋</button>
     </div>
+    <!-- 托管 ACP agent 会话的头部：名称、运行态、用量与关闭进程。普通会话里隐藏。 -->
+    <div class="agent-bar hidden" id="agentBar"></div>
     <!-- 大纲 / 细纲 / 正文三格（可点）与同步状态（只读）。内容由 view/pipeline.ts 画。 -->
     <div class="pipeline-stages" id="pipelineStages"></div>
     <!-- 「当前产物」的入口：一行标题。悬停浮出这一层的产物，点击钉住。
@@ -172,6 +174,8 @@ export function chatPane(opts: PaneOptions = {}): string {
       <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
       <select id="thinkSelect" title="让模型想多深"></select>
       <select id="targetSelect" title="当前创作目标"></select>
+      <!-- 托管 ACP agent 会话的动态选项下拉（按 category 排）。普通会话里隐藏。 -->
+      <div class="agent-options hidden" id="agentOptions"></div>
       <span class="spacer"></span>
       <button class="primary" id="sendBtn">发送</button>
       <button class="danger hidden" id="stopBtn">停止</button>
@@ -330,6 +334,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <button class="settings-subtab" id="settingsTabContext" data-settings-tab="context" role="tab" aria-selected="false" aria-controls="settingsPanelContext">上下文管理</button>
     <button class="settings-subtab" id="settingsTabGeneral" data-settings-tab="general" role="tab" aria-selected="false" aria-controls="settingsPanelGeneral">通用</button>
     <button class="settings-subtab" id="settingsTabSkills" data-settings-tab="skills" role="tab" aria-selected="false" aria-controls="settingsPanelSkills">技能</button>
+    <button class="settings-subtab" id="settingsTabAgents" data-settings-tab="agents" role="tab" aria-selected="false" aria-controls="settingsPanelAgents">托管 Agent</button>
   </div>
 
   <div class="settings-panel active" id="settingsPanelModels" data-settings-panel="models" role="tabpanel" aria-labelledby="settingsTabModels">
@@ -445,6 +450,48 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <div class="pane-head"><span>技能库</span><span class="meta" id="skillCount"></span></div>
     <div class="hint" id="skillLibraryHint"></div>
     <div id="skillList"></div>
+  </div>
+
+  <div class="settings-panel" id="settingsPanelAgents" data-settings-panel="agents" role="tabpanel" aria-labelledby="settingsTabAgents">
+    <div class="pane-head">
+      <span>已探测的托管 Agent</span>
+      <button type="button" class="secondary small" id="refreshAgentsBtn">刷新</button>
+    </div>
+    <div class="hint">
+      托管 Agent 以子进程方式在对话页里工作，本工程能力经 <code>novelwarden-project</code> MCP 注入，写盘操作自动留存快照并可随时撤销。
+    </div>
+    <div id="agentHarnessList"></div>
+
+    <div class="pane-head"><span>内置 Agent 命令行覆盖</span></div>
+    <div class="hint">
+      留空使用默认命令；若可执行文件不在 PATH 中或需要附加参数与环境变量，可在此覆盖。
+    </div>
+    <div id="agentOverridesList"></div>
+
+    <div class="pane-head"><span>自定义 Agent</span></div>
+    <div class="hint">
+      添加其他支持 ACP 协议的本地代理进程。为避免绕过改动账与撤销，仅提供声明已自行锁定写盘与执行的自定义 Agent。
+    </div>
+    <div id="agentCustomList"></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="addCustomAgentBtn">＋ 添加自定义 Agent</button>
+    </div>
+
+    <div class="pane-head"><span>额外 MCP 服务</span></div>
+    <div class="hint">
+      除本工程自动注入的 <code>novelwarden-project</code> 外，可额外挂接其他 HTTP 或 stdio 形态的 MCP 服务。
+    </div>
+    <div id="agentMcpList"></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="addAgentMcpBtn">＋ 添加 MCP 服务</button>
+    </div>
+
+    <div class="pane-head"><span>运行与回收</span></div>
+    <div class="grid">
+      <label class="field"><span>启动超时（毫秒）</span><input type="number" id="setAgentStartTimeoutMs" min="5000" max="600000" step="1000"></label>
+      <label class="field"><span>空闲回收（分钟）</span><input type="number" id="setAgentIdleMinutes" min="1" max="1440" step="1"></label>
+      <label class="field"><span>同时存活上限</span><input type="number" id="setAgentMaxLive" min="1" max="20" step="1"></label>
+    </div>
   </div>
 
   <div class="actions" id="settingsSaveRow">

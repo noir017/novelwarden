@@ -13,6 +13,7 @@ import type { SkillStage } from '../model/writingSkill';
 import type { ParagraphStyle } from '../model/paragraphFormat';
 import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
+import type { AgentsSettings } from '../config';
 
 export type Tab = 'chat' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
@@ -96,7 +97,11 @@ export type InMessage =
    */
   | { type: 'copyContext'; turnId: string; requestId: string }
   | { type: 'openSession'; id: string }
-  | { type: 'newSession' }
+  /**
+   * 新建会话。不带 `agentHarnessId` 是普通单步创作会话；带上则新建绑定该托管 ACP agent 的会话
+   * （换 agent = 新会话，旧会话原样保留）。
+   */
+  | { type: 'newSession'; agentHarnessId?: string }
   | { type: 'deleteSession'; id: string }
   | { type: 'renameSession'; id: string }
   | { type: 'pickAttachment' }
@@ -201,6 +206,35 @@ export type InMessage =
    * （`features/agentUndo.ts`）。`dirty` 是编辑器里开着、有未保存修改的文件，跳过。之后重推那一行（`toolResult`）与状态。
    */
   | { type: 'undoAgentStep'; turnId: string; callId: string; dirty?: string[] }
+  /**
+   * 撤销托管 agent（或 MCP 气泡）这一轮里所有未撤销的 MCP 写盘步骤：按发生顺序倒序逐个撤，
+   * 复用 `features/agentUndo.ts` 的规则（之后又被改过的跳过、撤之前先存一版）。`dirty` 为编辑器未保存文件。
+   */
+  | { type: 'undoAgentTurn'; turnId: string; dirty?: string[] }
+  /** 重新探测本机托管 ACP agent 的可用状态，随后推送新 `state`（含最新 `state.agents`）。 */
+  | { type: 'refreshAgents' }
+  /**
+   * 修改当前托管会话的一个选项（模型、模式、思考深度等，`optionId` 与 `value` 来自 `agentState.options`）。
+   * 后端记入 `session.agent.options` 并落盘；进程正活着时同步调用 `handle.setOption`。
+   */
+  | { type: 'setAgentOption'; optionId: string; value: string }
+  /** 手动关闭指定（缺省为当前）托管会话的后台进程并作废其 MCP 授权令牌。 */
+  | { type: 'closeAgentSession'; sessionId?: string }
+  /**
+   * 回答托管 agent 的权限询问卡片（对应 `agentPermission`）。
+   * 点选项传 `optionId`，点取消/拒绝传 `cancelled: true`；认不出的 `requestId` 静默忽略。
+   */
+  | { type: 'agentPermissionResult'; requestId: string; optionId?: string; cancelled?: boolean }
+  /**
+   * 回答托管 agent 的表单询问卡片（对应 `agentElicitation`）。
+   * `action: 'accept'` 时在 `content` 里传填好的键值对象；`decline` / `cancel` 不必传 `content`。
+   */
+  | {
+      type: 'agentElicitationResult';
+      requestId: string;
+      action: 'accept' | 'decline' | 'cancel';
+      content?: Record<string, unknown>;
+    }
   /**
    * 全书查找替换（独立版「编辑 → 全书查找替换…」，`protocol/bookFind.ts`）：按范围逐份读盘找，回 `bookFindResult`
    * （同一个 `requestId`）。带 `query.replacement` 就是「预览替换」：每一处多带换成什么、每份文件带读到时的 hash。
@@ -459,4 +493,6 @@ export interface SettingsPayload {
   trimModifiers: boolean;
   /** 新窗口中打开项目（独立版）。插件的设置页没有这一项，不带就保持原值。 */
   openInNewWindow?: boolean;
+  /** 托管 ACP agent 设置（命令行覆盖、自定义项、超时、空闲回收、上限与额外 MCP）。不带则保持原值。 */
+  agents?: AgentsSettings;
 }

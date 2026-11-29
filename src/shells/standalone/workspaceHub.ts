@@ -7,7 +7,8 @@ import { createBookAt } from '../../core/actions';
 import { inspectBookFile } from '../../core/features/importManuscript';
 import type { NovelProject } from '../../core/model/project';
 import { Workspace } from '../../core/workspace';
-import { readConfig } from '../../core/config';
+import { createAcpRuntime, type AgentRuntime } from '../../core/acp';
+import { readAgentRuntimeConfig, readConfig } from '../../core/config';
 import {
   pushSettingsTo,
   saveSettingsFrom,
@@ -23,13 +24,14 @@ import {
 } from '../../core/controller/skills';
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
-import type { McpBackend } from '../../core/mcp';
+import type { McpBackend, McpCallOrigin } from '../../core/mcp';
 import { InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
 import { FileHost } from './fileHost';
 import { createHostDir, listHostDir } from './hostFs';
+import type { McpEndpoint } from './mcpEndpoint';
 import { runInScope, WindowScope } from './scopedHost';
 import { openWithSystem } from './systemOpen';
 import {
@@ -51,6 +53,10 @@ export interface WorkspaceHubOptions {
   windowDir?: string;
   /** 没有窗口的工程多久之后关。测试注入。 */
   idleMs?: number;
+  /** 托管 ACP agent 运行时。缺省使用 `createAcpRuntime(() => readAgentRuntimeConfig())`。 */
+  agentRuntime?: AgentRuntime;
+  /** 托管 agent 空闲回收时长（毫秒）。仅测试注入，缺省读设置项 `idleMinutes`。 */
+  agentIdleTimeoutMs?: number;
 }
 
 /** 一个网页窗口（一条 WebSocket）。 */
@@ -97,11 +103,33 @@ export class WorkspaceHub {
   private readonly config: FileHost['config'];
   private readonly windowDir?: string;
   private readonly idleMs: number;
+  private readonly agentRuntime: AgentRuntime;
+  private readonly agentIdleTimeoutMs?: number;
+  private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
 
   constructor(opts: WorkspaceHubOptions) {
     this.config = opts.config;
     this.windowDir = opts.windowDir;
     this.idleMs = opts.idleMs ?? IDLE_MS;
+    this.agentRuntime = opts.agentRuntime ?? createAcpRuntime(() => readAgentRuntimeConfig());
+    this.agentIdleTimeoutMs = opts.agentIdleTimeoutMs;
+  }
+
+  /** 由 server.ts 在监听就绪后注入，用于为托管 ACP 会话颁发本机 `/mcp` 端点。 */
+  setMcpEndpointProvider(
+    provider: ((projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>) | undefined
+  ): void {
+    this.mcpEndpointProvider = provider;
+    if (provider) {
+      for (const rt of this.runtimes.values()) {
+        this.attachAgentsTo(rt);
+      }
+    }
+  }
+
+  /** 为指定工程与托管会话颁发本机 `/mcp` 端点与一次性授权令牌；服务未监听时返回 undefined。 */
+  async mcpEndpointFor(projectRoot: string, origin: McpCallOrigin): Promise<McpEndpoint | undefined> {
+    return this.mcpEndpointProvider ? this.mcpEndpointProvider(projectRoot, origin) : undefined;
   }
 
   // ---------------------------------------------------------------- 连接
@@ -231,7 +259,7 @@ export class WorkspaceHub {
   private wrapBackend(rt: Runtime): McpBackend {
     const backend = createMcpBackend(rt.controller);
     return {
-      call: (name, args, signal) => runInScope(rt.scope, () => backend.call(name, args, signal)),
+      call: (name, args, signal, origin) => runInScope(rt.scope, () => backend.call(name, args, signal, origin)),
       brief: () => runInScope(rt.scope, () => backend.brief()),
     };
   }
@@ -481,6 +509,7 @@ export class WorkspaceHub {
       conn.runtime = undefined;
     }
     for (const rt of [...this.runtimes.values()]) {
+      await rt.controller.agents.closeAll('服务关闭');
       this.teardown(rt);
     }
     rememberClosed(this.windowDir);
@@ -606,8 +635,23 @@ export class WorkspaceHub {
         clients,
       };
       this.runtimes.set(resolved, rt);
+      this.attachAgentsTo(rt);
       log.info(`已打开工程：${resolved}`);
       return rt;
+    });
+  }
+
+  /** 服务已监听（可颁发 `/mcp` 端点）时挂载托管 ACP agent；未监听时不挂载，托管入口不出现。 */
+  private attachAgentsTo(rt: Runtime): void {
+    if (!this.mcpEndpointProvider) {
+      return;
+    }
+    runInScope(rt.scope, () => {
+      rt.controller.attachAgents({
+        runtime: this.agentRuntime,
+        mcpEndpoint: (origin) => this.mcpEndpointFor(rt.root, origin),
+        ...(this.agentIdleTimeoutMs !== undefined ? { idleTimeoutMs: this.agentIdleTimeoutMs } : {}),
+      });
     });
   }
 
@@ -691,7 +735,10 @@ export class WorkspaceHub {
 
   private async refreshAll(): Promise<void> {
     for (const rt of this.runtimes.values()) {
-      await runInScope(rt.scope, () => rt.controller.pushState());
+      await runInScope(rt.scope, async () => {
+        await rt.controller.agents.refreshHarnesses();
+        await rt.controller.pushState();
+      });
     }
   }
 
