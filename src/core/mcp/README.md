@@ -13,6 +13,7 @@ agent 做得更好，自己再做一份只是更弱的重复。真正值钱的�
 | [server.ts](server.ts) | ★ 协议：`initialize` / `ping` / `tools/list` / `tools/call` / `notifications/cancelled`，会话，`origin` 透传，状态简报 |
 | [grants.ts](grants.ts) | 一次性授权令牌：内存 `mint` / `verify`（常量时间）/ `revoke`，绑定工程根与托管 `sessionId` |
 | [http.ts](http.ts) | Streamable HTTP 传输：POST 回 JSON（`tools/call` 回 SSE 带进度保活）、会话头、DELETE、GET 405、Origin 校验。只用标准 `Request` / `Response` |
+| [nodeHttp.ts](nodeHttp.ts) | `node:http` 与标准 `Request` / `Response` 的轻量适配器（含 SSE 流式刷头、背压与断连取消），供 VS Code 等纯 Node 宿主接入 `McpHttpHandler` |
 | [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活），给 curl 与 CLI 用 |
 | [instructions.ts](instructions.ts) | `initialize` 回给客户端的使用说明（只说怎么用工具，不写领域知识） |
 | [index.ts](index.ts) | `createNovelMcp` / `createNovelRest`：工具清单 + 说明 + 两种 HTTP 传输，壳只给「当前工程的执行端」 |
@@ -31,7 +32,7 @@ HTTP API 已就绪：http://127.0.0.1:3000/api/tools
 ```
 
 调用落在**最近操作的那个网页窗口开着的工程**上；地址带 `?project=<工程目录>`（每次请求都看地址，不必重新 initialize）就落到那个工程——若该目录已是初始化过的小说工程，服务端会按需加载，不必先在网页里打开。没打开工程时工具照样列得出来，调用回一句「先打开工程」。
-VS Code 壳还没接（要另起一个 HTTP 服务，等用得上再说）。
+VS Code 壳在首个托管 ACP 会话启动时懒起一个仅监听 `127.0.0.1` 随机端口的 `node:http` `/mcp` 服务，只认 `McpGrantStore` 授权令牌（不开 `/api`、不出页面、不提供 `stdio` 桥）。
 
 托管 ACP agent（[core/acp](../acp/README.md)）接入时不需要作者手动配置地址或令牌：独立版为每个托管会话内存颁发一枚一次性 Bearer 授权令牌（[grants.ts](grants.ts)），经 `novelwarden-project` 注入给子进程。该令牌**只认 `/mcp`**（`/api/*`、页面、WebSocket 一律拒绝）、强制锁定绑定的工程根（不能借 `?project=` 越权），并注入可信的 `origin = { sessionId }` 使工具条落回对应的托管会话轮次；会话关闭、崩溃或服务退出时立即作废。
 
