@@ -16,12 +16,13 @@ import * as fs from 'node:fs';
 import { API_PREFIX } from '../../core/mcp/rest';
 import { tokenFromEnv } from './auth';
 import { DEFAULT_PORT } from './cli';
+import { runMcpStdio } from './mcpStdio';
 
 export const URL_ENV = 'NOVELWARDEN_URL';
 export const PROJECT_ENV = 'NOVELWARDEN_PROJECT';
 
 export interface McpCliCommand {
-  kind: 'help' | 'status' | 'tools' | 'call';
+  kind: 'help' | 'status' | 'tools' | 'call' | 'stdio';
   url: string;
   project?: string;
   json: boolean;
@@ -39,10 +40,12 @@ export interface McpCliCommand {
 export interface McpCliDeps {
   fetch?: typeof globalThis.fetch;
   env?: NodeJS.ProcessEnv;
+  stdin?: AsyncIterable<string | Buffer | Uint8Array>;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   readFile?: (filePath: string) => string;
   readStdin?: () => Promise<string>;
+  signal?: AbortSignal;
 }
 
 const HELP_TEXT = `用法：
@@ -50,6 +53,7 @@ const HELP_TEXT = `用法：
   novelwarden mcp tools [工具名] [--url URL] [--json]
   novelwarden mcp call <工具名> [参数...] [--url URL] [--project DIR] [--json] [--no-stream]
   novelwarden mcp <工具名> [参数...]   （call 的简写）
+  novelwarden mcp stdio [--url URL] [--project DIR]
 
 参数传递：
   --data '<json>' / -d '<json>'   传入 JSON 对象（@路径 读文件，- 读标准输入）
@@ -178,6 +182,9 @@ export function parseMcpArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   if (sub === 'status') {
     return { kind: 'status', url, project, json, stream, args, fileArgs };
   }
+  if (sub === 'stdio') {
+    return { kind: 'stdio', url, project, json, stream, args, fileArgs };
+  }
   if (sub === 'tools') {
     return { kind: 'tools', url, project, json, stream, tool: positionals[1], args, fileArgs };
   }
@@ -212,6 +219,13 @@ export async function runMcpCli(argv: string[], deps: McpCliDeps = {}): Promise<
   if (cmd.kind === 'help') {
     stdout(HELP_TEXT);
     return 0;
+  }
+
+  if (cmd.kind === 'stdio') {
+    return runMcpStdio(
+      { url: cmd.url, project: cmd.project },
+      { fetch: fetchFn, env, stdin: deps.stdin, stdout, stderr, signal: deps.signal }
+    );
   }
 
   const token = tokenFromEnv(env);
