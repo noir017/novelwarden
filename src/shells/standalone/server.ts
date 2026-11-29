@@ -21,6 +21,7 @@ import {
   setSinkLevel,
 } from '../../core/runtime/logger';
 import { InMessage, OutMessage } from '../../core/protocol';
+import type { AgentRuntime } from '../../core/acp';
 import {
   API_PREFIX,
   MCP_PATH,
@@ -205,9 +206,21 @@ export interface ServeOptions {
   verbose?: boolean;
   /** window.json 所在目录。测试注入，缺省为 ~/.novelwarden。 */
   windowDir?: string;
+  /** 托管 ACP agent 运行时。仅测试注入。 */
+  agentRuntime?: AgentRuntime;
+  /** 托管 agent 空闲回收时长（毫秒）。仅测试注入。 */
+  agentIdleTimeoutMs?: number;
 }
 
-export async function startServer(opts: ServeOptions): Promise<number> {
+/** 独立版服务句柄：用于优雅关闭（收掉全部工程与托管 agent 子进程、作废授权令牌、停监听）。 */
+export interface StandaloneServerHandle {
+  readonly port: number;
+  readonly hub: WorkspaceHub;
+  readonly grants: McpGrantStore;
+  stop(): Promise<void>;
+}
+
+export async function startStandaloneServer(opts: ServeOptions): Promise<StandaloneServerHandle> {
   // 终端只转 info 及以上（--verbose 时放开 debug）：debug 里有逐章进度，
   // 跑一次同步会刷屏，而网页的日志页本来就看得到那些。
   setSinkLevel(opts.verbose ? 'debug' : 'info');
@@ -230,7 +243,12 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   initHost(new ScopedHost(new FileHost(config, broadcast)));
   initSecrets(new FileSecretStore());
   setTaskOwnerResolver(() => currentScope()?.owner);
-  const hub = new WorkspaceHub({ config, windowDir: opts.windowDir });
+  const hub = new WorkspaceHub({
+    config,
+    windowDir: opts.windowDir,
+    agentRuntime: opts.agentRuntime,
+    agentIdleTimeoutMs: opts.agentIdleTimeoutMs,
+  });
   await hub.bootstrap(opts.root);
 
   // 外部 agent（Claude Code 之类）从这里接进来。地址带 `?project=<工程目录>` 就落到那个工程，
@@ -312,5 +330,28 @@ export async function startServer(opts: ServeOptions): Promise<number> {
   const addCmd = `claude mcp add --transport http novelwarden ${base}${MCP_PATH}`;
   log.info(`MCP 已就绪：${base}${MCP_PATH}`, token ? `${addCmd}（另加 --header 带令牌，写法见 README「Docker 部署」）` : addCmd);
   log.info(`HTTP API 已就绪：${base}${API_PREFIX}/tools`, `CLI：novelwarden mcp status --url ${base}`);
-  return server.port;
+
+  let stopped = false;
+  const stop = async (): Promise<void> => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    if (activeEndpointProvider === provider) {
+      activeEndpointProvider = undefined;
+    }
+    hub.setMcpEndpointProvider(undefined);
+    await hub.closeAll();
+    grants.clear();
+    mcp.closeAll();
+    rest.closeAll();
+    server.stop();
+  };
+
+  return { port: server.port, hub, grants, stop };
+}
+
+export async function startServer(opts: ServeOptions): Promise<number> {
+  const handle = await startStandaloneServer(opts);
+  return handle.port;
 }
