@@ -1,0 +1,493 @@
+/* 托管 ACP agent：会话头部、动态选项、新建会话选择器、段与轮尾、待答卡片、历史标记与设置项。 */
+
+/* ---------------------------------------------------------------- 托管会话头部 */
+
+.agent-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.82em;
+}
+
+.agent-bar-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.agent-bar-name {
+  font-weight: 600;
+  color: var(--vscode-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-phase {
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 0.88em;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.agent-phase.phase-starting,
+.agent-phase.phase-running {
+  color: var(--vscode-textLink-foreground, #3794ff);
+  border-color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.agent-phase.phase-idle {
+  color: var(--vscode-testing-iconPassed, #73c991);
+  border-color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.agent-bar-usage {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-close-btn {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  font-size: 0.88em;
+}
+
+/* ---------------------------------------------------------------- 输入区动态选项 */
+
+.agent-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.agent-options .agent-option-select {
+  max-width: 160px;
+}
+
+/* ---------------------------------------------------------------- 新建会话选择器 */
+
+.new-session-menu {
+  position: fixed;
+  z-index: 40;
+  min-width: 240px;
+  max-width: min(340px, calc(100vw - 16px));
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  border-radius: var(--radius);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+.new-session-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.new-session-item:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.new-session-item.is-disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.new-session-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.new-session-name {
+  font-weight: 600;
+  font-size: 0.92em;
+}
+
+.new-session-desc,
+.new-session-ver {
+  font-size: 0.78em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.new-session-badge {
+  font-size: 0.72em;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  color: var(--vscode-descriptionForeground);
+}
+
+.new-session-badge.unavailable {
+  color: var(--vscode-errorForeground, #f48771);
+  border-color: var(--vscode-errorForeground, #f48771);
+}
+
+.new-session-reason {
+  font-size: 0.78em;
+  color: var(--vscode-errorForeground, #f48771);
+  line-height: 1.4;
+}
+
+.new-session-hint {
+  font-size: 0.76em;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.new-session-settings-link {
+  font-size: 0.78em;
+  padding: 0;
+  margin-top: 2px;
+}
+
+.new-session-foot {
+  font-size: 0.84em;
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+/* ---------------------------------------------------------------- 轮次段：思考、计划、原生工具 */
+
+details.agent-thought {
+  font-size: 0.82em;
+  border: 1px dashed var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-radius: 4px;
+  padding: 4px 8px;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.05));
+}
+
+details.agent-thought > summary {
+  cursor: pointer;
+  color: var(--vscode-descriptionForeground);
+  list-style: revert;
+}
+
+details.agent-thought.is-streaming > summary {
+  color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.agent-thought-body {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+  color: var(--vscode-descriptionForeground);
+  font-family: var(--vscode-editor-font-family);
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.agent-plan {
+  font-size: 0.84em;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: 4px;
+  padding: 6px 8px;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.05));
+}
+
+.agent-plan-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.agent-plan-title {
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.agent-plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.agent-plan-item {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.45;
+}
+
+.agent-plan-icon {
+  flex: 0 0 12px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+}
+
+.agent-plan-item.status-completed .agent-plan-icon {
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.agent-plan-item.status-completed .agent-plan-content {
+  color: var(--vscode-descriptionForeground);
+  text-decoration: line-through;
+}
+
+.agent-plan-item.status-in_progress .agent-plan-icon,
+.agent-plan-item.status-in_progress .agent-plan-content {
+  color: var(--vscode-textLink-foreground, #3794ff);
+  font-weight: 500;
+}
+
+.agent-plan-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.agent-plan-priority {
+  flex: 0 0 auto;
+  font-size: 0.82em;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  color: var(--vscode-descriptionForeground);
+}
+
+.agent-plan-priority.priority-high {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  border-color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.tool-kind-badge {
+  flex: 0 0 auto;
+  font-size: 0.78em;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  color: var(--vscode-descriptionForeground);
+}
+
+/* ---------------------------------------------------------------- 轮尾：用量、通知、错误、撤销这一轮 */
+
+.agent-usage {
+  font-size: 0.78em;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.agent-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 0.82em;
+  line-height: 1.45;
+  color: var(--vscode-descriptionForeground);
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.06));
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+}
+
+.agent-notice.is-warn {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  border-color: var(--vscode-editorWarning-foreground, #cca700);
+  background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.1));
+}
+
+.agent-notice-icon {
+  flex: 0 0 auto;
+}
+
+.agent-notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.agent-error {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 4px;
+  font-size: 0.84em;
+  border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground, #f14c4c));
+  background: var(--vscode-inputValidation-errorBackground, rgba(241, 76, 76, 0.08));
+}
+
+.agent-error-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.agent-error-kind {
+  font-size: 0.82em;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--vscode-errorForeground, #f14c4c);
+  color: var(--vscode-button-foreground, #fff);
+}
+
+.agent-error-msg {
+  color: var(--vscode-errorForeground, #f14c4c);
+  word-break: break-word;
+}
+
+.agent-error-hint {
+  color: var(--vscode-foreground);
+  line-height: 1.45;
+}
+
+.agent-error-stderr > summary {
+  cursor: pointer;
+  color: var(--vscode-descriptionForeground);
+}
+
+.agent-error-stderr pre {
+  margin: 4px 0 0;
+  max-height: 160px;
+}
+
+.agent-undo-turn.is-armed {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- Elicitation 表单卡 */
+
+.elicit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.elicit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.84em;
+}
+
+.elicit-field-bool {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.elicit-label {
+  font-weight: 500;
+  color: var(--vscode-foreground);
+}
+
+.elicit-req {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.elicit-desc {
+  font-size: 0.88em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.elicit-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.elicit-error {
+  font-size: 0.82em;
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+/* ---------------------------------------------------------------- 会话列表标记 */
+
+.s-agent-tag {
+  flex: 0 0 auto;
+  font-size: 0.74em;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- 设置页：托管 Agent */
+
+.agent-override-card {
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: var(--radius);
+  padding: 6px 10px;
+  margin-bottom: 6px;
+}
+
+.agent-override-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.agent-override-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.agent-self-locked {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.86em;
+  line-height: 1.45;
+  color: var(--vscode-foreground);
+  cursor: pointer;
+}
+
+.agent-self-locked input[type='checkbox'] {
+  width: auto;
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 900px) {
+  .agent-options .agent-option-select {
+    max-width: 100%;
+  }
+}

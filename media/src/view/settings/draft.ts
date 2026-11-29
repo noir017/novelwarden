@@ -4,7 +4,18 @@
  * `dirty` 是必要的：FileSystemWatcher 一刷新就会推一份新设置过来，
  * 如果无条件重渲染，用户正在填的 baseUrl 会被磁盘上的旧值冲掉。
  */
-import type { LlmTask, ModelTier, SerializedProvider, TaskTarget } from '../../protocol';
+import type { AgentsSettings, LlmTask, ModelTier, SerializedProvider, TaskTarget } from '../../protocol';
+
+export function defaultAgentsSettings(): AgentsSettings {
+  return {
+    overrides: {},
+    custom: [],
+    startTimeoutMs: 60000,
+    idleMinutes: 15,
+    maxLive: 3,
+    extraMcpServers: [],
+  };
+}
 
 export const draft: {
   providers: SerializedProvider[];
@@ -16,6 +27,10 @@ export const draft: {
   taskTiers: Partial<Record<LlmTask, TaskTarget>>;
   /** providerId -> 有没有存过 API Key。Key 本身从不回显。 */
   keys: Record<string, boolean>;
+  /** 托管 ACP agent 设置。 */
+  agents: AgentsSettings;
+  /** 后端推来的设置里是否包含 agents，或用户是否改过托管 agent 设置。 */
+  hasAgents: boolean;
   dirty: boolean;
 } = {
   providers: [],
@@ -23,10 +38,17 @@ export const draft: {
   tierModels: { fast: [], balanced: [], quality: [] },
   taskTiers: {},
   keys: {},
+  agents: defaultAgentsSettings(),
+  hasAgents: false,
   dirty: false,
 };
 
 export function touch(): void {
+  draft.dirty = true;
+}
+
+export function touchAgents(): void {
+  draft.hasAgents = true;
   draft.dirty = true;
 }
 

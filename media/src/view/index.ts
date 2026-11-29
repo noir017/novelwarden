@@ -19,6 +19,8 @@ import { installMenubar } from './menubar';
 import { installMenus } from './menu';
 import { installMobileNav } from './mobileNav';
 import {
+  appendAgentNotice,
+  appendAgentThought,
   bindPayload,
   buildContextDetails,
   buildGenCard,
@@ -35,8 +37,18 @@ import {
   scrollToBottom,
   segmentAnchor,
   toolStripOf,
+  updateAgentPlan,
+  updateAgentUsage,
   upsertTurn,
 } from './messages';
+import {
+  applyAgentState,
+  settleAgentElicitation,
+  settleAgentPermission,
+  showAgentElicitation,
+  showAgentPermission,
+  updateHeaderAgentUsage,
+} from './agent';
 import { settleGate, showGate } from './gate';
 import { applySummary, installProject, invalidateSummaries, renderProject } from './project';
 import { baseMenuItems } from './project/actions';
@@ -47,7 +59,7 @@ import { installSettings, renderSettings } from './settings';
 import { renderSkillInspection, renderSkills } from './settings/skills';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
 import { renderState, setBusy } from './state';
-import { restoreDraft, store, vscode } from './store';
+import { isEffectiveBusy, restoreDraft, store, vscode } from './store';
 import { installTabs, isTabActive, showTab } from './tabs';
 import { renderTasks } from './tasks';
 import { countWords } from './format';
@@ -151,11 +163,64 @@ onMessage((msg) => {
       break;
 
     case 'toolCall':
-      appendToolCall(msg.turnId, msg.callId, msg.name, msg.title ?? msg.name, msg.detail, msg.argsText);
+      appendToolCall(
+        msg.turnId,
+        msg.callId,
+        msg.name,
+        msg.title ?? msg.name,
+        msg.detail,
+        msg.argsText,
+        msg.native,
+        msg.toolKind
+      );
       break;
 
     case 'toolResult':
       settleToolCall(msg.turnId, msg);
+      break;
+
+    case 'agentState':
+      applyAgentState(msg.state);
+      break;
+
+    case 'agentThought':
+      store.streamingId = msg.turnId;
+      appendAgentThought(msg.turnId, msg.text);
+      break;
+
+    case 'agentPlan':
+      updateAgentPlan(msg.turnId, msg.entries);
+      break;
+
+    case 'agentUsage':
+      updateAgentUsage(msg.turnId, msg.usage);
+      updateHeaderAgentUsage(msg.usage);
+      break;
+
+    case 'agentNotice':
+      appendAgentNotice(msg.turnId, msg.level, msg.text);
+      break;
+
+    case 'agentPermission':
+      showAgentPermission(msg.request);
+      if (!isTabActive('chat')) {
+        toast('托管 Agent 正在等你确认，去对话页看看。');
+      }
+      break;
+
+    case 'agentPermissionDone':
+      settleAgentPermission(msg.requestId, msg.optionId, msg.cancelled);
+      break;
+
+    case 'agentElicitation':
+      showAgentElicitation(msg.request);
+      if (!isTabActive('chat')) {
+        toast('托管 Agent 正在等你填写表单，去对话页看看。');
+      }
+      break;
+
+    case 'agentElicitationDone':
+      settleAgentElicitation(msg.requestId, msg.action);
       break;
 
     // ---- 动手之前那一句问：卡片固定在输入框上方，不弹全局模态框
@@ -184,7 +249,12 @@ onMessage((msg) => {
       // 用户在生成途中的改动会被随后的 delta 追加和收尾重建冲掉。
       // 收尾的那次 turnDone 带着完整内容、busy 已为 false，于是解锁。
       store.streamingId =
-        store.busy && msg.turn.role === 'assistant' && !msg.turn.content && !msg.turn.error
+        isEffectiveBusy() &&
+        msg.turn.role === 'assistant' &&
+        !msg.turn.content &&
+        !(msg.turn.segments && msg.turn.segments.length > 0) &&
+        !msg.turn.error &&
+        !msg.turn.agentError
           ? msg.turn.id
           : null;
       upsertTurn(msg.turn);
@@ -429,7 +499,9 @@ function appendToolCall(
   name: string,
   title: string,
   detail?: string,
-  argsText?: string
+  argsText?: string,
+  native?: boolean,
+  toolKind?: string
 ): void {
   const node = bubbleOf(turnId);
   if (!node) {
@@ -450,7 +522,7 @@ function appendToolCall(
   if (!strip) {
     return;
   }
-  strip.appendChild(buildPendingToolRow(callId, title, detail, argsText));
+  strip.appendChild(buildPendingToolRow(callId, title, detail, argsText, native, toolKind));
   scrollToBottom();
 }
 

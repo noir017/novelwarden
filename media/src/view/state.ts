@@ -17,11 +17,13 @@ const THINKING_LABEL_DISPLAY: Record<ThinkingDepth, string> = {
   max: 'Max',
 };
 import type { ViewState } from '../protocol';
+import { renderAgentMeta, syncAgentChrome } from './agent';
 import { setCommandsDisabled } from './commands';
 import { syncReviewCards } from './review';
+import { renderAgentHarnessList } from './settings';
 import { fmt } from './format';
 import { el } from './refs';
-import { store, hasWorkspace } from './store';
+import { hasWorkspace, isAgentSession, isEffectiveBusy, store } from './store';
 
 export function renderState(state: ViewState): void {
   store.state = state;
@@ -30,6 +32,10 @@ export function renderState(state: ViewState): void {
   // src/shells/shared/panes.ts 的 nativeSettings），前端不再认得环境。
   renderModelSelect(state);
   renderThinkingSelect();
+  renderAgentHarnessList();
+  if (isAgentSession()) {
+    syncAgentChrome();
+  }
 
   el.input.disabled = !hasWorkspace();
   if (!hasWorkspace()) {
@@ -46,11 +52,15 @@ export function renderState(state: ViewState): void {
     return;
   }
 
-  el.sendBtn.disabled = store.busy || !hasWorkspace();
-  el.providerMeta.textContent = state.modelIssue
-    ? state.modelIssue
-    : `${state.modelLabel} · 窗口 ${fmt(state.contextWindow)} / 输出 ${fmt(state.maxOutputTokens)}`;
-  el.providerMeta.classList.toggle('warn', !!state.modelIssue);
+  el.sendBtn.disabled = isEffectiveBusy() || !hasWorkspace();
+  if (isAgentSession()) {
+    renderAgentMeta();
+  } else {
+    el.providerMeta.textContent = state.modelIssue
+      ? state.modelIssue
+      : `${state.modelLabel} · 窗口 ${fmt(state.contextWindow)} / 输出 ${fmt(state.maxOutputTokens)}`;
+    el.providerMeta.classList.toggle('warn', !!state.modelIssue);
+  }
 
   renderTargetSelect(state);
 
@@ -176,20 +186,26 @@ export function syncThinkingSelect(): void {
 
 export function setBusy(value: boolean): void {
   store.busy = value;
-  setHidden(el.sendBtn, value);
-  setHidden(el.stopBtn, !value);
+  syncBusyUI();
+}
+
+/** 根据普通生成与托管 agent 运行态同步发送/停止与各操作按钮的禁用状态。 */
+export function syncBusyUI(): void {
+  const busy = isEffectiveBusy();
+  setHidden(el.sendBtn, busy);
+  setHidden(el.stopBtn, !busy);
   const locked = !hasWorkspace();
-  el.sendBtn.disabled = value || locked;
-  el.atBtn.disabled = value || locked;
-  el.selBtn.disabled = value || locked;
-  el.newSessionBtn.disabled = value || locked;
+  el.sendBtn.disabled = busy || locked;
+  el.atBtn.disabled = busy || locked;
+  el.selBtn.disabled = busy || locked;
+  el.newSessionBtn.disabled = busy || locked;
   // 生成期间不给改名：改名会动这一章的路径，而正在跑的那一轮攥着旧路径，
   // 采纳时会写到一个已经不存在的地方去。
-  el.renamePlotBtn.disabled = value || locked;
+  el.renamePlotBtn.disabled = busy || locked;
   // 主按钮与命令面板在生成期间都禁用：两者都会发起新的一轮。面板要是正开着
   // 也一并收掉——一个点不动的候选列表挂在输入框上方只会挡住消息流。
-  el.nextStepBtn.disabled = value || locked;
-  setCommandsDisabled(value || locked);
+  el.nextStepBtn.disabled = busy || locked;
+  setCommandsDisabled(busy || locked);
   // 审稿报告卡上的「按勾选的 n 条修稿」也会发起新的一轮。
   syncReviewCards();
 }

@@ -28,19 +28,24 @@
  * 翻上去看前面的气泡时不该被拽回来（与日志页同一条理由）。
  */
 import { closestFrom, el as mk, spacer } from '../dom';
+import { queryDirtyPaths } from '../globals';
 import type {
+  AgentTurnError,
+  AgentTurnUsage,
   OutMessage,
   SerializedDigest,
   SerializedToolCall,
   SerializedTurn,
+  TurnPlanEntry,
 } from '../protocol';
+import { formatAgentUsage, syncAgentChrome, toolKindIcon, toolKindLabel } from './agent';
 import { linkBtn } from './buttons';
 import { countWords, fmt, timeLabel } from './format';
 import { toggleButtonMenu } from './menu';
 import { onSessionChanged } from './pipeline';
 import { el } from './refs';
-import { renderState, syncThinkingSelect } from './state';
-import { openPath, store, vscode } from './store';
+import { renderState, syncBusyUI, syncThinkingSelect } from './state';
+import { agentDisplayName, openPath, store, vscode } from './store';
 import { toast } from './toast';
 import type { SendPayload } from '../protocol';
 import { CONTEXT_DETAIL_LABEL, describeWriteLength, isContextDetail } from '../protocol';
@@ -59,6 +64,9 @@ export function bindPayload(fn: () => SendPayload): void {
 export function renderSession(session: typeof store.session): void {
   store.session = session;
   store.excluded = new Set();
+  if (!session.agent || (store.agentState && store.agentState.sessionId !== session.id)) {
+    store.agentState = null;
+  }
   el.messages.innerHTML = '';
 
   if (session.turns.length === 0) {
@@ -76,6 +84,8 @@ export function renderSession(session: typeof store.session): void {
   if (store.state) {
     renderState(store.state);
   }
+  syncAgentChrome();
+  syncBusyUI();
   onSessionChanged();
   // 切会话 / 重放整份：人是要看最新的，强制贴底。
   scrollToBottom(true);
@@ -133,7 +143,9 @@ export function toolStripOf(turnId: string): HTMLElement | null {
 
 /** 段区里当下的最后一段（工具串 / 文字块 / generate 卡都算）。 */
 export function lastSegment(node: ParentNode): HTMLElement | undefined {
-  const segments = node.querySelectorAll<HTMLElement>('.msg-body[data-seg="text"], .tools, .gen');
+  const segments = node.querySelectorAll<HTMLElement>(
+    '.msg-body[data-seg="text"], .agent-thought, .agent-plan, .tools, .gen'
+  );
   return segments[segments.length - 1];
 }
 
@@ -160,7 +172,13 @@ export function dropEmptyText(node: ParentNode): void {
  * 所以按这个顺序找第一个在的；全都不在就返回 null（= 追加到末尾）。
  */
 export function segmentAnchor(node: ParentNode): Element | null {
-  return node.querySelector('.ctx') ?? node.querySelector('.msg-actions');
+  return (
+    node.querySelector('.agent-notices') ??
+    node.querySelector('.agent-usage') ??
+    node.querySelector('.agent-error') ??
+    node.querySelector('.ctx') ??
+    node.querySelector('.msg-actions')
+  );
 }
 
 /** 离底多近算「贴着底」。与日志页同一档。 */
@@ -233,6 +251,8 @@ function buildTurn(turn: SerializedTurn): HTMLElement {
     for (const node of buildSegments(turn)) {
       wrap.appendChild(node);
     }
+  } else if (turn.role === 'assistant' && turn.agentError && !turn.content) {
+    // 托管 agent 启动失败或崩溃且无正文时，由轮尾的 agentError 卡片展示，不再画空正文块。
   } else if (turn.role === 'user' || turn.content || turn.error || store.streamingId === turn.id) {
     // 空的 assistant 正文**只在这一轮正流着的时候**画：推理模型常常先想几十秒
     // 才吐第一个字，那段时间界面上得有个东西说「内容长在这儿」。已经结束、又
@@ -241,6 +261,15 @@ function buildTurn(turn: SerializedTurn): HTMLElement {
     wrap.appendChild(buildBody(turn));
   }
 
+  if (turn.agentNotes && turn.agentNotes.length > 0) {
+    wrap.appendChild(buildAgentNotices(turn.id, turn.agentNotes));
+  }
+  if (turn.agentUsage) {
+    wrap.appendChild(buildAgentUsage(turn.agentUsage));
+  }
+  if (turn.agentError) {
+    wrap.appendChild(buildAgentError(turn.agentError));
+  }
   if (turn.context) {
     wrap.appendChild(buildContextDetails(turn.context, turn.fullContext ? turn.id : undefined));
   }
@@ -250,9 +279,22 @@ function buildTurn(turn: SerializedTurn): HTMLElement {
 
 function buildHead(turn: SerializedTurn): HTMLElement {
   const head = mk('div', 'msg-head');
-  const role = turn.role === 'user' ? '我' : turn.mcp ? '外部 Agent' : turn.builtinAgent ? '内置 Agent' : '模型';
+  const role =
+    turn.role === 'user'
+      ? '我'
+      : turn.agent
+        ? agentDisplayName()
+        : turn.mcp
+          ? '外部 Agent'
+          : turn.builtinAgent
+            ? '内置 Agent'
+            : '模型';
   head.appendChild(mk('span', 'msg-role', role));
-  if (turn.mcp) {
+  if (turn.agent) {
+    const tag = mk('span', 'msg-tag', 'Agent');
+    tag.title = '托管 ACP agent 运行的一轮';
+    head.appendChild(tag);
+  } else if (turn.mcp) {
     // 经 MCP 接进来的调用（Claude Code 之类）：它说的话不在这里，这里只有它做的事。
     const tag = mk('span', 'msg-tag', 'MCP');
     tag.title = '外部 agent 经 MCP 调用 Novelwarden 的工具留下的记录';
@@ -372,7 +414,9 @@ function buildAttachments(attachments: NonNullable<SerializedTurn['attachments']
  */
 function buildActions(turn: SerializedTurn): HTMLElement {
   const bar = mk('div', 'msg-actions');
-  if (turn.role !== 'assistant' || !turn.content || turn.error) {
+  const canUndoTurn = turn.role === 'assistant' && hasUndoableTurnSteps(turn);
+  const hasCopyable = turn.role === 'assistant' && Boolean(turn.content) && !turn.error;
+  if (!canUndoTurn && !hasCopyable) {
     return bar;
   }
 
@@ -412,12 +456,17 @@ function buildActions(turn: SerializedTurn): HTMLElement {
     bar.appendChild(flag);
   }
 
-  bar.appendChild(
-    linkBtn('复制', () => {
-      void navigator.clipboard.writeText(currentText());
-      toast('已复制到剪贴板。');
-    })
-  );
+  if (canUndoTurn) {
+    bar.appendChild(buildUndoTurnButton(turn.id));
+  }
+  if (hasCopyable) {
+    bar.appendChild(
+      linkBtn('复制', () => {
+        void navigator.clipboard.writeText(currentText());
+        toast('已复制到剪贴板。');
+      })
+    );
+  }
   return bar;
 }
 
@@ -486,11 +535,22 @@ function buildSegments(turn: SerializedTurn): HTMLElement[] {
   const nodes: HTMLElement[] = [];
   /** 当前那一串工具条。遇到别的段就作废，下一次工具调用重开一串。 */
   let strip: HTMLElement | undefined;
+  const streaming = store.streamingId === turn.id;
 
   for (const seg of turn.segments ?? []) {
     if (seg.kind === 'text') {
       strip = undefined;
       nodes.push(buildTextBlock(seg.text));
+      continue;
+    }
+    if (seg.kind === 'thought') {
+      strip = undefined;
+      nodes.push(buildThoughtDetails(seg.text, streaming));
+      continue;
+    }
+    if (seg.kind === 'plan') {
+      strip = undefined;
+      nodes.push(buildPlanBlock(seg.entries));
       continue;
     }
     if (seg.kind !== 'tool') {
@@ -618,37 +678,54 @@ export function buildToolStrip(): HTMLElement {
 }
 
 export function buildToolRow(
-  call: Pick<SerializedToolCall, 'callId' | 'name' | 'title' | 'ok' | 'summary' | 'elapsedMs' | 'argsText' | 'resultText' | 'changes' | 'answers' | 'undone'> & {
+  call: Pick<
+    SerializedToolCall,
+    'callId' | 'name' | 'title' | 'ok' | 'summary' | 'elapsedMs' | 'argsText' | 'resultText' | 'changes' | 'answers' | 'undone' | 'native' | 'toolKind'
+  > & {
     open?: boolean;
   }
 ): HTMLElement {
   const line = mk('summary', 'tool-line');
-  // 花钱的那个用另一个图标：作者一眼要能看出这一串里哪几下是收费的。
-  line.appendChild(mk('span', 'tool-icon', call.name === 'generate' ? '✨' : '🔧'));
+  if (call.native) {
+    line.appendChild(mk('span', 'tool-icon', toolKindIcon(call.toolKind)));
+    line.appendChild(mk('span', 'tool-kind-badge', toolKindLabel(call.toolKind)));
+  } else {
+    // 花钱的那个用另一个图标：作者一眼要能看出这一串里哪几下是收费的。
+    line.appendChild(mk('span', 'tool-icon', call.name === 'generate' ? '✨' : '🔧'));
+  }
   line.appendChild(mk('span', 'tool-title', call.title));
   line.appendChild(mk('span', 'tool-summary', call.summary));
   // 外部 agent 这一步改了东西：「改 3 份 · 撤销」贴在摘要后面，不展开也看得见、点得着。
-  const chip = stepChip(call);
-  if (chip) {
-    line.appendChild(chip);
+  // 托管 agent 的原生工具无改动账、无撤销按钮。
+  if (!call.native) {
+    const chip = stepChip(call);
+    if (chip) {
+      line.appendChild(chip);
+    }
   }
   line.appendChild(mk('span', 'tool-elapsed', formatElapsed(call.elapsedMs)));
 
-  const detail = buildToolDetail(call);
+  const detail = buildToolDetail(call, !call.native);
 
   // 没有明细可看（老会话里存的那些）就还是一行普通的条：给一个点开之后
   // 空空如也的三角，比不给更让人火大。
   if (!detail) {
-    const flat = mk('div', `tool-row tool-flat${call.ok ? '' : ' tool-failed'}`);
+    const flat = mk('div', `tool-row tool-flat${call.native ? ' tool-native' : ''}${call.ok ? '' : ' tool-failed'}`);
     flat.dataset.call = call.callId;
+    if (call.toolKind) {
+      flat.dataset.toolKind = call.toolKind;
+    }
     for (const child of [...line.childNodes]) {
       flat.appendChild(child);
     }
     return flat;
   }
 
-  const row = mk('details', `tool-row${call.ok ? '' : ' tool-failed'}`);
+  const row = mk('details', `tool-row${call.native ? ' tool-native' : ''}${call.ok ? '' : ' tool-failed'}`);
   row.dataset.call = call.callId;
+  if (call.toolKind) {
+    row.dataset.toolKind = call.toolKind;
+  }
   row.open = call.open === true;
   row.appendChild(line);
   row.appendChild(detail);
@@ -698,7 +775,9 @@ export function buildPendingToolRow(
   callId: string,
   title: string,
   detail?: string,
-  argsText?: string
+  argsText?: string,
+  native?: boolean,
+  toolKind?: string
 ): HTMLElement {
   return buildToolRow({
     callId,
@@ -708,7 +787,247 @@ export function buildPendingToolRow(
     summary: detail ?? '进行中…',
     elapsedMs: -1,
     argsText,
+    native,
+    toolKind,
   });
+}
+
+// ---------------------------------------------------------------- 托管 agent 段与轮尾
+
+const PLAN_ICON: Record<TurnPlanEntry['status'], string> = {
+  completed: '✓',
+  in_progress: '▸',
+  pending: '○',
+};
+
+const PRIORITY_LABEL: Record<NonNullable<TurnPlanEntry['priority']>, string> = {
+  high: '高',
+  medium: '中',
+  low: '低',
+};
+
+const ERROR_KIND_LABEL: Record<AgentTurnError['kind'], string> = {
+  missing: '未安装',
+  locked: '未锁定写盘',
+  auth: '认证失败',
+  timeout: '启动超时',
+  crash: '进程崩溃',
+  protocol: '协议错误',
+  error: '运行错误',
+};
+
+/** 托管 agent 的思考段：默认收起，流式时摘要显示「思考中」。 */
+export function buildThoughtDetails(text: string, streaming = false): HTMLDetailsElement {
+  const det = mk('details', `agent-thought${streaming ? ' is-streaming' : ''}`);
+  det.dataset.seg = 'thought';
+  const words = countWords(text);
+  const label = streaming ? (words > 0 ? `思考中 · ${words} 字` : '思考中…') : `思考过程 · ${words} 字`;
+  det.appendChild(mk('summary', undefined, label));
+  det.appendChild(mk('div', 'agent-thought-body', text));
+  return det;
+}
+
+/** 托管 agent 的计划段：清单形式，支持就地更新。 */
+export function buildPlanBlock(entries: TurnPlanEntry[]): HTMLElement {
+  const box = mk('div', 'agent-plan');
+  box.dataset.seg = 'plan';
+  fillPlanBlock(box, entries);
+  return box;
+}
+
+function fillPlanBlock(box: HTMLElement, entries: TurnPlanEntry[]): void {
+  box.innerHTML = '';
+  const done = entries.filter((e) => e.status === 'completed').length;
+  const head = mk('div', 'agent-plan-head');
+  head.appendChild(mk('span', 'agent-plan-title', '计划'));
+  head.appendChild(mk('span', 'meta', `${done} / ${entries.length}`));
+  box.appendChild(head);
+
+  const ul = mk('ul', 'agent-plan-list');
+  for (const entry of entries) {
+    const li = mk('li', `agent-plan-item status-${entry.status}`);
+    li.dataset.status = entry.status;
+    li.appendChild(mk('span', 'agent-plan-icon', PLAN_ICON[entry.status]));
+    li.appendChild(mk('span', 'agent-plan-content', entry.content));
+    if (entry.priority) {
+      li.appendChild(mk('span', `agent-plan-priority priority-${entry.priority}`, PRIORITY_LABEL[entry.priority]));
+    }
+    ul.appendChild(li);
+  }
+  box.appendChild(ul);
+}
+
+/** 流式思考增量：接在末尾的 thought 段上，否则新开一段。 */
+export function appendAgentThought(turnId: string, text: string): void {
+  const node = bubbleOf(turnId);
+  if (!node) {
+    return;
+  }
+  dropEmptyText(node);
+  node.classList.add('streaming');
+  const last = lastSegment(node);
+  let det: HTMLDetailsElement;
+  if (last instanceof HTMLDetailsElement && last.classList.contains('agent-thought')) {
+    det = last;
+  } else {
+    det = buildThoughtDetails('', true);
+    node.insertBefore(det, segmentAnchor(node));
+  }
+  const body = det.querySelector<HTMLElement>('.agent-thought-body');
+  if (body) {
+    body.textContent += text;
+    const summary = det.querySelector('summary');
+    if (summary) {
+      const words = countWords(body.textContent ?? '');
+      summary.textContent = words > 0 ? `思考中 · ${words} 字` : '思考中…';
+    }
+    if (det.open) {
+      body.scrollTop = body.scrollHeight;
+    }
+  }
+  scrollToBottom();
+}
+
+/** 流式计划更新：末尾是 plan 段就地替换，否则新开一段。 */
+export function updateAgentPlan(turnId: string, entries: TurnPlanEntry[]): void {
+  const node = bubbleOf(turnId);
+  if (!node) {
+    return;
+  }
+  dropEmptyText(node);
+  const last = lastSegment(node);
+  if (last && last.classList.contains('agent-plan')) {
+    fillPlanBlock(last, entries);
+  } else {
+    node.insertBefore(buildPlanBlock(entries), segmentAnchor(node));
+  }
+  scrollToBottom();
+}
+
+/** 轮尾用量条。 */
+function buildAgentUsage(usage: AgentTurnUsage): HTMLElement {
+  const text = formatAgentUsage(usage);
+  const row = mk('div', 'agent-usage', text);
+  return row;
+}
+
+/** 流式用量更新：就地刷新那一轮的用量条。 */
+export function updateAgentUsage(turnId: string, usage: AgentTurnUsage): void {
+  const node = bubbleOf(turnId);
+  if (!node) {
+    return;
+  }
+  const text = formatAgentUsage(usage);
+  if (!text) {
+    return;
+  }
+  let box = node.querySelector<HTMLElement>('.agent-usage');
+  if (!box) {
+    box = mk('div', 'agent-usage');
+    node.insertBefore(box, node.querySelector('.agent-error, .ctx, .msg-actions'));
+  }
+  box.textContent = text;
+}
+
+/** 轮尾结构化错误卡片：kind、message、hint 与可展开的 stderr 尾巴。 */
+function buildAgentError(err: AgentTurnError): HTMLElement {
+  const box = mk('div', 'agent-error');
+  box.dataset.errorKind = err.kind;
+  const head = mk('div', 'agent-error-head');
+  head.appendChild(mk('span', 'agent-error-kind', ERROR_KIND_LABEL[err.kind] ?? err.kind));
+  head.appendChild(mk('span', 'agent-error-msg', err.message));
+  box.appendChild(head);
+  if (err.hint) {
+    box.appendChild(mk('div', 'agent-error-hint', err.hint));
+  }
+  if (err.stderrTail) {
+    const det = mk('details', 'agent-error-stderr');
+    det.appendChild(mk('summary', undefined, 'stderr 输出'));
+    det.appendChild(mk('pre', 'tool-detail-text', err.stderrTail));
+    box.appendChild(det);
+  }
+  return box;
+}
+
+/** 轮尾通知列表（warn 级醒目展示）。 */
+function buildAgentNotices(turnId: string, notes: string[]): HTMLElement {
+  const box = mk('div', 'agent-notices');
+  for (const text of notes) {
+    const level = store.agentNoticeLevels.get(`${turnId}\0${text}`) ?? 'info';
+    box.appendChild(buildAgentNoticeItem(level, text));
+  }
+  return box;
+}
+
+function buildAgentNoticeItem(level: 'info' | 'warn', text: string): HTMLElement {
+  const item = mk('div', `agent-notice${level === 'warn' ? ' is-warn' : ''}`);
+  item.dataset.level = level;
+  item.appendChild(mk('span', 'agent-notice-icon', level === 'warn' ? '⚠' : 'ℹ'));
+  item.appendChild(mk('span', 'agent-notice-text', text));
+  return item;
+}
+
+/** 流式 notice：有 turnId 挂在该轮轮尾，无 turnId 弹 toast。 */
+export function appendAgentNotice(turnId: string | undefined, level: 'info' | 'warn', text: string): void {
+  if (!turnId) {
+    toast(text, level === 'warn');
+    return;
+  }
+  store.agentNoticeLevels.set(`${turnId}\0${text}`, level);
+  const node = bubbleOf(turnId);
+  if (!node) {
+    toast(text, level === 'warn');
+    return;
+  }
+  let box = node.querySelector<HTMLElement>('.agent-notices');
+  if (!box) {
+    box = mk('div', 'agent-notices');
+    node.insertBefore(box, node.querySelector('.agent-usage, .agent-error, .ctx, .msg-actions'));
+  }
+  box.appendChild(buildAgentNoticeItem(level, text));
+  scrollToBottom();
+}
+
+/** 这一轮是否有尚未撤销的 MCP 写盘步骤（原生工具不算）。 */
+function hasUndoableTurnSteps(turn: SerializedTurn): boolean {
+  for (const seg of turn.segments ?? []) {
+    if (seg.kind !== 'tool' || seg.call.native || seg.call.undone) {
+      continue;
+    }
+    const c = seg.call.changes;
+    if (c && c.files.length + (c.marks ? 1 : 0) + (c.external?.length ?? 0) > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 轮尾「撤销这一轮」按钮（两段式确认，发 undoAgentTurn）。 */
+function buildUndoTurnButton(turnId: string): HTMLButtonElement {
+  const btn = mk('button', 'link agent-undo-turn', '撤销这一轮');
+  btn.type = 'button';
+  btn.title = '按发生顺序倒序撤销本轮所有未撤销的 MCP 写盘步骤';
+  let armed = false;
+  btn.addEventListener('click', () => {
+    if (!armed) {
+      armed = true;
+      btn.textContent = '确定撤销这一轮？';
+      btn.classList.add('is-armed');
+      return;
+    }
+    armed = false;
+    btn.disabled = true;
+    btn.textContent = '撤销中…';
+    vscode.postMessage({ type: 'undoAgentTurn', turnId, dirty: queryDirtyPaths() });
+  });
+  btn.addEventListener('blur', () => {
+    if (armed) {
+      armed = false;
+      btn.textContent = '撤销这一轮';
+      btn.classList.remove('is-armed');
+    }
+  });
+  return btn;
 }
 
 function formatElapsed(ms: number): string {
