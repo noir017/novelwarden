@@ -39,18 +39,27 @@ function toolCallsOf(turn) {
   return (turn?.segments ?? []).filter((s) => s.kind === 'tool').map((s) => s.call);
 }
 
+/**
+ * 等这一轮真正结束，再取它最终的样子。
+ *
+ * 「结束」以 Agent 任务退出为准：agentState 的 idle 在任务退出之前就会推，那时点「撤销这一轮」会被
+ * 「有任务在跑」挡回（机器忙时常见）。一轮里 agentSession 会推好几次，前几次是半截的：任务退出后把
+ * 缓冲里那几份丢掉，再要一份全量的，拿到的一定是退出之后的样子。
+ */
 async function waitTurnFinished(conn, sessionId, expectedAssistantCount, label) {
-  const msg = await conn.waitFor(
-    (m) =>
-      m.type === 'agentSession' &&
-      m.session?.id === sessionId &&
-      (m.session.turns ?? []).filter((t) => t.role === 'assistant').length >= expectedAssistantCount,
-    label
-  );
   await conn.waitFor(
-    (m) => m.type === 'agentState' && m.state?.sessionId === sessionId && (m.state.phase === 'idle' || m.state.phase === 'closed'),
-    `${label} idle`
+    (m) => m.type === 'tasks' && !(m.tasks ?? []).some((t) => String(t.title).startsWith('Agent：')),
+    `${label} task exited`
   );
+  const isSnapshot = (m) =>
+    m.type === 'agentSession' &&
+    m.session?.id === sessionId &&
+    (m.session.turns ?? []).filter((t) => t.role === 'assistant').length >= expectedAssistantCount;
+  while (conn.has(isSnapshot)) {
+    await conn.waitFor(isSnapshot, `${label} stale`);
+  }
+  conn.send({ type: 'openSession', id: sessionId });
+  const msg = await conn.waitFor(isSnapshot, label);
   const turns = msg.session.turns ?? [];
   const last = [...turns].reverse().find((t) => t.role === 'assistant');
   assert.ok(last, `${label}: 应包含 assistant 轮次`);
