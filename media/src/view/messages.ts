@@ -493,6 +493,9 @@ function buildSegments(turn: SerializedTurn): HTMLElement[] {
       nodes.push(buildTextBlock(seg.text));
       continue;
     }
+    if (seg.kind !== 'tool') {
+      continue;
+    }
     if (isGenerate(seg.call)) {
       strip = undefined;
       nodes.push(buildGenCard(seg.call));
