@@ -24,6 +24,7 @@ import { showSettingsCategory } from './settings';
 import { syncBusyUI } from './state';
 import { agentDisplayName, hasWorkspace, isAgentSession, store, vscode } from './store';
 import { showTab } from './tabs';
+import { syncWorkbenchVisibility } from './workbench';
 
 // ---------------------------------------------------------------- 标签与格式化
 
@@ -107,14 +108,16 @@ function latestSessionUsage(): AgentTurnUsage | undefined {
       return u;
     }
   }
-  return liveUsage;
+  return liveUsageSessionId === store.session.id ? liveUsage : undefined;
 }
 
 /** 当前会话正在流式更新的用量（还没写进 session.turns 时用于在头部回显）。 */
 let liveUsage: AgentTurnUsage | undefined;
+let liveUsageSessionId: string | null = null;
 
 export function updateHeaderAgentUsage(usage: AgentTurnUsage): void {
   liveUsage = usage;
+  liveUsageSessionId = store.session.id || null;
   if (isAgentSession()) {
     renderAgentBar();
     renderAgentMeta();
@@ -146,13 +149,19 @@ export function syncAgentChrome(): void {
   setHidden(el.modelSelect, active);
   setHidden(el.thinkSelect, active);
   setHidden(el.targetSelect, active);
+  syncWorkbenchVisibility();
 
   if (!active) {
     liveUsage = undefined;
+    liveUsageSessionId = null;
     clearAgentCards();
     return;
   }
 
+  if (liveUsageSessionId && liveUsageSessionId !== store.session.id) {
+    liveUsage = undefined;
+    liveUsageSessionId = null;
+  }
   clearPendingCommand();
   renderAgentBar();
   renderAgentOptions();
@@ -346,8 +355,8 @@ export function toggleNewSessionMenu(anchor: HTMLElement): void {
     } else {
       const row = mk('div', 'new-session-item is-disabled');
       row.dataset.agentHarness = h.id;
-      row.setAttribute('aria-disabled', 'true');
       const head = mk('div', 'new-session-head');
+      head.setAttribute('aria-disabled', 'true');
       head.appendChild(mk('span', 'new-session-name', h.name));
       head.appendChild(mk('span', 'new-session-badge unavailable', '不可用'));
       row.appendChild(head);

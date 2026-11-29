@@ -198,7 +198,8 @@ export function syncBusyUI(): void {
   el.sendBtn.disabled = busy || locked;
   el.atBtn.disabled = busy || locked;
   el.selBtn.disabled = busy || locked;
-  el.newSessionBtn.disabled = busy || locked;
+  // 托管 agent 跑在后台不占单步生成锁，允许切去新建普通会话或其它会话；只有单步生成期间才禁用。
+  el.newSessionBtn.disabled = store.busy || locked;
   // 生成期间不给改名：改名会动这一章的路径，而正在跑的那一轮攥着旧路径，
   // 采纳时会写到一个已经不存在的地方去。
   el.renamePlotBtn.disabled = busy || locked;

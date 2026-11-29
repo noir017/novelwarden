@@ -37,7 +37,7 @@ import type {
   PlotPipelineView,
 } from '../protocol';
 import { el } from './refs';
-import { agentDisplayName, isAgentSession, isEffectiveBusy, store, vscode } from './store';
+import { agentDisplayName, isAgentSession, store, vscode } from './store';
 import { toggleNewSessionMenu } from './agent';
 
 // ---------------------------------------------------------------- 状态
@@ -60,7 +60,7 @@ export function bindNextStepRunner(fn: (step: NextStepView) => void): void {
 /** 「开始新对话」：清空消息流，从同一目标重新起一段对话。 */
 export function installNewSession(): void {
   el.newSessionBtn.addEventListener('click', () => {
-    if (isEffectiveBusy()) {
+    if (store.busy) {
       return;
     }
     if ((store.state?.agents?.length ?? 0) > 0) {
