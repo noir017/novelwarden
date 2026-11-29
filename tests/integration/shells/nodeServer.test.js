@@ -31,6 +31,19 @@ function freePort() {
   });
 }
 
+/**
+ * 停掉服务子进程并等它真正退出。服务收到 SIGTERM 会先收尾（关工程、收托管 agent、落盘）再退，
+ * 不等就删临时目录，会撞上它还在往里写，报 ENOTEMPTY。5 秒不退就强杀。
+ */
+async function stopChild(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once('exit', resolve));
+  child.kill();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+  await exited;
+  clearTimeout(timer);
+}
+
 /** 开一条 WS，等它连上或被拒。被拒时给出 HTTP 状态码。 */
 function openWs(url, headers) {
   return new Promise((resolve) => {
@@ -241,9 +254,9 @@ describe('独立版打成 node 单文件后能跑', () => {
     });
   });
 
-  after(() => {
-    child?.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+  after(async () => {
+    await stopChild(child);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   test('没登录：页面回 401 登录页', async () => {
@@ -339,9 +352,9 @@ describe('NOVELFORGE_TOKEN 兼容', () => {
     });
   });
 
-  after(() => {
-    child?.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+  after(async () => {
+    await stopChild(child);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   test('用 NOVELFORGE_TOKEN 登录：303 跳回并种 cookie', async () => {

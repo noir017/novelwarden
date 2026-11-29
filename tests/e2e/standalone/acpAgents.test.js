@@ -43,8 +43,9 @@ function toolCallsOf(turn) {
  * 等这一轮真正结束，再取它最终的样子。
  *
  * 「结束」以 Agent 任务退出为准：agentState 的 idle 在任务退出之前就会推，那时点「撤销这一轮」会被
- * 「有任务在跑」挡回（机器忙时常见）。一轮里 agentSession 会推好几次，前几次是半截的：任务退出后把
- * 缓冲里那几份丢掉，再要一份全量的，拿到的一定是退出之后的样子。
+ * 「有任务在跑」挡回（机器忙时常见）。一轮里 agentSession 会推好几次，退出之前的都是半截的：把缓冲里
+ * 那几份丢掉，等退出之后控制器落完盘再推的那一份。（任务列表是同步推的，一定先于那一份到；不能改成
+ * 主动 openSession——进程崩了的会话不在内存里，读回来的是还没落完盘的旧版本。）
  */
 async function waitTurnFinished(conn, sessionId, expectedAssistantCount, label) {
   await conn.waitFor(
@@ -58,7 +59,6 @@ async function waitTurnFinished(conn, sessionId, expectedAssistantCount, label) 
   while (conn.has(isSnapshot)) {
     await conn.waitFor(isSnapshot, `${label} stale`);
   }
-  conn.send({ type: 'openSession', id: sessionId });
   const msg = await conn.waitFor(isSnapshot, label);
   const turns = msg.session.turns ?? [];
   const last = [...turns].reverse().find((t) => t.role === 'assistant');
