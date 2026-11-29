@@ -70,8 +70,12 @@ export function renderSession(session: typeof store.session): void {
   el.messages.innerHTML = '';
 
   if (session.turns.length === 0) {
-    el.messages.appendChild(el.emptyHint);
-    el.emptyHint.classList.remove('hidden');
+    if (session.agent) {
+      el.messages.appendChild(buildAgentEmptyHint());
+    } else {
+      el.messages.appendChild(el.emptyHint);
+      el.emptyHint.classList.remove('hidden');
+    }
   }
   // 「还不是小说工程」那一块常驻在消息区里，显不显示由 #messages 的 uninit 类决定（state.ts）。
   el.messages.appendChild(el.initHint);
@@ -93,6 +97,7 @@ export function renderSession(session: typeof store.session): void {
 
 export function upsertTurn(turn: SerializedTurn): void {
   el.emptyHint.classList.add('hidden');
+  el.messages.querySelector('.agent-empty-hint')?.remove();
   const existing = el.messages.querySelector(`[data-turn="${turn.id}"]`);
   const node = buildTurn(turn);
   if (existing) {
@@ -1028,6 +1033,30 @@ function buildUndoTurnButton(turnId: string): HTMLButtonElement {
     }
   });
   return btn;
+}
+
+function buildAgentEmptyHint(): HTMLElement {
+  const box = mk('div', 'empty-hint agent-empty-hint');
+  const p1 = document.createElement('p');
+  const strong = document.createElement('strong');
+  strong.textContent = `当前是托管 Agent 会话（${agentDisplayName()}）：直接发消息即可让它阅读工程或修改文件`;
+  p1.appendChild(strong);
+  box.appendChild(p1);
+  box.appendChild(
+    mk(
+      'p',
+      undefined,
+      '工程内的写盘都经 novelwarden-project 留存修改前快照，可在对话页按步或整轮撤销；原生写盘与 shell 执行已在启动时禁用。'
+    )
+  );
+  box.appendChild(
+    mk(
+      'p',
+      undefined,
+      '用 @ 引用正文、角色卡或任意文件；启动后可在输入框旁切换模型与模式，打 / 查看该 Agent 提供的命令。'
+    )
+  );
+  return box;
 }
 
 function formatElapsed(ms: number): string {
