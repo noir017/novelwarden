@@ -131,6 +131,8 @@ describe('1. 新建会话选择器', { skip: JSDOM_SKIP }, () => {
     const gemini = menu.querySelector('[data-agent-harness="gemini"]');
     assert.ok(normal && claude && gemini);
     assert.ok(gemini.classList.contains('is-disabled'));
+    assert.equal(gemini.hasAttribute('aria-disabled'), false);
+    assert.equal(gemini.querySelector('.new-session-settings-link').disabled, false);
     assert.ok(gemini.textContent.includes('未找到可执行命令'));
     assert.ok(gemini.textContent.includes('npm i -g @google/gemini-cli'));
 
@@ -166,6 +168,17 @@ describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: J
     assert.equal(ui.doc.getElementById('thinkSelect').classList.contains('hidden'), true);
     assert.equal(ui.doc.getElementById('targetSelect').classList.contains('hidden'), true);
     assert.equal(ui.doc.getElementById('nextStep').classList.contains('hidden'), true);
+    assert.ok(ui.doc.querySelector('.agent-empty-hint'), '空托管会话应显示托管引导而非单步引导');
+    assert.equal(ui.doc.getElementById('emptyHint'), null);
+
+    // 收到 pipeline + workbench 推送后，托管会话头部仍保持隐藏「当前产物」入口
+    ui.post({
+      type: 'pipeline',
+      pipeline: null,
+      next: null,
+      workbench: { layer: '情节大纲', title: '情节大纲', text: '测试', empty: false },
+    });
+    assert.equal(ui.doc.getElementById('workbench').classList.contains('hidden'), true);
   });
 
   test('AgentOption 按 category 排（model → mode → thought_level → 其他），改了发 setAgentOption', () => {
@@ -188,6 +201,12 @@ describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: J
     assert.equal(ui.doc.getElementById('agentBar').querySelector('.agent-phase').textContent, '运行中');
     assert.equal(ui.doc.getElementById('stopBtn').classList.contains('hidden'), false);
     assert.equal(ui.doc.getElementById('sendBtn').classList.contains('hidden'), true);
+    // 托管 agent 运行在后台，不禁用「新建会话」按钮，允许作者切去开普通会话
+    assert.equal(ui.doc.getElementById('newSessionBtn').disabled, false);
+    ui.clickEl(ui.doc.getElementById('newSessionBtn'));
+    assert.ok(ui.doc.querySelector('.new-session-menu'), '托管 agent 运行中也应能打开新建会话菜单');
+    ui.clickEl(ui.doc.querySelector('[data-new-session="normal"]'));
+    assert.deepEqual(plain(ui.last('newSession')), { type: 'newSession' });
 
     ui.clickEl(ui.doc.getElementById('stopBtn'));
     assert.deepEqual(plain(ui.last('stop')), { type: 'stop' });
@@ -201,6 +220,26 @@ describe('2. 托管会话头部、动态选项与停止/关闭进程', { skip: J
     ui.post({ type: 'agentState', state: agentStateView({ phase: 'closed' }) });
     assert.equal(ui.doc.getElementById('agentBar').querySelector('.agent-phase').textContent, '未启动');
     assert.equal(ui.doc.querySelector('.agent-close-btn'), null);
+  });
+
+  test('切换托管会话时不残留上一个会话的实时用量，切回普通会话恢复当前产物入口', () => {
+    ui.post({ type: 'session', session: agentSession({ id: 's-opencode', agent: { harnessId: 'claude' } }) });
+    ui.post({ type: 'agentState', state: agentStateView({ sessionId: 's-opencode', phase: 'idle' }) });
+    ui.post({
+      type: 'agentUsage',
+      turnId: 't1',
+      usage: { inputTokens: 999, outputTokens: 111, cost: { amount: 0.1234, currency: 'USD' } },
+    });
+    assert.ok(ui.doc.getElementById('agentBar').textContent.includes('$0.1234'));
+
+    // 切到另一个空托管会话，头部用量必须清空
+    ui.post({ type: 'session', session: agentSession({ id: 's-codex', agent: { harnessId: 'claude' } }) });
+    ui.post({ type: 'agentState', state: agentStateView({ sessionId: 's-codex', phase: 'running' }) });
+    assert.equal(ui.doc.getElementById('agentBar').textContent.includes('$0.1234'), false);
+
+    // 切回普通会话，当前产物入口恢复显示
+    ui.post({ type: 'session', session: emptySession({ id: 's-normal' }) });
+    assert.equal(ui.doc.getElementById('workbench').classList.contains('hidden'), false);
   });
 });
 

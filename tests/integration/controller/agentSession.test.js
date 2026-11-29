@@ -642,6 +642,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 world.md 倒序退回「原始版」
       await env.ws.write('.novelwarden/premise.md', { text: '# 故事前提\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
       const turn = env.controller.current.turns[1];
+      const beforeUndoCount = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id).length;
       await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id });
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n原始版。');
@@ -649,6 +650,8 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       const mcpRows = turn.segments.filter((s) => s.kind === 'tool' && !s.call.native);
       assert.equal(mcpRows.length, 3);
       assert.ok(mcpRows.every((s) => Boolean(s.call.undone)));
+      const afterUndo = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id);
+      assert.equal(afterUndo.length, beforeUndoCount + 1, 'undoAgentTurn 完成后应重推 turnDone 以更新轮尾按钮');
     } finally {
       env.dispose();
     }
