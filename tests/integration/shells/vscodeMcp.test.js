@@ -347,7 +347,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       const fakeStatus = sidebarInit.state.agents.find((a) => a.id === 'fake-vscode');
       assert.ok(fakeStatus && fakeStatus.available === true);
 
-      // 4. 模拟编辑器选区，验证 VsCodeHost.selectionAttachment 进入托管会话 prompt
+      // 4. 模拟编辑器选区，验证作者经「加入选区」（VsCodeHost.selectionAttachment → attachments）显式加入的选区进入托管会话 prompt
       const chapAbs = proj.rel('chapters/001-开篇.txt');
       vscodeEnv.stub.window.activeTextEditor = {
         document: {
@@ -365,6 +365,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       await ctrl.handle({ type: 'newSession', agentHarnessId: 'fake-vscode' });
       assert.equal(mcpSrv.listening, false, '建会话不启动 MCP 服务，发首句 open 时才懒启动');
 
+      assert.equal(await ctrl.addSelectionFromCommand(), true, '应能经 VsCodeHost.selectionAttachment 加入选区');
       await ctrl.handle({ type: 'send', payload: { text: '列出所有章节', attachments: [] } });
 
       assert.equal(mcpSrv.listening, true, 'open 后 MCP 服务应已懒启动');
@@ -381,7 +382,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       const selBlock = rec.prompts[0].prompt.find(
         (b) => b.type === 'resource' && b.resource && String(b.resource.uri).includes('chapters/001-开篇.txt#L2-2')
       );
-      assert.ok(selBlock, '托管会话 prompt 应携带 VsCodeHost.selectionAttachment 编辑器选区');
+      assert.ok(selBlock, '托管会话 prompt 应携带经「加入选区」显式加入的编辑器选区');
       assert.equal(selBlock.resource.text, '第二行被选中的句子。');
 
       // 6. 停用清理：dispose 后服务关停、令牌作废、agent 进程退出
