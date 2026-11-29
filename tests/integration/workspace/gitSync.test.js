@@ -39,6 +39,9 @@ function initGitRepo(dir, branch = 'main') {
   git(dir, ['init', '-b', branch]);
   git(dir, ['config', 'user.name', 'Test Author']);
   git(dir, ['config', 'user.email', 'author@example.com']);
+  // Windows runner 的系统配置开着 autocrlf，被测的 GitSyncManager 检出时会把 \n 换成 \r\n，
+  // 逐字节断言就对不上。写成仓库级配置，被测代码跑的 git 也认。
+  git(dir, ['config', 'core.autocrlf', 'false']);
 }
 
 async function initNovelDir(dir) {
