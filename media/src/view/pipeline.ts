@@ -37,7 +37,8 @@ import type {
   PlotPipelineView,
 } from '../protocol';
 import { el } from './refs';
-import { store, vscode } from './store';
+import { agentDisplayName, isAgentSession, isEffectiveBusy, store, vscode } from './store';
+import { toggleNewSessionMenu } from './agent';
 
 // ---------------------------------------------------------------- 状态
 
@@ -59,7 +60,11 @@ export function bindNextStepRunner(fn: (step: NextStepView) => void): void {
 /** 「开始新对话」：清空消息流，从同一目标重新起一段对话。 */
 export function installNewSession(): void {
   el.newSessionBtn.addEventListener('click', () => {
-    if (store.busy) {
+    if (isEffectiveBusy()) {
+      return;
+    }
+    if ((store.state?.agents?.length ?? 0) > 0) {
+      toggleNewSessionMenu(el.newSessionBtn);
       return;
     }
     vscode.postMessage({ type: 'newSession' });
@@ -103,6 +108,23 @@ export function onSessionChanged(): void {
 }
 
 function redraw(): void {
+  if (isAgentSession()) {
+    const box = crumb();
+    if (box) {
+      clear(box);
+      setHidden(box, true);
+    }
+    setHidden(el.renamePlotBtn, true);
+    const stages = stagesBox();
+    if (stages) {
+      clear(stages);
+      setHidden(stages, true);
+    }
+    setHidden(el.workbench, true);
+    setHidden(el.nextStep, true);
+    updatePlaceholder();
+    return;
+  }
   renderCrumb();
   renderRenameBtn();
   renderStages();
@@ -338,6 +360,10 @@ function renderNextStep(): void {
  * 细节」）。而多数命令的输入是**可选**的，提示语要说出这一点。
  */
 function updatePlaceholder(): void {
+  if (isAgentSession()) {
+    el.input.placeholder = `向 ${agentDisplayName()} 发消息…（Enter 发送，Shift+Enter 换行，打 / 看命令，@ 引用文件）`;
+    return;
+  }
   const { stage, capability, target } = store.session;
   if (stage === 'manuscript' && capability === 'generate') {
     el.input.placeholder = '这一章的补充要求…（可留空，Enter 发送）';

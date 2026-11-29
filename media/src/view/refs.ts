@@ -14,6 +14,8 @@ export const el = {
   initHint: byId('initHint'),
   newSessionBtn: byId<HTMLButtonElement>('newSessionBtn'),
   renamePlotBtn: byId<HTMLButtonElement>('renamePlotBtn'),
+  agentBar: byId('agentBar'),
+  agentOptions: byId('agentOptions'),
   workbench: byId<HTMLButtonElement>('workbench'),
   nextStep: byId('nextStep'),
   nextStepHint: byId('nextStepHint'),
