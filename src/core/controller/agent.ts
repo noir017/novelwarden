@@ -28,7 +28,6 @@ import {
   AgentStartError,
 } from '../acp/types';
 import { readAgentsSettings } from '../config';
-import { getHost } from '../host';
 import { CancelledError } from '../llm/provider';
 import {
   AgentTurnError,
@@ -367,11 +366,18 @@ export class AgentSessionManager {
           } catch (err) {
             if (abort.signal.aborted || err instanceof CancelledError) {
               assistantTurn.interrupted = true;
-            } else if (!assistantTurn.agentError) {
-              const message = describeError(err);
-              assistantTurn.error = message;
-              assistantTurn.agentError = { kind: 'error', message };
-              log.error(`托管 agent(${harnessId}) 轮次失败：${message}`, err);
+            } else {
+              // 进程崩溃时 stdout EOF 常早于 exit 事件到达；稍等 exited 落定，让 handleExit 先记下 crash 与 stderrTail。
+              const live = this.lives.get(session.id);
+              if (live?.handle) {
+                await Promise.race([live.handle.exited, new Promise<void>((r) => setTimeout(r, 150))]);
+              }
+              if (!assistantTurn.agentError) {
+                const message = describeError(err);
+                assistantTurn.error = message;
+                assistantTurn.agentError = { kind: 'error', message };
+                log.error(`托管 agent(${harnessId}) 轮次失败：${message}`, err);
+              }
             }
           } finally {
             task.signal.removeEventListener('abort', onTaskAbort);
@@ -388,18 +394,20 @@ export class AgentSessionManager {
                 live.phase = 'closed';
               }
             }
-            await persistSession(this.c, session);
-            if (this.c.current.id === session.id) {
-              this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn) });
-              this.c.post({ type: 'session', session: serializeSession(session) });
-              this.pushStateForCurrent();
-            }
           }
         },
         { scope: 'Agent' }
       );
     } catch {
       // runTask 会重抛内部未捕获异常；上面已兜底记在 assistantTurn 上，这里不再上抛。
+    } finally {
+      // 放在 runTask 退出之后再推最终 turnDone/session：此时 activeTasks 已清空，作者立刻点「撤销这一轮」不会撞上任务未退出。
+      await persistSession(this.c, session);
+      if (this.c.current.id === session.id) {
+        this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn) });
+        this.c.post({ type: 'session', session: serializeSession(session) });
+        this.pushStateForCurrent();
+      }
     }
   }
 
@@ -489,6 +497,12 @@ export class AgentSessionManager {
     }
     await this.teardownLive(live, reason);
     this.pushIfCurrent(sessionId);
+  }
+
+  /** 关闭全部活着的托管进程并等待退出（服务退出或关闭全部工程时调用，避免遗留孤儿进程）。 */
+  async closeAll(reason = '关闭全部会话'): Promise<void> {
+    const all = [...this.lives.values()];
+    await Promise.all(all.map((live) => this.teardownLive(live, reason)));
   }
 
   /** 控制器 dispose / 换工程时关闭全部活着的托管进程与定时器。 */
@@ -1033,29 +1047,16 @@ export class AgentSessionManager {
     }
 
     // 3. 作者 @ 的文件（经网关读；drafts/ 只有显式 @ 时才在这里出现，第 10 条）与显式选区附件
-    const seenIds = new Set<string>();
+    // 注：不在这里自动调用 `getHost().selectionAttachment()`——那是交互式入口（独立版会弹粘贴框），
+    // 选区由作者点「加入选区」后进入 `attachments` 随本轮一并带来。
     for (const att of attachments) {
-      seenIds.add(att.id);
       const block = await this.attachmentToBlock(att, notes);
       if (block) {
         blocks.push(block);
       }
     }
 
-    // 4. 编辑器当前选区（Host.selectionAttachment），避免与附件里的同一选区重复
-    try {
-      const sel = await getHost().selectionAttachment(this.c.project);
-      if (sel && sel.text?.trim() && !seenIds.has(sel.id)) {
-        const block = await this.attachmentToBlock(sel, notes);
-        if (block) {
-          blocks.push(block);
-        }
-      }
-    } catch (err) {
-      log.warn(`读取编辑器选区失败：${describeError(err)}`);
-    }
-
-    // 5. 作者原话（含 /xxx 斜杠命令原样透传）
+    // 4. 作者原话（含 /xxx 斜杠命令原样透传）
     blocks.push({ type: 'text', text: userText });
 
     return { blocks, notes };

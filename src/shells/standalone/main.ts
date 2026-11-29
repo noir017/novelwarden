@@ -11,7 +11,7 @@ import { FileConfigStore } from '../../core/stores';
 import { tokenFromEnv, exposureError } from './auth';
 import { parseArgs } from './cli';
 import { runMcpCli } from './mcpCli';
-import { startServer } from './server';
+import { startStandaloneServer, type StandaloneServerHandle } from './server';
 import { openWithSystem } from './systemOpen';
 import { TerminalHost } from './terminalHost';
 
@@ -56,9 +56,11 @@ async function main(): Promise<void> {
 
   // 端口被占时顺延，最多试 20 次。
   let port = opts.port;
+  let handle: StandaloneServerHandle;
   for (let i = 0; ; i++) {
     try {
-      port = await startServer({ root: opts.root, port, host: opts.host, token, verbose: opts.verbose });
+      handle = await startStandaloneServer({ root: opts.root, port, host: opts.host, token, verbose: opts.verbose });
+      port = handle.port;
       break;
     } catch (err) {
       if (i >= 20) {
@@ -67,6 +69,20 @@ async function main(): Promise<void> {
       port++;
     }
   }
+
+  // 退出信号：收掉所有工程、托管 agent 子进程与授权令牌后再退出。
+  let shuttingDown = false;
+  const shutdown = (signal: 'SIGINT' | 'SIGTERM'): void => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    void handle.stop().finally(() => {
+      process.exit(signal === 'SIGINT' ? 130 : 0);
+    });
+  };
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
 
   if (opts.open) {
     openWithSystem(`http://127.0.0.1:${port}/`);
