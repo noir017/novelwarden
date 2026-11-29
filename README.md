@@ -74,6 +74,11 @@ docker compose up -d
 - **登录**：浏览器打开 `http://<服务器>:3680/`，输一次令牌，记住 30 天。换令牌重启之后，旧的登录全部作废。
 - **公网要套 HTTPS**：令牌在 http 上是明文传的，直连只适合内网。要经公网访问，就在前面加一层 HTTPS 反代，并且要转发 `Host`（或 `X-Forwarded-Host`）和 WebSocket 升级头（`Upgrade` / `Connection`），不然对话页连不上。
 - **MCP**：`claude mcp add --transport http novelwarden http://<服务器>:3680/mcp --header "Authorization: Bearer <令牌>"`。
+- **容器里用托管 agent（ACP）**：缺省镜像不带外部 agent CLI（保持精简）。需要时用可选构建参数自行构建，例如 `docker build --build-arg INSTALL_AGENTS=claude .`（支持逗号分隔 `claude`、`codex` 或 `all`；不传参数时与缺省镜像完全一致）。登录凭据放到容器家目录 `/data` 对应的卷里即可随重启保留（或直接传环境变量 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`）：
+  - Claude Code：挂宿主 `~/.claude` 到 `/data/.claude`（或 `docker compose exec novelwarden claude /login`）
+  - Codex：挂宿主 `~/.codex` 到 `/data/.codex`（或 `docker compose exec novelwarden codex login`）
+  - OpenCode：如自装 `opencode`，挂 `~/.config/opencode` 与 `~/.local/share/opencode` 到 `/data/` 下对应路径
+  - 挂宿主目录时注意 uid 65532 权限（可 `chown -R 65532:65532` 或按需只读挂载）。
 - 不用 Docker 也行：独立版可以用 `--host 0.0.0.0` 绑到别的地址，规则一样，绑非回环地址就必须设 `NOVELWARDEN_TOKEN`。只要设了令牌，即使只绑本机也照样要登录。
 
 ### 桌面 App（Windows / Linux）
@@ -626,6 +631,17 @@ start: 大衍三年三月初七
 
   ```
   claude mcp add --transport http novelwarden http://127.0.0.1:36800/mcp
+  ```
+
+- **托管 agent（ACP）**：在独立版 / 桌面版对话页里可以直接新建绑定外部 agent 的会话，由 Novelwarden 以子进程拉起并自动注入本工程的 `novelwarden-project` MCP（启动期关掉原生写盘与 shell 执行，所有工程修改都走网关、留历史版本并可按轮撤回）：
+  - **安装与登录**：先在终端装好并登录要用的 agent，设置页「Agent」页签里可查看探测状态、覆盖命令路径、配置空闲回收时间 / 最大并发进程数、额外 MCP，或添加自定义 agent（自定义 agent 需显式声明 `selfLocked: true` 确认已自行关掉原生写盘与执行）。
+  - **各家支持情况**：
+    - **Claude Code**（可用）：`npm install -g @agentclientprotocol/claude-agent-acp`，终端 `claude /login` 或设 `ANTHROPIC_API_KEY`。
+    - **OpenCode**（可用）：`curl -fsSL https://opencode.ai/install | bash`，终端 `opencode auth login`。
+    - **Codex**（可用）：`npm install -g @agentclientprotocol/codex-acp`，终端 `codex login` 或设 `OPENAI_API_KEY`。
+    - **Gemini CLI**（实验性，待实测）：`npm install -g @google/gemini-cli`，终端完成登录。
+    - **Antigravity (`agy`)**（不可用）：`agy acp` 无法在启动期关掉原生写盘且 `write_file` 不经权限审批直接落盘，锁不住写盘边界，因此不提供。
+  - **额度与计费**：托管会话的思考、对话与多步规划消耗的是该 agent 自己账号的额度；当它调用 Novelwarden 的 `generate` 或工程整理工具时，Novelwarden 内部触发的模型调用照常走你在「模型配置」里配的服务商并正常计数。
 
 - **HTTP API 与 CLI 工具**：同端口额外挂了 `/api/status`、`/api/tools`、`POST /api/tools/<工具名>`（鉴权与 `?project=` 规则同 `/mcp`，指向已初始化工程目录时按需加载），并自带 CLI 子命令调用：
 
@@ -637,7 +653,6 @@ start: 大衍三年三月初七
   ```
 
   服务地址与工程目录也可用 `NOVELWARDEN_URL` / `NOVELWARDEN_PROJECT` 指定；开启鉴权时令牌通过 `NOVELWARDEN_TOKEN` 环境变量传入。
-  ```
 
 ---
 

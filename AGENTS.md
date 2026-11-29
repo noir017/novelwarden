@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Novelwarden 首先是一个**写长篇小说的编辑器**（编辑器的功能优先做），其次**照正文自动整理这本书**（细纲、角色卡、设定、叙事线由机器维护，作者改过的机器不覆盖），最后才是往下写（一句念头 → 架构 → 情节大纲 → 细纲 → 正文）。四种壳（独立 Web 服务 / 桌面 / Android / VS Code 插件）共用一套核心。数据是工作区 `.novelwarden/` 下的普通 Markdown；版本时间线只读 `.git` 历史，仅在作者手动开启工程级「Git 自动同步」（默认关闭）后才执行 `git commit` / `pull --rebase` / `push`。旧工程的 `.novelforge/`、`.novel/` 继续可打开，迁移只在作者确认后 rename。产品文档见 [README.md](README.md)。
+Novelwarden 首先是一个**写长篇小说的编辑器**（编辑器的功能优先做），其次**照正文自动整理这本书**（细纲、角色卡、设定、叙事线由机器维护，作者改过的机器不覆盖），最后才是往下写（一句念头 → 架构 → 情节大纲 → 细纲 → 正文），也可在对话页托管外部 ACP agent（Claude Code 等）调度本工程工具。四种壳（独立 Web 服务 / 桌面 / Android / VS Code 插件）共用一套核心。数据是工作区 `.novelwarden/` 下的普通 Markdown；版本时间线只读 `.git` 历史，仅在作者手动开启工程级「Git 自动同步」（默认关闭）后才执行 `git commit` / `pull --rebase` / `push`。旧工程的 `.novelforge/`、`.novel/` 继续可打开，迁移只在作者确认后 rename。产品文档见 [README.md](README.md)。
 
 **一条轴：细纲号 = 章号。** `config.md` → `premise.md` / `characters/` / `world.md` / `lore/` → 情节大纲（**不是文件**，是各章细纲梗概的汇总）→ `summaries/…/NNN-标题.md`（细纲，**镜像正文的相对路径**）→ `chapters/…/NNN-标题.txt`（正文，唯一真相）→ 定稿（界面上叫「同步」，照正文反向更新细纲、设定、角色状态、叙事线 `threads/`、故事时间）。`scenes/`、`volumes/`、`manuscripts/`、`plots/` 已删，代码不认、磁盘上不动。详见 [src/core/model/README.md](src/core/model/README.md)。
 
@@ -35,6 +35,7 @@ npm run test:unit        # 也有 test:integration / test:dom / test:e2e（需 B
 | `src/core/generation/` | ★ 一次单步：装配 → 调模型 → `Draft`；转写、续写、审稿、修稿、落盘分派 |
 | `src/core/features/` | 功能编排：批量流水线、定稿、叙事线与故事时间、角色卡、设定名录、拆书、存档点…… |
 | `src/core/tools/` · `mcp/` | ★ 工具层（`novel/` 十三个工具）与把它端给外部 agent 的 MCP 层，互不 import |
+| `src/core/acp/` | 托管外部 ACP agent：子进程 stdio JSON-RPC、各家配方与锁写盘策略、权限策略 |
 | `src/core/views/` | 只读聚合与界面快照（`model/pipeline.ts` 是纯领域状态机，不搬进来） |
 | `src/core/runtime/` | 日志、SQLite 痕迹库、失败记录、长任务、并发、`callScope.ts` |
 | `src/core/llm/` · `skills/` | 模型服务商；写作技能 |
@@ -79,11 +80,12 @@ npm run test:unit        # 也有 test:integration / test:dom / test:e2e（需 B
 21. **细纲是这一章的计划，不是正文**：写够没有看 `targetWords`。[model](src/core/model/README.md)
 22. **细纲有两个入口，讨论那条不许被截断**。[context](src/core/context/README.md)
 23. **定稿是这条链上唯一的人工闸口**。**叫法**：给作者与外部 agent 看的字（界面、README、MCP 说明、autopilot 技能）一律叫「同步」，代码标识符、设计稿与提示词里仍叫定稿。[features](src/core/features/README.md)
-24. **外部 agent 是调度者，不是第二个作者**：本项目不自带循环，`generate` 的产物不回灌。[mcp](src/core/mcp/README.md)
+24. **外部 agent 是调度者，不是第二个作者**：本项目不自带循环（托管的 ACP agent 也是外部 agent，循环在它自己的进程里），`generate` 的产物不回灌。[mcp](src/core/mcp/README.md)
 25. **外部 agent 不等人点，但每一步都撤销得了**：途中的确认替作者答掉并记下，网关动每份文件之前存一版，对话页上按文件撤销；不给删除 / 改名 / 移动 / `bash` / 工程根之外的路径。[mcp](src/core/mcp/README.md)
 26. **思考深度是会话的属性，只作用于作者选定的那个模型**。[llm](src/core/llm/README.md)
 27. **设定条目不能无限膨胀，机器只并不删作者的字**。[features](src/core/features/README.md)
 28. **叙事线是剧情线，作者写的字机器不动**：状态从事件现算、不落盘，机器只追加。[model](src/core/model/README.md)
+29. **托管 agent 只经工具改工程**：Novelwarden 拉起的 ACP agent 启动时关掉原生写盘与执行，工程文件只经 `novelwarden-project` 的工具读写；锁不住的 agent 不提供。[acp](src/core/acp/README.md)
 
 ## 提交与发版
 

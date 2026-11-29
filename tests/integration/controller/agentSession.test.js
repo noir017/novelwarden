@@ -390,16 +390,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
   test('prompt 构造：状态简报变了才带、@ 附件（含显式 @ drafts/）、选区、斜杠命令原样发送', async () => {
     const fake = makeFakeRuntime();
-    const env = await setupEnv({
-      selection: {
-        id: 'sel:chapters/001.txt:1-2',
-        kind: 'selection',
-        label: '001.txt:1-2',
-        relPath: 'chapters/001.txt',
-        range: { start: 1, end: 2 },
-        text: '选中的句子',
-      },
-    });
+    const env = await setupEnv();
     try {
       // 建一章正文和草稿
       await env.ws.write('chapters/001-夜入青云.txt', { text: '正文第一段。' }, { mode: 'create' });
@@ -409,8 +400,16 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
 
-      // 第一轮：带显式 @ 的草稿 + 编辑器选区 + 状态简报 + 斜杠命令
+      // 第一轮：带显式 @ 的草稿 + 选区附件 + 状态简报 + 斜杠命令
       env.controller.addAttachment({ id: `file:${draftRel}`, kind: 'file', label: '第1章草稿', relPath: draftRel });
+      env.controller.addAttachment({
+        id: 'sel:chapters/001.txt:1-2',
+        kind: 'selection',
+        label: '001.txt:1-2',
+        relPath: 'chapters/001.txt',
+        range: { start: 1, end: 2 },
+        text: '选中的句子',
+      });
       await env.controller.handle({ type: 'send', payload: makeSendPayload('/plan 讨论一下') });
       const blocks1 = fake.handles[0].prompts[0];
       assert.ok(blocks1.some((b) => b.type === 'text' && b.text.includes('# 当前工程')), '首次应带状态简报');

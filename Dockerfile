@@ -39,9 +39,25 @@ RUN case "$TARGETARCH" in \
 # 以 uid 65532 运行（与从前 distroless:nonroot 同一个号，已经 chown 过的宿主目录不用重来）。
 # 挂宿主目录时先 `chown -R 65532:65532` 那个目录。
 # ca-certificates：调模型的 HTTPS 与 git 的 https 远端都要；tzdata：TZ 环境变量要；less：git log 的分页。
+# 可选构建参数 INSTALL_AGENTS（默认空，缺省镜像不变）：逗号分隔 claude / codex / all，
+# 启用时额外安装 Node.js 22 与对应 ACP CLI（登录凭据挂载见 README「Docker」）。
 FROM debian:bookworm-slim
+ARG INSTALL_AGENTS=""
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates tzdata git openssh-client less \
+ && if [ -n "$INSTALL_AGENTS" ]; then \
+      apt-get install -y --no-install-recommends curl gnupg \
+      && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+      && apt-get install -y --no-install-recommends nodejs \
+      && case ",$INSTALL_AGENTS," in \
+           *,all,*|*,claude,*) npm install -g @agentclientprotocol/claude-agent-acp ;; \
+         esac \
+      && case ",$INSTALL_AGENTS," in \
+           *,all,*|*,codex,*) npm install -g @agentclientprotocol/codex-acp ;; \
+         esac \
+      && npm cache clean --force \
+      && apt-get purge -y --auto-remove curl gnupg; \
+    fi \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 65532 nonroot \
  && useradd --uid 65532 --gid 65532 --home-dir /data --no-create-home --shell /bin/bash nonroot
