@@ -9,6 +9,10 @@
  * （core 是 Node 侧的，带进浏览器会立刻炸）。
  */
 export type {
+  AgentElicitationCard,
+  AgentPermissionCard,
+  AgentSessionPhase,
+  AgentSessionStateView,
   ArchitectureRow,
   ArtifactKind,
   BookInspection,
@@ -392,3 +396,20 @@ export {
 } from '../../src/core/model/manuscriptCheck';
 export type { TermHits } from '../../src/core/model/manuscriptCheck';
 export type { CheckSensitiveTerm, CheckTermsView } from '../../src/core/protocol';
+
+/** 托管 ACP agent 协议与配置类型（纯类型，零运行时代码）。 */
+export type {
+  AgentCommand,
+  AgentHarnessStatus,
+  AgentMcpServer,
+  AgentOption,
+  AgentOptionValue,
+  AgentPermissionRequest,
+} from '../../src/core/acp/types';
+export type { AgentsSettings } from '../../src/core/config';
+export type {
+  AgentTurnError,
+  AgentTurnUsage,
+  SessionAgent,
+  TurnPlanEntry,
+} from '../../src/core/model/session';

@@ -4,7 +4,7 @@ import type { SessionListItem } from '../protocol';
 import { linkBtn } from './buttons';
 import { timeLabel } from './format';
 import { el } from './refs';
-import { vscode } from './store';
+import { agentDisplayName, vscode } from './store';
 import { showTab } from './tabs';
 
 export function renderSessions(list: SessionListItem[]): void {
@@ -39,6 +39,12 @@ function buildSessionRow(s: SessionListItem): HTMLElement {
   });
 
   const head = mk('div', 's-head');
+  if (s.agent) {
+    const tag = mk('span', 's-agent-tag', agentDisplayName(s.agent));
+    tag.dataset.agentHarness = s.agent;
+    tag.title = `托管 Agent 会话（${s.agent}）`;
+    head.appendChild(tag);
+  }
   head.appendChild(mk('span', 's-title', s.title));
   head.appendChild(mk('span', 'meta', `${s.turnCount} 条 · ${timeLabel(s.updatedAt)}`));
 
