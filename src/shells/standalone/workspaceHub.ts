@@ -23,13 +23,14 @@ import {
 } from '../../core/controller/skills';
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
-import type { McpBackend } from '../../core/mcp';
+import type { McpBackend, McpCallOrigin } from '../../core/mcp';
 import { InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
 import { FileHost } from './fileHost';
 import { createHostDir, listHostDir } from './hostFs';
+import type { McpEndpoint } from './mcpEndpoint';
 import { runInScope, WindowScope } from './scopedHost';
 import { openWithSystem } from './systemOpen';
 import {
@@ -97,11 +98,24 @@ export class WorkspaceHub {
   private readonly config: FileHost['config'];
   private readonly windowDir?: string;
   private readonly idleMs: number;
+  private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
 
   constructor(opts: WorkspaceHubOptions) {
     this.config = opts.config;
     this.windowDir = opts.windowDir;
     this.idleMs = opts.idleMs ?? IDLE_MS;
+  }
+
+  /** 由 server.ts 在监听就绪后注入，用于为托管 ACP 会话颁发本机 `/mcp` 端点。 */
+  setMcpEndpointProvider(
+    provider: ((projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>) | undefined
+  ): void {
+    this.mcpEndpointProvider = provider;
+  }
+
+  /** 为指定工程与托管会话颁发本机 `/mcp` 端点与一次性授权令牌；服务未监听时返回 undefined。 */
+  async mcpEndpointFor(projectRoot: string, origin: McpCallOrigin): Promise<McpEndpoint | undefined> {
+    return this.mcpEndpointProvider ? this.mcpEndpointProvider(projectRoot, origin) : undefined;
   }
 
   // ---------------------------------------------------------------- 连接
@@ -231,7 +245,7 @@ export class WorkspaceHub {
   private wrapBackend(rt: Runtime): McpBackend {
     const backend = createMcpBackend(rt.controller);
     return {
-      call: (name, args, signal) => runInScope(rt.scope, () => backend.call(name, args, signal)),
+      call: (name, args, signal, origin) => runInScope(rt.scope, () => backend.call(name, args, signal, origin)),
       brief: () => runInScope(rt.scope, () => backend.brief()),
     };
   }
