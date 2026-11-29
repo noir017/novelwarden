@@ -80,10 +80,16 @@ const record = {
   cancelled: false,
 };
 
+/**
+ * 先写临时文件再改名：测试随时会读这份记录，直接覆盖写时读到的可能是清空后的空串或半截 JSON；
+ * 空闲回收后续上的新进程也写同一份，更容易撞上。
+ */
 function flushRecord() {
   if (!script.recordFile) return;
+  const tmp = `${script.recordFile}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(script.recordFile, JSON.stringify(record, null, 2), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(record, null, 2), 'utf8');
+    fs.renameSync(tmp, script.recordFile);
   } catch {
     /* 忽略 */
   }
