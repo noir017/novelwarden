@@ -83,8 +83,8 @@ function harness(extraShims = []) {
     /** 还有什么开着（面板、浮层、对话框、专注模式、菜单、目录选择器）。 */
     somethingOpen() {
       return !!(
-        doc.querySelector('.ed-dialog, .ed-keys-overlay, .qo-panel, .ed-look-overlay, .wb-menu-drop, .ctx-menu, .nf-picker.open') ||
-        doc.querySelector('#wbSide.bf-open') ||
+        doc.querySelector('.ed-dialog, .ed-keys-overlay, .qo-panel, .ed-look-overlay, .wb-menu-drop, .ctx-menu, .nf-picker.open, .ann-form-overlay') ||
+        doc.querySelector('#wbSide.bf-open, #wbSide.an-open') ||
         [...doc.querySelectorAll('.ed-find')].some((f) => !f.classList.contains('hidden')) ||
         (doc.querySelector('.nc-box') && !doc.querySelector('.nc-box').classList.contains('hidden')) ||
         doc.body.classList.contains('nf-focus')
@@ -158,6 +158,17 @@ const BY_WHERE = {
     h.serveNames();
     assert.ok(h.doc.querySelector('.nc-box:not(.hidden)'), '补全框没弹出来');
     return h.area();
+  },
+  加批注的小框里: (h) => {
+    const area = inEditor(h);
+    // 前面几条按键改过正文（删段、回车……）：选中随便一个字，别落在空行上（空行没有可批的字，不弹框）。
+    const at = area.value.search(/\S/);
+    assert.ok(at >= 0, '正文被删空了');
+    area.setSelectionRange(at, at + 1);
+    h.key(area, eventFor('Mod+Alt+M'));
+    const note = h.doc.querySelector('.ann-form-overlay .ann-form-note');
+    assert.ok(note, '加批注的小框没弹出来');
+    return note;
   },
   '「转到…」面板里': (h) => {
     h.key(onPage(h), eventFor('Mod+P'));

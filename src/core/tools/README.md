@@ -64,7 +64,7 @@ intent: (args, project) => ({
 所以路径不由 agent 给（固定落在 `<技能库>/<frontmatter 的 name>/SKILL.md`，名字过 `isSkillName`），
 只装检查过、重新下载核对过 hash 的那一份；装好由技能库报一笔（`noteExternal`），撤销那一步就是卸掉它。见 [skills/README.md](../skills/README.md)。
 
-## 十三个工具
+## 十四个工具
 
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
@@ -78,6 +78,7 @@ intent: (args, project) => ({
 | `extract` | `style` `threads`（从情节大纲排出叙事线，与工程页「叙事线」页签的「从大纲排出」同一个函数）`threadsFromText`（从已写正文补记叙事线：定稿过、叙事线还没判的章逐章认事件，一条线都没有时先排线；与工程页「从正文补记」同一个函数，报回实际次数） | — |
 | `book` | `import` `derive` `learn` | `path` |
 | `skills` | `list` `inspect` `install` `bind` | `url` `id` `stage` |
+| `annotations` | 作者留的批注：`list`（缺省只列待处理的，每条带模式、第几段、「该做的事」）`reply`（回一句话，这一条变成「等你看」）。改正文仍用 `edit`；不给删除批注 | `path` `id` `text` `status` |
 
 **怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数动作有意义，模型不必记
 「哪个动作认哪个参数」；工具之间按作者心里的那几块分，与工程页按钮的分组一致。每个动作声明自己认

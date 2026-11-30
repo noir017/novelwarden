@@ -35,7 +35,7 @@ npm run test:unit        # 也有 test:integration / test:dom / test:e2e（需 B
 | `src/core/context/` | ★ 分阶段装配（配方 × 层）+ 提示词 + token 计数 |
 | `src/core/generation/` | ★ 一次单步：装配 → 调模型 → `Draft`；转写、续写、审稿、修稿、落盘分派 |
 | `src/core/features/` | 功能编排：批量流水线、定稿、叙事线与故事时间、角色卡、设定名录、拆书、存档点…… |
-| `src/core/tools/` · `mcp/` | ★ 工具层（`novel/` 十三个工具）与把它端给外部 agent 的 MCP 层，互不 import |
+| `src/core/tools/` · `mcp/` | ★ 工具层（`novel/` 十四个工具）与把它端给外部 agent 的 MCP 层，互不 import |
 | `src/core/acp/` | 托管外部 ACP agent：子进程 stdio JSON-RPC、各家配方与锁写盘策略、权限策略 |
 | `src/core/views/` | 只读聚合与界面快照（`model/pipeline.ts` 是纯领域状态机，不搬进来） |
 | `src/core/runtime/` | 日志、SQLite 痕迹库、失败记录、长任务、并发、`callScope.ts` |

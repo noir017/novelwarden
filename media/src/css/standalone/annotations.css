@@ -1,0 +1,377 @@
+/*
+ * 批注（editor/annotations.ts、editor/annotationsPanel.ts）：正文里的 annotations 图层、悬停卡片、加批注的小框、
+ * 侧栏上的批注面板、工具栏「批注」那一颗。
+ *
+ * ## annotations 图层怎么画
+ *
+ * 高亮镜像层上的一个命名图层（highlight.ts）。一种模式一种样子（模式表在 core 的 model/annotation.ts）：
+ *
+ * | 模式 | 样子 |
+ * |---|---|
+ * | 删除 | 红色删除线 + 淡红底 |
+ * | 修改 | 黄底 |
+ * | 增加 | 绿色下划线 + 淡绿底（补写在这段之后） |
+ * | 讨论 | 蓝色虚下划线 + 淡蓝底 |
+ * | 其它 | 灰底 |
+ *
+ * 只碰底色与 text-decoration（highlight.css 的规矩：<mark> 不许加内边距、边框、字重），线的颜色明写（镜像里的字是透明的）。
+ * 选择器套一层 :where() 降一级，查找的底色（.ed-mirror mark.ed-hl-find）照旧盖过它；面板上正看着的那一条（ed-hl-ann-current）
+ * 底色深一档。与名词、体检叠在同一段字上时后面那条的下划线生效。颜色三套主题各一份。
+ */
+
+:root,
+:root[data-theme='dark'] {
+  --nf-ann-delete: #f14c4c;
+  --nf-ann-delete-bg: rgba(241, 76, 76, 0.16);
+  --nf-ann-modify-bg: rgba(226, 192, 141, 0.3);
+  --nf-ann-add: #73c991;
+  --nf-ann-add-bg: rgba(115, 201, 145, 0.16);
+  --nf-ann-discuss: #4daafc;
+  --nf-ann-discuss-bg: rgba(77, 170, 252, 0.16);
+  --nf-ann-other-bg: rgba(160, 160, 160, 0.22);
+  --nf-ann-current-bg: rgba(255, 210, 90, 0.42);
+}
+
+:root[data-theme='light'] {
+  --nf-ann-delete: #e51400;
+  --nf-ann-delete-bg: rgba(229, 20, 0, 0.1);
+  --nf-ann-modify-bg: rgba(255, 196, 0, 0.28);
+  --nf-ann-add: #2e8b57;
+  --nf-ann-add-bg: rgba(46, 139, 87, 0.12);
+  --nf-ann-discuss: #0066bf;
+  --nf-ann-discuss-bg: rgba(0, 102, 191, 0.1);
+  --nf-ann-other-bg: rgba(110, 110, 110, 0.16);
+  --nf-ann-current-bg: rgba(255, 170, 0, 0.4);
+}
+
+:root[data-theme='sepia'] {
+  --nf-ann-delete: #c4321b;
+  --nf-ann-delete-bg: rgba(196, 50, 27, 0.12);
+  --nf-ann-modify-bg: rgba(190, 140, 30, 0.26);
+  --nf-ann-add: #3d7a3a;
+  --nf-ann-add-bg: rgba(61, 122, 58, 0.14);
+  --nf-ann-discuss: #2a5d9f;
+  --nf-ann-discuss-bg: rgba(42, 93, 159, 0.12);
+  --nf-ann-other-bg: rgba(110, 90, 60, 0.16);
+  --nf-ann-current-bg: rgba(200, 130, 20, 0.38);
+}
+
+/* ---- annotations 图层 */
+
+:where(.ed-mirror) mark.ed-hl-ann-delete {
+  background: var(--nf-ann-delete-bg);
+  text-decoration: line-through solid var(--nf-ann-delete);
+  text-decoration-thickness: 2px;
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-modify {
+  background: var(--nf-ann-modify-bg);
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-add {
+  background: var(--nf-ann-add-bg);
+  text-decoration: underline solid var(--nf-ann-add);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-discuss {
+  background: var(--nf-ann-discuss-bg);
+  text-decoration: underline dashed var(--nf-ann-discuss);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: none;
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-other {
+  background: var(--nf-ann-other-bg);
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-current {
+  background: var(--nf-ann-current-bg);
+}
+
+/* ---- 模式徽章与轮到谁（卡片、面板、小框共用） */
+
+.ann-badge {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 17px;
+  color: var(--vscode-foreground);
+}
+
+.ann-badge-delete {
+  background: var(--nf-ann-delete-bg);
+  color: var(--nf-ann-delete);
+}
+
+.ann-badge-modify {
+  background: var(--nf-ann-modify-bg);
+}
+
+.ann-badge-add {
+  background: var(--nf-ann-add-bg);
+  color: var(--nf-ann-add);
+}
+
+.ann-badge-discuss {
+  background: var(--nf-ann-discuss-bg);
+  color: var(--nf-ann-discuss);
+}
+
+.ann-badge-other {
+  background: var(--nf-ann-other-bg);
+}
+
+.ann-status,
+.ann-where,
+.ann-id {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ann-status-answered {
+  color: var(--vscode-textLink-foreground);
+  font-weight: 600;
+}
+
+.ann-id {
+  margin-left: auto;
+}
+
+.ann-empty {
+  color: var(--vscode-descriptionForeground);
+  font-style: italic;
+}
+
+/* ---- 悬停卡片：挂在 body 上 position: fixed，贴着鼠标；不接鼠标（同名词浮窗 .nm-tip）。手指点出来的那只有按钮，接手指。 */
+
+.ann-tip {
+  position: fixed;
+  z-index: 32;
+  box-sizing: border-box;
+  min-width: 180px;
+  max-width: min(380px, calc(100vw - 8px));
+  padding: 6px 10px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
+  border-radius: 6px;
+  box-shadow: var(--nf-shadow);
+  font-size: 13px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.ann-tip.ann-touch {
+  pointer-events: auto;
+}
+
+.ann-tip-head,
+.ann-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ann-tip-note {
+  margin-top: 3px;
+  white-space: pre-wrap;
+}
+
+.ann-tip-reply {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ann-tip-foot {
+  margin-top: 4px;
+  padding-top: 3px;
+  border-top: 1px solid var(--vscode-panel-border);
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ann-tip .chip-btn {
+  margin-top: 6px;
+}
+
+/* ---- 加批注 / 回复 / 改的小框（外观复用 .modal 那一套，css/view/modal.css） */
+
+.ann-form {
+  max-width: 460px;
+}
+
+.ann-form-quote {
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border-left: 3px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  white-space: pre-wrap;
+}
+
+.ann-form-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ann-chip.active {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+  font-weight: 600;
+}
+
+.ann-form-hint {
+  margin: 6px 0;
+  min-height: 1.4em;
+}
+
+.ann-form-note {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+/* ---- 批注面板：压在侧栏上（同全书查找替换，bookfind.css），开着时侧栏挂 .an-open、原来那几页先藏起来 */
+
+.wb-side.an-open > .pane {
+  display: none !important;
+}
+
+body.nf-focus .wb-side.an-open {
+  display: flex !important;
+}
+
+.ann-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 6px;
+  padding: 8px 10px 0;
+  color: var(--vscode-foreground);
+}
+
+.ann-panel.hidden {
+  display: none;
+}
+
+.ann-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ann-panel-title {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ann-panel-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.ann-view.active {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: -2px;
+}
+
+.ann-filter {
+  flex: none;
+  width: auto;
+  margin-left: auto;
+}
+
+.ann-panel-where {
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.ann-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+
+.ann-group-title {
+  margin: 8px 0 4px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.ann-item {
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--vscode-panel-border);
+  border-left-width: 3px;
+  border-radius: 4px;
+}
+
+.ann-item-delete {
+  border-left-color: var(--nf-ann-delete);
+}
+
+.ann-item-modify {
+  border-left-color: var(--nf-ann-modify-bg);
+}
+
+.ann-item-add {
+  border-left-color: var(--nf-ann-add);
+}
+
+.ann-item-discuss {
+  border-left-color: var(--nf-ann-discuss);
+}
+
+.ann-item.picked {
+  background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.15));
+}
+
+.ann-quote {
+  margin-top: 4px;
+  padding-left: 6px;
+  border-left: 2px solid var(--vscode-panel-border);
+  color: var(--vscode-descriptionForeground);
+  cursor: pointer;
+}
+
+.ann-quote:hover {
+  color: var(--vscode-foreground);
+}
+
+.ann-note {
+  margin-top: 4px;
+  white-space: pre-wrap;
+}
+
+.ann-reply {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+  white-space: pre-wrap;
+}
+
+.ann-item-actions {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+/* ---- 工具栏「批注」：有待处理的那几条时标出来 */
+
+.ann-toolbar-btn.has-open {
+  color: var(--vscode-textLink-foreground);
+  font-weight: 600;
+}

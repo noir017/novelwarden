@@ -22,7 +22,8 @@
  *   `nf-version-diff-command`，
  *   对话页「加入选区」问内置编辑器选区的 `nf-selection-query`，工程页「叙事线」页签打开编辑区「叙事线总览」的
  *   `nf-threads-query` / `nf-threads-command`（工程页「时间线」组打开「时间线总览」的 `nf-timeline-query` / `nf-timeline-command` 同样），工程页「存档点…」退回时问内置编辑器哪几份没保存的
- *   `nf-dirty-query`。
+ *   `nf-dirty-query`。「编辑 → 加批注… / 批注面板」的 `nf-annotations-query` / `nf-annotations-command`，批注面板「交给 Agent」
+ *   往 Agent 页输入框里填一句的 `nf-agent-prefill`（editor → view，接住了把 `handled` 置真）。
  *   `nf-pick-folder` 给目录选择器拦欢迎页的占位 prompt。
  * - `__nfShowMenu`：view 出的「在某处弹一个菜单」（编辑器标签条末尾的「▾」用），与右键菜单是同一个引擎。
  */
@@ -114,6 +115,9 @@ declare global {
     'nf-timeline-query': CustomEvent<{ available: boolean }>;
     'nf-timeline-command': CustomEvent<TimelineOverviewCommand>;
     'nf-dirty-query': CustomEvent<{ paths: string[] }>;
+    'nf-annotations-query': CustomEvent<AnnotationsStatus>;
+    'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName }>;
+    'nf-agent-prefill': CustomEvent<{ text: string; handled: boolean }>;
   }
 }
 
@@ -302,6 +306,31 @@ export function queryQuickOpen(): QuickOpenStatus {
 /** 打开「转到」面板（与 Ctrl+P 同一件事）。 */
 export function commandQuickOpen(name: 'open'): void {
   window.dispatchEvent(new CustomEvent('nf-quickopen-command', { detail: { name } }));
+}
+
+// ---------------------------------------------------------------- 「编辑」菜单「加批注… / 批注面板」
+
+/**
+ * 标题栏「编辑 → 加批注… / 批注面板」问编辑器能不能用（`editor/annotations.ts` 回答）：没打开工程时都不能；「加批注…」还要
+ * 编辑区里开着一份文件。editor.js 没装时没人回答，当不能用。
+ */
+export interface AnnotationsStatus {
+  available: boolean;
+  /** 编辑区里开着一份文件（能批）。 */
+  canAdd: boolean;
+  reason?: string;
+}
+
+export type AnnotationsCommandName = 'add' | 'panel';
+
+export function queryAnnotations(): AnnotationsStatus {
+  const status: AnnotationsStatus = { available: false, canAdd: false, reason: '没有内置编辑器' };
+  window.dispatchEvent(new CustomEvent('nf-annotations-query', { detail: status }));
+  return status;
+}
+
+export function commandAnnotations(name: AnnotationsCommandName): void {
+  window.dispatchEvent(new CustomEvent('nf-annotations-command', { detail: { name } }));
 }
 
 // ---------------------------------------------------------------- 「编辑」菜单「全书查找替换…」

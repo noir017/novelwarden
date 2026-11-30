@@ -10,7 +10,7 @@
  * | 名词图层 | 打开正文就要名词表；表到了角色 / 设定 / 未建条目三种 class；打出一个名字同一轮里标上；撤销跟着；角色卡里不标它自己；配置文件不画；与体检叠在同一段字上两层 class 都在 |
  * | 浮窗 | 停够 400ms 才弹：名字、类型、别名命中写「这里写的是」、一句话、底下那一行；没停够就移开不弹；移到别处、打字、换文件就收起；拖选区时不弹 |
  * | Ctrl+点击 | 角色名、设定名在这一块打开卡或条目（按下被拦下）；未建条目说一句；不按 Ctrl 照常放光标；按住 Ctrl 指着能打开的名字时手形 |
- * | 触屏 | 手指点名字当场弹浮窗（底下一颗「打开角色卡」，按下不夺焦点），补发的兼容鼠标事件不当悬停，点别的字收起；软键盘弹着（正在打字）时点名字不弹；手指长按正文走系统的选字菜单，鼠标右键名字菜单最前面「打开「林昭」的角色卡」 |
+ * | 触屏 | 手指点名字当场弹浮窗（底下一颗「打开角色卡」，按下不夺焦点），补发的兼容鼠标事件不当悬停，点别的字收起；软键盘弹着（正在打字）时点名字不弹；手指长按正文走系统的选字菜单，鼠标右键名字菜单最前面「打开「林昭」的角色卡」（批注的「加批注…」排在它后面） |
  * | 「视图 → 名词高亮」 | 缺省开；关掉清图层、不弹浮窗、记进偏好且不冲掉别的；再开重画、删掉那一项；刷新之后照旧关着、也不去要名词表 |
  * | 样式 | names 图层只碰底色与下划线（不占排版），与体检一样重且排在它前面；三套主题都给了三个颜色 |
  */
@@ -404,7 +404,8 @@ describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）'
   test('鼠标右键名字：菜单最前面「打开「林昭」的角色卡」，点了在这一块打开；不是名字、未建条目不给', () => {
     h.area().dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', ...at(0, 0) }));
     let menu = h.ui.rightClick(h.area(), at(0, 0).clientX, at(0, 0).clientY);
-    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 2), ['打开「林昭」的角色卡', '剪切']);
+    // 名字那一项排最前，接着是批注的「加批注…」（annotations.ts 后装），再往下才是剪切。
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 3), ['打开「林昭」的角色卡', '加批注…', '剪切']);
     h.ui.pick(menu, '打开「林昭」的角色卡');
     const msg = h.ui.last('openEditor');
     assert.deepEqual([msg.path, msg.pane], [CARD, 'main']);
@@ -412,10 +413,10 @@ describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）'
     assert.equal(h.ui.itemsOf(menu)[0], '打开「青云宗」的设定条目');
     h.ui.closeMenu();
     menu = h.ui.rightClick(h.area(), at(0, 3).clientX, at(0, 3).clientY);
-    assert.equal(h.ui.itemsOf(menu)[0], '剪切');
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 2), ['加批注…', '剪切']);
     h.ui.closeMenu();
     menu = h.ui.rightClick(h.area(), at(1, 1).clientX, at(1, 1).clientY);
-    assert.equal(h.ui.itemsOf(menu)[0], '剪切');
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 2), ['加批注…', '剪切']);
     h.ui.closeMenu();
   });
 });

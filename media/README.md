@@ -344,6 +344,16 @@ npm run typecheck      # 含 media/tsconfig.json，前端与协议对不上会�
 - **手指**（2026-10-24；2026-10-31 改）：手指点在名字上**当场弹浮窗**（不等悬停；点之后补发的 mousemove / mouseleave 不当鼠标），浮窗底下是一颗「打开角色卡 / 设定条目」（整只浮窗接住手指，按钮按下不夺焦点——正文区一失焦浮窗就收了）；点别的字、长按收起；软键盘弹着（`kb-open`，正在打字、点名字是在挪光标）时不弹。软键盘顶起来之后跟着名字挪（`resize` 时重量，挪出编辑区就收）。手指长按正文走系统的选字菜单（`view/menu.ts`），没有我们那一项；鼠标右键名字，菜单最前面「打开「X」的角色卡 / 设定条目」（`api.ts` 的 `addAreaMenu`，未建条目不给）。
 - **Ctrl+点击**（Mac 上 ⌘+点击，`isMacPlatform`：Mac 的 Ctrl+点击是右键）：`mousedown` 时量是不是名字，是就 `preventDefault`（不挪光标）、发 `openEditor { path, pane: 这一块 }`（正常标签，与「转到…」一样）；未建条目没有文件，`toast` 说一句。按住修饰键指着能打开的名字时 textarea 加 `nm-link`（手形），`keydown` / `keyup` 修饰键时跟着重量。快捷键表只收键盘（`shortcuts.test.js` 逐条去按），Ctrl+点击写在浮窗、菜单说明与 README 里。
 
+## 批注
+
+`editor/annotations.ts` 装配（`annotations` 图层、加批注的小框、悬停卡片、右键几项、保存时跟上改过的字），面板在 `editor/annotationsPanel.ts`，纯函数在 `editor/annotationsCore.ts`（`tests/unit/editor/annotationsCore.test.js`），样式在 `css/standalone/annotations.css`，`tests/dom/standalone/annotations.test.js` 测这一整条。模式表、格式与定位是 core 的 `model/annotation.ts`（经 `protocol.ts` 转出，前后端同一份）。
+
+- **收发**：打开一份文件就发 `requestAnnotations`（带手上那份的 `have`）；收到 `state` 后显示着的几份当场再问，其余记一笔、切过去时再问。后端只给条目，**定位由前端按编辑区里的字做**（没保存的字也算）。改动经 `annotationOp`，回执 `annotationOpDone`，随后后端广播那一份的新批注。
+- **跟着字走**：每份开着的文件记一份「批注 id → 编辑区里的位置」，改字时按 `mapLiveRange` 挪——压在批过的那段上就撑开或缩小（⚑ 与镜像层平移图层「压上就丢」不一样），整段删掉才没了；画在微任务里（镜像层的同步订阅先平移完）。批注换了一份时原文与前后文都没变的那几条沿用跟到现在的位置。保存回执到了、编辑区与磁盘一致时，原文或前后文变了的几条发 `reanchor`。
+- **加批注的小框**：外观复用 `.modal`；五颗模式按钮（`Alt+1`…`Alt+5` 按键位认，Mac 上 ⌥1 打出的是别的字），「其它」不写说明发不出去；`Enter` 加、`Shift+Enter` 换行、`Esc` 取消；按键不往外传（作者写说明时 `Ctrl+S` 之类不被页面抢走）。上一次挑的模式记在偏好 `annotationMode`。
+- **悬停卡片与右键**：与名词浮窗同一个做法（`rangeAtPoint` 量 `annotations` 图层，几条叠着挑最短的）；卡片不接鼠标，动作在右键里；手指点出来的卡片底下一颗「在批注面板里看」。
+- **面板**：压在侧栏上（`#wbSide` 挂 `an-open`），与全书查找替换同一时刻只露一块。工具栏「批注 N」由面板模块现造（插在「还原」前面），窄屏上跟着工具栏进「⋯」。「交给 Agent」发 `nf-agent-prefill`，view.js 的 `agent.ts` 接住就切到 Agent 页、把指令接在输入框后面（不替作者发）；没人接就复制到剪贴板。
+
 ## 资源管理器（「文件」页）
 
 - **与「工程」页是两件事**：工程页是按语义整理过的视图（章节一条列表，带流水线状态与定稿状态；角色带别名），只看得见几个可管理区里的文件；这一页是磁盘上真实的目录结构，一个都不藏。`.novelwarden/` 里的会话、`project.json`，以及老工程留下、工程页不再认的 `plots/`，只有这里进得去——这就是它存在的理由，别为了「干净」把点开头的目录过滤掉（`fileTree.ts` 的 `HIDDEN_DIR_NAMES` 只挡 `node_modules` 与 `.git`）。

@@ -1,0 +1,891 @@
+/**
+ * 批注（独立版内置编辑器）：选中一段、标上「删除 / 修改 / 增加 / 讨论 / 其它」，可以附一句说明；外部 agent 经 MCP 的
+ * `annotations` 工具读了去改、回一句话。格式与定位在 core 的 `model/annotation.ts`，跟着改动挪、交给 Agent 那句话在
+ * `annotationsCore.ts`，批注面板在 `annotationsPanel.ts`。**不调模型**（第 4 条）。
+ *
+ * - **加**：右键「加批注…」、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
+ *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、`Enter` 加、`Shift+Enter` 换行、`Esc` 取消。
+ *   没选中就批光标所在那一段（`makeAnchor`）。定位三样按编辑区里的字算——没保存的字也算。
+ * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
+ *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。手指点在上面弹同一张卡片。
+ * - **跟着字走**：作者在编辑区里改字，批过的那段跟着挪、跟着伸缩（`mapLiveRange`，不是镜像层那条「压上就丢」）；保存成了之后
+ *   把批注记的原文换成现在那一段（`annotationOp reanchor`）。磁盘上变过的（agent 改了正文、回了话）在下一次 `state` 推送后
+ *   重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标「原文已改动」。
+ */
+import { el } from '../dom';
+import { toast } from '../globals';
+import type { MenuItem } from '../globals';
+import {
+  ANNOTATION_STATUS_LABEL,
+  clipQuoteText,
+  makeAnchor,
+  modeSpec,
+} from '../protocol';
+import type { Annotation, AnnotationMode, AnnotationOp, InMessage, OutMessage } from '../protocol';
+import { isTouchEvent, lastPointerWasTouch } from '../touch';
+import { onMessage } from '../vscodeApi';
+import { activeEditor, addAreaMenu, addKeyHandler, editorOf, onEditorChange } from './api';
+import type { OpenFile, Pane } from './api';
+import { diffChange } from './checkCore';
+import { clearHighlights, nextFrame, rangeAtPoint, scrollToOffset, setHighlights, tooLargeToHighlight } from './highlight';
+import type { HighlightRange } from './highlight';
+import { MODE_CHOICES, annotationClass, locateLive, mapLiveRange, reanchorUpdates } from './annotationsCore';
+import type { LiveRange } from './annotationsCore';
+import { storedPrefs, setStoredPrefs } from './paragraphState';
+import { matchesKey, matchesShortcut } from './shortcuts';
+import { panes } from './store';
+
+/** 高亮镜像层上的图层名。 */
+export const ANNOTATIONS_LAYER = 'annotations';
+/** 鼠标停多久弹卡片。 */
+const HOVER_DELAY_MS = 350;
+/** 偏好里记上一次挑的模式。 */
+const MODE_PREF = 'annotationMode';
+
+// ---------------------------------------------------------------- 状态
+
+/** 后端给的一份文件的批注（还没定位）。 */
+interface FileState {
+  sig: string;
+  items: Annotation[];
+  /** 磁盘上可能变过（来了一次 `state` 推送），下次显示它的时候问一次。 */
+  stale?: boolean;
+}
+
+/** 一份开着的文件里批注此刻的位置（编辑区里的字，没保存的也算）。 */
+interface Live {
+  /** 算这些位置时编辑区里的字。 */
+  draft: string;
+  /** 算的是哪一份批注。 */
+  sig: string;
+  items: Annotation[];
+  ranges: Map<string, LiveRange>;
+}
+
+const states = new Map<string, FileState>();
+const lives = new WeakMap<OpenFile, Live>();
+/** 面板上正看着的那一条（编辑区里那一段另画一层深色）。 */
+let current: { path: string; id: string } | null = null;
+const listeners = new Set<() => void>();
+let post: (msg: InMessage) => void = () => {};
+let seq = 0;
+
+/** 编辑区里显示的那一份（textarea 把 `\r\n` 归一成 `\n`，位置都按它算）。 */
+function shown(file: OpenFile): string {
+  return file.draft.includes('\r') ? file.draft.replace(/\r\n?/g, '\n') : file.draft;
+}
+
+function workspaceOpen(): boolean {
+  return !document.body.classList.contains('no-workspace');
+}
+
+/** 批注变了（到了新的一份、作者改了字挪了位置）：面板据此重画。 */
+export function onAnnotationsChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+let notifyQueued = false;
+function notify(): void {
+  if (notifyQueued) {
+    return;
+  }
+  notifyQueued = true;
+  queueMicrotask(() => {
+    notifyQueued = false;
+    for (const fn of [...listeners]) {
+      try {
+        fn();
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  });
+}
+
+/** 这份文件手上的批注（还没拿到时 undefined）。 */
+export function annotationsOf(path: string): readonly Annotation[] | undefined {
+  return states.get(path)?.items;
+}
+
+/** 某块编辑区里开着的这份文件。 */
+function openFileOf(path: string): { pane: Pane; file: OpenFile } | undefined {
+  for (const pane of Object.values(panes)) {
+    const file = pane?.files.get(path);
+    if (pane && file) {
+      return { pane, file };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 这份文件里批注此刻在哪：开着的按编辑区里的字（含没保存的），没开着的 undefined（面板改用后端按磁盘定位的那份）。
+ * 返回 id → 位置、全文（算第几段用）。
+ */
+export function livePositions(path: string): { ranges: ReadonlyMap<string, LiveRange>; text: string } | undefined {
+  const open = openFileOf(path);
+  const live = open && liveOf(open.file);
+  return live ? { ranges: live.ranges, text: live.draft } : undefined;
+}
+
+/** 算好（或跟上）一份开着的文件里批注的位置。还没有这份的批注时 undefined。 */
+function liveOf(file: OpenFile): Live | undefined {
+  const st = states.get(file.path);
+  if (!st || st.items.length === 0) {
+    lives.delete(file);
+    return undefined;
+  }
+  const text = shown(file);
+  let live = lives.get(file);
+  if (live && live.draft !== text) {
+    // 没看见的改动（撤销 / 重做、组字、磁盘上的新版换进来）：按前后两份的差挪一下。
+    const change = diffChange(live.draft, text);
+    if (change) {
+      shiftLive(live, change);
+    }
+    live.draft = text;
+  }
+  if (!live || live.sig !== st.sig) {
+    // 拿到了新的一份批注：原文与前后文都没变的那几条照旧用跟到现在的位置（作者在批过的句子里改的字还算它的），其余按字现找。
+    const fresh = locateLive(text, st.items);
+    if (live) {
+      for (const item of st.items) {
+        const old = live.items.find((o) => o.id === item.id);
+        const kept = live.ranges.get(item.id);
+        if (old && kept && old.quote === item.quote && old.before === item.before && old.after === item.after) {
+          fresh.set(item.id, kept);
+        }
+      }
+    }
+    live = { draft: text, sig: st.sig, items: st.items, ranges: fresh };
+    lives.set(file, live);
+  }
+  return live;
+}
+
+function shiftLive(live: Live, change: Parameters<typeof mapLiveRange>[1]): void {
+  for (const [id, r] of [...live.ranges]) {
+    const next = mapLiveRange(r, change);
+    if (next) {
+      live.ranges.set(id, next);
+    } else {
+      live.ranges.delete(id);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 收发
+
+/** 问过、还没回话的几份（换标签、重画都会想问，在路上的不再发）。 */
+const asking = new Set<string>();
+
+function request(path: string): void {
+  if (!workspaceOpen() || asking.has(path)) {
+    return;
+  }
+  asking.add(path);
+  post({ type: 'requestAnnotations', requestId: `ann-${++seq}`, path, have: states.get(path)?.sig });
+}
+
+/** 两块编辑区此刻显示着的那几份。 */
+function shownPaths(): Set<string> {
+  const out = new Set<string>();
+  for (const pane of Object.values(panes)) {
+    if (pane?.activePath) {
+      out.add(pane.activePath);
+    }
+  }
+  return out;
+}
+
+/** 这几份文件现在开着（两块编辑区的全部标签）。 */
+function openPaths(): Set<string> {
+  const out = new Set<string>();
+  for (const pane of Object.values(panes)) {
+    for (const path of pane?.files.keys() ?? []) {
+      out.add(path);
+    }
+  }
+  return out;
+}
+
+function onAnnotations(msg: Extract<OutMessage, { type: 'annotations' }>): void {
+  asking.delete(msg.path);
+  const known = states.get(msg.path);
+  if (!msg.items) {
+    // 只回了指纹（别人问的、或者手上这份还是最新的）。对不上就自己再问一次。
+    if (known?.sig === msg.sig) {
+      known.stale = false;
+    } else if (openPaths().has(msg.path)) {
+      request(msg.path);
+    }
+    return;
+  }
+  if (known?.sig === msg.sig) {
+    known.stale = false;
+    return;
+  }
+  states.set(msg.path, { sig: msg.sig, items: msg.items });
+  redrawPath(msg.path);
+  notify();
+}
+
+/** 发一次改动，等回执。出错 toast，回 undefined。 */
+const pendingOps = new Map<string, (msg: Extract<OutMessage, { type: 'annotationOpDone' }>) => void>();
+
+export function sendAnnotationOp(path: string, op: AnnotationOp): Promise<{ ok: boolean; id?: string }> {
+  const requestId = `annop-${++seq}`;
+  return new Promise((resolve) => {
+    pendingOps.set(requestId, (msg) => {
+      if (!msg.ok && msg.error) {
+        toast(`批注没改成：${msg.error}`, true);
+      }
+      resolve({ ok: msg.ok, ...(msg.id ? { id: msg.id } : {}) });
+    });
+    post({ type: 'annotationOp', requestId, path, op });
+  });
+}
+
+// ---------------------------------------------------------------- 画
+
+function draw(pane: Pane): void {
+  const file = pane.activeFile();
+  if (!file) {
+    return;
+  }
+  const live = liveOf(file);
+  if (!live || tooLargeToHighlight(live.draft)) {
+    clearHighlights(pane, ANNOTATIONS_LAYER);
+    return;
+  }
+  const ranges: HighlightRange[] = [];
+  for (const item of live.items) {
+    const r = live.ranges.get(item.id);
+    if (r && r.end > r.start) {
+      const isCurrent = current?.path === file.path && current.id === item.id;
+      ranges.push({ start: r.start, end: r.end, cls: annotationClass(item.mode, isCurrent) });
+    }
+  }
+  setHighlights(pane, ANNOTATIONS_LAYER, ranges);
+}
+
+function redrawPath(path: string): void {
+  for (const pane of Object.values(panes)) {
+    if (pane && pane.activePath === path) {
+      draw(pane);
+    }
+  }
+}
+
+/** 面板上点了一条：编辑区里那一段画深一层。 */
+export function setCurrentAnnotation(path: string | null, id?: string): void {
+  const before = current?.path;
+  current = path && id ? { path, id } : null;
+  if (before) {
+    redrawPath(before);
+  }
+  if (path) {
+    redrawPath(path);
+  }
+}
+
+// ---------------------------------------------------------------- 跳过去
+
+/** 打开（已经开着就切到）这份文件，选中这一条批注那一段、滚过去。找不到说一句。 */
+export function revealAnnotation(path: string, id: string): void {
+  const open = openFileOf(path);
+  if (!open) {
+    pendingReveal = { path, id, until: Date.now() + 10_000 };
+    post({ type: 'openEditor', path });
+    return;
+  }
+  const { pane } = open;
+  if (pane.activePath !== path) {
+    pane.activate(path);
+  }
+  if (pane.isPreviewing()) {
+    pane.setPreviewing(false);
+  }
+  const file = pane.activeFile();
+  const live = file && liveOf(file);
+  const r = live?.ranges.get(id);
+  setCurrentAnnotation(path, id);
+  if (!r) {
+    toast('这条批注批的那段字已经找不到了（原文改过或删掉了）。');
+    return;
+  }
+  const area = pane.area;
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(r.start, r.end);
+  scrollToOffset(pane, r.start, { onlyIfHidden: true });
+}
+
+let pendingReveal: { path: string; id: string; until: number } | null = null;
+
+// ---------------------------------------------------------------- 加批注
+
+/** 小框：挑模式、写一句说明。回作者填的，取消回 undefined。`reply` 是回复 / 改说明用的变体（不挑模式）。 */
+export function annotationForm(spec: {
+  title: string;
+  quote?: string;
+  mode?: AnnotationMode;
+  pickMode: boolean;
+  note?: string;
+  placeholder: string;
+  submit: string;
+}): Promise<{ mode: AnnotationMode; note: string } | undefined> {
+  return new Promise((resolve) => {
+    const previous = document.activeElement as HTMLElement | null;
+    const overlay = el('div', 'modal-overlay ann-form-overlay');
+    const box = el('div', 'modal ann-form');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', spec.title);
+    const head = el('div', 'modal-head');
+    head.appendChild(el('span', 'modal-title', spec.title));
+    const body = el('div', 'modal-body');
+    if (spec.quote) {
+      body.appendChild(el('blockquote', 'ann-form-quote', clipQuoteText(spec.quote, 120)));
+    }
+    let mode: AnnotationMode = spec.mode ?? 'modify';
+    const chips: HTMLButtonElement[] = [];
+    const hint = el('p', 'ann-form-hint hint');
+    const note = el('textarea', 'ann-form-note');
+    note.rows = 3;
+    note.value = spec.note ?? '';
+    const ok = el('button', 'primary', spec.submit);
+    ok.type = 'button';
+    const sync = () => {
+      for (const chip of chips) {
+        const on = chip.dataset.mode === mode;
+        chip.classList.toggle('active', on);
+        chip.setAttribute('aria-pressed', String(on));
+      }
+      const m = modeSpec(mode);
+      hint.textContent = spec.pickMode ? `${m.brief}${m.needsNote ? '（要写一句说明）' : '说明可以不写。'}` : '';
+      note.placeholder = spec.pickMode && m.needsNote ? '写清楚要怎么做（必填）' : spec.placeholder;
+      ok.disabled = spec.pickMode && m.needsNote && !note.value.trim();
+    };
+    if (spec.pickMode) {
+      const row = el('div', 'ann-form-modes');
+      row.setAttribute('role', 'group');
+      row.setAttribute('aria-label', '批注模式');
+      for (const choice of MODE_CHOICES) {
+        const chip = el('button', `chip-btn ann-chip ann-chip-${choice.mode}`, choice.label);
+        chip.type = 'button';
+        chip.dataset.mode = choice.mode;
+        chip.title = `${choice.brief}（Alt+${choice.key}）`;
+        chip.addEventListener('click', () => {
+          mode = choice.mode;
+          sync();
+          note.focus();
+        });
+        chips.push(chip);
+        row.appendChild(chip);
+      }
+      body.append(row, hint);
+    }
+    body.appendChild(note);
+    const foot = el('div', 'modal-foot');
+    const cancel = el('button', 'secondary', '取消');
+    cancel.type = 'button';
+    foot.append(cancel, ok);
+    body.appendChild(foot);
+    box.append(head, body);
+    overlay.appendChild(box);
+
+    const finish = (value: { mode: AnnotationMode; note: string } | undefined) => {
+      overlay.remove();
+      if (previous?.isConnected) {
+        previous.focus({ preventScroll: true });
+      }
+      resolve(value);
+    };
+    const submit = () => {
+      if (ok.disabled) {
+        return;
+      }
+      finish({ mode, note: note.value.trim() });
+    };
+    ok.addEventListener('click', submit);
+    cancel.addEventListener('click', () => finish(undefined));
+    overlay.addEventListener('mousedown', (e) => {
+      if (e.target === overlay) {
+        finish(undefined);
+      }
+    });
+    note.addEventListener('input', sync);
+    box.addEventListener('keydown', (e) => {
+      // 不往下传：别让编辑器、页面上的快捷键（Ctrl+S 之类）在作者写说明时抢了先。
+      e.stopPropagation();
+      if (e.isComposing || e.keyCode === 229) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(undefined);
+      } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        submit();
+      } else if (spec.pickMode && e.altKey) {
+        // 按键位认（Mac 上 ⌥1 打出来的是「¡」）。
+        const choice = MODE_CHOICES.find((c) => matchesKey(e, `Alt+${c.key}`));
+        if (choice) {
+          e.preventDefault();
+          mode = choice.mode;
+          sync();
+        }
+      }
+    });
+    sync();
+    document.body.appendChild(overlay);
+    note.focus();
+  });
+}
+
+function lastMode(): AnnotationMode {
+  const m = storedPrefs()[MODE_PREF];
+  return MODE_CHOICES.some((c) => c.mode === m) ? (m as AnnotationMode) : 'modify';
+}
+
+/** 给这一块编辑区当前的选区（没选中就是光标那一段）加批注。 */
+export async function addAnnotationAt(pane: Pane | undefined): Promise<void> {
+  if (!workspaceOpen()) {
+    toast('先打开一个工程。');
+    return;
+  }
+  const ed = editorOf(pane);
+  if (!ed) {
+    toast('先在编辑区里打开一份文件，选中要批的字。');
+    return;
+  }
+  if (ed.pane.isPreviewing()) {
+    ed.pane.setPreviewing(false);
+  }
+  const { file, area } = ed;
+  const text = area.value;
+  const got = makeAnchor(text, area.selectionStart, area.selectionEnd);
+  if (!got.ok) {
+    toast(got.reason);
+    return;
+  }
+  const answer = await annotationForm({
+    title: '加批注',
+    quote: got.anchor.quote,
+    mode: lastMode(),
+    pickMode: true,
+    placeholder: '说明（可以不写）：要怎么改、为什么',
+    submit: '加批注',
+  });
+  if (!answer) {
+    return;
+  }
+  setStoredPrefs({ [MODE_PREF]: answer.mode });
+  // 框开着的时候作者可能又改了字：按现在的字重算一次（批的还是同一段，找不到就用当时的）。
+  const now = area.value === text ? got : makeAnchor(area.value, got.start, got.end);
+  const anchor = now.ok && now.anchor.quote === got.anchor.quote ? now.anchor : got.anchor;
+  const r = await sendAnnotationOp(file.path, { kind: 'add', mode: answer.mode, note: answer.note, ...anchor });
+  if (r.ok) {
+    toast(`已加批注（${modeSpec(answer.mode).label}）。`);
+  }
+}
+
+/** 回复一条（作者）：回到「待处理」，轮到 agent。 */
+export async function replyAnnotation(path: string, item: Annotation): Promise<void> {
+  const answer = await annotationForm({
+    title: `回复批注 ${item.id}（${modeSpec(item.mode).label}）`,
+    quote: item.quote,
+    pickMode: false,
+    placeholder: '还要怎么改；发出去之后这一条回到「待处理」，轮到 agent',
+    submit: '回复',
+  });
+  if (answer?.note) {
+    await sendAnnotationOp(path, { kind: 'reply', id: item.id, text: answer.note });
+  }
+}
+
+/** 改模式或说明。 */
+export async function editAnnotationNote(path: string, item: Annotation): Promise<void> {
+  const answer = await annotationForm({
+    title: `改批注 ${item.id}`,
+    quote: item.quote,
+    mode: item.mode,
+    pickMode: true,
+    note: item.note,
+    placeholder: '说明（可以不写）',
+    submit: '保存',
+  });
+  if (answer) {
+    await sendAnnotationOp(path, { kind: 'edit', id: item.id, mode: answer.mode, note: answer.note });
+  }
+}
+
+/** 完成（等你看的）/ 删掉（还没处理的）：从文件里移掉，旧版在历史版本里。 */
+export function closeAnnotation(path: string, item: Annotation): void {
+  void sendAnnotationOp(path, { kind: 'close', id: item.id }).then((r) => {
+    if (r.ok) {
+      toast(item.status === 'answered' ? `批注 ${item.id} 已完成。` : `批注 ${item.id} 已删掉（「版本」里找得回来）。`);
+    }
+  });
+}
+
+// ---------------------------------------------------------------- 卡片与右键
+
+/** 鼠标（手指）底下的那一条批注。 */
+function annotationAt(pane: Pane, x: number, y: number): { file: OpenFile; item: Annotation; range: LiveRange } | undefined {
+  const file = pane.activeFile();
+  if (!file || pane.isPreviewing()) {
+    return undefined;
+  }
+  const hit = rangeAtPoint(pane, ANNOTATIONS_LAYER, x, y);
+  const live = hit && liveOf(file);
+  if (!hit || !live) {
+    return undefined;
+  }
+  // 几条叠在一起时挑最短的那条（里面那一层）。
+  let best: { item: Annotation; range: LiveRange } | undefined;
+  for (const item of live.items) {
+    const r = live.ranges.get(item.id);
+    if (r && r.start <= hit.start && r.end >= hit.end && (!best || r.end - r.start < best.range.end - best.range.start)) {
+      best = { item, range: r };
+    }
+  }
+  return best && { file, ...best };
+}
+
+let tip: HTMLElement | null = null;
+let tipFor: { pane: Pane; id: string } | null = null;
+let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+
+function hideTip(): void {
+  if (hoverTimer !== undefined) {
+    clearTimeout(hoverTimer);
+    hoverTimer = undefined;
+  }
+  tip?.remove();
+  tip = null;
+  tipFor = null;
+}
+
+function buildTip(item: Annotation, touch: boolean, onPanel: () => void): HTMLElement {
+  const m = modeSpec(item.mode);
+  const box = el('div', `ann-tip ann-tip-${item.mode}${touch ? ' ann-touch' : ''}`);
+  box.setAttribute('role', 'tooltip');
+  const head = el('div', 'ann-tip-head');
+  head.append(
+    el('span', `ann-badge ann-badge-${item.mode}`, m.label),
+    el('span', `ann-status ann-status-${item.status}`, ANNOTATION_STATUS_LABEL[item.status]),
+    el('span', 'ann-id', item.id)
+  );
+  box.appendChild(head);
+  box.appendChild(item.note ? el('div', 'ann-tip-note', item.note) : el('div', 'ann-tip-note ann-empty', m.brief));
+  const last = item.replies[item.replies.length - 1];
+  if (last) {
+    box.appendChild(el('div', 'ann-tip-reply', `${last.who}：${clipQuoteText(last.text, 80)}`));
+  }
+  if (touch) {
+    const btn = el('button', 'chip-btn', '在批注面板里看');
+    btn.type = 'button';
+    for (const type of ['pointerdown', 'mousedown'] as const) {
+      btn.addEventListener(type, (e) => e.preventDefault());
+    }
+    btn.addEventListener('click', () => {
+      hideTip();
+      onPanel();
+    });
+    box.appendChild(btn);
+  } else {
+    box.appendChild(el('div', 'ann-tip-foot', '右键这段字：回复、完成、在批注面板里看'));
+  }
+  return box;
+}
+
+function placeTip(box: HTMLElement, x: number, y: number): void {
+  const gap = 18;
+  const left = Math.max(4, Math.min(x - 12, window.innerWidth - box.offsetWidth - 4));
+  const below = y + gap;
+  const top = below + box.offsetHeight > window.innerHeight - 4 && y - gap - box.offsetHeight >= 4 ? y - gap - box.offsetHeight : below;
+  box.style.left = `${left}px`;
+  box.style.top = `${top}px`;
+}
+
+function showTip(pane: Pane, item: Annotation, x: number, y: number, touch: boolean): void {
+  tip?.remove();
+  const path = pane.activePath!;
+  tip = buildTip(item, touch, () => openPanel?.(path, item.id));
+  tipFor = { pane, id: item.id };
+  document.body.appendChild(tip);
+  placeTip(tip, x, y);
+}
+
+/** 打开批注面板并定位到一条（`annotationsPanel.ts` 装上时给）。 */
+let openPanel: ((path?: string, id?: string) => void) | undefined;
+
+export function setPanelOpener(fn: (path?: string, id?: string) => void): void {
+  openPanel = fn;
+}
+
+let pointer: { pane: Pane; x: number; y: number; dragging: boolean } | null = null;
+let frame: number | undefined;
+
+function probe(): void {
+  frame = undefined;
+  const p = pointer;
+  if (!p) {
+    return;
+  }
+  const hit = p.dragging ? undefined : annotationAt(p.pane, p.x, p.y);
+  if (!hit) {
+    if (tipFor) {
+      hideTip();
+    }
+    return;
+  }
+  if (tipFor?.pane === p.pane && tipFor.id === hit.item.id) {
+    return;
+  }
+  hideTip();
+  tipFor = { pane: p.pane, id: hit.item.id };
+  const { x, y } = p;
+  hoverTimer = setTimeout(() => {
+    hoverTimer = undefined;
+    const again = annotationAt(p.pane, x, y);
+    if (again && tipFor?.id === again.item.id) {
+      showTip(p.pane, again.item, x, y, false);
+    } else {
+      hideTip();
+    }
+  }, HOVER_DELAY_MS);
+}
+
+const hooked = new WeakSet<Pane>();
+
+function hook(pane: Pane): void {
+  if (hooked.has(pane)) {
+    return;
+  }
+  hooked.add(pane);
+  const area = pane.area;
+  area.addEventListener('mousemove', (e) => {
+    if (lastPointerWasTouch()) {
+      return;
+    }
+    pointer = { pane, x: e.clientX, y: e.clientY, dragging: e.buttons !== 0 };
+    if (frame === undefined) {
+      frame = nextFrame(probe);
+    }
+  });
+  area.addEventListener('mouseleave', () => {
+    pointer = null;
+    if (!lastPointerWasTouch()) {
+      hideTip();
+    }
+  });
+  area.addEventListener('click', (e) => {
+    if (!isTouchEvent(e) || document.body.classList.contains('kb-open')) {
+      return;
+    }
+    const hit = annotationAt(pane, e.clientX, e.clientY);
+    hideTip();
+    if (hit) {
+      showTip(pane, hit.item, e.clientX, e.clientY, true);
+    }
+  });
+  for (const type of ['keydown', 'scroll', 'wheel', 'compositionstart', 'blur', 'contextmenu', 'mousedown'] as const) {
+    area.addEventListener(type, (e) => {
+      if (e instanceof KeyboardEvent && ['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) {
+        return;
+      }
+      if (tipFor?.pane === pane && !(type === 'blur' && tip?.classList.contains('ann-touch'))) {
+        hideTip();
+      }
+    });
+  }
+}
+
+/** 右键：按在一条批注上给它的几项；有文件就给「加批注…」。 */
+function menuItems(pane: Pane, at: { x: number; y: number }): MenuItem[] {
+  const file = pane.activeFile();
+  if (!file || !workspaceOpen()) {
+    return [];
+  }
+  const out: MenuItem[] = [];
+  const hit = annotationAt(pane, at.x, at.y);
+  if (hit) {
+    const { item } = hit;
+    const label = `${modeSpec(item.mode).label}批注 ${item.id}`;
+    out.push(
+      { label: `回复${label}…`, run: () => void replyAnnotation(file.path, item) },
+      { label: `改${label}…`, run: () => void editAnnotationNote(file.path, item) },
+      {
+        label: item.status === 'answered' ? `完成${label}` : `删掉${label}`,
+        run: () => closeAnnotation(file.path, item),
+      },
+      { label: '在批注面板里看', run: () => openPanel?.(file.path, item.id) }
+    );
+  }
+  out.push({ label: '加批注…', run: () => void addAnnotationAt(pane) });
+  return out;
+}
+
+// ---------------------------------------------------------------- 保存时跟上改过的字
+
+function onSaved(path: string): void {
+  const open = openFileOf(path);
+  const live = open && liveOf(open.file);
+  if (!open || !live) {
+    return;
+  }
+  // 存下去的就是编辑区里的字（保存回执到了时 draft 与磁盘一致；还没一致就不动，下一次保存再说）。
+  if (shown(open.file) !== (open.file.text.includes('\r') ? open.file.text.replace(/\r\n?/g, '\n') : open.file.text)) {
+    return;
+  }
+  const updates = reanchorUpdates(live.draft, live.items, live.ranges);
+  if (updates.length > 0) {
+    void sendAnnotationOp(path, { kind: 'reanchor', updates });
+  }
+}
+
+// ---------------------------------------------------------------- 装配
+
+let installed = false;
+
+/** 装一次（`index.ts`）。 */
+export function installAnnotations(send: (msg: InMessage) => void): void {
+  if (installed) {
+    return;
+  }
+  installed = true;
+  post = send;
+  addAreaMenu(menuItems);
+  addKeyHandler((e, { pane }) => {
+    if (!matchesShortcut(e, 'annotate')) {
+      return false;
+    }
+    void addAnnotationAt(pane);
+    return true;
+  });
+  // 标题栏「编辑 → 加批注… / 批注面板」（view.js 的 menubar 问、发）。
+  window.addEventListener('nf-annotations-query', (e) => {
+    e.detail.available = workspaceOpen();
+    e.detail.canAdd = e.detail.available && !!activeEditor();
+    e.detail.reason = e.detail.available ? (e.detail.canAdd ? undefined : '先在编辑区里打开一份文件。') : '先打开一个工程。';
+  });
+  window.addEventListener('nf-annotations-command', (e) => {
+    if (e.detail.name === 'add') {
+      void addAnnotationAt(activeEditor()?.pane);
+    } else {
+      openPanel?.(activeEditor()?.file.path);
+    }
+  });
+
+  onEditorChange((ev) => {
+    if (ev.type === 'render') {
+      hook(ev.pane);
+      if (tipFor?.pane === ev.pane) {
+        hideTip();
+      }
+      const file = ev.pane.activeFile();
+      if (file) {
+        const st = states.get(file.path);
+        if (!st || st.stale) {
+          if (st) {
+            st.stale = false;
+          }
+          request(file.path);
+        }
+        draw(ev.pane);
+      }
+      return;
+    }
+    // 改了字：跟着挪（自己算，不按镜像层「压上就丢」那条），画在微任务里——镜像层的同步订阅先把各层平移完，这里再落新的一份。
+    const live = lives.get(ev.file);
+    if (live) {
+      const text = shown(ev.file);
+      const change = ev.change ?? diffChange(live.draft, text);
+      if (change && live.draft !== text) {
+        shiftLive(live, change);
+      }
+      live.draft = text;
+      notify();
+    }
+    if (tipFor?.pane === ev.pane) {
+      hideTip();
+    }
+    if (ev.pane.activeFile() === ev.file) {
+      const pane = ev.pane;
+      queueMicrotask(() => draw(pane));
+    }
+  });
+  for (const pane of Object.values(panes)) {
+    if (pane) {
+      hook(pane);
+    }
+  }
+  window.addEventListener('blur', hideTip);
+  window.addEventListener('nf-workspace-reset', () => {
+    hideTip();
+    states.clear();
+    asking.clear();
+    current = null;
+    notify();
+  });
+
+  onMessage((msg) => {
+    switch (msg.type) {
+      case 'annotations':
+        onAnnotations(msg);
+        return;
+      case 'annotationOpDone': {
+        const done = pendingOps.get(msg.requestId);
+        if (done) {
+          pendingOps.delete(msg.requestId);
+          done(msg);
+        }
+        return;
+      }
+      case 'state':
+        // 磁盘上可能变过（agent 回了话、改了正文）：显示着的几份当场问一次（没变的后端只回指纹），其余的记一笔，切过去时再问。
+        for (const st of states.values()) {
+          st.stale = true;
+        }
+        // 在路上的那几问也作废（断线重连时回话可能丢了），这一次重新问。
+        asking.clear();
+        queueMicrotask(() => {
+          for (const path of shownPaths()) {
+            const st = states.get(path);
+            if (st) {
+              st.stale = false;
+            }
+            request(path);
+          }
+        });
+        return;
+      case 'editorSaved':
+        queueMicrotask(() => onSaved(msg.file.path));
+        return;
+      case 'editorOpen':
+        if (pendingReveal && pendingReveal.path === msg.file.path) {
+          const { path, id, until } = pendingReveal;
+          pendingReveal = null;
+          if (Date.now() <= until) {
+            // 那份的批注可能还没到：到了再跳。
+            const go = () => revealAnnotation(path, id);
+            if (states.has(path)) {
+              queueMicrotask(go);
+            } else {
+              request(path);
+              const off = onAnnotationsChange(() => {
+                if (states.has(path)) {
+                  off();
+                  go();
+                }
+              });
+            }
+          }
+        }
+        return;
+    }
+  });
+}
