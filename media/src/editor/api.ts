@@ -150,6 +150,32 @@ export function areaMenuItems(pane: Pane, at: MenuContext): MenuItem[] {
   return areaMenuProviders.flatMap((provide) => provide(pane, at));
 }
 
+/**
+ * 触屏选字浮条（`selectionBar.ts`）上功能模块加的按钮：选中一段之后对它做什么（批注给「批注」）。排在复制 / 剪切 / 粘贴
+ * 前面，按装上的先后。`run` 时选区还在正文区里。返回取消挂载的函数。
+ */
+export interface SelectionAction {
+  label: string;
+  run: (pane: Pane) => void;
+}
+
+const selectionActionList: SelectionAction[] = [];
+
+export function addSelectionAction(action: SelectionAction): () => void {
+  selectionActionList.push(action);
+  return () => {
+    const i = selectionActionList.indexOf(action);
+    if (i >= 0) {
+      selectionActionList.splice(i, 1);
+    }
+  };
+}
+
+/** selectionBar.ts 用：浮条最前面的几颗。 */
+export function selectionActions(): readonly SelectionAction[] {
+  return selectionActionList;
+}
+
 /** 事件目标落在哪一块编辑区里（查找条、预览也算在那一块里）。 */
 export function paneContaining(target: EventTarget | null): Pane | undefined {
   if (!(target instanceof Node)) {

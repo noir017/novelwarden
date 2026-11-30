@@ -39,6 +39,7 @@ import { installParagraphTools } from './paragraph';
 import { installQuickOpen } from './quickOpen';
 import { installEditorReplace } from './replace';
 import { installSaveSafety } from './safety';
+import { installSelectionBar } from './selectionBar';
 import { matchesShortcut } from './shortcuts';
 import { installShortcutsPanel } from './shortcutsPanel';
 import { installThreadsOverview } from './threadsOverview';
@@ -363,6 +364,8 @@ function start(stage: HTMLElement): void {
   // 批注（右键「加批注…」、Ctrl+Alt+M、批注面板）。同一个理由：面板上点一条要等那份文件的 editorOpen 先进编辑区。
   installAnnotations(post);
   installAnnotationsPanel(post);
+  // 触屏的选字浮条：选中一段、连点两下弹「批注｜复制｜剪切｜粘贴」。批注先装，它那一颗排在最前。
+  installSelectionBar();
   // 「视图」菜单的「外观」与「专注」两组（look.ts / focus.ts）。专注要在查找之后装：编辑区里的 Esc 先收查找条，
   // 查找条关着时才退出专注模式（document 上的 keydown 按挂的先后跑，它看 defaultPrevented）。
   installLook();

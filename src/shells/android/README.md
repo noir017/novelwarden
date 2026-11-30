@@ -15,6 +15,7 @@
 | 路径 | 内容 |
 |---|---|
 | `app/src/main/java/…/MainActivity.java` | WebView、两种模式的启动、原生的服务端设置对话框、书放在哪（存储权限）、返回键菜单、连不上时的提示页 |
+| `app/src/main/java/…/ShellWebView.java` | WebView 子类：页面说正文区有自己的选字浮条时，选中一段字不弹系统的选字工具条 |
 | `app/src/main/java/…/LocalServer.java` | 起停内置服务：从 assets 拷出 `server.cjs`、挑端口、配环境变量、等 `/login` 回 200、输出进 logcat 与 `files/server.log` |
 | `app/src/main/java/…/ServerService.java` | 前台服务，只为挂一条常驻通知（理由见下） |
 | `scripts/build.sh` | 打包：`scripts/build-android-server.js` 出 `assets/server.cjs` → 没有 node 就跑 `fetch-node.sh` → `gradlew assemble` |
@@ -78,6 +79,12 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
 - **系统栏跟页面主题**：页面换主题时把 `<meta name="theme-color">` 改成标题栏底色（`media/src/editor/shell.ts`），
   壳在页面加载完时注入一段 MutationObserver 盯住它，经 `addJavascriptInterface` 的 `NovelForgeShell.setBarColor` 染状态栏与导航栏、
   按深浅换图标颜色，并记下来供下次启动先用。这个口子只能换颜色，所以不怕页面里的 iframe 调到；没有这个 meta 的旧服务端照旧跟系统深浅色。
+- **选字条换成页面的浮条**（2026-11-30）：页面的正文区拿到焦点 / 失焦时在 window 上发 `nf-selection-ui { own }`（`media/src/editor/selectionBar.ts`），
+  壳在页面加载完时注入一段监听，经 `NovelForgeShell.setOwnSelectionUi` 告诉 `ShellWebView`。正文区有焦点时，Chromium 要弹选字工具条，
+  `ShellWebView` 先让它往一个不画东西的 ActionMode 里填一遍菜单：有「复制」/「剪切」（选中了一段）就把这个空的交回去，系统那一条不出来，
+  页面的「批注｜复制｜剪切｜粘贴」接手；只有一个光标（点光标弹的「粘贴」）、认不出来、或旧服务端不发这个事件时照旧是系统的。
+  菜单清空不行（系统照样弹一个空框），返回 null 也不行（Chromium 会把选区清掉），理由写在 `ShellWebView.java` 里。这个口子最坏只是选字条没了，
+  同样不怕 iframe 调到。
 
 ## 限制与待实机验证
 
@@ -86,6 +93,8 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
   长按出右键菜单（WebView 长按会发 `contextmenu`，已实机确认）、菜单整个落在屏幕里、长按不选中界面上的字、软键盘弹出时
   输入框与光标那一行露得出来、名词 / 细纲 / 失败原因 / 叙事线总览的浮窗手指点或长按看得到。仍然看不到的：几处原生
   `title=` 提示（行上的小圆点、时间线卡片上的完整日期）。「在外部打开」（`xdg-open`）在手机上什么都不做，触屏上不显示这一项。
+- 选字条换成页面的浮条（2026-11-30）：没有在真机上走过。认「选中了一段」靠 Chromium 菜单项的标题（系统的「复制」「剪切」字串，
+  `SelectActionMenuHelper` 现在这么取），哪天变了就退回系统那一条；长按选词与手指连点两下在各家 WebView 上的表现要真机看。
 - 返回键先收页面里的层（2026-10-31）：只在无头浏览器与 jsdom 里验过 `nfBack()`，壳这一侧（`evaluateJavascript` 回调）没在真机上走过。
 - redroid 里没有触屏设备，WebView 报的是 `(pointer: none)` 而不是 `(pointer: coarse)`；放大点击目标的样式两种都认，
   真手机上的 `coarse` 还没实测。

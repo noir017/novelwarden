@@ -31,11 +31,12 @@
  *
  * **例外：手指长按在能打字的框里（正文区、输入框）不接管**，交给系统的选字菜单：我们的菜单弹在手指底下，正好盖住
  * 刚选中的字和选区两头的把手（手机上实测），系统那一条贴在选区上方、不挡把手，粘贴也不用另外要剪贴板权限。
- * 鼠标右键照旧是我们的菜单。
+ * 编辑区的正文里另有我们自己的选字浮条（`editor/selectionBar.ts`，Android 壳里系统那一条换成它）。
+ * 认长按用 `touch.ts` 的 `isLongPress`，不只看事件报的 `pointerType`。鼠标右键照旧是我们的菜单。
  */
 import { el as mk } from '../dom';
 import type { ContextMenuRegistrar, MenuContext, MenuItem } from '../globals';
-import { isTouchEvent, trackPointer } from '../touch';
+import { isLongPress, trackPointer } from '../touch';
 import { placeAtPoint, visibleArea } from './menuPlace';
 
 /** 能打字的框：手指长按在这里面走系统的选字菜单。 */
@@ -223,7 +224,7 @@ export function installMenus(fallback: () => MenuItem[]): void {
       x = rect.left;
       y = rect.bottom;
     }
-    const at: MenuContext = { target: e.target instanceof Element ? e.target : null, x, y, touch: isTouchEvent(e) };
+    const at: MenuContext = { target: e.target instanceof Element ? e.target : null, x, y, touch: isLongPress(e) };
     const items = resolveMenuItems(at) ?? fallback();
     const peeks = peekItems(at);
     showContextMenu(peeks.length > 0 ? [...peeks, { sep: true }, ...items] : items, x, y);
@@ -233,8 +234,8 @@ export function installMenus(fallback: () => MenuItem[]): void {
   window.addEventListener(
     'contextmenu',
     (e) => {
-      if (isTouchEvent(e) && e.target instanceof Element && e.target.closest(EDITABLE)) {
-        // 手指长按在能打字的框里：系统的选字菜单（见文件头）。开着的菜单照常收。
+      if (isLongPress(e) && e.target instanceof Element && e.target.closest(EDITABLE)) {
+        // 手指长按在能打字的框里：系统的选字菜单（见文件头；编辑区里是 editor/selectionBar.ts 的浮条）。开着的菜单照常收。
         closeMenu();
         return;
       }

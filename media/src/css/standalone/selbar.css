@@ -1,0 +1,38 @@
+/*
+ * 触屏的选字浮条（editor/selectionBar.ts）：手指选中一段、连点两下时弹的一排按钮。外观跟右键菜单同一套颜色，横着排、
+ * 按钮之间一道竖线；挂在 body 上 position: fixed，压过浮窗（32）与 toast（30），与右键菜单同一层。
+ */
+
+.ed-selbar {
+  position: fixed;
+  z-index: 40;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background, #252526));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+  border-radius: 8px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.ed-selbar-btn {
+  min-height: 40px;
+  padding: 0 14px;
+  background: none;
+  border: none;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ed-selbar-btn + .ed-selbar-btn {
+  border-left: 1px solid var(--vscode-menu-separatorBackground, rgba(128, 128, 128, 0.35));
+}
+
+.ed-selbar-btn:active {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+}

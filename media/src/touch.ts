@@ -11,12 +11,20 @@
  */
 
 let lastType = '';
+/** 最近一次手指按下的时刻（`Date.now()`），{@link isLongPress} 用。 */
+let lastTouchDown = -Infinity;
 let installed = false;
+
+/** 长按弹 `contextmenu` 离手指按下最多这么久（系统长按时长可调到 1.5 秒，留些余量）。 */
+const LONG_PRESS_WINDOW_MS = 2500;
 
 function note(e: Event): void {
   const type = (e as PointerEvent).pointerType;
   if (typeof type === 'string' && type) {
     lastType = type;
+    if (e.type === 'pointerdown') {
+      lastTouchDown = type === 'touch' ? Date.now() : -Infinity;
+    }
   }
 }
 
@@ -36,6 +44,14 @@ export function lastPointerWasTouch(): boolean {
   return lastType === 'touch';
 }
 
+/**
+ * 最近一次**按下**是手指（只看 `pointerdown`，不管之后的移进、移动）。选区是谁做的看这个：长按、连点、拖系统的把手（把手不是
+ * DOM，拖它不发指针事件）之前最后一次按下都是手指；鼠标拖选之前是鼠标。
+ */
+export function lastPressWasTouch(): boolean {
+  return lastTouchDown > -Infinity;
+}
+
 /** 这个事件是手指发起的：事件自己带 `pointerType` 就看它（Chromium 的 `click` / `contextmenu` 是 PointerEvent），否则看最近一次指针。 */
 export function isTouchEvent(e: Event): boolean {
   const type = (e as PointerEvent).pointerType;
@@ -43,6 +59,15 @@ export function isTouchEvent(e: Event): boolean {
     return type === 'touch';
   }
   return lastPointerWasTouch();
+}
+
+/**
+ * 这一下 `contextmenu` 是手指长按弹的。比 {@link isTouchEvent} 多认一样：最近一次按下是手指、且没过多久
+ * （{@link LONG_PRESS_WINDOW_MS}）也算，不管事件自己报的 `pointerType` 与最近一次指针。Android 壳（WebView）实机上长按正文时
+ * 右键菜单照样弹了出来、叠在系统的选字条上（2026-11-30 截图）——那一下没认出是手指。鼠标按下就清掉这一笔，鼠标右键不受影响。
+ */
+export function isLongPress(e: MouseEvent): boolean {
+  return isTouchEvent(e) || Date.now() - lastTouchDown <= LONG_PRESS_WINDOW_MS;
 }
 
 /**
