@@ -62,7 +62,9 @@ export interface McpBackend {
     name: string,
     args: Record<string, unknown>,
     signal: AbortSignal,
-    origin?: McpCallOrigin
+    origin?: McpCallOrigin,
+    /** MCP 客户端在 `initialize` 里报的名字（`clientInfo.name`），没报是 undefined。回复批注时署这个名。 */
+    client?: string
   ): Promise<McpCallResult>;
   /** 现在这本书走到哪了（第 20 条的那份简报）。 */
   brief(): Promise<string>;
@@ -264,7 +266,7 @@ export class McpServer {
     session.inflight.set(id, ctrl);
     try {
       const origin = context?.origin;
-      const result = await backend.call(name, args, ctrl.signal, origin);
+      const result = await backend.call(name, args, ctrl.signal, origin, session.clientName || undefined);
       // 带 origin 的调用来自托管 ACP 会话，状态简报由宿主每轮注入，此处不重复贴。
       const text = origin ? result.text : await this.withBrief(result.text, backend, session);
       return toCallResult({ ...result, text });

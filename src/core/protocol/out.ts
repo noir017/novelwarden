@@ -9,6 +9,8 @@ import type { GitSyncStatus } from '../workspace/gitSync';
 import type { QuickOpenIndex } from './quickOpen';
 import type { CheckTermsView } from './check';
 import type { NameIndex } from './nameIndex';
+import type { AnnotationOverviewFile } from './annotations';
+import type { Annotation } from '../model/annotation';
 import type { ThreadsOverview } from './threadsOverview';
 import type { TimelineOverview } from './timelineOverview';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
@@ -229,6 +231,15 @@ export type OutMessage =
    * （前端手上那份就是最新的）。认不出的 `requestId` 前端静默丢弃。
    */
   | { type: 'nameIndex'; requestId: string; sig: string; index?: NameIndex }
+  /**
+   * 一份文件的批注（回 `requestAnnotations`，或者改过之后广播——那时没有 `requestId`）。`sig` 是批注文件的指纹，与请求里的
+   * `have` 对得上时不带 `items`。条目没定位：前端按编辑区里的字自己找（`model/annotation.ts` 的 `locateAnnotation`）。
+   */
+  | { type: 'annotations'; requestId?: string; path: string; sig: string; items?: Annotation[] }
+  /** 回 `requestAnnotationsOverview`：全书有批注的文件，按路径排。 */
+  | { type: 'annotationsOverview'; requestId: string; files: AnnotationOverviewFile[] }
+  /** 回 `annotationOp`：成了没有；加的那一条给出编号。 */
+  | { type: 'annotationOpDone'; requestId: string; path: string; ok: boolean; id?: string; error?: string }
   /**
    * 回 `requestThreadsOverview`：编辑区「叙事线总览」标签要的矩阵（章 × 线，`protocol/threadsOverview.ts`）。认不出的
    * `requestId` 前端静默丢弃（另一个视图要的）。

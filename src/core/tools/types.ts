@@ -57,6 +57,8 @@ export interface ToolEnv {
   drafts: DraftStore;
   /** 草稿按会话分桶存：`write draftId=…` 与产出后那一问都靠它找回来。 */
   sessionId: string;
+  /** 调用方是谁（托管 agent 的名字、MCP 客户端报的名字）。回复批注时署这个名；不知道就是 `agent`。 */
+  agentName?: string;
 }
 
 /**

@@ -73,7 +73,8 @@ export interface OriginAwareMcpBackend extends McpBackend {
     name: string,
     args: Record<string, unknown>,
     signal: AbortSignal,
-    origin?: McpCallOrigin
+    origin?: McpCallOrigin,
+    client?: string
   ): Promise<McpCallResult>;
 }
 
@@ -81,7 +82,7 @@ export interface OriginAwareMcpBackend extends McpBackend {
 export function createMcpBackend(c: ChatController): OriginAwareMcpBackend {
   return {
     brief: () => buildStateBrief(c.project, c.current.target),
-    call: (name, args, signal, origin) => callTool(c, name, args, signal, origin),
+    call: (name, args, signal, origin, client) => callTool(c, name, args, signal, origin, client),
   };
 }
 
@@ -90,7 +91,8 @@ async function callTool(
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
-  origin?: McpCallOrigin
+  origin?: McpCallOrigin,
+  client?: string
 ): Promise<McpCallResult> {
   // 带 origin 时按 sessionId 查托管轮次；不带 origin 时，若恰好只有一个外部工具（toolsVia='external'）的托管轮在跑，归入那一轮；否则落回对话页 MCP 气泡。
   const managed = origin?.sessionId
@@ -105,6 +107,8 @@ async function callTool(
     workspace: c.workspace,
     drafts: c.drafts,
     sessionId: session.id,
+    // 回复批注时署的名：托管 agent 用它的名字，外面连进来的用 MCP 客户端报的名字。
+    agentName: (managed && session.agent ? c.agents.harnessName(session.agent.harnessId) : client) || 'agent',
   });
   const intent = tools.intent(name, args);
 

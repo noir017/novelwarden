@@ -97,6 +97,8 @@ const METADATA_DIRS = [NOVEL_DIR, ...LEGACY_NOVEL_DIRS];
  * 不只是作者常看见的那几个。
  */
 const METADATA_SUBDIRS = [
+  // 批注：一份被批的文件一份（model/annotation.ts）。整个目录搬走或删掉，所有批注一起丢。
+  'annotations',
   'characters',
   'lore',
   'summaries',

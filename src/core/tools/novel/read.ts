@@ -15,6 +15,7 @@ import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
 import { WsError } from '../../workspace';
 import { resolveToolPath } from './naming';
+import { openAnnotationCount } from '../../views/annotations';
 
 /** 一次最多读几行。 */
 export const READ_LINE_LIMIT = 400;
@@ -76,8 +77,12 @@ export const readTool: ToolDef = {
         ? `\n（第 ${lastRead + 1}–${total} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
         : '';
 
+    // 作者在这份上留了批注还没处理：提一句（只说数目，内容在 annotations list 里）。
+    const open = await openAnnotationCount(ctx.project, rel);
+    const annotated = open > 0 ? `\n（作者在这份文件上留了 ${open} 条待处理的批注：annotations list path=${rel}）` : '';
+
     return {
-      text: `${rel}${numbered ? `\n${numbered}` : '\n（空文件）'}${note}`,
+      text: `${rel}${numbered ? `\n${numbered}` : '\n（空文件）'}${note}${annotated}`,
       display: { title: `read ${rel}`, detail: `${kept.length} 行` },
     };
   },

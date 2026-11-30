@@ -100,6 +100,7 @@ import { Handler, HandlerCtx, handlerFor } from './handlers';
 import { renderFinalizedPlot } from './handlers/plot';
 import { copyOnDisk, renameOnDisk, unlinkOnDisk, writeOnDisk } from './disk';
 import { moveHistory, snapshotBeforeWrite, snapshotNow } from './history';
+import { moveAnnotations } from './annotationFiles';
 import { noteMarks } from './journal';
 import { ProgressMarks, sameMarks } from '../model/agentStep';
 import { SearchOptions, SearchResult, search } from './search';
@@ -414,7 +415,8 @@ export class Workspace {
 
     // 主文件已经搬过去了：快照先跟上（绝不抛），伴生那一步出了错也不会把它们落在旧路径下。
     const history = await moveHistory(this.project, fromRel, toRel);
-    const side = [...history, ...(handler.companions ? await handler.companions(ctx, fromRel, toRel) : [])];
+    const notes = await moveAnnotations(this.project, fromRel, toRel);
+    const side = [...history, ...notes, ...(handler.companions ? await handler.companions(ctx, fromRel, toRel) : [])];
     if (side.length > 0) {
       log.info(`${fromRel} → ${toRel} 时连带`, side.join('｜'));
     }
@@ -815,6 +817,7 @@ export class Workspace {
       await unlinkOnDisk(this.project, this.project.pathOf(previous.relPath)).catch(() => undefined);
       // 改标题（还没有正文）、改章号都换了文件名：这一份的快照（连同刚存的那一版）跟着搬到新路径下，绝不抛。
       await moveHistory(this.project, previous.relPath, rel);
+      await moveAnnotations(this.project, previous.relPath, rel);
     }
     // 细纲列表有缓存，写完不失效的话下一次读到的还是写之前那份——新建的章
     // 不出现在工程页上，改过标题的章还挂着旧名字。

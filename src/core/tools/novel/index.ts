@@ -12,6 +12,7 @@
  * | `extract` | 提炼：文风、设定、叙事线 |
  * | `book` | 拆书：导入原稿、从已写正文补齐、从参考书学写法 |
  * | `skills` | 写作技能 |
+ * | `annotations` | 作者留的批注：列出来、回一句话（改正文仍用 `edit`） |
  *
  * 前六个是**薄包装**：`Workspace` 的读写网关、`generation.generate` 的一次单步。这一层真正的活是
  * 把返回值压成模型读得动的形状——`generate` 产出的是三千字正文，模型该拿到的只有「已生成，
@@ -32,6 +33,7 @@
  */
 import type { ToolDef, ToolEnv } from '../types';
 import { ToolRegistry } from '../registry';
+import { annotationsTool } from './annotations';
 import { bookTool } from './book';
 import { charactersTool } from './characters';
 import { editTool } from './edit';
@@ -47,6 +49,7 @@ import { summaryTool } from './summary';
 import { writeTool } from './write';
 
 export {
+  annotationsTool,
   bookTool,
   charactersTool,
   editTool,
@@ -80,6 +83,7 @@ export const NOVEL_TOOLS: ToolDef[] = [
   extractTool,
   bookTool,
   skillsTool,
+  annotationsTool,
 ];
 
 /** 绑一份环境，得到一个能被调用的工具集。调用方（MCP 的执行端）只要一份 `ToolEnv`。 */

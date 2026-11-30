@@ -26,6 +26,7 @@ import { scoped } from '../../runtime/logger';
 import { NovelProject } from '../../model/project';
 import { renameOnDisk } from '../disk';
 import { moveHistory } from '../history';
+import { moveAnnotations } from '../annotationFiles';
 import { Handler, HandlerCtx } from './types';
 
 const log = scoped('工作区');
@@ -124,8 +125,8 @@ async function carryMirror(
   }
   await renameOnDisk(project, fromAbs, toAbs);
   log.info(`${what}已跟随移动`, `${from} → ${to}`);
-  // 伴生搬家不经 `Workspace.move`，它们的快照在这里跟上（绝不抛）。没搬动的（目标已有、移出了 chapters/）快照也留在原处。
-  return [`${what} ${from} → ${to}`, ...(await moveHistory(project, from, to))];
+  // 伴生搬家不经 `Workspace.move`，它们的快照与批注在这里跟上（绝不抛）。没搬动的（目标已有、移出了 chapters/）快照也留在原处。
+  return [`${what} ${from} → ${to}`, ...(await moveHistory(project, from, to)), ...(await moveAnnotations(project, from, to))];
 }
 
 async function pathExists(abs: string): Promise<boolean> {

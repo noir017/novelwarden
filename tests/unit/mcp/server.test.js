@@ -7,7 +7,7 @@
  * | 用例 | 钉的是什么 |
  * |---|---|
  * | initialize | 版本协商、回会话 id、带上使用说明 |
- * | tools/list | 十三个工具；`costly` / `mutating` 落成 readOnlyHint / destructiveHint |
+ * | tools/list | 十四个工具；`costly` / `mutating` 落成 readOnlyHint / destructiveHint |
  * | tools/call | 参数原样转给执行端；出错走 `isError`，不走 JSON-RPC 错误 |
  * | 没打开工程 | 回一句能照着做的话，`isError` |
  * | 状态简报 | 第一次必贴；没变不贴；变了再贴 |
@@ -112,7 +112,7 @@ describe('initialize', () => {
 
 describe('tools/list', () => {
   let tools;
-  test('十三个工具，按模型看到的顺序', async () => {
+  test('十四个工具，按模型看到的顺序', async () => {
     const h = makeHandler({ backend: fakeBackend().backend });
     const sid = await open(h);
     const body = await (await post(h, rpc('tools/list'), { 'mcp-session-id': sid })).json();
@@ -131,6 +131,7 @@ describe('tools/list', () => {
       'extract',
       'book',
       'skills',
+      'annotations',
     ]);
   });
 
@@ -171,7 +172,7 @@ describe('tools/list', () => {
   test('没打开工程也列得出来', async () => {
     const h = makeHandler({ backend: undefined });
     const body = await (await post(h, rpc('tools/list'))).json();
-    assert.equal(body.result.tools.length, 13);
+    assert.equal(body.result.tools.length, 14);
   });
 });
 

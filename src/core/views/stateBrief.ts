@@ -37,6 +37,7 @@ import { BookFacts, describeRhythmIssue } from '../model/pipeline';
 import { buildBookFacts, buildPipelineIndex, buildPlotPipeline, factsOf } from './pipeline';
 import type { PipelineIndex, PlotPipeline } from './pipeline';
 import { rhythmOf } from './threads';
+import { listAnnotationFiles } from './annotations';
 
 /** 「⟳ 上游改过」最多点名几章，超了写「等 N 章」。 */
 export const STALE_LIST_LIMIT = 5;
@@ -102,6 +103,16 @@ export async function buildStateBrief(
     const named = rhythm.slice(0, STALE_LIST_LIMIT).map(describeRhythmIssue).join('；');
     const rest = rhythm.length > STALE_LIST_LIMIT ? `；等 ${rhythm.length} 处` : '';
     lines.push(`节奏提醒（交给作者判断，不要为它自己重排细纲）：${named}${rest}`);
+  }
+  // 批注：只报待处理的数目与在哪几份上，内容由 agent 自己 `annotations list` 去看。
+  const annotated = (await listAnnotationFiles(project))
+    .map((f) => ({ target: f.target, open: f.items.filter((i) => i.status === 'open').length }))
+    .filter((f) => f.open > 0);
+  if (annotated.length > 0) {
+    const total = annotated.reduce((n, f) => n + f.open, 0);
+    const named = annotated.slice(0, STALE_LIST_LIMIT).map((f) => `${f.target}（${f.open}）`).join('、');
+    const rest = annotated.length > STALE_LIST_LIMIT ? `等 ${annotated.length} 份` : '';
+    lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations list 看）`);
   }
   return lines.join('\n');
 }

@@ -94,6 +94,7 @@ import {
   setCheckpointNote,
 } from './checkpoints';
 import { editSensitiveWords, pushCheckTerms } from './check';
+import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
 import type { BookConfig } from '../model/settingFile';
 import { bookFind, bookReplace, cancelBookFind } from './bookFind';
 
@@ -762,6 +763,19 @@ export class ChatController {
         this.post({ type: 'nameIndex', requestId: msg.requestId, sig, ...(msg.have === sig ? {} : { index }) });
         return;
       }
+
+      case 'requestAnnotations':
+        // 编辑区开着的那份文件的批注（controller/annotations.ts）。前端手上那份还是最新的就只回指纹。
+        await sendAnnotations(this, msg.path, { requestId: msg.requestId, have: msg.have });
+        return;
+
+      case 'requestAnnotationsOverview':
+        await sendAnnotationsOverview(this, msg.requestId);
+        return;
+
+      case 'annotationOp':
+        await annotationOp(this, msg.requestId, msg.path, msg.op);
+        return;
 
       case 'projectAction':
         await projectAction(this, msg.action, msg.relPath, msg.dir, {

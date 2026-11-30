@@ -183,6 +183,11 @@ export class AgentSessionManager {
     });
   }
 
+  /** 托管 agent 给人看的名字（探测过的列表里有就用它，没有就是 id）。回复批注时署这个名。 */
+  harnessName(harnessId: string): string {
+    return this.harnessesCache.find((h) => h.id === harnessId)?.name ?? harnessId;
+  }
+
   /** 重新探测可用托管 agent 列表并更新缓存。未 attach 时恒为空。 */
   async refreshHarnesses(): Promise<AgentHarnessStatus[]> {
     if (!this.deps) {
