@@ -13,7 +13,10 @@ import { defaultAgentsSettings, draft, touchAgents } from './draft';
 
 const BUILTIN_HARNESS_IDS = ['claude', 'codex', 'gemini', 'opencode', 'agy'] as const;
 
-const SELF_LOCKED_LABEL = '勾上表示你已在它自己的配置里关掉原生写盘与执行，否则 Novelwarden 不提供它';
+const SELF_LOCKED_LABEL = '勾上表示你已在它自己的配置里关掉原生写盘与执行；未勾上仍可使用，但界面会标「不受控」';
+
+/** 前端编辑态里保存自定义 agent 远程 meta 文本框的原始 JSON 字符串（避免打字中途被清空）。 */
+const metaDraftText = new WeakMap<object, string>();
 
 const AGENT_NUMERIC_FIELDS = {
   startTimeoutMs: 'setAgentStartTimeoutMs',
@@ -192,6 +195,13 @@ export function renderAgentHarnessList(): void {
     head.appendChild(
       mk('span', `skill-tag ${h.available ? 'ok' : 'bad'}`, h.available ? '可用' : '不可用')
     );
+    if (h.available && h.uncontrolled) {
+      const unc = mk('span', 'skill-tag warn', '不受控');
+      if (h.uncontrolledReason) {
+        unc.title = h.uncontrolledReason;
+      }
+      head.appendChild(unc);
+    }
     card.appendChild(head);
 
     if (h.commandLine) {
@@ -201,6 +211,9 @@ export function renderAgentHarnessList(): void {
     }
     if (!h.available && h.reason) {
       card.appendChild(mk('div', 'skill-error agent-harness-reason', h.reason));
+    }
+    if (h.available && h.uncontrolled && h.uncontrolledReason) {
+      card.appendChild(mk('div', 'hint agent-harness-uncontrolled', h.uncontrolledReason));
     }
     if (h.installHint) {
       card.appendChild(mk('div', 'hint agent-harness-hint', h.installHint));
@@ -350,39 +363,170 @@ function renderCustomAgents(): void {
     });
     grid.appendChild(labeledField('名称', nameInput));
 
-    const cmdInput = mk('input');
-    cmdInput.type = 'text';
-    cmdInput.dataset.customField = 'command';
-    cmdInput.placeholder = '可执行命令或路径';
-    cmdInput.value = item.command;
-    cmdInput.addEventListener('input', () => {
-      item.command = cmdInput.value.trim();
+    const isConnect = Boolean(item.connect);
+    const modeSelect = mk('select');
+    modeSelect.dataset.customField = 'transport';
+    for (const [val, label] of [
+      ['command', '本地命令'],
+      ['connect', '远程 TCP'],
+    ] as const) {
+      const opt = mk('option', undefined, label);
+      opt.value = val;
+      modeSelect.appendChild(opt);
+    }
+    modeSelect.value = isConnect ? 'connect' : 'command';
+    modeSelect.addEventListener('change', () => {
+      if (modeSelect.value === 'connect') {
+        item.connect = item.connect ?? { url: '' };
+        delete item.command;
+        delete item.args;
+        delete item.env;
+      } else {
+        delete item.connect;
+        item.command = item.command ?? '';
+        item.args = item.args ?? [];
+        item.env = item.env ?? {};
+      }
+      touchAgents();
+      renderCustomAgents();
+    });
+    grid.appendChild(labeledField('连接方式', modeSelect));
+
+    const toolsSelect = mk('select');
+    toolsSelect.dataset.customField = 'toolsVia';
+    for (const [val, label] of [
+      ['acp', 'ACP 注入'],
+      ['external', '外部连接器'],
+    ] as const) {
+      const opt = mk('option', undefined, label);
+      opt.value = val;
+      toolsSelect.appendChild(opt);
+    }
+    toolsSelect.value = item.toolsVia === 'external' ? 'external' : 'acp';
+    toolsSelect.addEventListener('change', () => {
+      if (toolsSelect.value === 'external') {
+        item.toolsVia = 'external';
+      } else {
+        delete item.toolsVia;
+      }
       touchAgents();
     });
-    grid.appendChild(labeledField('命令', cmdInput));
+    grid.appendChild(labeledField('工具来源', toolsSelect));
     card.appendChild(grid);
 
-    const argsInput = mk('textarea');
-    argsInput.rows = 2;
-    argsInput.dataset.customField = 'args';
-    argsInput.placeholder = '每行一个参数';
-    argsInput.value = formatLines(item.args);
-    argsInput.addEventListener('input', () => {
-      item.args = parseLines(argsInput.value);
-      touchAgents();
-    });
-    card.appendChild(labeledField('参数（每行一个）', argsInput));
+    if (isConnect && item.connect) {
+      const conn = item.connect;
+      const urlInput = mk('input');
+      urlInput.type = 'text';
+      urlInput.dataset.customField = 'connectUrl';
+      urlInput.placeholder = 'tcp://host:port';
+      urlInput.value = conn.url;
+      urlInput.addEventListener('input', () => {
+        conn.url = urlInput.value.trim();
+        touchAgents();
+      });
+      card.appendChild(labeledField('远程地址', urlInput));
 
-    const envInput = mk('textarea');
-    envInput.rows = 2;
-    envInput.dataset.customField = 'env';
-    envInput.placeholder = '每行一项，格式 KEY=VALUE';
-    envInput.value = formatEnvRecord(item.env);
-    envInput.addEventListener('input', () => {
-      item.env = parseEnvRecord(envInput.value);
-      touchAgents();
-    });
-    card.appendChild(labeledField('环境变量（KEY=VALUE）', envInput));
+      const tokGrid = mk('div', 'grid');
+      const tokenFileInput = mk('input');
+      tokenFileInput.type = 'text';
+      tokenFileInput.dataset.customField = 'tokenFile';
+      tokenFileInput.placeholder = '可选：令牌文件路径';
+      tokenFileInput.value = conn.tokenFile ?? '';
+      tokenFileInput.addEventListener('input', () => {
+        const v = tokenFileInput.value.trim();
+        if (v) conn.tokenFile = v;
+        else delete conn.tokenFile;
+        touchAgents();
+      });
+      tokGrid.appendChild(labeledField('令牌文件', tokenFileInput));
+
+      const tokenEnvInput = mk('input');
+      tokenEnvInput.type = 'text';
+      tokenEnvInput.dataset.customField = 'tokenEnv';
+      tokenEnvInput.placeholder = '可选：令牌环境变量名';
+      tokenEnvInput.value = conn.tokenEnv ?? '';
+      tokenEnvInput.addEventListener('input', () => {
+        const v = tokenEnvInput.value.trim();
+        if (v) conn.tokenEnv = v;
+        else delete conn.tokenEnv;
+        touchAgents();
+      });
+      tokGrid.appendChild(labeledField('令牌环境变量', tokenEnvInput));
+
+      const tokenPathInput = mk('input');
+      tokenPathInput.type = 'text';
+      tokenPathInput.dataset.customField = 'tokenMetaPath';
+      tokenPathInput.placeholder = '缺省 auth.token';
+      tokenPathInput.value = conn.tokenMetaPath ?? '';
+      tokenPathInput.addEventListener('input', () => {
+        const v = tokenPathInput.value.trim();
+        if (v) conn.tokenMetaPath = v;
+        else delete conn.tokenMetaPath;
+        touchAgents();
+      });
+      tokGrid.appendChild(labeledField('令牌写入路径', tokenPathInput));
+      card.appendChild(tokGrid);
+
+      const metaInput = mk('textarea');
+      metaInput.rows = 3;
+      metaInput.dataset.customField = 'connectMeta';
+      metaInput.placeholder = '可选：initialize _meta 附加 JSON 对象';
+      metaInput.value =
+        metaDraftText.get(item) ?? (conn.meta ? JSON.stringify(conn.meta, null, 2) : '');
+      metaInput.addEventListener('input', () => {
+        const raw = metaInput.value;
+        metaDraftText.set(item, raw);
+        const trimmed = raw.trim();
+        if (!trimmed) {
+          delete conn.meta;
+        } else {
+          try {
+            const parsed = JSON.parse(trimmed);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              conn.meta = parsed as Record<string, unknown>;
+            }
+          } catch {
+            /* 保存时由 validateAgentsSettings 提示 */
+          }
+        }
+        touchAgents();
+      });
+      card.appendChild(labeledField('握手元数据（JSON）', metaInput));
+    } else {
+      const cmdInput = mk('input');
+      cmdInput.type = 'text';
+      cmdInput.dataset.customField = 'command';
+      cmdInput.placeholder = '可执行命令或路径';
+      cmdInput.value = item.command ?? '';
+      cmdInput.addEventListener('input', () => {
+        item.command = cmdInput.value.trim();
+        touchAgents();
+      });
+      card.appendChild(labeledField('命令', cmdInput));
+
+      const argsInput = mk('textarea');
+      argsInput.rows = 2;
+      argsInput.dataset.customField = 'args';
+      argsInput.placeholder = '每行一个参数';
+      argsInput.value = formatLines(item.args);
+      argsInput.addEventListener('input', () => {
+        item.args = parseLines(argsInput.value);
+        touchAgents();
+      });
+      card.appendChild(labeledField('参数（每行一个）', argsInput));
+
+      const envInput = mk('textarea');
+      envInput.rows = 2;
+      envInput.dataset.customField = 'env';
+      envInput.placeholder = '每行一项，格式 KEY=VALUE';
+      envInput.value = formatEnvRecord(item.env);
+      envInput.addEventListener('input', () => {
+        item.env = parseEnvRecord(envInput.value);
+        touchAgents();
+      });
+      card.appendChild(labeledField('环境变量（KEY=VALUE）', envInput));
+    }
 
     const lockRow = mk('label', 'agent-self-locked');
     const lockChk = mk('input');
@@ -535,7 +679,8 @@ function labeledField(label: string, control: HTMLElement): HTMLElement {
 
 export function validateAgentsSettings(agents: AgentsSettings): string {
   const ids = new Set<string>();
-  for (const item of agents.custom) {
+  for (let i = 0; i < agents.custom.length; i += 1) {
+    const item = agents.custom[i];
     const id = item.id.trim();
     if (!id) {
       return '自定义 Agent 的 ID 不能为空。';
@@ -544,7 +689,23 @@ export function validateAgentsSettings(agents: AgentsSettings): string {
       return `自定义 Agent 的 ID「${id}」重复了。`;
     }
     ids.add(id);
-    if (!item.command.trim()) {
+    if (item.connect) {
+      if (!item.connect.url.trim()) {
+        return `自定义 Agent「${id}」的远程地址不能为空。`;
+      }
+      const rawItem = draft.agents.custom[i];
+      const rawMeta = rawItem ? metaDraftText.get(rawItem) : undefined;
+      if (rawMeta !== undefined && rawMeta.trim()) {
+        try {
+          const parsed = JSON.parse(rawMeta.trim());
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            return `自定义 Agent「${id}」的握手元数据必须是 JSON 对象。`;
+          }
+        } catch {
+          return `自定义 Agent「${id}」的握手元数据不是合法的 JSON。`;
+        }
+      }
+    } else if (!(item.command ?? '').trim()) {
       return `自定义 Agent「${id}」的命令不能为空。`;
     }
   }
@@ -572,14 +733,36 @@ export function collectAgentsSettings(): AgentsSettings {
   const maxLive = Number(maybeById<HTMLInputElement>('setAgentMaxLive')?.value ?? draft.agents.maxLive);
   return {
     overrides: JSON.parse(JSON.stringify(draft.agents.overrides)),
-    custom: draft.agents.custom.map((c) => ({
-      id: c.id.trim(),
-      name: c.name.trim() || c.id.trim(),
-      command: c.command.trim(),
-      args: [...c.args],
-      env: { ...c.env },
-      selfLocked: c.selfLocked === true,
-    })),
+    custom: draft.agents.custom.map((c) => {
+      const id = c.id.trim();
+      const name = c.name.trim() || id;
+      const toolsVia = c.toolsVia === 'external' ? ('external' as const) : undefined;
+      if (c.connect) {
+        const conn = c.connect;
+        return {
+          id,
+          name,
+          connect: {
+            url: conn.url.trim(),
+            ...(conn.tokenFile?.trim() ? { tokenFile: conn.tokenFile.trim() } : {}),
+            ...(conn.tokenEnv?.trim() ? { tokenEnv: conn.tokenEnv.trim() } : {}),
+            ...(conn.tokenMetaPath?.trim() ? { tokenMetaPath: conn.tokenMetaPath.trim() } : {}),
+            ...(conn.meta ? { meta: JSON.parse(JSON.stringify(conn.meta)) } : {}),
+          },
+          selfLocked: c.selfLocked === true,
+          ...(toolsVia ? { toolsVia } : {}),
+        };
+      }
+      return {
+        id,
+        name,
+        command: (c.command ?? '').trim(),
+        args: [...(c.args ?? [])],
+        env: { ...(c.env ?? {}) },
+        selfLocked: c.selfLocked === true,
+        ...(toolsVia ? { toolsVia } : {}),
+      };
+    }),
     extraMcpServers: JSON.parse(JSON.stringify(draft.agents.extraMcpServers)),
     startTimeoutMs: Number.isFinite(startTimeoutMs) ? startTimeoutMs : 60000,
     idleMinutes: Number.isFinite(idleMinutes) ? idleMinutes : 15,

@@ -511,7 +511,7 @@ describe('ACP runtime: 选项归一、setOption、cancel、错误分类', () => 
     }
   });
 
-  test('auth_required / timeout / crash / locked / missing 错误分类准确', async () => {
+  test('auth_required / timeout / crash / missing 错误分类准确；未锁写盘的 agent 照常可用但标不受控', async () => {
     const tmp = makeTempDir();
     try {
       // auth_required
@@ -548,38 +548,136 @@ describe('ACP runtime: 选项归一、setOption、cancel、错误分类', () => 
         (err) => err instanceof acp.AgentStartError && err.kind === 'crash' && err.stderrTail.includes('fatal boom stderr')
       );
 
-      // locked (custom selfLocked=false)
-      const rtLocked = acp.createAcpRuntime(() => makeConfig({}, { selfLocked: false }));
-      const list = await rtLocked.harnesses();
+      // custom selfLocked=false：第 29 条放宽后照常提供，标 uncontrolled=true
+      const rtUnlocked = acp.createAcpRuntime(() => makeConfig({}, { selfLocked: false }));
+      const list = await rtUnlocked.harnesses();
       const fakeStatus = list.find((h) => h.id === 'fake');
-      assert.equal(fakeStatus.available, false);
-      assert.ok(fakeStatus.reason.includes('selfLocked'));
-      await assert.rejects(
-        rtLocked.open(
-          { harnessId: 'fake', cwd: tmp, systemAppend: '', project: makeProjectEndpoint().endpoint, extraMcpServers: [] },
-          makeHandlers().handlers
-        ),
-        (err) => err instanceof acp.AgentStartError && err.kind === 'locked'
+      assert.equal(fakeStatus.available, true);
+      assert.equal(fakeStatus.uncontrolled, true);
+      assert.ok(fakeStatus.uncontrolledReason);
+      const unlockedSession = await rtUnlocked.open(
+        { harnessId: 'fake', cwd: tmp, systemAppend: '', project: makeProjectEndpoint().endpoint, extraMcpServers: [] },
+        makeHandlers().handlers
       );
+      await unlockedSession.close();
 
       // missing
       await assert.rejects(
-        rtLocked.open(
+        rtUnlocked.open(
           { harnessId: 'no-such-agent', cwd: tmp, systemAppend: '', project: makeProjectEndpoint().endpoint, extraMcpServers: [] },
           makeHandlers().handlers
         ),
         (err) => err instanceof acp.AgentStartError && err.kind === 'missing'
       );
 
-      // agy 锁不住写盘，必须报 locked
-      await assert.rejects(
-        rtLocked.open(
-          { harnessId: 'agy', cwd: tmp, systemAppend: '', project: makeProjectEndpoint().endpoint, extraMcpServers: [] },
-          makeHandlers().handlers
-        ),
-        (err) => err instanceof acp.AgentStartError && err.kind === 'locked'
-      );
+      // agy：装了就能用（标不受控），没装则按 missing 报
+      const agyStatus = list.find((h) => h.id === 'agy');
+      if (agyStatus.available) {
+        assert.equal(agyStatus.uncontrolled, true);
+        assert.ok(agyStatus.uncontrolledReason);
+      } else {
+        assert.ok(agyStatus.reason);
+      }
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test('远程 TCP connect 传输：tokenFile + tokenMetaPath + meta 透传、toolsVia=external 跳过 HTTP MCP 校验', async () => {
+    const { spawn } = require('node:child_process');
+    const tmp = makeTempDir();
+    const recordFile = path.join(tmp, 'tcp-record.json');
+    const tokenFile = path.join(tmp, 'token');
+    fs.writeFileSync(tokenFile, 'secret-remote-token-1234567890\n', 'utf8');
+
+    const script = {
+      recordFile,
+      expectedToken: 'secret-remote-token-1234567890',
+      tokenMetaPath: 'gateway.token',
+      capabilities: { loadSession: true }, // 故意不声明 mcpCapabilities.http
+      turns: [{ stopReason: 'end_turn' }],
+    };
+    const child = spawn(
+      process.execPath,
+      [FAKE_AGENT, '--listen', '127.0.0.1:0', '--script', JSON.stringify(script)],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    );
+    try {
+      const url = await new Promise((resolve, reject) => {
+        let buf = '';
+        const timer = setTimeout(() => reject(new Error('fake tcp server start timeout')), 5000);
+        child.stdout.on('data', (chunk) => {
+          buf += chunk.toString('utf8');
+          const m = buf.match(/LISTENING (tcp:\/\/\S+)/);
+          if (m) {
+            clearTimeout(timer);
+            resolve(m[1]);
+          }
+        });
+        child.once('exit', (code) => {
+          clearTimeout(timer);
+          reject(new Error(`fake tcp server exited early: ${code}`));
+        });
+      });
+
+      const rt = acp.createAcpRuntime(() => ({
+        overrides: {},
+        custom: [
+          {
+            id: 'remote-bot',
+            name: 'Remote Bot',
+            connect: {
+              url,
+              tokenFile,
+              tokenMetaPath: 'gateway.token',
+              meta: { target: { site: 'demo', profile: 'main' } },
+            },
+            selfLocked: false,
+            toolsVia: 'external',
+          },
+          {
+            id: 'bad-remote',
+            name: 'Bad Remote',
+            connect: { url: 'http://not-tcp:1234' },
+            selfLocked: false,
+          },
+        ],
+        startTimeoutMs: 5000,
+      }));
+
+      const list = await rt.harnesses();
+      const okStatus = list.find((h) => h.id === 'remote-bot');
+      assert.equal(okStatus.available, true);
+      assert.equal(okStatus.uncontrolled, true);
+      assert.equal(okStatus.toolsVia, 'external');
+      assert.equal(okStatus.commandLine, url);
+
+      const badStatus = list.find((h) => h.id === 'bad-remote');
+      assert.equal(badStatus.available, false);
+
+      const h = makeHandlers();
+      const session = await rt.open(
+        {
+          harnessId: 'remote-bot',
+          cwd: tmp,
+          systemAppend: '只用 novelwarden_ 工具',
+          project: makeProjectEndpoint().endpoint,
+          extraMcpServers: [],
+        },
+        h.handlers
+      );
+      const end = await session.prompt([{ type: 'text', text: '你好' }], new AbortController().signal);
+      assert.equal(end.stopReason, 'end_turn');
+      await session.close();
+
+      const rec = JSON.parse(fs.readFileSync(recordFile, 'utf8'));
+      assert.equal(rec.initialize._meta.gateway.token, 'secret-remote-token-1234567890');
+      assert.deepEqual(rec.initialize._meta.target, { site: 'demo', profile: 'main' });
+      assert.deepEqual(rec.sessionNew.mcpServers, []);
+      assert.equal(rec.prompts[0].prompt[0].text, '只用 novelwarden_ 工具');
+      assert.equal(rec.prompts[0].prompt[1].text, '你好');
+    } finally {
+      child.kill('SIGTERM');
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

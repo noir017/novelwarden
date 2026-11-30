@@ -818,4 +818,67 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       env.dispose();
     }
   });
+
+  test('toolsVia=external：无 origin 的 MCP 调用在唯一外部托管轮运行时归入 Agent 页并可撤销，且使用外部工具版托管说明', async () => {
+    const env = await setupEnv();
+    const mcpBackend = bundle.controller.createMcpBackend(env.controller);
+    const fake = makeFakeRuntime({
+      harnesses: [
+        {
+          id: 'ext-bot',
+          name: 'External Bot',
+          custom: true,
+          available: true,
+          uncontrolled: true,
+          uncontrolledReason: '未锁写盘',
+          toolsVia: 'external',
+          commandLine: 'tcp://127.0.0.1:7790',
+        },
+      ],
+      async onPrompt({ handlers }) {
+        // 模拟外部连接器以固定令牌调用（不带 origin）
+        const res = await mcpBackend.call(
+          'write',
+          {
+            path: '.novelwarden/premise.md',
+            content: '改过的梗概',
+            mode: 'overwrite',
+          },
+          new AbortController().signal
+        );
+        assert.equal(res.isError, false, res.text);
+        handlers.onEvent({ kind: 'text', text: '已通过外部工具改完梗概。' });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    try {
+      await env.ws.write('.novelwarden/premise.md', { text: '初始梗概' }, { mode: 'overwrite', review: false });
+      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      await env.controller.agents.refreshHarnesses();
+      await env.controller.handle({ type: 'newSession', agentHarnessId: 'ext-bot' });
+
+      await env.controller.handle(makeAgentSend('帮我改梗概'));
+
+      // 1. systemAppend 使用外部工具版托管说明
+      assert.ok(fake.launches[0].systemAppend.includes('novelwarden_'));
+      assert.ok(fake.launches[0].systemAppend.includes('不要使用 shell'));
+
+      // 2. 无 origin 的 MCP 写盘工具条挂进了 Agent 页那一轮，而不是对话页
+      assert.equal(env.controller.current.turns.length, 0, '对话页不应出现 MCP 气泡');
+      const agentTurn = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const toolSeg = (agentTurn.segments ?? []).find((s) => s.kind === 'tool' && !s.call.native);
+      assert.ok(toolSeg, 'Agent 页轮次应包含外部连接器写盘工具条');
+      assert.equal(env.t.read('.novelwarden/premise.md'), '改过的梗概');
+
+      // 3. 撤销这一轮能放回改之前的版本
+      await env.controller.handle({
+        type: 'undoAgentTurn',
+        turnId: agentTurn.id,
+        sessionId: env.controller.agents.current.id,
+      });
+      assert.equal(env.t.read('.novelwarden/premise.md'), '初始梗概');
+    } finally {
+      env.dispose();
+    }
+  });
 });

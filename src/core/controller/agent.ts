@@ -26,6 +26,7 @@ import {
   AgentRuntime,
   AgentSessionHandle,
   AgentStartError,
+  AgentToolsVia,
 } from '../acp/types';
 import { readAgentsSettings } from '../config';
 import { CancelledError } from '../llm/provider';
@@ -90,6 +91,7 @@ interface PendingElicitation {
 interface LiveAgent {
   session: ChatSession;
   harnessId: string;
+  toolsVia: AgentToolsVia;
   phase: AgentSessionPhase;
   handle?: AgentSessionHandle;
   endpoint?: AgentMcpEndpoint;
@@ -114,7 +116,15 @@ function nextCardId(prefix: string): string {
 }
 
 /** 托管说明（systemAppend）：只写托管语境，不重复 MCP 的 instructions。 */
-export function buildAgentSystemAppend(): string {
+export function buildAgentSystemAppend(toolsVia: AgentToolsVia = 'acp'): string {
+  if (toolsVia === 'external') {
+    return [
+      '你正在 Novelwarden 的 Agent 页里作为托管写作代理工作，作者就在旁边看着。',
+      '请用中文回答作者。',
+      '工程内的所有文件读写都只使用 novelwarden_ 开头的工具完成，不要使用 shell，也不要按「工作目录」去读宿主路径（工作目录可能是容器内路径，与工具对应的实际路径不同）。',
+      '每次经 Novelwarden 工具写盘都会自动留存修改前快照，作者可以在 Agent 页随时撤销。',
+    ].join('\n');
+  }
   return [
     '你正在 Novelwarden 的 Agent 页里作为托管写作代理工作，作者就在旁边看着。',
     '请用中文回答作者。',
@@ -217,6 +227,30 @@ export class AgentSessionManager {
       session: live.session,
       turn: live.activeTurn,
       isCurrent: this.currentId === sessionId,
+    };
+  }
+
+  /**
+   * 供 `controller/mcp.ts` 在外部连接器（无 `origin`）调用时做归属启发式：
+   * 当且仅当此刻恰好只有一个 `toolsVia === 'external'` 的托管轮正在跑时，把工具条挂回那一轮。
+   */
+  soleExternalActiveTurn(): { session: ChatSession; turn: ChatTurn; isCurrent: boolean } | undefined {
+    let hit: LiveAgent | undefined;
+    for (const live of this.lives.values()) {
+      if (live.toolsVia === 'external' && live.activeTurn && live.phase === 'running') {
+        if (hit) {
+          return undefined;
+        }
+        hit = live;
+      }
+    }
+    if (!hit || !hit.activeTurn) {
+      return undefined;
+    }
+    return {
+      session: hit.session,
+      turn: hit.activeTurn,
+      isCurrent: this.currentId === hit.session.id,
     };
   }
 
@@ -593,9 +627,16 @@ export class AgentSessionManager {
       return { live: undefined, openedNow: false };
     }
 
+    const harnessId = session.agent!.harnessId;
+    const cachedStatus = this.harnessesCache.find((h) => h.id === harnessId);
+    const customCfg = settings.custom.find((c) => c.id === harnessId);
+    const toolsVia: AgentToolsVia =
+      cachedStatus?.toolsVia === 'external' || customCfg?.toolsVia === 'external' ? 'external' : 'acp';
+
     const live: LiveAgent = {
       session,
-      harnessId: session.agent!.harnessId,
+      harnessId,
+      toolsVia,
       phase: 'starting',
       endpointRevoked: false,
       options: [],
@@ -620,7 +661,7 @@ export class AgentSessionManager {
         {
           harnessId: live.harnessId,
           cwd: this.c.project.root,
-          systemAppend: buildAgentSystemAppend(),
+          systemAppend: buildAgentSystemAppend(live.toolsVia),
           project: endpoint,
           extraMcpServers: settings.extraMcpServers,
           resumeId: session.agent!.acpSessionId,

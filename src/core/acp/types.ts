@@ -5,6 +5,32 @@ export type AgentMcpServer =
   | { type: 'stdio'; name: string; command: string; args: string[]; env: { name: string; value: string }[] };
 /** 注入的本工程 MCP 的保留名。 */
 export const PROJECT_MCP_NAME = 'novelwarden-project';
+/** 托管 agent 获取本工程工具的方式：acp = 经 ACP session/new 注入；external = 走外部连接器。 */
+export type AgentToolsVia = 'acp' | 'external';
+/** 远程 TCP ACP 连接配置（与 command 二选一）。 */
+export interface AgentConnectConfig {
+  /** 远程 ACP TCP 地址，如 `tcp://host:port`。 */
+  url: string;
+  /** 从该文件读取认证令牌（首尾去空白）。 */
+  tokenFile?: string;
+  /** 从该环境变量读取认证令牌（与 tokenFile 并存时优先 tokenFile）。 */
+  tokenEnv?: string;
+  /** 令牌写入 initialize `_meta` 的点分路径（缺省 `auth.token`）。 */
+  tokenMetaPath?: string;
+  /** 透传到 initialize `_meta` 的附加对象。 */
+  meta?: Record<string, unknown>;
+}
+/** 作者自己加的 agent：command（本地子进程）与 connect（远程 TCP）二选一。 */
+export interface CustomAgentConfig {
+  id: string;
+  name: string;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  connect?: AgentConnectConfig;
+  selfLocked?: boolean;
+  toolsVia?: AgentToolsVia;
+}
 /** 壳给的本工程 MCP 入口：两种形状都给，运行时按 agent 的 mcpCapabilities.http 挑；revoke 作废这枚授权令牌。 */
 export interface AgentMcpEndpoint {
   http: Extract<AgentMcpServer, { type: 'http' }>;
@@ -14,8 +40,8 @@ export interface AgentMcpEndpoint {
 export interface AgentRuntimeConfig {
   /** 内置几家的命令行覆盖（装在 PATH 以外、要加参数）。键是 harness id。 */
   overrides: Record<string, { command?: string; args?: string[]; env?: Record<string, string> }>;
-  /** 作者自己加的 agent。selfLocked = 作者声明已在它自己的配置里关掉原生写盘与执行；不声明就不提供。 */
-  custom: { id: string; name: string; command: string; args: string[]; env: Record<string, string>; selfLocked: boolean }[];
+  /** 作者自己加的 agent。selfLocked = 作者声明已在它自己的配置里关掉原生写盘与执行；未声明仍提供，界面标「不受控」。 */
+  custom: CustomAgentConfig[];
   /** 启动（到 session/new 回来）超时，缺省 60000。 */
   startTimeoutMs: number;
 }
@@ -23,8 +49,11 @@ export interface AgentHarnessStatus {
   id: string;            // 'claude' | 'codex' | 'gemini' | 'opencode' | 'agy' | 自定义 id
   name: string;
   custom: boolean;
-  available: boolean;    // 找得到命令且锁得住写盘
-  reason?: string;       // 不可用的原因：没装 / 版本不对 / 锁不住 / 自定义未声明 selfLocked
+  available: boolean;    // 找得到命令（或远程地址合法）即可用
+  reason?: string;       // 不可用的原因：没装 / 地址无效
+  uncontrolled?: boolean;        // 无法锁住原生写盘或执行时标 true
+  uncontrolledReason?: string;   // 标「不受控」的原因
+  toolsVia?: AgentToolsVia;      // 缺省 'acp'；'external' 表示工具走外部连接器
   installHint?: string;
   commandLine: string;   // 展示用
   version?: string;

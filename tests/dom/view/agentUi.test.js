@@ -714,7 +714,7 @@ describe('7. 设置页「托管 Agent」与 8. 窄屏挂载', { skip: JSDOM_SKIP
     ui.clickEl(ui.doc.getElementById('addCustomAgentBtn'));
     const customCard = ui.doc.querySelector('.agent-custom-card');
     assert.ok(
-      customCard.textContent.includes('勾上表示你已在它自己的配置里关掉原生写盘与执行，否则 Novelwarden 不提供它')
+      customCard.textContent.includes('勾上表示你已在它自己的配置里关掉原生写盘与执行；未勾上仍可使用，但界面会标「不受控」')
     );
     const setVal = (sel, val) => {
       const node = customCard.querySelector(sel);

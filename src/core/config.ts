@@ -230,7 +230,7 @@ export function normalizeTaskTiers(raw: unknown): Partial<Record<LlmTask, TaskTa
 /**
  * 托管 ACP agent 设置的容错归一（第 1 条）：字段缺失、类型不对、越界或非法条目一律清洗，绝不抛。
  * - `overrides`：忽略空键与非法字段；`args` 只留字符串，`env` 只留字符串键值对。
- * - `custom`：要求非空 `id` 与 `command`，重复 `id` 保留首个，`selfLocked` 严格要求布尔 `true`。
+ * - `custom`：要求非空 `id`，且 `command` 或 `connect.url` 二选一，重复 `id` 保留首个，`selfLocked` 严格要求布尔 `true`。
  * - `extraMcpServers`：按 http / stdio 形状校验，自动剔除与本工程保留名 `novelwarden-project` 冲突的项。
  */
 export function normalizeAgentsSettings(raw: unknown): AgentsSettings {
@@ -269,21 +269,34 @@ export function normalizeAgentsSettings(raw: unknown): AgentsSettings {
       const item = entry as Record<string, unknown>;
       const id = typeof item.id === 'string' ? item.id.trim() : '';
       const command = typeof item.command === 'string' ? item.command.trim() : '';
-      if (!id || !command || seenCustom.has(id)) {
+      const connect = normalizeAgentConnect(item.connect);
+      if (!id || (!command && !connect) || seenCustom.has(id)) {
         continue;
       }
       seenCustom.add(id);
       const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim() : id;
-      const args = Array.isArray(item.args) ? item.args.filter((a): a is string => typeof a === 'string') : [];
-      const env = normalizeStringMap(item.env) ?? {};
-      custom.push({
-        id,
-        name,
-        command,
-        args,
-        env,
-        selfLocked: item.selfLocked === true,
-      });
+      const toolsVia = item.toolsVia === 'external' ? ('external' as const) : undefined;
+      if (connect) {
+        custom.push({
+          id,
+          name,
+          connect,
+          selfLocked: item.selfLocked === true,
+          ...(toolsVia ? { toolsVia } : {}),
+        });
+      } else {
+        const args = Array.isArray(item.args) ? item.args.filter((a): a is string => typeof a === 'string') : [];
+        const env = normalizeStringMap(item.env) ?? {};
+        custom.push({
+          id,
+          name,
+          command,
+          args,
+          env,
+          selfLocked: item.selfLocked === true,
+          ...(toolsVia ? { toolsVia } : {}),
+        });
+      }
     }
   }
 
@@ -336,6 +349,32 @@ function normalizeStringMap(raw: unknown): Record<string, string> | undefined {
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeAgentConnect(raw: unknown): AgentRuntimeConfig['custom'][number]['connect'] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return undefined;
+  }
+  const o = raw as Record<string, unknown>;
+  const url = typeof o.url === 'string' ? o.url.trim() : '';
+  if (!url) {
+    return undefined;
+  }
+  const tokenFile = typeof o.tokenFile === 'string' && o.tokenFile.trim() ? o.tokenFile.trim() : undefined;
+  const tokenEnv = typeof o.tokenEnv === 'string' && o.tokenEnv.trim() ? o.tokenEnv.trim() : undefined;
+  const tokenMetaPath =
+    typeof o.tokenMetaPath === 'string' && o.tokenMetaPath.trim() ? o.tokenMetaPath.trim() : undefined;
+  const meta =
+    o.meta && typeof o.meta === 'object' && !Array.isArray(o.meta)
+      ? (JSON.parse(JSON.stringify(o.meta)) as Record<string, unknown>)
+      : undefined;
+  return {
+    url,
+    ...(tokenFile ? { tokenFile } : {}),
+    ...(tokenEnv ? { tokenEnv } : {}),
+    ...(tokenMetaPath ? { tokenMetaPath } : {}),
+    ...(meta ? { meta } : {}),
+  };
 }
 
 function normalizeNameValueList(raw: unknown): { name: string; value: string }[] {

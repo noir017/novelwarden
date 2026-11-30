@@ -220,6 +220,11 @@ button.new-session-item:hover {
   border-color: var(--vscode-errorForeground, #f48771);
 }
 
+.new-session-badge.warn {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  border-color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
 .new-session-reason {
   font-size: 0.78em;
   color: var(--vscode-errorForeground, #f48771);
