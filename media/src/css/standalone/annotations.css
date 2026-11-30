@@ -200,6 +200,18 @@
   margin-top: 6px;
 }
 
+/* 手指点出来的卡片底下那一排：修改｜回复｜完成或删掉｜面板 */
+.ann-tip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.ann-tip-actions .chip-btn {
+  margin-top: 0;
+}
+
 /* ---- 加批注 / 回复 / 改的小框（外观复用 .modal 那一套，css/view/modal.css） */
 
 .ann-form {

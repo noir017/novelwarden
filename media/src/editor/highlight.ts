@@ -545,11 +545,14 @@ export function rangeAtPoint(pane: Pane, layer: string, clientX: number, clientY
   if (!block?.el || block.marks.length === 0) {
     return undefined;
   }
-  const classes = new Set(ranges.map((r) => r.cls));
+  // 一段的 `cls` 可以是几个 class（批注是「ed-hl-ann ed-hl-ann-modify」），`<mark>` 上是拆开的：这一层的某一段的 class 全在
+  // 这个 `<mark>` 上才算它的。从前拿 `<mark>` 的单个 class 比整串，批注那一层一次都没认出来过（悬停卡片、右键几项、手指点都不出）。
+  const classSets = ranges.map((r) => r.cls.split(/\s+/).filter(Boolean));
+  const ofLayer = (node: HTMLElement): boolean => classSets.some((set) => set.length > 0 && set.every((c) => node.classList.contains(c)));
   let offset = block.start;
   for (const node of Array.from(block.el.childNodes)) {
     const length = node.textContent?.length ?? 0;
-    if (node instanceof HTMLElement && node.tagName === 'MARK' && Array.from(node.classList).some((c) => classes.has(c))) {
+    if (node instanceof HTMLElement && node.tagName === 'MARK' && ofLayer(node)) {
       for (const rect of Array.from(node.getClientRects())) {
         if (clientX >= rect.left && clientX < rect.right && clientY >= rect.top && clientY < rect.bottom) {
           const at = offset;
