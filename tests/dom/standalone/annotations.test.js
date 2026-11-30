@@ -2,7 +2,8 @@
  * 批注（独立版内置编辑器，`media/src/editor/annotations.ts`、`annotationsPanel.ts`；跟着改动挪、交给 Agent 那句话的纯函数在
  * tests/unit/editor/annotationsCore.test.js，格式与定位在 tests/unit/model/annotation.test.js）。
  *
- * jsdom 没有排版：图层只测 DOM（`<mark>` 的字与 class）；悬停卡片、右键这段字要「鼠标底下是哪一段」，不在这里测。
+ * jsdom 没有排版：图层只测 DOM（`<mark>` 的字与 class）；悬停卡片、右键这段字、手指点要「鼠标底下是哪一段」，用 `fakeMirrorLayout`
+ * 给镜像层一份假排版来测。
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
@@ -10,12 +11,14 @@
  * | 加 | Ctrl+Alt+M 弹小框（批的那段字摆在上面），Alt+1 挑「删除」，Enter 发出 `annotationOp add`（原文、前后文按编辑区里的字）；「其它」不写说明发不出去；记住上一次挑的模式 |
  * | 跟着字走 | 在批过的那段里打字，那一段跟着撑开（不像查找那几层压上就丢）；保存成了发 `reanchor`，原文换成现在那一段 |
  * | 磁盘上变过 | 来一次 `state` 推送就再问一次（带指纹） |
+ * | 鼠标底下是哪一条 | 右键批过的字，菜单最前面回复、改、删掉、在批注面板里看；停在上面弹卡片（底下一行说右键）。批注的高亮是几个 class 拼的，从前一次都没认出来 |
+ * | 手指点批过的字 | 软键盘开着也弹卡片，底下一排修改、回复、删掉、面板；「修改」按下不夺焦点，弹改批注的小框（带着原来的模式与说明），保存发 `edit`；正文滚动不收，打字、按在卡片外面收；鼠标点不弹这一张 |
  * | 面板 | 工具栏「批注 N」；点开列出这一条（模式、轮到谁、第几段、说明）；「删掉」发 `close`；「交给 Agent」把指令填进 Agent 页的输入框、切过去、不替作者发 |
  * | 菜单 | 「编辑」菜单里「加批注…」带着 Ctrl+Alt+M，「批注面板」 |
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { mount, JSDOM_SKIP, file } = require('../../helpers/dom');
+const { fakeMirrorLayout, mount, JSDOM_SKIP, file } = require('../../helpers/dom');
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard'];
 const CH = 'chapters/003-夜访.txt';
@@ -157,6 +160,112 @@ describe('批注：编辑区', { skip: JSDOM_SKIP }, () => {
     assert.equal(h.ops().length, count);
     h.key({ key: 'Escape' }, again);
     assert.equal(h.ui.doc.querySelector('.ann-form-overlay'), null);
+  });
+});
+
+describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, () => {
+  let h;
+  let at;
+  /** 批过的那段在镜像层里是第几块、从块里第几个字起（假排版按块与字摆）。 */
+  let spot;
+  const touchTip = () => h.ui.doc.querySelector('.ann-tip.ann-touch');
+  const labels = () => [...(touchTip()?.querySelectorAll('.ann-tip-actions button') ?? [])].map((b) => b.textContent);
+  const mouse = () => h.area().dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
+  /** 手指点批过的那段里第 k 个字：pointerdown（手指）→ 兼容 mousedown（光标落到那个字上）→ click。 */
+  const tap = (k, pointerType = 'touch') => {
+    const point = at(spot.block, spot.col + k);
+    const a = h.area();
+    a.dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType, ...point }));
+    a.dispatchEvent(new h.ui.window.MouseEvent('mousedown', { bubbles: true, ...point }));
+    a.focus();
+    a.setSelectionRange(spot.offset + k, spot.offset + k);
+    a.dispatchEvent(new h.ui.window.MouseEvent('click', { bubbles: true, cancelable: true, ...point }));
+  };
+
+  before(async () => {
+    h = harness();
+    at = fakeMirrorLayout(h.ui);
+    h.open();
+    h.serve([ITEM]);
+    await flush();
+    const mark = h.ui.doc.querySelector('#wbEditor .ed-mirror:not(.ed-mirror-probe) mark.ed-hl-ann');
+    const block = mark.parentElement;
+    let col = 0;
+    for (const n of block.childNodes) {
+      if (n === mark) break;
+      col += n.textContent.length;
+    }
+    spot = { block: [...block.parentElement.children].indexOf(block), col, offset: TEXT.indexOf(QUOTE) };
+  });
+
+  test('鼠标右键批过的字：菜单最前面回复、改、删掉、在批注面板里看', () => {
+    mouse();
+    const p = at(spot.block, spot.col + 2);
+    const menu = h.ui.rightClick(h.area(), p.clientX, p.clientY);
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 5), ['回复修改批注 a1…', '改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…']);
+    h.ui.closeMenu();
+  });
+
+  test('鼠标停在批过的字上：弹卡片（不接鼠标，底下一行说右键）', async () => {
+    mouse();
+    const p = at(spot.block, spot.col + 2);
+    h.area().dispatchEvent(new h.ui.window.MouseEvent('mousemove', { bubbles: true, ...p }));
+    await new Promise((r) => setTimeout(r, 450));
+    const card = h.ui.doc.querySelector('.ann-tip:not(.ann-touch)');
+    assert.ok(card, '鼠标停在上面没弹卡片');
+    assert.match(card.querySelector('.ann-tip-foot').textContent, /右键/);
+    h.area().dispatchEvent(new h.ui.window.MouseEvent('mouseleave', { bubbles: true }));
+    assert.equal(h.ui.doc.querySelector('.ann-tip'), null);
+  });
+
+  test('软键盘开着也弹：卡片底下一排修改、回复、删掉、面板', () => {
+    h.ui.doc.body.classList.add('kb-open');
+    tap(2);
+    h.ui.doc.body.classList.remove('kb-open');
+    assert.ok(touchTip(), '手指点批过的字没弹卡片');
+    assert.match(touchTip().querySelector('.ann-tip-note').textContent, /太套路/);
+    assert.deepEqual(labels(), ['修改', '回复', '删掉', '面板']);
+  });
+
+  test('正文滚动不收（跟着挪）；打字收', () => {
+    h.area().dispatchEvent(new h.ui.window.Event('scroll'));
+    assert.ok(touchTip(), '滚一下就收了：键盘弹起时正文为了露出光标会滚');
+    h.key({ key: 'a' });
+    assert.equal(touchTip(), null);
+  });
+
+  test('按在卡片外面收', () => {
+    tap(8);
+    assert.ok(touchTip());
+    h.ui.doc.body.dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
+    assert.equal(touchTip(), null);
+  });
+
+  test('「修改」：按下不夺焦点；弹改批注的小框（带着原来的模式与说明），保存发 edit', async () => {
+    tap(2);
+    const btn = [...touchTip().querySelectorAll('.ann-tip-actions button')].find((b) => b.textContent === '修改');
+    const down = new h.ui.window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    btn.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, true);
+    assert.ok(touchTip(), '按在卡片里的按钮上不该收');
+    btn.click();
+    assert.equal(touchTip(), null);
+    await flush();
+    const note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    assert.ok(note, '改批注的小框没弹出来');
+    assert.equal(note.value, ITEM.note);
+    assert.ok(h.ui.doc.querySelector('.ann-chip-modify.active'));
+    note.value = '换成他攥紧拳头。';
+    note.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
+    h.key({ key: 'Enter' }, note);
+    await flush();
+    const op = h.ops().at(-1);
+    assert.deepEqual(JSON.parse(JSON.stringify(op.op)), { kind: 'edit', id: 'a1', mode: 'modify', note: '换成他攥紧拳头。' });
+  });
+
+  test('鼠标点批过的字：不弹手指那张卡片', () => {
+    tap(2, 'mouse');
+    assert.equal(touchTip(), null);
   });
 });
 

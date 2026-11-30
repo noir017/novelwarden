@@ -7,7 +7,8 @@
  *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、`Enter` 加、`Shift+Enter` 换行、`Esc` 取消。
  *   没选中就批光标所在那一段（`makeAnchor`）。定位三样按编辑区里的字算——没保存的字也算。
  * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
- *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。手指点在上面弹同一张卡片。
+ *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。**手指点在上面**弹同一张卡片（软键盘开着也弹），
+ *   底下一排「修改｜回复｜完成或删掉｜面板」；卡片跟着点的那个字走（键盘弹起、正文滚动时重摆），打字、点别处、滚出编辑区就收。
  * - **跟着字走**：作者在编辑区里改字，批过的那段跟着挪、跟着伸缩（`mapLiveRange`，不是镜像层那条「压上就丢」）；保存成了之后
  *   把批注记的原文换成现在那一段（`annotationOp reanchor`）。磁盘上变过的（agent 改了正文、回了话）在下一次 `state` 推送后
  *   重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标「原文已改动」。
@@ -22,12 +23,20 @@ import {
   modeSpec,
 } from '../protocol';
 import type { Annotation, AnnotationMode, AnnotationOp, InMessage, OutMessage } from '../protocol';
-import { isTouchEvent, lastPointerWasTouch } from '../touch';
+import { lastPointerWasTouch, lastPressWasTouch } from '../touch';
 import { onMessage } from '../vscodeApi';
 import { activeEditor, addAreaMenu, addKeyHandler, addSelectionAction, editorOf, onEditorChange } from './api';
 import type { OpenFile, Pane } from './api';
 import { diffChange } from './checkCore';
-import { clearHighlights, nextFrame, rangeAtPoint, scrollToOffset, setHighlights, tooLargeToHighlight } from './highlight';
+import {
+  clearHighlights,
+  measureOffset,
+  nextFrame,
+  rangeAtPoint,
+  scrollToOffset,
+  setHighlights,
+  tooLargeToHighlight,
+} from './highlight';
 import type { HighlightRange } from './highlight';
 import { MODE_CHOICES, annotationClass, locateLive, mapLiveRange, reanchorUpdates } from './annotationsCore';
 import type { LiveRange } from './annotationsCore';
@@ -557,6 +566,8 @@ function annotationAt(pane: Pane, x: number, y: number): { file: OpenFile; item:
 let tip: HTMLElement | null = null;
 let tipFor: { pane: Pane; id: string } | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+/** 手指点出来的那张卡片跟着哪份文件里的哪个字走（点下去时光标落的位置）。鼠标悬停的卡片没有这个。 */
+let tapped: { pane: Pane; file: OpenFile; offset: number } | null = null;
 
 function hideTip(): void {
   if (hoverTimer !== undefined) {
@@ -566,11 +577,28 @@ function hideTip(): void {
   tip?.remove();
   tip = null;
   tipFor = null;
+  tapped = null;
 }
 
-function buildTip(item: Annotation, touch: boolean, onPanel: () => void): HTMLElement {
+interface TipAction {
+  label: string;
+  run: () => void;
+}
+
+/** 手指点出来的卡片底下那一排：与右键这段字的几项一样。 */
+function tipActions(path: string, item: Annotation): TipAction[] {
+  return [
+    { label: '修改', run: () => void editAnnotationNote(path, item) },
+    { label: '回复', run: () => void replyAnnotation(path, item) },
+    { label: item.status === 'answered' ? '完成' : '删掉', run: () => closeAnnotation(path, item) },
+    { label: '面板', run: () => openPanel?.(path, item.id) },
+  ];
+}
+
+/** 卡片。`actions` 给了就是手指点出来的：底下一排按钮（按下不夺焦点）；没给是鼠标悬停的，底下一行说右键能做什么。 */
+function buildTip(item: Annotation, actions?: TipAction[]): HTMLElement {
   const m = modeSpec(item.mode);
-  const box = el('div', `ann-tip ann-tip-${item.mode}${touch ? ' ann-touch' : ''}`);
+  const box = el('div', `ann-tip ann-tip-${item.mode}${actions ? ' ann-touch' : ''}`);
   box.setAttribute('role', 'tooltip');
   const head = el('div', 'ann-tip-head');
   head.append(
@@ -584,17 +612,21 @@ function buildTip(item: Annotation, touch: boolean, onPanel: () => void): HTMLEl
   if (last) {
     box.appendChild(el('div', 'ann-tip-reply', `${last.who}：${clipQuoteText(last.text, 80)}`));
   }
-  if (touch) {
-    const btn = el('button', 'chip-btn', '在批注面板里看');
-    btn.type = 'button';
-    for (const type of ['pointerdown', 'mousedown'] as const) {
-      btn.addEventListener(type, (e) => e.preventDefault());
+  if (actions) {
+    const row = el('div', 'ann-tip-actions');
+    for (const action of actions) {
+      const btn = el('button', 'chip-btn', action.label);
+      btn.type = 'button';
+      for (const type of ['pointerdown', 'mousedown'] as const) {
+        btn.addEventListener(type, (e) => e.preventDefault());
+      }
+      btn.addEventListener('click', () => {
+        hideTip();
+        action.run();
+      });
+      row.appendChild(btn);
     }
-    btn.addEventListener('click', () => {
-      hideTip();
-      onPanel();
-    });
-    box.appendChild(btn);
+    box.appendChild(row);
   } else {
     box.appendChild(el('div', 'ann-tip-foot', '右键这段字：回复、完成、在批注面板里看'));
   }
@@ -613,10 +645,56 @@ function placeTip(box: HTMLElement, x: number, y: number): void {
 function showTip(pane: Pane, item: Annotation, x: number, y: number, touch: boolean): void {
   tip?.remove();
   const path = pane.activePath!;
-  tip = buildTip(item, touch, () => openPanel?.(path, item.id));
+  tip = buildTip(item, touch ? tipActions(path, item) : undefined);
   tipFor = { pane, id: item.id };
   document.body.appendChild(tip);
   placeTip(tip, x, y);
+}
+
+/**
+ * 手指点出来的卡片摆在点的那一行上面（上面放不下摆下面；名词浮窗摆在点的那一下下面，两只不叠），并跟着那个字走：点一下正文，
+ * 软键盘随即弹起、页面变矮、编辑区收起章节条，正文为了露出光标还会滚一下——都按那个字现在的位置重摆，滚出编辑区才收。
+ * 量不了（文字太大）就留在点下去的那个坐标上。
+ */
+function placeTapped(): void {
+  if (!tip || !tapped) {
+    return;
+  }
+  const { pane, offset } = tapped;
+  const area = pane.area;
+  const pos = measureOffset(pane, offset);
+  if (!pos) {
+    return;
+  }
+  const rect = area.getBoundingClientRect();
+  const top = rect.top + area.clientTop + pos.top - area.scrollTop;
+  if (rect.height > 0 && (top + pos.height <= rect.top || top >= rect.bottom)) {
+    hideTip();
+    return;
+  }
+  const gap = 8;
+  const above = top - gap - tip.offsetHeight;
+  const y = above >= Math.max(rect.top, 0) + 4 ? above : top + pos.height + gap;
+  const x = rect.left + area.clientLeft + pos.left - area.scrollLeft;
+  tip.style.left = `${Math.round(Math.max(4, Math.min(x - tip.offsetWidth / 2, window.innerWidth - tip.offsetWidth - 4)))}px`;
+  tip.style.top = `${Math.round(y)}px`;
+}
+
+/** 手指点正文：点在批过的字上就弹卡片（软键盘开着也弹：批过的那段正是要回头改的）。 */
+function onTap(pane: Pane, e: MouseEvent): void {
+  if (!lastPressWasTouch()) {
+    return;
+  }
+  const hit = annotationAt(pane, e.clientX, e.clientY);
+  hideTip();
+  if (!hit) {
+    return;
+  }
+  showTip(pane, hit.item, e.clientX, e.clientY, true);
+  // 光标此刻落在点下去的那个字上（浏览器在按下时放的）；不在这一段里（量不准时）就跟着这一段的开头。
+  const at = pane.area.selectionStart;
+  tapped = { pane, file: hit.file, offset: at >= hit.range.start && at <= hit.range.end ? at : hit.range.start };
+  placeTapped();
 }
 
 /** 打开批注面板并定位到一条（`annotationsPanel.ts` 装上时给）。 */
@@ -668,7 +746,8 @@ function hook(pane: Pane): void {
   hooked.add(pane);
   const area = pane.area;
   area.addEventListener('mousemove', (e) => {
-    if (lastPointerWasTouch()) {
+    // 手指点之后补发的兼容 mousemove 不当悬停，更不能把点出来的卡片收掉。
+    if (lastPointerWasTouch() || tapped) {
       return;
     }
     pointer = { pane, x: e.clientX, y: e.clientY, dragging: e.buttons !== 0 };
@@ -678,26 +757,28 @@ function hook(pane: Pane): void {
   });
   area.addEventListener('mouseleave', () => {
     pointer = null;
-    if (!lastPointerWasTouch()) {
+    if (!lastPointerWasTouch() && !tapped) {
       hideTip();
     }
   });
-  area.addEventListener('click', (e) => {
-    if (!isTouchEvent(e) || document.body.classList.contains('kb-open')) {
+  area.addEventListener('click', (e) => onTap(pane, e));
+  // 手指点出来的卡片：正文滚了跟着挪（键盘弹起时为了露出光标会滚一下），失焦不收（按卡片上的按钮不夺焦点，点别处另有人收）。
+  area.addEventListener('scroll', () => {
+    if (tipFor?.pane !== pane) {
       return;
     }
-    const hit = annotationAt(pane, e.clientX, e.clientY);
-    hideTip();
-    if (hit) {
-      showTip(pane, hit.item, e.clientX, e.clientY, true);
+    if (tapped) {
+      nextFrame(placeTapped);
+    } else {
+      hideTip();
     }
   });
-  for (const type of ['keydown', 'scroll', 'wheel', 'compositionstart', 'blur', 'contextmenu', 'mousedown'] as const) {
+  for (const type of ['keydown', 'wheel', 'compositionstart', 'blur', 'contextmenu', 'mousedown'] as const) {
     area.addEventListener(type, (e) => {
       if (e instanceof KeyboardEvent && ['Control', 'Meta', 'Shift', 'Alt'].includes(e.key)) {
         return;
       }
-      if (tipFor?.pane === pane && !(type === 'blur' && tip?.classList.contains('ann-touch'))) {
+      if (tipFor?.pane === pane && !(type === 'blur' && tapped)) {
         hideTip();
       }
     });
@@ -784,8 +865,13 @@ export function installAnnotations(send: (msg: InMessage) => void): void {
   onEditorChange((ev) => {
     if (ev.type === 'render') {
       hook(ev.pane);
+      // 重画（保存、脏标记变了也会重画）：手指点出来的卡片还是同一份文件就跟着重摆，换了文件、切了预览才收。
       if (tipFor?.pane === ev.pane) {
-        hideTip();
+        if (tapped && ev.pane.activeFile() === tapped.file && !ev.pane.isPreviewing()) {
+          nextFrame(placeTapped);
+        } else {
+          hideTip();
+        }
       }
       const file = ev.pane.activeFile();
       if (file) {
@@ -825,6 +911,21 @@ export function installAnnotations(send: (msg: InMessage) => void): void {
     }
   }
   window.addEventListener('blur', hideTip);
+  // 手指点出来的卡片：软键盘起落（窗口变了）跟着重摆；按在卡片外面就收（按在正文上的，松手时 onTap 再看要不要弹新的）。
+  window.addEventListener('resize', () => {
+    if (tapped) {
+      nextFrame(placeTapped);
+    }
+  });
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (tip && tapped && !tip.contains(e.target as Node)) {
+        hideTip();
+      }
+    },
+    true
+  );
   window.addEventListener('nf-workspace-reset', () => {
     hideTip();
     states.clear();

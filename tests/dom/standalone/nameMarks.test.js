@@ -18,7 +18,7 @@ const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { mount, JSDOM_SKIP, file } = require('../../helpers/dom');
+const { fakeMirrorLayout, mount, JSDOM_SKIP, file } = require('../../helpers/dom');
 const { ROOT } = require('../../helpers/load');
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard'];
@@ -44,51 +44,6 @@ const NAMES = {
     { name: '黑水河', aliases: [], source: 'unfiled', category: '地点', brief: '河上起了雾' },
   ],
 };
-
-/**
- * 给高亮镜像层（不含量位置用的那一份）一份假排版：镜像框 2000×2000；第 i 块占 y ∈ [20i, 20i+20)；块里第 k 个字占
- * x ∈ [10k, 10k+10)。`at(行, 列)` 给那个字中间的视口坐标。
- */
-function fakeLayout(ui) {
-  const proto = ui.window.Element.prototype;
-  const rect0 = proto.getBoundingClientRect;
-  const rects0 = proto.getClientRects;
-  const LINE = 20;
-  const CHAR = 10;
-  const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
-  const layoutOf = (node) => {
-    if (!node.closest?.('.ed-mirror:not(.ed-mirror-probe)')) {
-      return undefined;
-    }
-    if (node.classList.contains('ed-mirror')) {
-      return box(0, 0, 2000, 2000);
-    }
-    const content = node.closest('.ed-mirror-content');
-    if (node.parentElement === content) {
-      return box(0, [...content.children].indexOf(node) * LINE, 2000, LINE);
-    }
-    if (node.tagName === 'MARK') {
-      const block = node.parentElement;
-      let offset = 0;
-      for (const n of block.childNodes) {
-        if (n === node) {
-          break;
-        }
-        offset += n.textContent.length;
-      }
-      return box(offset * CHAR, [...content.children].indexOf(block) * LINE, node.textContent.length * CHAR, LINE);
-    }
-    return undefined;
-  };
-  proto.getBoundingClientRect = function () {
-    return layoutOf(this) ?? rect0.call(this);
-  };
-  proto.getClientRects = function () {
-    const r = layoutOf(this);
-    return r ? [r] : rects0.call(this);
-  };
-  return (line, col) => ({ clientX: col * CHAR + CHAR / 2, clientY: line * LINE + LINE / 2 });
-}
 
 function harness(opts = {}) {
   const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: SHIMS, url: URL, ...opts });
@@ -210,7 +165,7 @@ describe('名词高亮：悬停浮窗与 Ctrl+点击', { skip: JSDOM_SKIP }, () 
   let at;
   before(async () => {
     h = harness();
-    at = fakeLayout(h.ui);
+    at = fakeMirrorLayout(h.ui);
     h.open(CH, '阿昭走进青云门。\n黑水河边。');
     h.serve();
     await flush();
@@ -356,7 +311,7 @@ describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）'
   };
   before(async () => {
     h = harness();
-    at = fakeLayout(h.ui);
+    at = fakeMirrorLayout(h.ui);
     h.open(CH, '阿昭走进青云门。\n黑水河边。');
     h.serve();
     await flush();
@@ -442,7 +397,7 @@ describe('「视图 → 名词高亮」', { skip: JSDOM_SKIP }, () => {
 
   before(async () => {
     h = harness({ storage: { [PREFS_KEY]: JSON.stringify({ autoPair: false }) } });
-    at = fakeLayout(h.ui);
+    at = fakeMirrorLayout(h.ui);
     h.open(CH, '阿昭走进青云门。');
     h.serve();
     await flush();

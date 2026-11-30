@@ -697,6 +697,52 @@ const listing = (relPath, spec, extra) =>
     extra
   );
 
+/**
+ * 给高亮镜像层（不含量位置用的那一份）一份假排版：镜像框 2000×2000；第 i 块占 y ∈ [20i, 20i+20)；块里第 k 个字占
+ * x ∈ [10k, 10k+10)。`at(行, 列)` 给那个字中间的视口坐标。认「鼠标 / 手指底下是哪一段」（`highlight.ts` 的 `rangeAtPoint`）的用例用，
+ * 名词高亮与批注都是。
+ */
+function fakeMirrorLayout(ui) {
+  const proto = ui.window.Element.prototype;
+  const rect0 = proto.getBoundingClientRect;
+  const rects0 = proto.getClientRects;
+  const LINE = 20;
+  const CHAR = 10;
+  const box = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+  const layoutOf = (node) => {
+    if (!node.closest?.('.ed-mirror:not(.ed-mirror-probe)')) {
+      return undefined;
+    }
+    if (node.classList.contains('ed-mirror')) {
+      return box(0, 0, 2000, 2000);
+    }
+    const content = node.closest('.ed-mirror-content');
+    if (node.parentElement === content) {
+      return box(0, [...content.children].indexOf(node) * LINE, 2000, LINE);
+    }
+    if (node.tagName === 'MARK') {
+      const block = node.parentElement;
+      let offset = 0;
+      for (const n of block.childNodes) {
+        if (n === node) {
+          break;
+        }
+        offset += n.textContent.length;
+      }
+      return box(offset * CHAR, [...content.children].indexOf(block) * LINE, node.textContent.length * CHAR, LINE);
+    }
+    return undefined;
+  };
+  proto.getBoundingClientRect = function () {
+    return layoutOf(this) ?? rect0.call(this);
+  };
+  proto.getClientRects = function () {
+    const r = layoutOf(this);
+    return r ? [r] : rects0.call(this);
+  };
+  return (line, col) => ({ clientX: col * CHAR + CHAR / 2, clientY: line * LINE + LINE / 2 });
+}
+
 module.exports = {
   ROOT, MEDIA,
   hasJsdom, JSDOM_SKIP,
@@ -705,4 +751,5 @@ module.exports = {
   MIRROR_LAYOUT, PREVIEW_LAYOUT,
   turn, textSeg, toolSeg, emptySession, pipelineView, workbenchView, viewState, sampleTree, sampleChapterIndex,
   file, listing,
+  fakeMirrorLayout,
 };
