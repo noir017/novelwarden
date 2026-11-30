@@ -18,6 +18,7 @@ export const KIND_LABEL: Record<ArtifactKind, string> = {
   globalSummary: '全文大纲',
   skill: '技能',
   sensitive: '敏感词表',
+  annotation: '批注',
   other: '其他',
 };
 
@@ -35,5 +36,6 @@ export const KIND_ORDER: readonly ArtifactKind[] = [
   'globalSummary',
   'skill',
   'sensitive',
+  'annotation',
   'other',
 ];

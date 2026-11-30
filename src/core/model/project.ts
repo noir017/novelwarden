@@ -347,6 +347,28 @@ export class NovelProject {
     return path.join(this.novelDir, 'checkpoints');
   }
 
+  /**
+   * 批注（`.novelwarden/annotations/`）：一份被批的文件一份批注文件，镜像它的工程相对路径、文件名再加 `.md`
+   * （格式见 model/annotation.ts）。是作者的东西，存历史版本、进存档点。
+   */
+  get annotationsDir(): string {
+    return path.join(this.novelDir, 'annotations');
+  }
+
+  /** 被批的那份文件（工程相对路径）→ 它的批注文件（工程相对路径）。 */
+  annotationPathFor(targetRel: string): string {
+    return `${this.relPath(this.annotationsDir)}/${targetRel.replace(/\\/g, '/')}.md`;
+  }
+
+  /** 反过来：批注文件 → 被批的那份。不是批注文件时 undefined。 */
+  annotatedPathOf(annotationRel: string): string | undefined {
+    const root = `${this.relPath(this.annotationsDir)}/`;
+    const rel = annotationRel.replace(/\\/g, '/');
+    return rel.startsWith(root) && rel.endsWith('.md') && rel.length > root.length + 3
+      ? rel.slice(root.length, -3)
+      : undefined;
+  }
+
   /** 旧工程的元数据目录（绝对路径），从新到旧。只用于迁移检测，读写都经 {@link novelDir}。 */
   get legacyNovelDirs(): string[] {
     return LEGACY_NOVEL_DIRS.map((name) => path.join(this.root, name));

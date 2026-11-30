@@ -13,6 +13,7 @@ import type { SkillStage } from '../model/writingSkill';
 import type { ParagraphStyle } from '../model/paragraphFormat';
 import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
+import type { AnnotationOp } from './annotations';
 import type { AgentsSettings } from '../config';
 
 export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
@@ -271,6 +272,18 @@ export type InMessage =
    * 手上那一份的 `sig`：对得上就只回 `sig`、不带表。按需要，不常驻推送。
    */
   | { type: 'requestNameIndex'; requestId: string; have?: string }
+  /**
+   * 批注（`protocol/annotations.ts`）：编辑区开着的那份文件要它的批注，回 `annotations`（同一个 `requestId`）。`have` 是前端手上
+   * 那一份的 `sig`：对得上只回 `sig`。磁盘上变过时前端在 `state` 推送之后重问。
+   */
+  | { type: 'requestAnnotations'; requestId: string; path: string; have?: string }
+  /** 批注面板「全书」那一页：全书有批注的文件，按磁盘定位好。回 `annotationsOverview`（同一个 `requestId`）。 */
+  | { type: 'requestAnnotationsOverview'; requestId: string }
+  /**
+   * 加、改、回复、完成一条批注，或者编辑器保存时把批注跟上改过的字。经网关写批注文件（存历史版本），不调模型。
+   * 回 `annotationOpDone`（同一个 `requestId`），随后广播那一份的新 `annotations`。
+   */
+  | { type: 'annotationOp'; requestId: string; path: string; op: AnnotationOp }
   /**
    * 内置编辑器「叙事线总览」标签（叙事线重做三期）要矩阵：章 × 线，线按种类分组、每条线下面是它的伏笔、最后是「未归属的
    * 伏笔」（`views/threads.ts` 的 `buildThreadsOverview`，纯读盘、不调模型）。回 `threadsOverview`，带同一个 `requestId`

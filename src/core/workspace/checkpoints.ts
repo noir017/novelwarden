@@ -286,6 +286,8 @@ export async function trackedFiles(project: NovelProject): Promise<string[]> {
   await walk(project.chaptersDir, 1);
   await walk(project.draftsDir, 1);
   await walk(project.novelDir, 1);
+  // 批注镜像 `.novelwarden/` 里那几份时，落在 `annotations/.novelwarden/…` 下，是隐藏目录，上面那一趟走不进去。
+  await walk(path.join(project.annotationsDir, project.novelDirName), 1);
   return [...found].sort((a, b) => a.localeCompare(b));
 }
 

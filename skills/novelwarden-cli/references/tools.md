@@ -186,3 +186,19 @@ novelwarden mcp book --action import
 ```sh
 novelwarden mcp skills --action list
 ```
+
+## `annotations`（写盘）
+
+作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 讨论 / 其它，可以附一句说明。可用的 action：list=列批注：给了 path 就列那一份文件的，没给就列全书；缺省只列待处理的（不调模型）；reply=回复一条批注（改完了说改了什么、没改说为什么，讨论就是你的看法）；这一条变成「等你看」（不调模型，要 path / id / text）。处理批注的流程：list 看待处理的 → read 那份文件 → 照每条的「该做的事」用 edit 逐处改（讨论只回话、不改）→ reply 回一句改了什么（拿不准就不改，在回复里说清楚为什么）。一条批注一次 reply；不要删批注，作者验收之后自己点完成。只改批注的这一处，别的文件不动；牵连到别处（后文、细纲、叙事线、角色卡）的写进回复，由作者决定。
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | `list` \| `reply` | 是 | 要执行哪个动作。 |
+| `path` | string | 否 | 被批的那份文件（工程内相对路径，如 chapters/003-夜访.txt）。list 不给就列全书。 |
+| `id` | string | 否 | 批注编号，list 给的（如 a3）。 |
+| `text` | string | 否 | 回复的话：改了什么、为什么没改，或者讨论的看法。 |
+| `status` | `open` \| `answered` \| `all` | 否 | list 列哪些：open 待处理（缺省）、answered 等作者看的、all 全部。 |
+
+```sh
+novelwarden mcp annotations --action list
+```
