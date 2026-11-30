@@ -31,7 +31,7 @@ import { snapshotNow } from '../workspace/history';
 
 const queues = new Map<string, Promise<unknown>>();
 
-/** 同一份批注文件的改动排队：读此刻的 → 改 → 写回。`edit` 返回 false 表示什么都没改（不写盘）。 */
+/** 同一份批注文件的改动排队：读此刻的 → 改 → 写回。`edit` 报 `changed: false` 时不写盘。`snapshot`：写之前跳过节流存一版。 */
 async function mutate<T>(
   ws: Workspace,
   project: NovelProject,

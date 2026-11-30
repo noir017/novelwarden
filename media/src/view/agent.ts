@@ -47,7 +47,7 @@ import {
 } from './messages';
 import { showSettingsCategory } from './settings';
 import { agentDisplayName, hasWorkspace, isAgentBusy, store, vscode } from './store';
-import { showTab } from './tabs';
+import { revealTab, showTab } from './tabs';
 import { toast } from './toast';
 
 // ---------------------------------------------------------------- 标签与格式化
@@ -1622,6 +1622,20 @@ export function installAgentPage(): void {
 
   dom.input.addEventListener('input', () => {
     syncAgentCommandPalette(dom);
+  });
+
+  // 批注面板「交给 Agent」（editor/annotationsPanel.ts）：切到这一页，把那句指令接在输入框里已有的字后面。不替作者发。
+  window.addEventListener('nf-agent-prefill', (e) => {
+    e.detail.handled = true;
+    revealTab('agent');
+    const before = dom.input.value.replace(/\s+$/, '');
+    dom.input.value = before ? `${before}\n${e.detail.text}` : e.detail.text;
+    dom.input.dispatchEvent(new Event('input', { bubbles: true }));
+    if (!dom.input.disabled) {
+      dom.input.focus();
+      dom.input.setSelectionRange(dom.input.value.length, dom.input.value.length);
+    }
+    toast(dom.input.disabled ? '指令已填进 Agent 页的输入框；先选一个 agent 再发。' : '指令已填进 Agent 页的输入框，看一眼再发。');
   });
 
   dom.input.addEventListener('keydown', (e) => {

@@ -38,6 +38,8 @@
 @import './standalone/names.css';
 /* 写作体检：check 图层的颜色（深 / 浅 / 护眼三套）、状态栏「体检」那一格与面板 */
 @import './standalone/check.css';
+/* 批注：annotations 图层（排在名词、体检后面：撞在同一段字上时批注的线盖过它们）、悬停卡片、加批注的小框、侧栏上的批注面板 */
+@import './standalone/annotations.css';
 /* 快捷键一览（「帮助 → 快捷键一览」与 Ctrl+/） */
 @import './standalone/keys.css';
 /* 叙事线总览（编辑区里不对应文件的特殊标签：章 × 线的时间轴，叙事线重做三期） */

@@ -11,6 +11,7 @@ import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
 import { quickOpenMenuEntry } from './quickOpenMenu';
 import { bookFindMenuEntry } from './bookFindMenu';
+import { annotationsMenuEntries } from './annotationsMenu';
 import {
   closeFolder,
   hideAbout,
@@ -235,6 +236,8 @@ function entriesOf(key: string): MenuEntry[] {
       { label: '查找', action: 'find', disabled: !ws, kbd: shortcutLabel('find') },
       { label: '替换', action: 'replace', disabled: !ws, kbd: shortcutLabel('replace') },
       bookFindMenuEntry(),
+      { label: 'sep' },
+      ...annotationsMenuEntries(),
     ];
   }
   return [

@@ -22,6 +22,8 @@ import { acquireApi, onMessage } from '../vscodeApi';
 import { toast } from '../globals';
 import { isImeComposing, paneForShortcut } from './api';
 import { createPane } from './pane';
+import { installAnnotations } from './annotations';
+import { installAnnotationsPanel } from './annotationsPanel';
 import { installBookFind } from './bookFind';
 import { installChapterBar } from './chapterBar';
 import { installCheck } from './check';
@@ -358,6 +360,9 @@ function start(stage: HTMLElement): void {
   installQuickOpen(post);
   // 全书查找替换（Ctrl+Shift+F、「编辑 → 全书查找替换…」）。同一个理由：点了一处要等那份文件的 editorOpen 先进编辑区。
   installBookFind(post);
+  // 批注（右键「加批注…」、Ctrl+Alt+M、批注面板）。同一个理由：面板上点一条要等那份文件的 editorOpen 先进编辑区。
+  installAnnotations(post);
+  installAnnotationsPanel(post);
   // 「视图」菜单的「外观」与「专注」两组（look.ts / focus.ts）。专注要在查找之后装：编辑区里的 Esc 先收查找条，
   // 查找条关着时才退出专注模式（document 上的 keydown 按挂的先后跑，它看 defaultPrevented）。
   installLook();

@@ -139,6 +139,7 @@ export type {
 
 /** 「名词补全」的名词表（`core/protocol/nameIndex.ts`）。 */
 export type { NameEntry, NameIndex, NameSource } from '../../src/core/protocol';
+export type { AnnotationOp, AnnotationOverviewFile, AnnotationOverviewItem } from '../../src/core/protocol';
 
 /** 编辑区「叙事线总览」标签的矩阵（`core/protocol/threadsOverview.ts`，叙事线重做三期）。 */
 export type {
@@ -246,6 +247,33 @@ export {
   pickableIds,
 } from '../../src/core/model/review';
 export type { ReviewGoal, ReviewIssue, ReviewIssueEdit, ReviewReport } from '../../src/core/model/review';
+
+/**
+ * 批注：模式表、轮到谁的叫法、定位与选区换算都与后端同源——编辑区里按没保存的字定位，用的是 agent 那边 `list` 同一个函数。
+ * `annotation.ts` 是纯类型 + 纯函数（只 import 同样零 import 的 review.ts），打进浏览器产物是安全的。
+ */
+export {
+  ANCHOR_CONTEXT_CHARS,
+  ANNOTATION_MODES,
+  ANNOTATION_NOTE_MAX,
+  ANNOTATION_SCOPE_RULE,
+  ANNOTATION_STATUS_LABEL,
+  AUTHOR_NAME,
+  clipQuoteText,
+  isAuthorReply,
+  locateAnnotation,
+  makeAnchor,
+  modeSpec,
+  paragraphAt,
+} from '../../src/core/model/annotation';
+export type {
+  Annotation,
+  AnnotationAnchor,
+  AnnotationMode,
+  AnnotationModeSpec,
+  AnnotationReply,
+  AnnotationStatus,
+} from '../../src/core/model/annotation';
 
 /**
  * 段级 diff（五期 W11）：独立版的合并视图按它对齐两个版本、拼合并结果。纯函数、零 import；

@@ -108,6 +108,24 @@ export const SHORTCUTS = [
     note: '正文按这本书的分段格式（空一行或段首缩进）；Markdown 列表接着往下写',
   },
   { id: 'lineBreak', keys: ['Shift+Enter'], label: '只换行、不缩进', group: '编辑', scope: 'editor' },
+  {
+    id: 'annotate',
+    keys: ['Mod+Alt+M'],
+    label: '加批注（选中的字；没选中就是光标那一段）',
+    group: '编辑',
+    scope: 'editor',
+    menu: '编辑 › 加批注…',
+  },
+  {
+    id: 'annotateMode',
+    keys: ['Alt+1'],
+    also: ['Alt+2', 'Alt+3', 'Alt+4', 'Alt+5'],
+    label: '挑批注的模式',
+    group: '编辑',
+    scope: 'context',
+    where: '加批注的小框里',
+    note: 'Alt+1 到 Alt+5 依次是删除、修改、增加、讨论、其它',
+  },
 
   // ---------------------------------------------------------------- 段落
   { id: 'moveParagraph', keys: ['Alt+Up', 'Alt+Down'], label: '这一段与上 / 下一段对调', group: '段落', scope: 'editor' },
