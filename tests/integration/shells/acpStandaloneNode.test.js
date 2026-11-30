@@ -213,7 +213,12 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
     assert.equal((await fetch(`${base}/api/status`, { headers: { authorization: grantHeader } })).status, 401);
     assert.equal((await fetch(`${base}/`, { headers: { authorization: grantHeader }, redirect: 'manual' })).status, 401);
 
-    // 撤回
+    // 撤回。先等「Agent：」那个任务退出：上面拿到的会话快照可能是这一轮途中推的，任务还在跑时
+    // 撤销会以「有任务在跑」拒绝，CI 机器慢就偶发失败。
+    await conn.waitFor(
+      (m) => m.type === 'tasks' && !(m.tasks ?? []).some((t) => String(t.title).startsWith('Agent：')),
+      'agent task exited'
+    );
     conn.drain();
     conn.send({ type: 'undoAgentTurn', turnId: turn.id, sessionId });
     const undoToast = await conn.waitFor((m) => m.type === 'toast' && /撤销|撤回/.test(m.message), 'undo toast');
