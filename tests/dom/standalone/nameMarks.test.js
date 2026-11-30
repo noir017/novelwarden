@@ -340,11 +340,18 @@ describe('名词高亮：悬停浮窗与 Ctrl+点击', { skip: JSDOM_SKIP }, () 
 describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）', { skip: JSDOM_SKIP }, () => {
   let h;
   let at;
-  /** 手指点一下：先一下手指的 pointerdown，再是 Chromium 补发的兼容 mousemove / mousedown / click。 */
-  const tap = (point) => {
+  /**
+   * 手指点第 line 行第 col 个字：先一下手指的 pointerdown，再是 Chromium 补发的兼容 mousemove / mousedown（光标落到点的那个字上，
+   * jsdom 不替我们挪）/ click。
+   */
+  const tap = (line, col) => {
+    const point = at(line, col);
     h.area().dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', ...point }));
     h.mouse('mousemove', point);
     h.mouse('mousedown', point);
+    const lines = h.area().value.split('\n');
+    const offset = lines.slice(0, line).reduce((n, l) => n + l.length + 1, 0) + col;
+    h.area().setSelectionRange(offset, offset);
     h.mouse('click', point);
   };
   before(async () => {
@@ -357,7 +364,7 @@ describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）'
 
   test('手指点在名字上：当场弹浮窗（不等悬停），底下一颗「打开角色卡」；点名字本身不打开卡片', async () => {
     const before = h.count('openEditor');
-    tap(at(0, 1));
+    tap(0, 1);
     assert.ok(h.tip());
     assert.equal(h.tipText('nm-name'), '林昭');
     assert.equal(h.tipText('nm-open'), '打开角色卡');
@@ -379,15 +386,15 @@ describe('名词高亮：触屏（手指点名字、浮窗上的「打开」）'
   });
 
   test('手指点别的字：收起；点未建条目：说它还没建条目', () => {
-    tap(at(0, 3));
+    tap(0, 3);
     assert.equal(h.tip(), null);
-    tap(at(1, 1));
+    tap(1, 1);
     assert.equal(h.tipText('nm-foot'), '设定名录里出现过，还没建条目');
   });
 
   test('软键盘弹着（正在打字）时点名字：不弹（是在挪光标）', () => {
     h.ui.doc.body.classList.add('kb-open');
-    tap(at(0, 1));
+    tap(0, 1);
     assert.equal(h.tip(), null);
     h.ui.doc.body.classList.remove('kb-open');
   });

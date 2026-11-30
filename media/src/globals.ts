@@ -118,6 +118,8 @@ declare global {
     'nf-annotations-query': CustomEvent<AnnotationsStatus>;
     'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName }>;
     'nf-agent-prefill': CustomEvent<{ text: string; handled: boolean }>;
+    /** 正文区有没有自己的选字浮条（`editor/selectionBar.ts` 发，Android 壳据此藏系统的选字条）。 */
+    'nf-selection-ui': CustomEvent<{ own: boolean }>;
   }
 }
 

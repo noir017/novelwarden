@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
     private static final ExecutorService bg = Executors.newSingleThreadExecutor();
 
     private SharedPreferences prefs;
-    private WebView web;
+    private ShellWebView web;
     private LinearLayout panel;
     private TextView panelText;
     private LinearLayout panelButtons;
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
         if (server == null) server = new LocalServer(this, prefs);
 
         FrameLayout root = new FrameLayout(this);
-        web = new WebView(this);
+        web = new ShellWebView(this);
         root.addView(web);
         root.addView(buildPanel());
         setContentView(root);
@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 loadFailed = false;
+                web.setOwnSelectionUi(false);
             }
 
             @Override
@@ -160,6 +161,7 @@ public class MainActivity extends Activity {
                 if (!loadFailed && !starting) panel.setVisibility(View.GONE);
                 if (!sameOrigin(Uri.parse(url))) return;
                 view.evaluateJavascript(THEME_HOOK, null);
+                view.evaluateJavascript(SELECTION_HOOK, null);
                 if ("remote".equals(mode())) rememberWebLogin();
             }
 
@@ -307,8 +309,29 @@ public class MainActivity extends Activity {
             + "send();"
             + "})()";
 
-    /** 给页面开的唯一一个口子。页面里谁调了都只是换个颜色，所以不必像记令牌那样躲开 addJavascriptInterface */
+    /**
+     * 正文区有自己的选字浮条时页面在 window 上发 nf-selection-ui（media/src/editor/selectionBar.ts：正文区拿到焦点 own=true、
+     * 失焦 false），转给 {@link ShellWebView#setOwnSelectionUi}。事件是同步派发、桥是同步调用，长按选字时正文区先拿到焦点、
+     * Chromium 后弹工具条，这一声赶得上。不发这个事件的旧版服务端：系统的选字条照旧
+     */
+    private static final String SELECTION_HOOK = "(function () {"
+            + "if (window.__nfShellSelection) return;"
+            + "window.__nfShellSelection = true;"
+            + "window.addEventListener('nf-selection-ui', function (e) {"
+            + "NovelForgeShell.setOwnSelectionUi(!!(e.detail && e.detail.own));"
+            + "});"
+            + "})()";
+
+    /**
+     * 给页面开的口子，只有两样：换系统栏颜色、藏不藏系统的选字条。页面里谁调了都伤不着什么（最坏是颜色不对、选字条没了），
+     * 所以不必像记令牌那样躲开 addJavascriptInterface
+     */
     private class ShellBridge {
+        @JavascriptInterface
+        public void setOwnSelectionUi(boolean own) {
+            web.setOwnSelectionUi(own);
+        }
+
         @JavascriptInterface
         public void setBarColor(String css) {
             if (css == null) return;

@@ -40,6 +40,8 @@
 @import './standalone/check.css';
 /* 批注：annotations 图层（排在名词、体检后面：撞在同一段字上时批注的线盖过它们）、悬停卡片、加批注的小框、侧栏上的批注面板 */
 @import './standalone/annotations.css';
+/* 触屏的选字浮条（选中一段、连点两下弹「批注｜复制｜剪切｜粘贴」） */
+@import './standalone/selbar.css';
 /* 快捷键一览（「帮助 → 快捷键一览」与 Ctrl+/） */
 @import './standalone/keys.css';
 /* 叙事线总览（编辑区里不对应文件的特殊标签：章 × 线的时间轴，叙事线重做三期） */

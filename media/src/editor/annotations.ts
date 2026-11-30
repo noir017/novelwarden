@@ -3,7 +3,7 @@
  * `annotations` 工具读了去改、回一句话。格式与定位在 core 的 `model/annotation.ts`，跟着改动挪、交给 Agent 那句话在
  * `annotationsCore.ts`，批注面板在 `annotationsPanel.ts`。**不调模型**（第 4 条）。
  *
- * - **加**：右键「加批注…」、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
+ * - **加**：右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`）、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
  *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、`Enter` 加、`Shift+Enter` 换行、`Esc` 取消。
  *   没选中就批光标所在那一段（`makeAnchor`）。定位三样按编辑区里的字算——没保存的字也算。
  * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
@@ -24,7 +24,7 @@ import {
 import type { Annotation, AnnotationMode, AnnotationOp, InMessage, OutMessage } from '../protocol';
 import { isTouchEvent, lastPointerWasTouch } from '../touch';
 import { onMessage } from '../vscodeApi';
-import { activeEditor, addAreaMenu, addKeyHandler, editorOf, onEditorChange } from './api';
+import { activeEditor, addAreaMenu, addKeyHandler, addSelectionAction, editorOf, onEditorChange } from './api';
 import type { OpenFile, Pane } from './api';
 import { diffChange } from './checkCore';
 import { clearHighlights, nextFrame, rangeAtPoint, scrollToOffset, setHighlights, tooLargeToHighlight } from './highlight';
@@ -759,6 +759,7 @@ export function installAnnotations(send: (msg: InMessage) => void): void {
   installed = true;
   post = send;
   addAreaMenu(menuItems);
+  addSelectionAction({ label: '批注', run: (pane) => void addAnnotationAt(pane) });
   addKeyHandler((e, { pane }) => {
     if (!matchesShortcut(e, 'annotate')) {
       return false;
