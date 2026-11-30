@@ -25,7 +25,8 @@ import {
   type NormalizedOptions,
 } from './options.js';
 import { handleElicitationRequest, handlePermissionRequest } from './policy.js';
-import { resolveCommand, spawnAcpProcess, type SpawnedProcess } from './process.js';
+import { resolveCommand, spawnAcpProcess } from './process.js';
+import { buildConnectInitMeta, connectAcpSocket, parseTcpUrl, type AcpTransport } from './transport.js';
 import { UpdateTranslator } from './translate.js';
 import { scoped } from '../runtime/logger.js';
 
@@ -50,7 +51,7 @@ export interface OpenSessionInternals {
   cancelGraceMs?: number;
 }
 
-/** 启动并完成握手与会话建立；任何阶段失败均清理子进程并抛 AgentStartError。 */
+/** 启动并完成握手与会话建立；任何阶段失败均清理传输资源并抛 AgentStartError。 */
 export async function openSession(
   launch: AgentLaunch,
   config: AgentRuntimeConfig,
@@ -62,21 +63,52 @@ export async function openSession(
   if (!harness) {
     throw new AgentStartError('missing', `未知的 agent：${launch.harnessId}`);
   }
-  if (harness.lockError) {
-    throw new AgentStartError('locked', harness.lockError);
-  }
-  const resolvedBin = resolveCommand(harness.command, harness.env);
-  if (!resolvedBin) {
-    throw new AgentStartError(
-      'missing',
-      `未找到命令 ${harness.command}`,
-      harness.installHint ? `安装方式：${harness.installHint}` : undefined
-    );
-  }
 
   const startTimeoutMs = config.startTimeoutMs > 0 ? config.startTimeoutMs : DEFAULT_START_TIMEOUT_MS;
-  const proc = spawnAcpProcess(resolvedBin, harness.args, launch.cwd, harness.env);
-  const peer = new JsonRpcPeer(proc.child.stdout, proc.child.stdin);
+  let transport: AcpTransport;
+  let initMeta: Record<string, unknown> | undefined;
+
+  if (harness.connect) {
+    if (!parseTcpUrl(harness.connect.url)) {
+      throw new AgentStartError('missing', `无效的远程连接地址：${harness.connect.url}`);
+    }
+    try {
+      initMeta = buildConnectInitMeta(harness.connect, internals.baseEnv);
+    } catch (err) {
+      throw new AgentStartError('auth', err instanceof Error ? err.message : String(err), harness.loginHint);
+    }
+    transport = connectAcpSocket(harness.connect.url);
+  } else {
+    const resolvedBin = resolveCommand(harness.command, harness.env);
+    if (!resolvedBin) {
+      throw new AgentStartError(
+        'missing',
+        `未找到命令 ${harness.command}`,
+        harness.installHint ? `安装方式：${harness.installHint}` : undefined
+      );
+    }
+    const proc = spawnAcpProcess(resolvedBin, harness.args, launch.cwd, harness.env);
+    transport = {
+      readable: proc.child.stdout,
+      writable: proc.child.stdin,
+      stderrTail: proc.stderrTail,
+      exitCode: () => proc.child.exitCode,
+      signalCode: () => proc.child.signalCode,
+      onExit: (cb) => {
+        let called = false;
+        const once = (code: number | null, sig: NodeJS.Signals | null) => {
+          if (called) return;
+          called = true;
+          cb(code, sig);
+        };
+        proc.child.once('exit', (code, sig) => once(code, sig));
+        proc.child.once('error', () => once(null, null));
+      },
+      close: () => proc.killTree(),
+    };
+  }
+
+  const peer = new JsonRpcPeer(transport.readable, transport.writable);
 
   let expectedExit = false;
   let exitInfo: AgentExit | undefined;
@@ -86,20 +118,19 @@ export async function openSession(
       exitInfo = {
         code,
         signal: sig,
-        stderrTail: proc.stderrTail.text(),
+        stderrTail: transport.stderrTail.text(),
         expected: expectedExit,
       };
-      peer.close('ACP 子进程已退出');
+      peer.close('ACP 连接已结束');
       resolve(exitInfo);
     };
-    proc.child.once('exit', (code, sig) => finish(code, sig));
-    proc.child.once('error', () => finish(null, null));
+    transport.onExit((code, sig) => finish(code, sig));
   });
 
   const cleanupOnStartFailure = async () => {
     expectedExit = true;
     peer.close('ACP 启动失败');
-    await proc.killTree();
+    await transport.close();
   };
 
   // 启动阶段统一超时与外部取消。
@@ -110,7 +141,7 @@ export async function openSession(
     startAborted = true;
     expectedExit = true;
     peer.close('启动已取消');
-    void proc.killTree();
+    void transport.close();
   };
   if (signal?.aborted) {
     await cleanupOnStartFailure();
@@ -121,7 +152,7 @@ export async function openSession(
     timedOut = true;
     expectedExit = true;
     peer.close(`启动超时（${startTimeoutMs}ms）`);
-    void proc.killTree();
+    void transport.close();
   }, startTimeoutMs);
 
   let optionState: NormalizedOptions = { options: [], routes: new Map() };
@@ -175,20 +206,27 @@ export async function openSession(
         elicitation: { form: {} },
       },
       clientInfo: { name: 'novelwarden', version: '1.0.0' },
+      ...(initMeta ? { _meta: initMeta } : {}),
     })) as InitResult;
 
     // 2. 选择本工程 MCP 传输形状并拼装 mcpServers。
-    const supportsHttp = initResult?.agentCapabilities?.mcpCapabilities?.http === true;
-    const projectServer = supportsHttp ? launch.project.http : launch.project.stdio;
-    if (!projectServer) {
-      throw new AgentStartError(
-        'protocol',
-        `agent「${harness.name}」不支持 HTTP MCP，且宿主未提供 stdio 桥接`,
-        undefined,
-        proc.stderrTail.text()
-      );
+    // 工具走外部连接器（toolsVia === 'external'）时，agent 不认 ACP mcpServers，跳过本工程注入与能力校验。
+    let wireMcpServers: Record<string, unknown>[];
+    if (harness.toolsVia === 'external') {
+      wireMcpServers = launch.extraMcpServers.map(toWireMcpServer);
+    } else {
+      const supportsHttp = initResult?.agentCapabilities?.mcpCapabilities?.http === true;
+      const projectServer = supportsHttp ? launch.project.http : launch.project.stdio;
+      if (!projectServer) {
+        throw new AgentStartError(
+          'protocol',
+          `agent「${harness.name}」不支持 HTTP MCP，且宿主未提供 stdio 桥接`,
+          undefined,
+          transport.stderrTail.text()
+        );
+      }
+      wireMcpServers = [projectServer, ...launch.extraMcpServers].map(toWireMcpServer);
     }
-    const wireMcpServers = [projectServer, ...launch.extraMcpServers].map(toWireMcpServer);
 
     // 3. session/load（若给了 resumeId 且 agent 支持 loadSession）或 session/new。
     const sessionMeta = harness.buildSessionMeta(launch.systemAppend);
@@ -214,7 +252,7 @@ export async function openSession(
         resumed = true;
       } catch (err) {
         if (isAuthRequiredError(err)) {
-          throw buildAuthError(harness, initResult, proc.stderrTail.text());
+          throw buildAuthError(harness, initResult, transport.stderrTail.text());
         }
         // load 失败回落 session/new，resumed=false。
         log.warn(`session/load 失败，回落到 session/new：${err instanceof Error ? err.message : String(err)}`);
@@ -230,13 +268,13 @@ export async function openSession(
           | undefined;
       } catch (err) {
         if (isAuthRequiredError(err)) {
-          throw buildAuthError(harness, initResult, proc.stderrTail.text());
+          throw buildAuthError(harness, initResult, transport.stderrTail.text());
         }
         throw err;
       }
       const sid = typeof sessionResp?.sessionId === 'string' ? sessionResp.sessionId : '';
       if (!sid) {
-        throw new AgentStartError('protocol', 'session/new 未返回有效的 sessionId', undefined, proc.stderrTail.text());
+        throw new AgentStartError('protocol', 'session/new 未返回有效的 sessionId', undefined, transport.stderrTail.text());
       }
       sessionId = sid;
     }
@@ -254,7 +292,7 @@ export async function openSession(
       harness,
       launch,
       peer,
-      proc,
+      transport,
       exited,
       handlers,
       markExpectedExit: () => {
@@ -290,7 +328,7 @@ export async function openSession(
     await cleanupOnStartFailure();
 
     if (err instanceof AgentStartError) throw err;
-    const tail = proc.stderrTail.text();
+    const tail = transport.stderrTail.text();
     if (timedOut) {
       throw new AgentStartError('timeout', `启动 ${harness.name} 超时（${startTimeoutMs}ms）`, undefined, tail);
     }
@@ -300,10 +338,10 @@ export async function openSession(
     if (isAuthRequiredError(err)) {
       throw buildAuthError(harness, initResult, tail);
     }
-    if (exitInfo || proc.child.exitCode !== null || proc.child.signalCode !== null) {
+    if (exitInfo || transport.exitCode() !== null || transport.signalCode() !== null) {
       throw new AgentStartError(
         'crash',
-        `${harness.name} 启动期间异常退出（code=${proc.child.exitCode ?? 'null'}）`,
+        `${harness.name} 启动期间异常退出（code=${transport.exitCode() ?? 'null'}）`,
         undefined,
         tail
       );
@@ -324,7 +362,7 @@ interface AcpSessionInit {
   harness: ResolvedHarness;
   launch: AgentLaunch;
   peer: JsonRpcPeer;
-  proc: SpawnedProcess;
+  transport: AcpTransport;
   exited: Promise<AgentExit>;
   handlers: AgentHandlers;
   markExpectedExit: () => void;
@@ -460,7 +498,7 @@ class AcpSession implements AgentSessionHandle {
       /* revoke 异常不阻断清理 */
     }
     this.deps.peer.close('会话已关闭');
-    await this.deps.proc.killTree();
+    await this.deps.transport.close();
     await this.exited;
   }
 }

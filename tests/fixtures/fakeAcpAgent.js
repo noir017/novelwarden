@@ -42,6 +42,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const net = require('node:net');
 const readline = require('node:readline');
 
 if (process.argv.includes('--version')) {
@@ -65,7 +66,14 @@ function loadScript() {
   return {};
 }
 
+function getListenArg() {
+  const args = process.argv.slice(2);
+  const idx = args.indexOf('--listen');
+  return idx !== -1 && args[idx + 1] ? args[idx + 1] : null;
+}
+
 const script = loadScript();
+const listenAddr = getListenArg();
 
 const record = {
   envKeys: Object.keys(process.env).sort(),
@@ -110,9 +118,10 @@ let cancelWaiter = null;
 let liveConfigOptions = Array.isArray(script.configOptions)
   ? JSON.parse(JSON.stringify(script.configOptions))
   : null;
+let activeOut = process.stdout;
 
 function send(obj) {
-  process.stdout.write(JSON.stringify(obj) + '\n');
+  activeOut.write(JSON.stringify(obj) + '\n');
 }
 
 function sendResult(id, result) {
@@ -170,6 +179,17 @@ async function handleRequest(id, method, params) {
   if (method === 'initialize') {
     record.initialize = params;
     flushRecord();
+    if (script.expectedToken) {
+      const metaPath = (script.tokenMetaPath || 'auth.token').split('.');
+      let cur = params && params._meta;
+      for (const key of metaPath) {
+        cur = cur && typeof cur === 'object' ? cur[key] : undefined;
+      }
+      if (cur !== script.expectedToken) {
+        sendError(id, -32000, 'unauthorized token', { code: 'auth_required' });
+        return;
+      }
+    }
     if (script.crashOn === 'init') {
       if (script.stderrOnCrash) process.stderr.write(script.stderrOnCrash + '\n');
       process.exit(3);
@@ -296,7 +316,7 @@ async function handleRequest(id, method, params) {
 
     if (Array.isArray(turn.rawLines)) {
       for (const line of turn.rawLines) {
-        process.stdout.write(line + '\n');
+        activeOut.write(line + '\n');
       }
     }
 
@@ -376,47 +396,66 @@ async function handleRequest(id, method, params) {
   sendError(id, -32601, `Unknown method: ${method}`);
 }
 
-const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on('line', (line) => {
-  const trimmed = line.trim();
-  if (!trimmed) return;
-  let msg;
-  try {
-    msg = JSON.parse(trimmed);
-  } catch {
-    return;
-  }
-  if (!msg || typeof msg !== 'object') return;
-
-  // 客户端对我们请求的回复
-  if (!msg.method && msg.id !== undefined) {
-    const p = pendingClientReqs.get(msg.id);
-    if (p) {
-      pendingClientReqs.delete(msg.id);
-      if (msg.error) p.reject(new Error(msg.error.message || 'error'));
-      else p.resolve(msg.result);
+function attachStream(input, output) {
+  activeOut = output;
+  const rl = readline.createInterface({ input, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let msg;
+    try {
+      msg = JSON.parse(trimmed);
+    } catch {
+      return;
     }
-    return;
-  }
+    if (!msg || typeof msg !== 'object') return;
 
-  // 客户端通知
-  if (msg.method && msg.id === undefined) {
-    if (msg.method === 'session/cancel') {
-      record.cancelled = true;
-      flushRecord();
-      if (cancelWaiter) {
-        const w = cancelWaiter;
-        cancelWaiter = null;
-        w();
+    // 客户端对我们请求的回复
+    if (!msg.method && msg.id !== undefined) {
+      const p = pendingClientReqs.get(msg.id);
+      if (p) {
+        pendingClientReqs.delete(msg.id);
+        if (msg.error) p.reject(new Error(msg.error.message || 'error'));
+        else p.resolve(msg.result);
       }
+      return;
     }
-    return;
-  }
 
-  // 客户端请求
-  if (msg.method && msg.id !== undefined) {
-    handleRequest(msg.id, msg.method, msg.params).catch((err) => {
-      sendError(msg.id, -32000, err && err.message ? err.message : String(err));
-    });
-  }
-});
+    // 客户端通知
+    if (msg.method && msg.id === undefined) {
+      if (msg.method === 'session/cancel') {
+        record.cancelled = true;
+        flushRecord();
+        if (cancelWaiter) {
+          const w = cancelWaiter;
+          cancelWaiter = null;
+          w();
+        }
+      }
+      return;
+    }
+
+    // 客户端请求
+    if (msg.method && msg.id !== undefined) {
+      handleRequest(msg.id, msg.method, msg.params).catch((err) => {
+        sendError(msg.id, -32000, err && err.message ? err.message : String(err));
+      });
+    }
+  });
+}
+
+if (listenAddr) {
+  const colon = listenAddr.lastIndexOf(':');
+  const host = colon > 0 ? listenAddr.slice(0, colon) : '127.0.0.1';
+  const port = colon > 0 ? Number(listenAddr.slice(colon + 1)) : 0;
+  const server = net.createServer((socket) => {
+    attachStream(socket, socket);
+  });
+  server.listen(port, host, () => {
+    const addr = server.address();
+    const actualPort = typeof addr === 'object' && addr ? addr.port : port;
+    process.stdout.write(`LISTENING tcp://${host}:${actualPort}\n`);
+  });
+} else {
+  attachStream(process.stdin, process.stdout);
+}

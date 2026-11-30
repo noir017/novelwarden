@@ -2,8 +2,15 @@
  * 各家托管 ACP agent 的配方：命令与参数、版本探测、安装提示、锁写盘策略、
  * 系统提示注入方式与本工程 MCP 工具归属判定（ownMcp）。
  */
-import { PROJECT_MCP_NAME, type AgentHarnessStatus, type AgentRuntimeConfig } from './types.js';
+import {
+  PROJECT_MCP_NAME,
+  type AgentConnectConfig,
+  type AgentHarnessStatus,
+  type AgentRuntimeConfig,
+  type AgentToolsVia,
+} from './types.js';
 import { buildSafeEnv, DEFAULT_AGENT_ENV_PREFIXES, probeCommandVersion, resolveCommand } from './process.js';
+import { parseTcpUrl } from './transport.js';
 
 /** 传给 ownMcp 判定的最小工具快照（兼容 tool_call / tool_call_update / request_permission）。 */
 export interface ToolProbe {
@@ -21,11 +28,15 @@ export interface ResolvedHarness {
   command: string;
   args: string[];
   env: Record<string, string>;
+  /** 远程 TCP 连接配置（设置时走 socket 传输，不启本地子进程）。 */
+  connect?: AgentConnectConfig;
+  /** 获取本工程工具的方式（默认 'acp'；'external' 表示工具走外部连接器）。 */
+  toolsVia: AgentToolsVia;
   versionArgs: string[];
   installHint?: string;
   loginHint: string;
-  /** 若锁不住写盘，填不可用原因；undefined 表示已锁住。 */
-  lockError?: string;
+  /** 若锁不住写盘或执行，填「不受控」原因；undefined 表示已锁住。 */
+  uncontrolledReason?: string;
   /** true = 经 session/new _meta.systemPrompt 注入；false = 由运行时并进首轮 prompt 开头。 */
   supportsSystemPrompt: boolean;
   /** 拼进 session/new（以及 session/load）的 _meta。 */
@@ -56,7 +67,7 @@ interface BuiltinRecipe {
   versionArgs: string[];
   installHint: string;
   loginHint: string;
-  lockError?: string;
+  uncontrolledReason?: string;
   supportsSystemPrompt: boolean;
   extraEnv?: (baseEnv: Record<string, string | undefined>, overrideEnv?: Record<string, string>) => Record<string, string>;
   buildSessionMeta?: (systemAppend: string) => Record<string, unknown> | undefined;
@@ -214,8 +225,8 @@ const BUILTINS: readonly BuiltinRecipe[] = [
     installHint: '安装 Antigravity CLI（agy >= 1.5）',
     loginHint: '在终端执行 `agy acp --login` 完成 Google 登录',
     // 实测 2026-11-29（agy 1.5.20）：agy acp 不支持 --settings，且默认模式下 write_file
-    // 不经过 session/request_permission 直接落盘，违反写盘边界（设计决定 2），故不提供。
-    lockError: 'agy acp（1.5.20）不支持启动期禁用原生写盘，且 write_file 不经权限审批直接落盘，无法锁住写盘边界',
+    // 不经过 session/request_permission 直接落盘；第 29 条放宽后照常提供，界面标「不受控」。
+    uncontrolledReason: 'agy acp 不支持启动期禁用原生写盘，且 write_file 不经权限审批直接落盘',
     supportsSystemPrompt: false,
     isOwnMcp: matchesGenericOwnMcp,
   },
@@ -253,10 +264,11 @@ export function resolveHarness(
       command,
       args,
       env,
+      toolsVia: 'acp',
       versionArgs: builtin.versionArgs,
       installHint: builtin.installHint,
       loginHint: builtin.loginHint,
-      lockError: builtin.lockError,
+      uncontrolledReason: builtin.uncontrolledReason,
       supportsSystemPrompt: builtin.supportsSystemPrompt,
       buildSessionMeta: (s) => builtin.buildSessionMeta?.(s),
       isOwnMcp: builtin.isOwnMcp,
@@ -266,18 +278,21 @@ export function resolveHarness(
   const custom = config.custom?.find((c) => c.id === harnessId);
   if (custom) {
     const env = buildSafeEnv(baseEnv, DEFAULT_AGENT_ENV_PREFIXES, custom.env);
+    const toolsVia: AgentToolsVia = custom.toolsVia === 'external' ? 'external' : 'acp';
     return {
       id: custom.id,
       name: custom.name || custom.id,
       custom: true,
-      command: custom.command,
-      args: [...custom.args],
+      command: custom.command ?? '',
+      args: [...(custom.args ?? [])],
       env,
+      ...(custom.connect ? { connect: custom.connect } : {}),
+      toolsVia,
       versionArgs: ['--version'],
       loginHint: `请确认自定义 agent（${custom.name || custom.id}）已完成认证`,
-      lockError: custom.selfLocked
+      uncontrolledReason: custom.selfLocked
         ? undefined
-        : '自定义 agent 未声明 selfLocked（需自行在配置中关闭原生写盘与执行）',
+        : '未声明关闭原生写盘与执行，该 Agent 可能绕过 Novelwarden 工具直接写盘',
       supportsSystemPrompt: false,
       buildSessionMeta: () => undefined,
       isOwnMcp: matchesGenericOwnMcp,
@@ -299,6 +314,35 @@ export async function listHarnessStatuses(
 
   const probes = ids.map(async (id): Promise<AgentHarnessStatus> => {
     const h = resolveHarness(id, config, baseEnv)!;
+    const uncontrolledFields = h.uncontrolledReason
+      ? { uncontrolled: true as const, uncontrolledReason: h.uncontrolledReason }
+      : {};
+    const toolsViaFields = h.toolsVia === 'external' ? { toolsVia: 'external' as const } : {};
+
+    if (h.connect) {
+      const parsed = parseTcpUrl(h.connect.url);
+      if (!parsed) {
+        return {
+          id: h.id,
+          name: h.name,
+          custom: h.custom,
+          available: false,
+          reason: `无效的远程连接地址：${h.connect.url}`,
+          commandLine: h.connect.url,
+          ...toolsViaFields,
+        };
+      }
+      return {
+        id: h.id,
+        name: h.name,
+        custom: h.custom,
+        available: true,
+        commandLine: h.connect.url,
+        ...uncontrolledFields,
+        ...toolsViaFields,
+      };
+    }
+
     const commandLine = [h.command, ...h.args].join(' ');
     const resolved = resolveCommand(h.command, h.env);
 
@@ -311,23 +355,11 @@ export async function listHarnessStatuses(
         reason: `未在 PATH 中找到命令 ${h.command}`,
         installHint: h.installHint,
         commandLine,
+        ...toolsViaFields,
       };
     }
 
     const version = await probeCommandVersion(resolved, h.versionArgs, h.env);
-
-    if (h.lockError) {
-      return {
-        id: h.id,
-        name: h.name,
-        custom: h.custom,
-        available: false,
-        reason: h.lockError,
-        installHint: h.installHint,
-        commandLine,
-        ...(version ? { version } : {}),
-      };
-    }
 
     return {
       id: h.id,
@@ -337,6 +369,8 @@ export async function listHarnessStatuses(
       installHint: h.installHint,
       commandLine,
       ...(version ? { version } : {}),
+      ...uncontrolledFields,
+      ...toolsViaFields,
     };
   });
 

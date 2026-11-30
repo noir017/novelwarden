@@ -92,8 +92,10 @@ async function callTool(
   signal: AbortSignal,
   origin?: McpCallOrigin
 ): Promise<McpCallResult> {
-  // 带 origin 时查该会话正在跑的托管 agent 轮次；对不上任何正在跑的托管会话时按现在的 MCP 气泡处理。
-  const managed = origin?.sessionId ? c.agents.activeTurnFor(origin.sessionId) : undefined;
+  // 带 origin 时按 sessionId 查托管轮次；不带 origin 时，若恰好只有一个外部工具（toolsVia='external'）的托管轮在跑，归入那一轮；否则落回对话页 MCP 气泡。
+  const managed = origin?.sessionId
+    ? c.agents.activeTurnFor(origin.sessionId)
+    : c.agents.soleExternalActiveTurn();
   const session = managed?.session ?? c.current;
   const isVisible = () => (managed ? c.agents.currentId === session.id : true);
   const sidField = managed ? { sessionId: session.id } : {};

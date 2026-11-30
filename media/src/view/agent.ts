@@ -410,6 +410,15 @@ function renderAgentBar(dom: AgentDom): void {
 
   const left = mk('div', 'agent-bar-info');
   left.appendChild(mk('span', 'agent-bar-name', name));
+  const harnessId = store.agentState?.harnessId ?? store.agentSession.agent?.harnessId;
+  const harnessStatus = harnessId ? store.state?.agents?.find((a) => a.id === harnessId) : undefined;
+  if (harnessStatus?.uncontrolled) {
+    const unc = mk('span', 'new-session-badge warn agent-uncontrolled-badge', '不受控');
+    if (harnessStatus.uncontrolledReason) {
+      unc.title = harnessStatus.uncontrolledReason;
+    }
+    left.appendChild(unc);
+  }
   const badge = mk('span', `agent-phase phase-${phase}`, PHASE_LABEL[phase]);
   badge.dataset.phase = phase;
   left.appendChild(badge);
@@ -568,6 +577,13 @@ function buildNoSessionGuide(): HTMLElement {
         if (h.custom) {
           head.appendChild(mk('span', 'new-session-badge', '自定义'));
         }
+        if (h.uncontrolled) {
+          const unc = mk('span', 'new-session-badge warn', '不受控');
+          if (h.uncontrolledReason) {
+            unc.title = h.uncontrolledReason;
+          }
+          head.appendChild(unc);
+        }
         head.appendChild(spacer());
         const startBtn = mk('button', 'primary small', '新建会话');
         startBtn.type = 'button';
@@ -587,6 +603,8 @@ function buildNoSessionGuide(): HTMLElement {
         if (h.installHint) {
           card.appendChild(mk('div', 'new-session-hint', h.installHint));
         }
+      } else if (h.uncontrolled && h.uncontrolledReason) {
+        card.appendChild(mk('div', 'new-session-hint', h.uncontrolledReason));
       }
       list.appendChild(card);
     }
@@ -894,6 +912,13 @@ function toggleNewAgentMenu(anchor: HTMLElement): void {
         }
         if (h.custom) {
           head.appendChild(mk('span', 'new-session-badge', '自定义'));
+        }
+        if (h.uncontrolled) {
+          const unc = mk('span', 'new-session-badge warn', '不受控');
+          if (h.uncontrolledReason) {
+            unc.title = h.uncontrolledReason;
+          }
+          head.appendChild(unc);
         }
         btn.appendChild(head);
         btn.addEventListener('click', () => {

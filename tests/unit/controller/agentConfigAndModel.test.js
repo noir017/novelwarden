@@ -60,6 +60,13 @@ describe('config.ts · 托管 agent 设置容错归一', () => {
         { id: 'my-bot', name: '我的代理', command: 'my-bot-acp', args: ['-a', 42], env: { K: 'V' }, selfLocked: true },
         { id: 'my-bot', command: 'duplicate-ignored', selfLocked: true },
         { id: 'unlocked', command: 'foo', selfLocked: 'true' },
+        {
+          id: 'remote-acp',
+          name: '远程代理',
+          connect: { url: ' tcp://127.0.0.1:7790 ', tokenFile: '/tmp/t', tokenMetaPath: 'auth.token', meta: { a: 1 } },
+          toolsVia: 'external',
+        },
+        { id: 'bad-connect', connect: { url: '   ' } },
         { id: '', command: 'no-id', selfLocked: true },
         { id: 'no-cmd', command: '   ', selfLocked: true },
       ],
@@ -82,6 +89,13 @@ describe('config.ts · 托管 agent 设置容错归一', () => {
     assert.deepEqual(s.custom, [
       { id: 'my-bot', name: '我的代理', command: 'my-bot-acp', args: ['-a'], env: { K: 'V' }, selfLocked: true },
       { id: 'unlocked', name: 'unlocked', command: 'foo', args: [], env: {}, selfLocked: false },
+      {
+        id: 'remote-acp',
+        name: '远程代理',
+        connect: { url: 'tcp://127.0.0.1:7790', tokenFile: '/tmp/t', tokenMetaPath: 'auth.token', meta: { a: 1 } },
+        selfLocked: false,
+        toolsVia: 'external',
+      },
     ]);
     assert.equal(s.startTimeoutMs, 5000);
     assert.equal(s.idleMinutes, 1440);

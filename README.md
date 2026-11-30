@@ -633,14 +633,14 @@ start: 大衍三年三月初七
   claude mcp add --transport http novelwarden http://127.0.0.1:36800/mcp
   ```
 
-- **托管 agent（ACP）**：在独立版 / 桌面版与 VS Code 插件里都有独立的「Agent」页签（紧跟在「对话」之后，移动端在底栏「更多」里），专门管理与外部 agent 的托管会话；普通会话留在「对话」页与「历史」页，外部 agent 经 `/mcp` 从外面连进来留下的 MCP 工具气泡也照旧留在「对话」页。两页各自记住当前会话、互不影响——Agent 页跑着外部 agent 的同时，「对话」页可以照常做单步创作与讨论。由 Novelwarden 以子进程拉起外部 agent 并自动注入本工程的 `novelwarden-project` MCP（启动期关掉原生写盘与 shell 执行，所有工程修改都走网关、留历史版本并可按轮撤回）：
-  - **安装与登录**：先在终端装好并登录要用的 agent，设置页「Agent」页签里可查看探测状态、覆盖命令路径、配置空闲回收时间 / 最大并发进程数、额外 MCP，或添加自定义 agent（自定义 agent 需显式声明 `selfLocked: true` 确认已自行关掉原生写盘与执行）。
+- **托管 agent（ACP）**：在独立版 / 桌面版与 VS Code 插件里都有独立的「Agent」页签（紧跟在「对话」之后，移动端在底栏「更多」里），专门管理与外部 agent 的托管会话；普通会话留在「对话」页与「历史」页，外部 agent 经 `/mcp` 从外面连进来留下的 MCP 工具气泡也照旧留在「对话」页。两页各自记住当前会话、互不影响——Agent 页跑着外部 agent 的同时，「对话」页可以照常做单步创作与讨论。由 Novelwarden 以子进程或远程 TCP 连接托管外部 agent，启动期尽量关掉原生写盘与 shell 执行，锁不住的照样提供并在界面标注「不受控」；经本工程 MCP 的修改都走网关、留历史版本并可按轮撤回：
+  - **安装与登录**：先在终端装好并登录要用的 agent，设置页「Agent」页签里可查看探测状态、覆盖命令路径、配置空闲回收时间 / 最大并发进程数、额外 MCP，或添加自定义 agent（支持本地命令或远程 TCP 连接；`selfLocked` 决定是否标注「不受控」，工具走外部连接器时可标记 `toolsVia: 'external'`）。
   - **各家支持情况**：
     - **Claude Code**（可用）：`npm install -g @agentclientprotocol/claude-agent-acp`，终端 `claude /login` 或设 `ANTHROPIC_API_KEY`。
     - **OpenCode**（可用）：`curl -fsSL https://opencode.ai/install | bash`，终端 `opencode auth login`。
     - **Codex**（可用）：`npm install -g @agentclientprotocol/codex-acp`，终端 `codex login` 或设 `OPENAI_API_KEY`。
     - **Gemini CLI**（实验性，待实测）：`npm install -g @google/gemini-cli`，终端完成登录。
-    - **Antigravity (`agy`)**（不可用）：`agy acp` 无法在启动期关掉原生写盘且 `write_file` 不经权限审批直接落盘，锁不住写盘边界，因此不提供。
+    - **Antigravity (`agy`)**（可用，标「不受控」）：`agy acp` 无法在启动期关掉原生写盘且 `write_file` 不经权限审批直接落盘，界面会标注「不受控」。
   - **额度与计费**：托管会话的思考、对话与多步规划消耗的是该 agent 自己账号的额度；当它调用 Novelwarden 的 `generate` 或工程整理工具时，Novelwarden 内部触发的模型调用照常走你在「模型配置」里配的服务商并正常计数。
 
 - **HTTP API 与 CLI 工具**：同端口额外挂了 `/api/status`、`/api/tools`、`POST /api/tools/<工具名>`（鉴权与 `?project=` 规则同 `/mcp`，指向已初始化工程目录时按需加载），并自带 CLI 子命令调用：

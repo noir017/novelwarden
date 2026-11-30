@@ -86,7 +86,7 @@ npm run test:unit        # 也有 test:integration / test:dom / test:e2e（需 B
 26. **思考深度是会话的属性，只作用于作者选定的那个模型**。[llm](src/core/llm/README.md)
 27. **设定条目不能无限膨胀，机器只并不删作者的字**。[features](src/core/features/README.md)
 28. **叙事线是剧情线，作者写的字机器不动**：状态从事件现算、不落盘，机器只追加。[model](src/core/model/README.md)
-29. **托管 agent 只经工具改工程**：Novelwarden 拉起的 ACP agent 启动时关掉原生写盘与执行，工程文件只经 `novelwarden-project` 的工具读写；锁不住的 agent 不提供。[acp](src/core/acp/README.md)
+29. **托管 agent 能锁就锁**：Novelwarden 拉起的 ACP agent 启动时尽量关掉原生写盘与执行；锁不住的照样提供，界面标「不受控」。[acp](src/core/acp/README.md)
 
 ## 提交与发版
 
