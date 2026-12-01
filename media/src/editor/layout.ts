@@ -18,7 +18,7 @@ import { isProse, onEditorChange } from './api';
 import type { EditorContext, Pane } from './api';
 import type { TextSelection } from './history';
 import { touchedLines } from './lines';
-import { paragraphStyle } from './paragraphState';
+import { breakOnPeriodEnabled, paragraphStyle } from './paragraphState';
 
 /** 选区碰到的那几行的范围 `[from, to)`：第一行行首到最后一行行尾（不含换行）。 */
 function lineSpan(value: string, sel: TextSelection): { from: number; to: number } {
@@ -97,6 +97,7 @@ export function formatProseIn({ pane, file, area }: EditorContext): void {
   const value = area.value;
   const sel = { start: area.selectionStart, end: area.selectionEnd };
   const style = paragraphStyle();
+  const breakOnPeriod = breakOnPeriodEnabled();
   if (sel.start !== sel.end) {
     const span = layoutSpan(value, sel);
     if (!span) {
@@ -104,13 +105,13 @@ export function formatProseIn({ pane, file, area }: EditorContext): void {
       return;
     }
     const old = value.slice(span.from, span.to);
-    const res = layoutProse(old, style, { fragment: true });
+    const res = layoutProse(old, style, { fragment: true, breakOnPeriod });
     finish(res.text === old, res.changes, () =>
       pane.applyEdit(span.from, span.to, res.text, { start: span.from, end: span.from + res.text.length })
     );
     return;
   }
-  const res = layoutProse(value, style);
+  const res = layoutProse(value, style, { breakOnPeriod });
   const at = blockPosition(value, sel.start);
   const caret = positionOfBlock(res.text, at.index, at.offset);
   finish(res.text === value, res.changes, () =>

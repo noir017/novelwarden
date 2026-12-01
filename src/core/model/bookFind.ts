@@ -55,6 +55,7 @@ export const MACHINE_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'status',
   'factCheckOk',
   'paragraphStyle',
+  'breakOnPeriod',
   'generatedBy',
 ]);
 

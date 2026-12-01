@@ -101,6 +101,78 @@ export interface LayoutOptions {
    * 首尾的空行直接去掉（调用方已经把范围收到非空行上）。
    */
   fragment?: boolean;
+  /**
+   * 遇到中文句号（`。`）或问号（`？`）时自动换行分段（默认 false）。
+   * 紧跟其后的收尾引号/括号留在句尾；连续句号（`。。。`）、标题行、场景分隔行、frontmatter 不拆。
+   */
+  breakOnPeriod?: boolean;
+}
+
+/** 紧跟在句号/问号后的收尾引号与括号：留在同一句末尾，不拆到下一行开头。 */
+const TRAILING_CLOSERS = /[”’」』）》】]/;
+
+/**
+ * 按中文句号（`。`）与问号（`？`）把一段正文拆成多段。
+ * 连续句号（`。。` / `。。。`，常被当省略号用）不拆；连续问号（`？？`）合并算一次句末。
+ */
+function splitSentenceSegments(content: string): string[] {
+  const parts: string[] = [];
+  let segStart = 0;
+  let i = 0;
+  while (i < content.length) {
+    const ch = content[i];
+    if (ch === '。') {
+      let end = i + 1;
+      while (end < content.length && content[end] === '。') {
+        end++;
+      }
+      if (end - i >= 2) {
+        // 连续句号当省略号，不拆行。
+        i = end;
+        continue;
+      }
+      while (end < content.length && TRAILING_CLOSERS.test(content[end])) {
+        end++;
+      }
+      const seg = content.slice(segStart, end).trim();
+      if (seg) {
+        parts.push(seg);
+      }
+      i = end;
+      while (i < content.length && /\s/.test(content[i])) {
+        i++;
+      }
+      segStart = i;
+      continue;
+    }
+    if (ch === '？') {
+      let end = i + 1;
+      while (end < content.length && content[end] === '？') {
+        end++;
+      }
+      while (end < content.length && TRAILING_CLOSERS.test(content[end])) {
+        end++;
+      }
+      const seg = content.slice(segStart, end).trim();
+      if (seg) {
+        parts.push(seg);
+      }
+      i = end;
+      while (i < content.length && /\s/.test(content[i])) {
+        i++;
+      }
+      segStart = i;
+      continue;
+    }
+    i++;
+  }
+  if (segStart < content.length) {
+    const tail = content.slice(segStart).trim();
+    if (tail) {
+      parts.push(tail);
+    }
+  }
+  return parts.length > 0 ? parts : [content];
 }
 
 export interface LayoutResult {
@@ -144,10 +216,8 @@ export function layoutProse(input: string, style: ParagraphStyle, opts: LayoutOp
     if (content === '') {
       continue;
     }
-    const formatted = isHeadingLine(content) || isSceneBreakLine(content) ? content : indent + content;
-    if (formatted !== line) {
-      changes++;
-    }
+    const isSpecial = isHeadingLine(content) || isSceneBreakLine(content);
+    const segments = !isSpecial && opts.breakOnPeriod ? splitSentenceSegments(content) : [content];
     const between = text.slice(prevEnd, start);
     if (blocks.length === 0) {
       // 文首的空行要去掉（节选的首尾空行不算：调用方已经把范围收到非空行上）。
@@ -157,7 +227,18 @@ export function layoutProse(input: string, style: ParagraphStyle, opts: LayoutOp
     } else if (between !== gap) {
       changes++;
     }
-    blocks.push(formatted);
+    if (segments.length > 1) {
+      changes += segments.length - 1;
+      for (const seg of segments) {
+        blocks.push(indent + seg);
+      }
+    } else {
+      const formatted = isSpecial ? content : indent + content;
+      if (formatted !== line) {
+        changes++;
+      }
+      blocks.push(formatted);
+    }
     prevEnd = start + line.length;
   }
 

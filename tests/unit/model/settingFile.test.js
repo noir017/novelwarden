@@ -194,3 +194,29 @@ describe('分段格式 paragraphStyle', () => {
     assert.equal(S.setConfigParagraphStyle(text, 'both'), '﻿---\r\ngenre: 玄幻\r\nparagraphStyle: both\r\n---\r\n正文\r\n');
   });
 });
+
+describe('排版遇句号/问号换行 breakOnPeriod', () => {
+  test('解析布尔值与中文说法，写坏了退化为 undefined', () => {
+    assert.equal(S.parseBookConfig('---\nbreakOnPeriod: true\n---\n', 'x').breakOnPeriod, true);
+    assert.equal(S.parseBookConfig('---\nbreakOnPeriod: false\n---\n', 'x').breakOnPeriod, false);
+    assert.equal(S.parseBookConfig('---\nbreakOnPeriod: 是\n---\n', 'x').breakOnPeriod, true);
+    assert.equal(S.parseBookConfig('---\nbreakOnPeriod: 随便\n---\n', 'x').breakOnPeriod, undefined);
+  });
+
+  test('渲染与 setConfigBreakOnPeriod 只改这一行', () => {
+    const c = S.parseBookConfig(CONFIG, 'x');
+    assert.doesNotMatch(S.renderBookConfig(c), /breakOnPeriod/);
+    const rendered = S.renderBookConfig({ ...c, breakOnPeriod: true });
+    assert.match(rendered, /^breakOnPeriod: true$/m);
+    assert.equal(S.parseBookConfig(rendered, 'x').breakOnPeriod, true);
+    const raw = '---\ngenre: 玄幻\nparagraphStyle: indent\n---\n# 小说配置\n';
+    assert.equal(
+      S.setConfigBreakOnPeriod(raw, true),
+      '---\ngenre: 玄幻\nparagraphStyle: indent\nbreakOnPeriod: true\n---\n# 小说配置\n'
+    );
+    assert.equal(
+      S.setConfigBreakOnPeriod(S.setConfigBreakOnPeriod(raw, true), false),
+      '---\ngenre: 玄幻\nparagraphStyle: indent\nbreakOnPeriod: false\n---\n# 小说配置\n'
+    );
+  });
+});

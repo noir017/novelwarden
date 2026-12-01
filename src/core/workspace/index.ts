@@ -53,7 +53,7 @@ import {
   threadFileName,
   threadsMarkOf,
 } from '../model/threadFile';
-import { setConfigParagraphStyle } from '../model/settingFile';
+import { setConfigBreakOnPeriod, setConfigParagraphStyle } from '../model/settingFile';
 import type { ParagraphStyle } from '../model/paragraphFormat';
 import { isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
 import { isFallbackChapterTitle } from '../model/pipeline';
@@ -1400,6 +1400,25 @@ export class Workspace {
     // 读不到（不存在）当空串；权限之类的错误照常上抛——吞掉它会拿一份最小的配置盖掉作者那份。
     const raw = await readTextIfExists(this.project.configPath);
     const next = setConfigParagraphStyle(raw ?? '', style);
+    if (raw !== undefined && next === raw) {
+      return undefined;
+    }
+    await this.write(
+      rel,
+      { text: next },
+      { mode: 'overwrite', review: false, baseHash: raw === undefined ? undefined : hash(raw) }
+    );
+    return rel;
+  }
+
+  /**
+   * 切换一键排版「遇句号/问号自动换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
+   * 其余与 {@link setParagraphStyle} 一致。
+   */
+  async setBreakOnPeriod(enabled: boolean): Promise<string | undefined> {
+    const rel = this.project.relPath(this.project.configPath);
+    const raw = await readTextIfExists(this.project.configPath);
+    const next = setConfigBreakOnPeriod(raw ?? '', enabled);
     if (raw !== undefined && next === raw) {
       return undefined;
     }

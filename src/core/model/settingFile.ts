@@ -173,6 +173,11 @@ export interface BookConfig {
    * 用的地方按缺省 `blank`（空行分段）。**会重写 `config.md` 的路径都要把它带过去**，不许静默丢掉。
    */
   paragraphStyle?: ParagraphStyle;
+  /**
+   * 一键排版时遇到中文句号（`。`）或问号（`？`）是否自动换行分段。没写或写坏了是缺席，用的地方按缺省 false。
+   * **会重写 `config.md` 的路径都要把它带过去**，不许静默丢掉。
+   */
+  breakOnPeriod?: boolean;
   sections: Record<ConfigSectionKey, string>;
   /** frontmatter 之外的正文全文。作者可能加了自定义小节，读回来时保留。 */
   body: string;
@@ -184,6 +189,18 @@ export type WritableBookConfig = Omit<BookConfig, 'relPath' | 'body'>;
 function positiveInt(v: string | string[] | undefined): number | undefined {
   const n = asNumber(v);
   return n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined;
+}
+
+/** 布尔 frontmatter：中英文常见写法都认，认不出当没写（第 1 条）。 */
+function parseBool(raw: string): boolean | undefined {
+  const s = raw.trim().toLowerCase();
+  if (s === 'true' || s === 'yes' || s === 'on' || s === '是' || s === '开') {
+    return true;
+  }
+  if (s === 'false' || s === 'no' || s === 'off' || s === '否' || s === '关') {
+    return false;
+  }
+  return undefined;
 }
 
 /**
@@ -215,6 +232,7 @@ export function parseBookConfig(text: string, relPath: string): BookConfig {
     totalChapters: positiveInt(frontmatter.totalChapters),
     wordsPerChapter: positiveInt(frontmatter.wordsPerChapter),
     paragraphStyle: pickEnum(asString(frontmatter.paragraphStyle), PARAGRAPH_STYLES, PARAGRAPH_STYLE_LABEL),
+    breakOnPeriod: parseBool(asString(frontmatter.breakOnPeriod)),
     sections: pickFilled<ConfigSectionKey>(body, CONFIG_SECTION_KEYS),
     body,
   };
@@ -236,6 +254,7 @@ export function renderBookConfig(config: WritableBookConfig): string {
     totalChapters: config.totalChapters,
     wordsPerChapter: config.wordsPerChapter,
     paragraphStyle: config.paragraphStyle,
+    breakOnPeriod: config.breakOnPeriod,
     generatedBy: 'novelwarden',
   });
   const body = stringifySections(config.sections, CONFIG_SECTION_KEYS, { keepEmpty: true });
@@ -253,11 +272,11 @@ export function renderBookConfig(config: WritableBookConfig): string {
  *
  * BOM 与换行符（`\r\n` / `\n`）原样留着。
  */
-export function setConfigParagraphStyle(text: string, style: ParagraphStyle): string {
+function setConfigFrontmatterField(text: string, key: string, value: string): string {
   const bom = text.startsWith('﻿') ? '﻿' : '';
   const rest = bom ? text.slice(1) : text;
   const eol = rest.includes('\r\n') ? '\r\n' : '\n';
-  const line = `paragraphStyle: ${style}`;
+  const line = `${key}: ${value}`;
   // 与 markdown.ts 的 `parseMarkdown` 同一个认法：解析认得出的 frontmatter，这里才去改它。
   const fence = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(rest);
   if (!fence) {
@@ -265,13 +284,22 @@ export function setConfigParagraphStyle(text: string, style: ParagraphStyle): st
   }
   const bodyStart = rest.indexOf('\n') + 1;
   const body = fence[1];
-  const existing = /^paragraphStyle[ \t]*:.*$/m.exec(body);
+  const existing = new RegExp(`^${key}[ \\t]*:.*$`, 'm').exec(body);
   if (existing) {
     const at = bodyStart + existing.index;
     return bom + rest.slice(0, at) + line + rest.slice(at + existing[0].length);
   }
   const bodyEnd = bodyStart + body.length;
   return bom + rest.slice(0, bodyEnd) + eol + line + rest.slice(bodyEnd);
+}
+
+export function setConfigParagraphStyle(text: string, style: ParagraphStyle): string {
+  return setConfigFrontmatterField(text, 'paragraphStyle', style);
+}
+
+/** 只改 `config.md` frontmatter 里 `breakOnPeriod` 这一行，别的字节一个不动。 */
+export function setConfigBreakOnPeriod(text: string, enabled: boolean): string {
+  return setConfigFrontmatterField(text, 'breakOnPeriod', String(enabled));
 }
 
 // ---------------------------------------------------------------- 前提 / 世界观

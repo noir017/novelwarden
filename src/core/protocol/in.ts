@@ -410,6 +410,11 @@ export type InMessage =
    * `paragraphStyle` 这一个键（`Workspace.setParagraphStyle`），然后 `pushState`。
    */
   | { type: 'setParagraphStyle'; style: ParagraphStyle }
+  /**
+   * 内置编辑器「编辑 → 排版遇句号/问号换行」：切换一键排版遇句号/问号是否自动换行。
+   * 后端只改 `config.md` frontmatter 的 `breakOnPeriod` 这一个键（`Workspace.setBreakOnPeriod`），然后 `pushState`。
+   */
+  | { type: 'setBreakOnPeriod'; enabled: boolean }
   /** 工程级设置：开启/关闭 Git 自动同步（写进 `.novelwarden/project.json`）。 */
   | { type: 'setGitAutoSync'; enabled: boolean }
   /** 立即执行一次 Git 自动同步（跳过节流等待）。 */

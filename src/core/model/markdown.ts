@@ -154,7 +154,7 @@ function stripQuotes(s: string): string {
   return s;
 }
 
-export function stringifyFrontmatter(data: Record<string, string | number | string[] | undefined>): string {
+export function stringifyFrontmatter(data: Record<string, string | number | boolean | string[] | undefined>): string {
   const lines: string[] = ['---'];
   for (const [key, value] of Object.entries(data)) {
     if (value === undefined || value === null) {
@@ -162,7 +162,7 @@ export function stringifyFrontmatter(data: Record<string, string | number | stri
     }
     if (Array.isArray(value)) {
       lines.push(`${key}: [${value.map((v) => quoteIfNeeded(v)).join(', ')}]`);
-    } else if (typeof value === 'number') {
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
       lines.push(`${key}: ${value}`);
     } else {
       lines.push(`${key}: ${quoteIfNeeded(value)}`);
@@ -189,7 +189,7 @@ function quoteIfNeeded(value: string): string {
  */
 export function rewriteFrontmatter(
   text: string,
-  patch: Record<string, string | number | string[] | undefined>
+  patch: Record<string, string | number | boolean | string[] | undefined>
 ): string | undefined {
   // BOM 要原样留着——它不属于 frontmatter，抹掉等于偷偷改了文件编码。
   const bom = text.startsWith('﻿') ? '﻿' : '';
@@ -200,7 +200,7 @@ export function rewriteFrontmatter(
   }
 
   const current = parseFrontmatter(match[1]);
-  const merged: Record<string, string | number | string[] | undefined> = {};
+  const merged: Record<string, string | number | boolean | string[] | undefined> = {};
   for (const [key, value] of Object.entries(current)) {
     merged[key] = key in patch ? patch[key] : value;
   }
