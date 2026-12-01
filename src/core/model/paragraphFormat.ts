@@ -103,7 +103,8 @@ export interface LayoutOptions {
   fragment?: boolean;
   /**
    * 遇到中文句号（`。`）时自动换行分段（默认 false）。
-   * 紧跟其后的收尾引号/括号留在句尾；连续句号（`。。。`）、标题行、场景分隔行、frontmatter 不拆。
+   * `“”` 双引号内的句号不拆（紧跟 `”` 结束引号的 `。”` 照常在引号后换行）；
+   * 紧跟句号后的收尾引号/括号留在句尾；连续句号（`。。。`）、标题行、场景分隔行、frontmatter 不拆。
    */
   breakOnPeriod?: boolean;
 }
@@ -113,14 +114,27 @@ const TRAILING_CLOSERS = /[”’」』）》】]/;
 
 /**
  * 按中文句号（`。`）把一段正文拆成多段。
- * 连续句号（`。。` / `。。。`，常被当省略号用）不拆。
+ * `“”` 之间不拆行（但紧跟 `”` 闭合引号的 `。”` 在引号后分段）；连续句号（`。。` / `。。。`，常被当省略号用）不拆。
  */
 function splitSentenceSegments(content: string): string[] {
   const parts: string[] = [];
   let segStart = 0;
   let i = 0;
+  let quoteDepth = 0;
   while (i < content.length) {
     const ch = content[i];
+    if (ch === '“') {
+      quoteDepth++;
+      i++;
+      continue;
+    }
+    if (ch === '”') {
+      if (quoteDepth > 0) {
+        quoteDepth--;
+      }
+      i++;
+      continue;
+    }
     if (ch === '。') {
       let end = i + 1;
       while (end < content.length && content[end] === '。') {
@@ -131,8 +145,18 @@ function splitSentenceSegments(content: string): string[] {
         i = end;
         continue;
       }
+      let nextDepth = quoteDepth;
       while (end < content.length && TRAILING_CLOSERS.test(content[end])) {
+        if (content[end] === '”' && nextDepth > 0) {
+          nextDepth--;
+        }
         end++;
+      }
+      quoteDepth = nextDepth;
+      if (quoteDepth > 0) {
+        // 仍在 “” 之间，不换行。
+        i = end;
+        continue;
       }
       const seg = content.slice(segStart, end).trim();
       if (seg) {

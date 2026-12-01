@@ -153,6 +153,17 @@ describe('formatProse', () => {
     );
   });
 
+  test('breakOnPeriod：“” 之间的文字遇句号不换行，引号闭合后的句末照常换行', () => {
+    assert.equal(
+      P.formatProse('他说：“别怕。我来了。一切都会过去的。”然后转身离开。', 'blank', { breakOnPeriod: true }),
+      '他说：“别怕。我来了。一切都会过去的。”\n\n然后转身离开。\n'
+    );
+    assert.equal(
+      P.formatProse('“第一句。第二句。”', 'indent', { breakOnPeriod: true }),
+      `${W}“第一句。第二句。”\n`
+    );
+  });
+
   test('breakOnPeriod：连续句号、问号、标题行与 frontmatter 不拆', () => {
     const text = '---\ntitle: 谁来了。\n---\n# 第一章 来了。\n他愣住了。。。然后走了。真的吗？？我不信。\n';
     assert.equal(
