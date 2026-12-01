@@ -11,6 +11,7 @@
  * | 不是创作产物 | 工程根下随手记的笔记也存一版（`anyKind`），撤销得了 |
  * | 两个进度 | 推之前与之后都记；撤销只在之后没再推过时放回 |
  * | 撤销 | 改的放回、建的进回收站、删的建回来；之后又改过 / 编辑器里没保存 / 旧版没存下的跳过并说为什么；撤销本身也存一版 |
+ * | 撤销带批注的一步 | agent 改了有批注的正文、回了话：正文与批注文件都放回，一份不跳（批注跟着挪不能让批注文件撞上乐观锁） |
  * | 结了账 | 之后再碰不记 |
  */
 const { describe, test, before, after } = require('node:test');
@@ -275,5 +276,31 @@ describe('撤销', () => {
       { busy: false, label: '测试' }
     );
     assert.deepEqual(out2.skipped, [{ path: '改过又被改.md', reason: 'unsaved', detail: '超过 2 MB' }]);
+  });
+});
+
+describe('撤销带批注的一步', () => {
+  test('agent 改了有批注的正文、回了话：正文与批注文件都放回，一份不跳', async () => {
+    const { t, project, ws } = await fresh('undo-ann');
+    const body = '# 雪夜\n\n雪下了一夜。\n\n她摸出五枚旧金币。\n';
+    t.write(CHAPTER, body);
+    project.invalidate();
+    const ann = project.annotationPathFor(CHAPTER);
+    const at = body.indexOf('金币');
+    t.write(ann, `---\nnextId: 2\n---\n\n# 批注：${CHAPTER}\n\n## a1 · 修改 · 待处理\n> 金币\n- 位置：${at}-${at + 2}\n\n换成铜钱\n`);
+    const annBefore = t.read(ann);
+    const r = await step(project, async () => {
+      await ws.write(CHAPTER, { text: body.replace('雪下了一夜。', '雪下了三天三夜。').replace('金币', '黄铜钱') }, { mode: 'overwrite', review: false });
+      const raw = t.read(ann);
+      await ws.write(ann, { text: raw.replace('修改 · 待处理', '修改 · 等你看') }, { mode: 'overwrite', review: false });
+    });
+    assert.deepEqual(r.files.map((f) => f.path).sort(), [ann, CHAPTER].sort());
+    assert.match(t.read(ann), /^> 黄铜钱$/m);
+    // 账上按路径排，批注文件碰巧在前；正文排在前面也得放得回来（存档点那边的清单就不按这个排）。
+    const chapterFirst = { ...r, files: [...r.files].sort((a) => (a.path === CHAPTER ? -1 : 1)) };
+    const out = await bundle.undo.undoAgentStep(project, chapterFirst, { busy: false, label: '测试' });
+    assert.deepEqual(out.skipped, []);
+    assert.equal(t.read(CHAPTER), body);
+    assert.equal(t.read(ann), annBefore);
   });
 });

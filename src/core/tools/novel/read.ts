@@ -77,9 +77,10 @@ export const readTool: ToolDef = {
         ? `\n（第 ${lastRead + 1}–${total} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
         : '';
 
-    // 作者在这份上留了批注还没处理：提一句（只说数目，内容在 annotations list 里）。
+    // 作者在这份上留了批注还没处理：提一句（只说数目，带标记的全文在 annotations open 里）。read 本身是文件原样，不插标记——
+    // 插了的话照抄进 edit 的 old 就对不上。
     const open = await openAnnotationCount(ctx.project, rel);
-    const annotated = open > 0 ? `\n（作者在这份文件上留了 ${open} 条待处理的批注：annotations list path=${rel}）` : '';
+    const annotated = open > 0 ? `\n（作者在这份文件上留了 ${open} 条待处理的批注：annotations open path=${rel} 看带标记的全文）` : '';
 
     return {
       text: `${rel}${numbered ? `\n${numbered}` : '\n（空文件）'}${note}${annotated}`,

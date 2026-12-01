@@ -9,6 +9,8 @@
  * | 出错（「其它」没写说明、编号不对）回 `ok: false` 与原因，不抛 | 前端 toast 那句话 |
  * | `requestAnnotationsOverview`：带称呼与按磁盘定位的第几段 | 面板「全书」那一页 |
  * | 不能批的路径（回收站）回空的一份 | 第 7 条 |
+ * | `annotationOp reanchor`：改圈选中的那段 | 面板「圈选中的字」 |
+ * | `attachAnnotations`：有待处理批注的才挂「批注」附件、不重复挂；发送时生成带标记的全文 | 「交给 Agent」直接挂全文 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -66,7 +68,7 @@ describe('批注：消息', () => {
       type: 'annotationOp',
       requestId: 'op1',
       path: CH,
-      op: { kind: 'add', mode: 'delete', note: '', quote: '他缓缓抬起头。', before: '门开了。\n\n　　', after: '\n' },
+      op: { kind: 'add', mode: 'delete', note: '', quote: '他缓缓抬起头。', start: TEXT.indexOf('他'), end: TEXT.indexOf('他') + 7 },
     });
     const done = lastOf('annotationOpDone');
     assert.deepEqual({ ok: done.ok, id: done.id, requestId: done.requestId }, { ok: true, id: 'a1', requestId: 'op1' });
@@ -95,7 +97,7 @@ describe('批注：消息', () => {
       type: 'annotationOp',
       requestId: 'op3',
       path: CH,
-      op: { kind: 'add', mode: 'other', quote: '门开了。', before: '', after: '' },
+      op: { kind: 'add', mode: 'other', quote: '门开了。', start: 2, end: 6 },
     });
     assert.match(lastOf('annotationOpDone').error, /要写一句说明/);
   });
@@ -109,6 +111,34 @@ describe('批注：消息', () => {
     assert.equal(msg.files[0].path, CH);
     assert.match(msg.files[0].label, /夜访/);
     assert.equal(msg.files[0].items[0].hit.para, 2);
+  });
+
+  test('重新圈定：改圈选中的那段', async () => {
+    posted = [];
+    await controller.handle({ type: 'annotationOp', requestId: 'op4', path: CH, op: { kind: 'reanchor', id: 'a1', quote: '门开了。', start: 2, end: 6 } });
+    assert.equal(lastOf('annotationOpDone').ok, true);
+    const item = lastOf('annotations').items[0];
+    assert.deepEqual([item.quote, item.start, item.end], ['门开了。', 2, 6]);
+  });
+
+  test('交给 Agent：有待处理批注的才挂附件、不重复挂；发送时生成带标记的全文', async () => {
+    posted = [];
+    await controller.handle({ type: 'attachAnnotations', paths: [CH, 'chapters/没有批注.txt'] });
+    await controller.handle({ type: 'attachAnnotations', paths: [CH] });
+    const pushed = posted.filter((m) => m.type === 'agentAttachments');
+    assert.equal(pushed.length, 1, '第二次没有新挂的，不再推');
+    assert.equal(pushed[0].items.length, 1);
+    assert.equal(pushed[0].items[0].kind, 'annotations');
+    assert.match(pushed[0].items[0].label, /^批注 · .*夜访.*（1 条）$/);
+
+    const notes = [];
+    const block = await controller.agents.attachmentToBlock(controller.agents.pending[0], notes);
+    assert.equal(block.type, 'resource');
+    assert.ok(block.text.includes('　　<a1>门开了。</a1>\n\n　　他缓缓抬起头。'), block.text);
+    assert.match(block.text, /\[a1\] 删除 · 第 1 段/);
+    assert.match(block.text, /annotations reply/);
+    assert.deepEqual(notes, []);
+    controller.agents.pending = [];
   });
 
   test('回收站里的路径：回空的一份', async () => {

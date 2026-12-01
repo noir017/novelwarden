@@ -5,13 +5,14 @@
  *
  * - **加**：右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`）、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
  *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、`Enter` 加、`Shift+Enter` 换行、`Esc` 取消。
- *   没选中就批光标所在那一段（`makeAnchor`）。定位三样按编辑区里的字算——没保存的字也算。
+ *   没选中就批光标所在那一段（`makeAnchor`）。原文与位置按编辑区里的字算——没保存的字也算。
  * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
  *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。**手指点在上面**弹同一张卡片（软键盘开着也弹），
  *   底下一排「修改｜回复｜完成或删掉｜面板」；卡片跟着点的那个字走（键盘弹起、正文滚动时重摆），打字、点别处、滚出编辑区就收。
- * - **跟着字走**：作者在编辑区里改字，批过的那段跟着挪、跟着伸缩（`mapLiveRange`，不是镜像层那条「压上就丢」）；保存成了之后
- *   把批注记的原文换成现在那一段（`annotationOp reanchor`）。磁盘上变过的（agent 改了正文、回了话）在下一次 `state` 推送后
- *   重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标「原文已改动」。
+ * - **跟着字走**：作者在编辑区里改字，批过的那段跟着挪、跟着伸缩（`mapLiveRange`，不是镜像层那条「压上就丢」）。磁盘上的位置
+ *   由网关在每次写盘时挪好（core 的 `workspace/annotationFollow.ts`，保存也是一次写盘），所以保存回执到了、或者磁盘上变过
+ *   （agent 改了正文、回了话，下一次 `state` 推送）就重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标
+ *   「原文已改动」，可以「圈选中的字」重新圈定（{@link reanchorToSelection}）。
  */
 import { el } from '../dom';
 import { toast } from '../globals';
@@ -38,7 +39,7 @@ import {
   tooLargeToHighlight,
 } from './highlight';
 import type { HighlightRange } from './highlight';
-import { MODE_CHOICES, annotationClass, locateLive, mapLiveRange, reanchorUpdates } from './annotationsCore';
+import { MODE_CHOICES, annotationClass, locateLive, mapLiveRange } from './annotationsCore';
 import type { LiveRange } from './annotationsCore';
 import { storedPrefs, setStoredPrefs } from './paragraphState';
 import { matchesKey, matchesShortcut } from './shortcuts';
@@ -156,13 +157,18 @@ function liveOf(file: OpenFile): Live | undefined {
     live.draft = text;
   }
   if (!live || live.sig !== st.sig) {
-    // 拿到了新的一份批注：原文与前后文都没变的那几条照旧用跟到现在的位置（作者在批过的句子里改的字还算它的），其余按字现找。
+    // 拿到了新的一份批注：圈的字与位置都没变的那几条照旧用跟到现在的位置（作者在批过的句子里改的字还算它的）；跟到现在的
+    // 那段正好就是新的原文（刚保存完、网关挪好了）也照旧。其余按字现找。
     const fresh = locateLive(text, st.items);
     if (live) {
       for (const item of st.items) {
         const old = live.items.find((o) => o.id === item.id);
         const kept = live.ranges.get(item.id);
-        if (old && kept && old.quote === item.quote && old.before === item.before && old.after === item.after) {
+        if (!old || !kept) {
+          continue;
+        }
+        const same = old.quote === item.quote && old.start === item.start && old.end === item.end;
+        if (same || (item.quote && text.slice(kept.start, kept.end) === item.quote)) {
           fresh.set(item.id, kept);
         }
       }
@@ -810,21 +816,40 @@ function menuItems(pane: Pane, at: { x: number; y: number }): MenuItem[] {
   return out;
 }
 
-// ---------------------------------------------------------------- 保存时跟上改过的字
+// ---------------------------------------------------------------- 保存之后重问
 
+/** 保存也是一次写盘，网关已经把批注的位置挪好了：有批注的这份重问一次（没变只回指纹）。 */
 function onSaved(path: string): void {
+  const st = states.get(path);
+  if (!st || st.items.length === 0) {
+    return;
+  }
+  st.stale = false;
+  asking.delete(path);
+  request(path);
+}
+
+// ---------------------------------------------------------------- 重新圈定
+
+/**
+ * 「圈选中的字」：这一条改圈编辑区里选中的那段（没选中就是光标那一段，同加批注）。原文改得认不出了、圈错了地方时用。
+ * 要求这份文件就开在编辑区里。
+ */
+export async function reanchorToSelection(path: string, item: Annotation): Promise<void> {
   const open = openFileOf(path);
-  const live = open && liveOf(open.file);
-  if (!open || !live) {
+  const ed = open && editorOf(open.pane);
+  if (!open || !ed || ed.file.path !== path) {
+    toast('先在编辑区里打开这份文件，选中要圈的字，再点「圈选中的字」。');
     return;
   }
-  // 存下去的就是编辑区里的字（保存回执到了时 draft 与磁盘一致；还没一致就不动，下一次保存再说）。
-  if (shown(open.file) !== (open.file.text.includes('\r') ? open.file.text.replace(/\r\n?/g, '\n') : open.file.text)) {
+  const got = makeAnchor(ed.area.value, ed.area.selectionStart, ed.area.selectionEnd);
+  if (!got.ok) {
+    toast(got.reason);
     return;
   }
-  const updates = reanchorUpdates(live.draft, live.items, live.ranges);
-  if (updates.length > 0) {
-    void sendAnnotationOp(path, { kind: 'reanchor', updates });
+  const r = await sendAnnotationOp(path, { kind: 'reanchor', id: item.id, ...got.anchor });
+  if (r.ok) {
+    toast(`批注 ${item.id} 改圈了「${clipQuoteText(got.anchor.quote, 20)}」。`);
   }
 }
 

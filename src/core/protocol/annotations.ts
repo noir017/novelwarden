@@ -3,7 +3,8 @@
  *
  * - **一份文件的**：编辑区开着一份文件就发 `requestAnnotations`（带手上那份的 `have`），后端回 `annotations`——指纹对得上只回
  *   `sig`。条目原样给，**定位由前端做**：编辑区里可能有没保存的字，按磁盘定位会对不上（同一个 `locateAnnotation`）。
- *   磁盘上变过（外部 agent 回了话、作者手改了批注文件）时前端在下一次 `state` 推送后重问一次，没变的只回指纹。
+ *   磁盘上变过（外部 agent 回了话、正文写盘时网关挪了批注的位置、作者手改了批注文件）时前端在下一次 `state` 推送、
+ *   或者保存回执到了之后重问一次，没变的只回指纹。
  * - **全书的**：批注面板「全书」那一页发 `requestAnnotationsOverview`，后端按磁盘定位好再给（`views/annotations.ts`）。
  * - **改**：`annotationOp`，做完回 `annotationOpDone`（同一个 `requestId`），随后广播那一份的新 `annotations`
  *   （不带 `requestId`，两个视图都认）。
@@ -11,7 +12,7 @@
 import type { Annotation, AnnotationAnchor, AnnotationMode, AnchorState } from '../model/annotation';
 
 export type AnnotationOp =
-  /** 作者在编辑器里批了一段：定位三样由前端按编辑区里的字算（`makeAnchor`）。 */
+  /** 作者在编辑器里批了一段：原文与位置由前端按编辑区里的字算（`makeAnchor`）。 */
   | ({ kind: 'add'; mode: AnnotationMode; note?: string } & AnnotationAnchor)
   /** 改模式或说明。 */
   | { kind: 'edit'; id: string; mode?: AnnotationMode; note?: string }
@@ -19,8 +20,8 @@ export type AnnotationOp =
   | { kind: 'reply'; id: string; text: string }
   /** 「完成」：从文件里移掉。 */
   | { kind: 'close'; id: string }
-  /** 编辑器保存时把批注跟上改过的字（见 `features/annotations.ts` 的 `reanchorAnnotations`）。 */
-  | { kind: 'reanchor'; updates: ({ id: string } & AnnotationAnchor)[] };
+  /** 「重新圈定」：这一条改圈编辑区里选中的那段（见 `features/annotations.ts` 的 `reanchorAnnotation`）。 */
+  | ({ kind: 'reanchor'; id: string } & AnnotationAnchor);
 
 /** 面板「全书」那一页的一条：多带它此刻落在第几段、现在那段字（按磁盘）。 */
 export interface AnnotationOverviewItem extends Annotation {

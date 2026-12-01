@@ -3,8 +3,10 @@
  * （`tools/novel/annotations.ts`）都调这里，**不为外部 agent 另开一条路**。
  *
  * 一律经网关 `write`（存历史版本、外部 agent 那一步的改动账记得到，第 7 / 25 条），`review: false`——作者点的那一下、
- * agent 回的那句话就是这一次要改的全部，覆盖之前没有什么可审的；带读到时的 hash 当乐观锁。同一份批注文件的写在进程里
- * 排队（作者在面板上点「完成」的同时 agent 正回话，后一个读到的是前一个写完的）。不调模型（第 4 条）。
+ * agent 回的那句话就是这一次要改的全部，覆盖之前没有什么可审的；带读到时的 hash 当乐观锁。同一份批注文件的写与「正文写盘时
+ * 批注跟着挪」排同一个队（`workspace/annotationFollow.ts`）。不调模型（第 4 条）。
+ *
+ * 正文改了之后批注的位置由网关挪（同上），这里不管；作者「重新圈定」一条（{@link reanchorAnnotation}）是唯一手动改位置的口子。
  */
 import type { NovelProject } from '../model/project';
 import {
@@ -16,22 +18,27 @@ import {
   AnnotationMode,
   addAnnotation,
   findAnnotation,
+  hasPosition,
+  locateAnnotation,
   modeSpec,
   parseAnnotationDoc,
   removeAnnotation,
   renderAnnotationDoc,
   replyAnnotation,
+  setAnchor,
 } from '../model/annotation';
 import { hash } from '../model/fs';
 import { Workspace, normalizeRel } from '../workspace';
+import { withAnnotationLock } from '../workspace/annotationFollow';
 import { annotatableReason, readRaw } from '../views/annotations';
 import { snapshotNow } from '../workspace/history';
 
 // ---------------------------------------------------------------- 写
 
-const queues = new Map<string, Promise<unknown>>();
-
-/** 同一份批注文件的改动排队：读此刻的 → 改 → 写回。`edit` 报 `changed: false` 时不写盘。`snapshot`：写之前跳过节流存一版。 */
+/**
+ * 同一份批注文件的改动排队：读此刻的 → 改 → 写回。`edit` 报 `changed: false` 时不写盘。`snapshot`：写之前跳过节流存一版。
+ * 要写的时候顺手把旧格式（没有位置、记前后文）的几条按被批文件此刻的字定位好，换成位置。
+ */
 async function mutate<T>(
   ws: Workspace,
   project: NovelProject,
@@ -45,12 +52,12 @@ async function mutate<T>(
     throw new Error(why ?? `路径不在工程里：${targetRel}`);
   }
   const rel = project.annotationPathFor(target);
-  const key = project.pathOf(rel);
-  const run = async (): Promise<T> => {
+  return withAnnotationLock(project.pathOf(rel), async (): Promise<T> => {
     const raw = await readRaw(project, rel);
     const doc = parseAnnotationDoc(raw ?? '');
     const { changed, value } = edit(doc);
     if (changed) {
+      await migrateLegacy(ws, target, doc);
       if (opts.snapshot && raw !== undefined) {
         // 删掉一条（完成）：跳过节流强制存一版——历史版本的节流按「改了几个字」算，一条短批注总在门槛以下，
         // 不强制的话点完成之后就找不回来了。存不下不挡（snapshotNow 绝不抛）。
@@ -63,20 +70,27 @@ async function mutate<T>(
       );
     }
     return value;
-  };
-  const prev = queues.get(key) ?? Promise.resolve();
-  const next = prev.then(run, run);
-  const settled = next.then(
-    () => undefined,
-    () => undefined
-  );
-  queues.set(key, settled);
-  void settled.then(() => {
-    if (queues.get(key) === settled) {
-      queues.delete(key);
-    }
   });
-  return next;
+}
+
+/** 旧格式的几条（只有前后文）按被批文件此刻的字定位，找到的换成位置。读不到被批文件就原样留着。 */
+async function migrateLegacy(ws: Workspace, target: string, doc: AnnotationDoc): Promise<void> {
+  const legacy = doc.items.filter((item) => !hasPosition(item) && item.quote);
+  if (legacy.length === 0) {
+    return;
+  }
+  let text: string;
+  try {
+    text = (await ws.read(target)).text.replace(/\r\n?/g, '\n');
+  } catch {
+    return;
+  }
+  for (const item of legacy) {
+    const hit = locateAnnotation(text, item);
+    if (hit) {
+      setAnchor(item, { quote: text.slice(hit.start, hit.end), start: hit.start, end: hit.end });
+    }
+  }
 }
 
 /** 加一条批注（作者在编辑器里批的）。返回它的编号。 */
@@ -150,34 +164,22 @@ export async function closeAnnotation(ws: Workspace, project: NovelProject, targ
   }, { snapshot: true });
 }
 
-/**
- * 编辑器保存时顺手把批注跟上改过的字（作者在批过的句子里改了几个字，批注记的原文换成现在那一段）。
- * 只换给了的、与磁盘上不一样的那几条；一条都没变不写盘。
- */
-export async function reanchorAnnotations(
+/** 作者「重新圈定」一条：圈住编辑区里选中的那段（原文改得认不出了、圈错了地方）。 */
+export async function reanchorAnnotation(
   ws: Workspace,
   project: NovelProject,
   targetRel: string,
-  updates: readonly ({ id: string } & AnnotationAnchor)[]
-): Promise<number> {
-  if (updates.length === 0) {
-    return 0;
+  id: string,
+  anchor: AnnotationAnchor
+): Promise<void> {
+  if (!anchor.quote.trim() || !hasPosition(anchor)) {
+    throw new Error('没有选中要圈的字。');
   }
-  return mutate(ws, project, targetRel, (doc) => {
-    let n = 0;
-    for (const u of updates) {
-      const item = findAnnotation(doc, u.id);
-      if (!item || !u.quote.trim()) {
-        continue;
-      }
-      if (item.quote !== u.quote || item.before !== u.before || item.after !== u.after) {
-        item.quote = u.quote;
-        item.before = u.before;
-        item.after = u.after;
-        n++;
-      }
-    }
-    return { changed: n > 0, value: n };
+  await mutate(ws, project, targetRel, (doc) => {
+    const item = mustFind(doc, id, targetRel);
+    const changed = item.quote !== anchor.quote || item.start !== anchor.start || item.end !== anchor.end;
+    setAnchor(item, anchor);
+    return { changed, value: undefined };
   });
 }
 

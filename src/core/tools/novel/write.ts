@@ -34,6 +34,7 @@ import { clearFailures, recordFailure } from '../../runtime/errorLog';
 import { countWords } from '../../model/fs';
 import { asString, inspectFrontmatter } from '../../model/markdown';
 import { describeError } from '../../runtime/logger';
+import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
 
 /** 写入模式。与 `WriteOptions.mode` 同一套值，不另造名字。 */
 const MODES = ['create', 'overwrite', 'append'] as const;
@@ -114,6 +115,7 @@ export const writeTool: ToolDef = {
     // ---- draftId → artifact。找不到、或者是讨论类产出，一律不写。
     let words: number;
     let input: WriteInput;
+    let stripped = 0;
     if (draftId) {
       const draft = ctx.drafts.get(draftId);
       if (!draft) {
@@ -136,8 +138,21 @@ export const writeTool: ToolDef = {
       input = { artifact };
       words = draft.words;
     } else {
-      input = { text: content! };
-      words = countWords(content!);
+      // 照抄了 `annotations open` 那份带标记全文：这份文件里本来没有的 `<a3>` 去掉（标记不是正文）。
+      let body = content!;
+      if (hasAnnotationMarker(body)) {
+        let current = '';
+        try {
+          current = (await ctx.workspace.read(rel)).text;
+        } catch {
+          current = '';
+        }
+        const s = stripAnnotationMarkers(body, current);
+        body = s.text;
+        stripped = s.removed;
+      }
+      input = { text: body };
+      words = countWords(body);
     }
 
     const path = kindOfPath(ctx.project, rel);
@@ -171,8 +186,9 @@ export const writeTool: ToolDef = {
 
       await clearFailure(ctx, path);
       const side = r.side && r.side.length > 0 ? `\n连带：${r.side.join('；')}` : '';
+      const strippedNote = stripped > 0 ? `\n（content 里照抄进来的 ${stripped} 个批注标记已去掉，标记不是正文）` : '';
       return {
-        text: `已写入 ${r.rel}（${words} 字，${MODE_LABEL[mode]}）${side}`,
+        text: `已写入 ${r.rel}（${words} 字，${MODE_LABEL[mode]}）${side}${strippedNote}`,
         display: { title: `write ${r.rel}`, detail: `${MODE_LABEL[mode]} · ${words} 字` },
       };
     } catch (err) {

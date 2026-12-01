@@ -5,9 +5,12 @@
  * - **本文件**：编辑区当前那份文件的批注，按它在文里的先后排；位置按编辑区里的字（没保存的也算），找不到的标「原文已改动」。
  *   顶上「＋ 批注选中的字」。
  * - **全书**：全书有批注的文件，一份一组，位置按磁盘（后端 `views/annotations.ts` 定位好给）。点一条就打开那份、选中那一段。
- * - 每条：模式、轮到谁、第几段、原文、说明、最近两条回复；「回复…」「改…」「完成 / 删掉」。
- * - **交给 Agent**：把一句指令填进 Agent 页的输入框（`nf-agent-prefill`，view.js 的 `agent.ts` 接），**不替作者发**；没有 Agent 页
- *   （插件版）就复制到剪贴板。被批的文件在编辑器里还有没保存的修改时先问一句：agent 改的是磁盘上那一份。
+ * - 每条：模式、轮到谁、第几段、原文、说明、最近两条回复；「回复…」「改…」「完成 / 删掉」，「本文件」那一页还有「圈选中的字」
+ *   （原文改得认不出了、圈错了地方，改圈编辑区里选中的那段）。
+ * - **交给 Agent**：把一句指令填进 Agent 页的输入框（`nf-agent-prefill`，view.js 的 `agent.ts` 接），**不替作者发**，同时给这几份
+ *   各挂一个「批注」附件（`attachAnnotations`：发送那一刻按磁盘生成带 `<aN>` 标记的全文，托管 agent 第一轮就拿到全文）；没有
+ *   Agent 页（插件版）就复制那句指令（agent 照它用 `annotations open` 自己看）。被批的文件在编辑器里还有没保存的修改时先问一句：
+ *   agent 改的是磁盘上那一份。
  *
  * 不调模型（第 4 条）。数据与改动都经 `annotations.ts`。
  */
@@ -24,6 +27,7 @@ import {
   editAnnotationNote,
   livePositions,
   onAnnotationsChange,
+  reanchorToSelection,
   replyAnnotation,
   revealAnnotation,
   setCurrentAnnotation,
@@ -171,7 +175,7 @@ function ensurePanel(): PanelDom {
     revealEditor();
     void addAnnotationAt(activePane);
   });
-  const agent = button('chip-btn', '交给 Agent', '把一句指令填进 Agent 页的输入框（不替你发）：让托管 agent 处理这些待处理的批注');
+  const agent = button('chip-btn', '交给 Agent', '把一句指令填进 Agent 页的输入框（不替你发），带标记的全文挂成附件：让托管 agent 处理这些待处理的批注');
   agent.addEventListener('click', () => void handToAgent(false));
   const copy = button('chip-btn', '复制指令', '复制同一句指令，贴给外面连进来的 agent（Claude Code 之类）');
   copy.addEventListener('click', () => void handToAgent(true));
@@ -308,7 +312,8 @@ function itemDom(row: Row): HTMLElement {
     el('span', 'ann-id', item.id)
   );
   box.appendChild(head);
-  const quote = el('div', 'ann-quote', clipQuoteText(row.text ?? item.quote, 80));
+  const gone = row.para !== undefined && row.text === '';
+  const quote = el('div', 'ann-quote', gone ? '（圈的字已经删光了，这里只剩一个位置）' : clipQuoteText(row.text ?? item.quote, 80));
   quote.title = row.para ? '点一下跳到这段字' : `批注时的原文：${item.quote}`;
   quote.addEventListener('click', () => {
     picked = { path, id: item.id };
@@ -333,6 +338,11 @@ function itemDom(row: Row): HTMLElement {
   );
   done.addEventListener('click', () => closeAnnotation(path, item));
   actions.append(reply, edit, done);
+  if (view === 'file') {
+    const again = button('chip-btn', '圈选中的字', '这一条改圈编辑区里选中的字（没选中就是光标那一段）：原文改得认不出了、圈错了地方时用');
+    again.addEventListener('click', () => void reanchorToSelection(path, item));
+    actions.appendChild(again);
+  }
   box.appendChild(actions);
   return box;
 }
@@ -391,6 +401,8 @@ async function handToAgent(copyOnly: boolean): Promise<void> {
     const detail = { text, handled: false };
     window.dispatchEvent(new CustomEvent('nf-agent-prefill', { detail }));
     if (detail.handled) {
+      // 带标记的全文挂成附件（后端发送那一刻按磁盘生成）：托管 agent 第一轮就拿到全文，不用先调工具。
+      post({ type: 'attachAnnotations', paths: s.paths });
       closeAnnotationsPanel();
       return;
     }

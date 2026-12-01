@@ -2,13 +2,24 @@
  * 批注的读（格式与定位在 model/annotation.ts；写在 features/annotations.ts）。纯读盘、不调模型、绝不抛。
  *
  * 每条批注都按被批文件**此刻**的文字现定位（`locateAnnotation`），定位不到的照样列出来（界面上标「原文已改动」，
- * agent 那边说清楚），不静默丢（第 2 条）。界面（`controller/annotations.ts`）、MCP 工具（`tools/novel/annotations.ts`）
- * 与状态简报（`stateBrief.ts`）读的是同一份。
+ * agent 那边说清楚），不静默丢（第 2 条）。界面（`controller/annotations.ts`）、MCP 工具（`tools/novel/annotations.ts`）、
+ * Agent 页的「批注」附件（`controller/agent.ts`）与状态简报（`stateBrief.ts`）读的是同一份。
+ *
+ * 给 agent 看的带标记全文（{@link annotatedViewOf}）也在这里：MCP 的 `annotations open` 与「交给 Agent」挂的附件是同一份字。
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { NovelProject } from '../model/project';
-import { Annotation, AnchorState, locateAnnotation, paragraphAt, parseAnnotationDoc } from '../model/annotation';
+import {
+  ANNOTATION_SCOPE_RULE,
+  Annotation,
+  AnchorState,
+  AnnotatedView,
+  locateAnnotation,
+  paragraphAt,
+  parseAnnotationDoc,
+  renderAnnotatedView,
+} from '../model/annotation';
 import { hash } from '../model/fs';
 import type { Workspace } from '../workspace';
 import { normalizeRel } from '../workspace/kind';
@@ -155,4 +166,38 @@ export async function openAnnotationCount(project: NovelProject, targetRel: stri
   }
   const raw = await readRaw(project, project.annotationPathFor(target));
   return raw ? parseAnnotationDoc(raw).items.filter((i) => i.status === 'open').length : 0;
+}
+
+/** 给外部 agent 的「怎么处理」：改正文用 `edit`、处理完用 `annotations reply` 回一句。 */
+export function agentHowLines(target: string): string[] {
+  return [
+    `改正文用 edit（path=${target}）：old 照抄正文原字，不带批注标记。${ANNOTATION_SCOPE_RULE}`,
+    `每条处理完用 annotations reply（path=${target}，id=批注编号）回一句改了什么；拿不准就不改，在回复里说清楚为什么。讨论的那几条只回话。`,
+    '批注不要删，作者验收之后自己点完成。',
+  ];
+}
+
+/**
+ * 一份文件的待处理批注，带标记的全文（model 的 `renderAnnotatedView`），按磁盘上此刻的样子。`label` 是给人看的称呼。
+ * 这份文件没有待处理的批注时 `open` 是 0（调用方自己说一句，不必把全文发过去）。
+ */
+export async function annotatedViewOf(
+  ws: Workspace,
+  project: NovelProject,
+  targetRel: string,
+  label?: string
+): Promise<AnnotatedView & { target: string; missing?: boolean }> {
+  const target = normalizeRel(targetRel) ?? targetRel;
+  const raw = (await readRaw(project, project.annotationPathFor(target))) ?? '';
+  const items = parseAnnotationDoc(raw).items;
+  let text: string | undefined;
+  if (items.some((i) => i.status === 'open')) {
+    try {
+      text = (await ws.read(target)).text;
+    } catch {
+      text = undefined;
+    }
+  }
+  const view = renderAnnotatedView(text, items, { path: target, label, how: agentHowLines(target) });
+  return { ...view, target, ...(text === undefined && view.open > 0 ? { missing: true } : {}) };
 }

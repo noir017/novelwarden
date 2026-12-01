@@ -20,6 +20,7 @@ import {
   readCheckpointBytes,
 } from '../workspace/checkpoints';
 import { kindOfPath, normalizeRel } from '../workspace/kind';
+import { annotationFilesFirst } from '../workspace/annotationFollow';
 import { readFile } from 'node:fs/promises';
 
 const log = scoped('存档点');
@@ -139,7 +140,8 @@ export async function restoreCheckpoint(
 
   const ws = new Workspace(project);
   let chapters = false;
-  for (const { rel, bytes } of toWrite) {
+  // 批注文件先放回：先放回正文的话，批注跟着挪会改写它，轮到它时乐观锁对不上被跳过（annotationFollow.ts）。
+  for (const { rel, bytes } of annotationFilesFirst(project, toWrite, (w) => w.rel)) {
     if (dirty.has(rel)) {
       skip(rel, 'dirty');
       continue;

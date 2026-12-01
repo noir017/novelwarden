@@ -52,6 +52,8 @@ import type {
 import { describeError, scoped } from '../runtime/logger';
 import { runTask } from '../runtime/progress';
 import { buildStateBrief } from '../views/stateBrief';
+import { annotatedViewOf, openAnnotationCount } from '../views/annotations';
+import { describeEditorFile } from '../views/editorLabel';
 import { persistSession } from './persist';
 import { serializeAttachment, serializeSession, serializeTurn } from './serialize';
 
@@ -171,6 +173,39 @@ export class AgentSessionManager {
     }
     this.pending.push(att);
     this.c.post({ type: 'agentAttachments', items: this.pending.map(serializeAttachment) });
+  }
+
+  /**
+   * 批注面板「交给 Agent」：这几份文件的待处理批注各挂一个「批注」附件（发送那一刻按磁盘生成带标记的全文，见
+   * {@link attachmentToBlock}）。没有待处理批注的跳过，已经挂着的不重复挂；一次最多挂 {@link ANNOTATION_ATTACH_LIMIT} 份，
+   * 多的说一声（那句指令里写着「没挂上的用 annotations open 看」）。
+   */
+  async attachAnnotations(paths: readonly string[]): Promise<void> {
+    let added = 0;
+    let skipped = 0;
+    for (const raw of paths) {
+      const rel = raw.replace(/\\/g, '/');
+      const id = `annotations:${rel}`;
+      if (this.pending.some((a) => a.id === id)) {
+        continue;
+      }
+      const open = await openAnnotationCount(this.c.project, rel);
+      if (open === 0) {
+        continue;
+      }
+      if (this.pending.filter((a) => a.kind === 'annotations').length >= ANNOTATION_ATTACH_LIMIT) {
+        skipped++;
+        continue;
+      }
+      this.pending.push({ id, kind: 'annotations', label: `批注 · ${labelOfFile(this.c, rel)}（${open} 条）`, relPath: rel });
+      added++;
+    }
+    if (added > 0) {
+      this.c.post({ type: 'agentAttachments', items: this.pending.map(serializeAttachment) });
+    }
+    if (skipped > 0) {
+      this.c.toast(`批注附件一次最多挂 ${ANNOTATION_ATTACH_LIMIT} 份，另外 ${skipped} 份没挂上，agent 会用 annotations open 自己看。`);
+    }
   }
 
   /** 壳注入托管运行时与本工程 MCP 端点提供器。 */
@@ -1161,6 +1196,15 @@ export class AgentSessionManager {
   }
 
   private async attachmentToBlock(att: Attachment, notes: string[]): Promise<AgentPromptBlock | undefined> {
+    if (att.kind === 'annotations' && att.relPath) {
+      // 一份文件的待处理批注：全文原样、批注处插编号标记、说明与处理要求在末尾（发送这一刻按磁盘生成）。
+      const view = await annotatedViewOf(this.c.workspace, this.c.project, att.relPath, labelOfFile(this.c, att.relPath));
+      if (view.open === 0) {
+        notes.push(`附件「${att.label}」那份文件现在没有待处理的批注了，已跳过`);
+        return undefined;
+      }
+      return { type: 'resource', uri: `novelwarden://${att.relPath}#annotations`, text: view.text, mimeType: 'text/plain' };
+    }
     if (att.kind === 'selection') {
       const text = att.text?.trim();
       if (!text) {
@@ -1326,6 +1370,19 @@ function turnRecapBody(turn: ChatTurn): string {
   return parts.join('\n').trim();
 }
 
+/** 「交给 Agent」一次最多挂几份文件的批注（全书的批注散在几十章上时，全文一次塞不下）。 */
+const ANNOTATION_ATTACH_LIMIT = 8;
+
+/** 附件上怎么称呼一份文件（「第 3 章 夜访」「细纲 · 第 3 章」）。 */
+function labelOfFile(c: ChatController, rel: string): string {
+  try {
+    const label = describeEditorFile(c.project, rel);
+    return label.tag ? `${label.tag} · ${label.title}` : label.title;
+  } catch {
+    return rel;
+  }
+}
+
 function toAttachment(a: SerializedAttachment): Attachment {
   const kind =
     a.kind === 'selection' ||
@@ -1333,7 +1390,8 @@ function toAttachment(a: SerializedAttachment): Attachment {
     a.kind === 'chapter' ||
     a.kind === 'character' ||
     a.kind === 'lore' ||
-    a.kind === 'summary'
+    a.kind === 'summary' ||
+    a.kind === 'annotations'
       ? a.kind
       : 'file';
   return {
