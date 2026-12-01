@@ -30,7 +30,8 @@
 | [timelineFile.ts](timelineFile.ts) | ★ 故事时间 `threads/时间线.md`：一章一行的认法、历法与日期推算、对账；机器写的行能换，作者的不动。 |
 | [characterState.ts](characterState.ts) | ★ 角色卡「当前状态」归谁：空着或 `stateHash` 对得上归机器，其余归作者；`patchCardState` 只换那一节。 |
 | [review.ts](review.ts) | ★ 审稿报告：目标冻结、引文归一与定位（`normalizeQuote` / `locateQuote`）、报告的解析。 |
-| [annotation.ts](annotation.ts) | ★ 批注：五种预设模式与给 agent 的缺省意思、批注文件的格式（容错解析、往返渲染）、按原文 + 前后文定位（`locateAnnotation`）。前端也打包它。 |
+| [annotation.ts](annotation.ts) | ★ 批注：五种预设模式与给 agent 的缺省意思、批注文件的格式（容错解析、往返渲染）、按位置 + 原文定位（`locateAnnotation`）、跟着正文改动挪（`followTextChange`）、给 agent 的带标记全文（`renderAnnotatedView`）。前端也打包它。 |
+| [textHunks.ts](textHunks.ts) | 两份文字之间改了哪几处（行级 LCS + 行内公共前后缀，`diffHunks`），批注跟着正文挪用它。纯函数、零 import。 |
 | [plotCheck.ts](plotCheck.ts) | 写前冲突检查的选事实、提示词与校验：只认硬矛盾，每一处都要带两句能在原文里找到的引文。 |
 | [preflight.ts](preflight.ts) | ★ 一致性预检：细纲排出场的人在卡上或连续性事实里已经死了 → 一条风险。 |
 | [rhythm.ts](rhythm.ts) | 节奏体检：认「看点」每行行首的类型，逐章找连着没兑现、同类连用、没钩子、什么都没变；只进提醒。 |

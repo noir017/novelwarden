@@ -17,7 +17,7 @@ import {
   addAnnotationTo,
   closeAnnotation,
   editAnnotation,
-  reanchorAnnotations,
+  reanchorAnnotation,
   replyToAnnotation,
 } from '../features/annotations';
 import { normalizeRel } from '../workspace/kind';
@@ -68,7 +68,7 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
     let id: string | undefined;
     switch (op.kind) {
       case 'add':
-        id = await addAnnotationTo(c.workspace, c.project, target, op);
+        id = await addAnnotationTo(c.workspace, c.project, target, { mode: op.mode, note: op.note, quote: op.quote, start: op.start, end: op.end });
         log.info(`在 ${target} 上加了批注 ${id}（${op.mode}）`);
         break;
       case 'edit':
@@ -82,7 +82,8 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
         log.info(`${target} 的批注 ${op.id} 点了完成`);
         break;
       case 'reanchor':
-        await reanchorAnnotations(c.workspace, c.project, target, op.updates);
+        await reanchorAnnotation(c.workspace, c.project, target, op.id, { quote: op.quote, start: op.start, end: op.end });
+        log.info(`${target} 的批注 ${op.id} 重新圈定`);
         break;
     }
     c.post({ type: 'annotationOpDone', requestId, path: target, ok: true, ...(id ? { id } : {}) });

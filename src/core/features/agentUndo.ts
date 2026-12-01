@@ -20,6 +20,7 @@ import { describeError, scoped } from '../runtime/logger';
 import { uninstallUserSkill } from '../skills/library';
 import { Workspace, WsConflictError, WsError } from '../workspace';
 import { readSnapshotBytes, snapshotNow } from '../workspace/history';
+import { annotationFilesFirst } from '../workspace/annotationFollow';
 import type { AgentStepChanges, FileChange } from '../model/agentStep';
 import { kindOfPath, normalizeRel } from '../workspace/kind';
 import { readFile } from 'node:fs/promises';
@@ -64,7 +65,8 @@ export async function undoAgentStep(
   const note = `撤销「${opts.label}」之前`;
   let chapters = false;
 
-  for (const change of step.files) {
+  // 批注文件先放回：先放回正文的话，批注跟着挪会改写它，轮到它时被当成「之后又改过」跳过（annotationFollow.ts）。
+  for (const change of annotationFilesFirst(project, step.files, (c) => c.path)) {
     const rel = normalizeRel(change.path);
     if (rel === undefined) {
       continue;

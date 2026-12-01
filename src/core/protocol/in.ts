@@ -280,10 +280,15 @@ export type InMessage =
   /** 批注面板「全书」那一页：全书有批注的文件，按磁盘定位好。回 `annotationsOverview`（同一个 `requestId`）。 */
   | { type: 'requestAnnotationsOverview'; requestId: string }
   /**
-   * 加、改、回复、完成一条批注，或者编辑器保存时把批注跟上改过的字。经网关写批注文件（存历史版本），不调模型。
+   * 加、改、回复、完成、重新圈定一条批注。经网关写批注文件（存历史版本），不调模型。
    * 回 `annotationOpDone`（同一个 `requestId`），随后广播那一份的新 `annotations`。
    */
   | { type: 'annotationOp'; requestId: string; path: string; op: AnnotationOp }
+  /**
+   * 批注面板「交给 Agent」：这几份文件的待处理批注各挂一个「批注」附件到 Agent 页待发送附件上（发送那一刻按磁盘生成带标记的
+   * 全文，`views/annotations.ts` 的 `annotatedViewOf`）。没有待处理批注的那几份跳过。
+   */
+  | { type: 'attachAnnotations'; paths: string[] }
   /**
    * 内置编辑器「叙事线总览」标签（叙事线重做三期）要矩阵：章 × 线，线按种类分组、每条线下面是它的伏笔、最后是「未归属的
    * 伏笔」（`views/threads.ts` 的 `buildThreadsOverview`，纯读盘、不调模型）。回 `threadsOverview`，带同一个 `requestId`

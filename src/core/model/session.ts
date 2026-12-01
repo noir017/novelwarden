@@ -28,7 +28,8 @@ import { ReviewReport, normalizeReport } from './review';
  * 不像角色卡那样期待人工编写。但仍然是纯文本、可 Git、可手动删除。
  */
 
-export type AttachmentKind = 'selection' | 'file' | 'chapter' | 'character' | 'lore' | 'summary';
+/** `annotations`：一份文件的待处理批注（Agent 页「交给 Agent」挂的，发送那一刻按磁盘生成带标记的全文）。 */
+export type AttachmentKind = 'selection' | 'file' | 'chapter' | 'character' | 'lore' | 'summary' | 'annotations';
 
 /** 用户主动挂到某一轮对话上的上下文引用（Cursor 式）。 */
 export interface Attachment {

@@ -346,14 +346,14 @@ npm run typecheck      # 含 media/tsconfig.json，前端与协议对不上会�
 
 ## 批注
 
-`editor/annotations.ts` 装配（`annotations` 图层、加批注的小框、悬停卡片、右键几项、保存时跟上改过的字），面板在 `editor/annotationsPanel.ts`，纯函数在 `editor/annotationsCore.ts`（`tests/unit/editor/annotationsCore.test.js`），样式在 `css/standalone/annotations.css`，`tests/dom/standalone/annotations.test.js` 测这一整条。模式表、格式与定位是 core 的 `model/annotation.ts`（经 `protocol.ts` 转出，前后端同一份）。
+`editor/annotations.ts` 装配（`annotations` 图层、加批注的小框、悬停卡片、右键几项、保存后重问、重新圈定），面板在 `editor/annotationsPanel.ts`，纯函数在 `editor/annotationsCore.ts`（`tests/unit/editor/annotationsCore.test.js`），样式在 `css/standalone/annotations.css`，`tests/dom/standalone/annotations.test.js` 测这一整条。模式表、格式与定位是 core 的 `model/annotation.ts`（经 `protocol.ts` 转出，前后端同一份）。
 
 - **收发**：打开一份文件就发 `requestAnnotations`（带手上那份的 `have`）；收到 `state` 后显示着的几份当场再问，其余记一笔、切过去时再问。后端只给条目，**定位由前端按编辑区里的字做**（没保存的字也算）。改动经 `annotationOp`，回执 `annotationOpDone`，随后后端广播那一份的新批注。
-- **跟着字走**：每份开着的文件记一份「批注 id → 编辑区里的位置」，改字时按 `mapLiveRange` 挪——压在批过的那段上就撑开或缩小（⚑ 与镜像层平移图层「压上就丢」不一样），整段删掉才没了；画在微任务里（镜像层的同步订阅先平移完）。批注换了一份时原文与前后文都没变的那几条沿用跟到现在的位置。保存回执到了、编辑区与磁盘一致时，原文或前后文变了的几条发 `reanchor`。
+- **跟着字走**：每份开着的文件记一份「批注 id → 编辑区里的位置」，改字时按 `mapLiveRange` 挪——压在批过的那段上就撑开或缩小（⚑ 与镜像层平移图层「压上就丢」不一样），整段删掉才没了；画在微任务里（镜像层的同步订阅先平移完）。批注换了一份时圈的字与位置都没变的、或者跟到现在的那段正好就是新原文的几条沿用跟到现在的位置。磁盘上的位置由网关在写盘时挪好（core 的 `workspace/annotationFollow.ts`），保存回执到了就重问一次；`reanchor` 只剩面板上「圈选中的字」这一个用处。
 - **加批注的小框**：入口是右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`，见「触屏与窄屏」）、`Ctrl+Alt+M`、「编辑 → 加批注…」、面板上的「＋」。外观复用 `.modal`；五颗模式按钮（`Alt+1`…`Alt+5` 按键位认，Mac 上 ⌥1 打出的是别的字），「其它」不写说明发不出去；`Enter` 加、`Shift+Enter` 换行、`Esc` 取消；按键不往外传（作者写说明时 `Ctrl+S` 之类不被页面抢走）。上一次挑的模式记在偏好 `annotationMode`。
 - **悬停卡片与右键**：与名词浮窗同一个做法（`rangeAtPoint` 量 `annotations` 图层，几条叠着挑最短的；批注一段的 class 是几个拼的，`rangeAtPoint` 要 `<mark>` 上全有才算——2026-11-30 之前只比单个 class，这一层一次都没认出来）；卡片不接鼠标，动作在右键里。
 - **手指点批过的字**（2026-11-30）：软键盘开着也弹卡片（批过的那段正是要回头改的），底下一排「修改｜回复｜完成或删掉｜面板」，与右键几项一样，按下不夺焦点；「修改」开改批注的小框。卡片摆在点的那一行上面（名词浮窗摆在下面，两只不叠），跟着点下去的那个字走：键盘起落（`resize`）、正文滚动、重画时按它现在的位置重摆，滚出编辑区才收；打字、按在卡片外面、换文件就收。认手指用 `lastPressWasTouch`；连点两下的第二下归选字浮条（选中整段）。
-- **面板**：压在侧栏上（`#wbSide` 挂 `an-open`），与全书查找替换同一时刻只露一块。工具栏「批注 N」由面板模块现造（插在「还原」前面），窄屏上跟着工具栏进「⋯」。「交给 Agent」发 `nf-agent-prefill`，view.js 的 `agent.ts` 接住就切到 Agent 页、把指令接在输入框后面（不替作者发）；没人接就复制到剪贴板。
+- **面板**：压在侧栏上（`#wbSide` 挂 `an-open`），与全书查找替换同一时刻只露一块。工具栏「批注 N」由面板模块现造（插在「还原」前面），窄屏上跟着工具栏进「⋯」。「交给 Agent」发 `nf-agent-prefill`，view.js 的 `agent.ts` 接住就切到 Agent 页、把指令接在输入框后面（不替作者发），接住了再发 `attachAnnotations` 给这几份各挂一个「批注」附件（发送那一刻后端生成带 `<aN>` 标记的全文）；没人接就复制到剪贴板。「本文件」那一页每条多一颗「圈选中的字」。
 
 ## 资源管理器（「文件」页）
 

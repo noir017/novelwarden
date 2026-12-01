@@ -30,6 +30,7 @@ import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { bool, objectSchema, str } from '../schema';
 import { clip, describePath, resolveToolPath, text } from './naming';
 import { WsError, kindOfPath } from '../../workspace';
+import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
 import { clearFailures, recordFailure } from '../../runtime/errorLog';
 import { describeError } from '../../runtime/logger';
 import { WRITE_OP } from './write';
@@ -97,11 +98,28 @@ export const editTool: ToolDef = {
       return { text: '', error: issue };
     }
     const rel = resolveToolPath(ctx.project, text(args.path));
-    const oldText = args.old as string;
-    const newText = args.new as string;
+    let oldText = args.old as string;
+    let newText = args.new as string;
     const all = args.all === true;
 
     const path = kindOfPath(ctx.project, rel);
+
+    // 照抄了 `annotations open` 那份带标记全文里的 `<a3>`：old 原样对不上才去掉，new 里这份文件本来没有的去掉。
+    let stripped = 0;
+    if (hasAnnotationMarker(oldText) || hasAnnotationMarker(newText)) {
+      const current = await readQuietly(ctx, rel);
+      if (current !== undefined) {
+        if (!current.includes(oldText)) {
+          const o = stripAnnotationMarkers(oldText, current);
+          oldText = o.text;
+          stripped += o.removed;
+        }
+        const n = stripAnnotationMarkers(newText, current);
+        newText = n.text;
+        stripped += n.removed;
+      }
+    }
+    const strippedNote = stripped > 0 ? `\n（old / new 里照抄进来的 ${stripped} 个批注标记已去掉，标记不是正文）` : '';
 
     try {
       const r = await ctx.workspace.edit(rel, [{ old: oldText, new: newText, all }]);
@@ -110,7 +128,7 @@ export const editTool: ToolDef = {
       }
       const side = r.side && r.side.length > 0 ? `\n连带：${r.side.join('；')}` : '';
       return {
-        text: `${r.message}${side}`,
+        text: `${r.message}${side}${strippedNote}`,
         display: { title: `edit ${r.rel}`, detail: r.message.replace(/：.*$/, '') },
       };
     } catch (err) {
@@ -122,6 +140,15 @@ export const editTool: ToolDef = {
     }
   },
 };
+
+/** 读这份文件此刻的字（去标记时比对用），读不到 undefined——让 `ws.edit` 自己去报那个错。 */
+async function readQuietly(ctx: ToolContext, rel: string): Promise<string | undefined> {
+  try {
+    return (await ctx.workspace.read(rel)).text;
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * 异常 → 一句模型能照着改的话。

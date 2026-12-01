@@ -112,7 +112,7 @@ manifest 最后同步一次。指纹链的收尾走 `restampPlotChain`（见下�
 | `chapter` | 章节根下 + 数字前缀 + 扩展名不在黑名单 | `chapterFile.ts` | —（正文依据的细纲指纹记在细纲的 `writtenFrom` 上） | 改名/移动带草稿与细纲（整个卷目录也带，连同它们的历史版本）；写后 `syncManifest` |
 | `character` / `lore` | 各自区 + `.md`（设定条目另给 `stage: 'setting'` 与单条设定目标 `{ kind: 'lore', relPath }`，完善设定：MCP 的 `generate` 给条目路径就是展开它；设定目录、角色目录本身仍是 `other`，设定清单、角色图谱只在 `generate` 里认） | frontmatter | — | — |
 | `draft` | `drafts/` 下 | 纯文本 | — | **永不自动进上下文** |
-| `annotation` | `.novelwarden/annotations/` 下任意深度的 `.md`：一份被批的文件一份，镜像它的工程相对路径、文件名再加 `.md`（格式在 `model/annotation.ts`）；`annotations/` 是受保护的固定目录 | 纯文本 | —（链外：不进装配器，改了它不让任何一章挂 ⟳） | 被批的文件改名 / 搬家时跟着走（`annotationFiles.ts`） |
+| `annotation` | `.novelwarden/annotations/` 下任意深度的 `.md`：一份被批的文件一份，镜像它的工程相对路径、文件名再加 `.md`（格式在 `model/annotation.ts`）；`annotations/` 是受保护的固定目录 | 纯文本 | —（链外：不进装配器，改了它不让任何一章挂 ⟳） | 被批的文件改名 / 搬家时跟着走（`annotationFiles.ts`）；被批的文件经网关写盘时位置跟着挪（`annotationFollow.ts`） |
 | `other` | 其余工程内文本（含老工程的 `plots/` 与历史版本 `.novelwarden/history/`——后者读得到、写不进，守卫 4） | 纯文本 | — | — |
 
 三条判定上的取舍：
@@ -370,11 +370,12 @@ workspace/
 ├── index.ts        Workspace 门面：list / read / write / edit / move（另有只读预检 checkMove）/ copy / mkdir / remove / search，外加领域写入器与新工程的 initializeProject
 ├── kind.ts         ★ 路径 → 种类（纯函数，零 I/O，绝不抛）
 ├── guard.ts        ★ 统一入口守卫（八条；写、建、复制的落点共用「写不进去的三处」，复制的来源另有 guardCopySource）
-├── disk.ts         改作者文件的唯一出口：写 / 改名 / 复制 / 删，每个都先记账（journal）再动磁盘
+├── disk.ts         改作者文件的唯一出口：写 / 改名 / 复制 / 删，每个都先记账（journal）再动磁盘；写有批注的文件时批注跟着挪（annotationFollow）
 ├── journal.ts      外部 agent 一步的改动账：动每份文件之前存一版历史，结束时算出改了 / 建了 / 删了哪几份
 ├── history.ts      历史版本：覆盖之前存旧内容（布局、节流、保留、备注；绝不挡住保存）；搬家时快照跟着走（moveHistory，绝不挡住搬家）
 ├── checkpoints.ts  存档点：整本书存一版（按内容寻址去重）、列、跟现在比（读过的清单与算过的指纹按文件状态记着）、一份文件在各存档点里的样子、保留与清理；写盘是这一层自己的（内部文件）
 ├── annotationFiles.ts  批注跟着被批的文件搬家（网关 move、章节带走的草稿与细纲、细纲改标题都调它；目标已有不覆盖、绝不抛、删除不搬）
+├── annotationFollow.ts 批注跟着正文改动挪：writeOnDisk 写一份有批注的文件时比对改前改后、挪位置、写回批注文件（绝不挡写盘）；同一份批注文件的读-改-写排队
 ├── gitVersions.ts  工程在 git 仓库里时一份文件被提交过的各版（只读：git log / cat-file；没有就是空的，读一版只认这份文件历史上的 blob）
 ├── search.ts       全文检索（朴素扫描，零模型调用）
 └── handlers/

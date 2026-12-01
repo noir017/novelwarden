@@ -104,7 +104,7 @@ export async function buildStateBrief(
     const rest = rhythm.length > STALE_LIST_LIMIT ? `；等 ${rhythm.length} 处` : '';
     lines.push(`节奏提醒（交给作者判断，不要为它自己重排细纲）：${named}${rest}`);
   }
-  // 批注：只报待处理的数目与在哪几份上，内容由 agent 自己 `annotations list` 去看。
+  // 批注：只报待处理的数目与在哪几份上，内容由 agent 自己 `annotations open` 去看。
   const annotated = (await listAnnotationFiles(project))
     .map((f) => ({ target: f.target, open: f.items.filter((i) => i.status === 'open').length }))
     .filter((f) => f.open > 0);
@@ -112,7 +112,7 @@ export async function buildStateBrief(
     const total = annotated.reduce((n, f) => n + f.open, 0);
     const named = annotated.slice(0, STALE_LIST_LIMIT).map((f) => `${f.target}（${f.open}）`).join('、');
     const rest = annotated.length > STALE_LIST_LIMIT ? `等 ${annotated.length} 份` : '';
-    lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations list 看）`);
+    lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations open path=… 看带标记的全文）`);
   }
   return lines.join('\n');
 }

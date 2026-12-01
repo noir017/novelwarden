@@ -250,6 +250,7 @@ export const ATTACHMENT_NOTE: Record<Attachment['kind'], string> = {
   character: '角色卡引用',
   lore: '设定条目引用',
   summary: '摘要引用',
+  annotations: '批注（带标记的全文）',
 };
 
 /** 选区使用快照，整文件引用每次读取最新内容。 */

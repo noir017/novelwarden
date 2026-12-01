@@ -5,8 +5,8 @@
  * | 用例 | 钉的是什么 |
  * |---|---|
  * | 跟着改动挪 | 前面改了平移、后面改了不动；压在上面就撑开 / 缩小（不像镜像层那几层压上就丢）；整段删掉才没了；紧挨着两头的插入算外面 |
- * | 保存时跟上 | 原文或前后文与记的不一样的才给；整段没了的不给 |
- * | 交给 Agent | 一份文件 / 全书两种说法，都指路 annotations list 与 reply |
+ * | 定位 | 编辑区里按位置与原文找（与 agent 那边同一个函数），找不到的不在结果里 |
+ * | 交给 Agent | 一份文件 / 全书两种说法：全文在附件里，没有附件就 annotations open；改完 reply |
  */
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -42,37 +42,32 @@ describe('mapLiveRange', () => {
   });
 });
 
-describe('reanchorUpdates', () => {
-  const text = '甲。他把茶碗往桌上一磕。乙。';
-  const item = { id: 'a1', quote: '他缓缓抬起头。', before: '甲。', after: '乙。' };
-
-  test('原文改过的给出现在那一段与前后文', () => {
+describe('locateLive', () => {
+  test('按位置与原文定位，找不到的不在结果里', () => {
+    const text = '甲。他把茶碗往桌上一磕。乙。';
     const start = text.indexOf('他');
-    const end = text.indexOf('乙');
-    const out = c.reanchorUpdates(text, [item], new Map([['a1', { start, end }]]));
-    assert.equal(out.length, 1);
-    assert.equal(out[0].quote, '他把茶碗往桌上一磕。');
-    assert.equal(out[0].before, '甲。');
-    assert.equal(out[0].after, '乙。');
-  });
-
-  test('一样的、找不到的都不给', () => {
-    const same = { ...item, quote: '他把茶碗往桌上一磕。' };
-    const start = text.indexOf('他');
-    assert.deepEqual(c.reanchorUpdates(text, [same], new Map([['a1', { start, end: start + same.quote.length }]])), []);
-    assert.deepEqual(c.reanchorUpdates(text, [item], new Map()), []);
+    const items = [
+      { id: 'a1', quote: '他把茶碗往桌上一磕。', start, end: start + 10 },
+      { id: 'a2', quote: '不在里面', start: 0, end: 4 },
+    ];
+    const out = c.locateLive(text, items);
+    assert.deepEqual(out.get('a1'), { start, end: start + 10 });
+    assert.equal(out.has('a2'), false);
   });
 });
 
 describe('agentPrompt', () => {
-  test('一份文件：指路 list path 与 reply', () => {
+  test('一份文件：附件里是带标记的全文，没有附件就 open；改完 reply', () => {
     const s = c.agentPrompt({ path: 'chapters/003-夜访.txt', count: 3 });
-    assert.match(s, /^处理 chapters\/003-夜访\.txt 上的 3 条待处理批注：/);
-    assert.match(s, /annotations list path=chapters\/003-夜访\.txt/);
+    assert.match(s, /^处理 chapters\/003-夜访\.txt 上的 3 条待处理批注。/);
+    assert.match(s, /附件/);
+    assert.match(s, /annotations open path=chapters\/003-夜访\.txt/);
     assert.match(s, /annotations reply/);
   });
 
-  test('全书', () => {
-    assert.match(c.agentPrompt({ count: 7 }), /^处理全书 7 条待处理批注：先用 annotations list 看/);
+  test('全书：没挂上的几份 list 找、open 看', () => {
+    const s = c.agentPrompt({ count: 7 });
+    assert.match(s, /^处理全书 7 条待处理批注。/);
+    assert.match(s, /annotations list 找、annotations open 看/);
   });
 });

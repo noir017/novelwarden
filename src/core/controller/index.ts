@@ -777,6 +777,10 @@ export class ChatController {
         await annotationOp(this, msg.requestId, msg.path, msg.op);
         return;
 
+      case 'attachAnnotations':
+        await this.agents.attachAnnotations(msg.paths);
+        return;
+
       case 'projectAction':
         await projectAction(this, msg.action, msg.relPath, msg.dir, {
           range: msg.range,

@@ -9,9 +9,13 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { NovelProject } from '../model/project';
+import { writeFollowingAnnotations } from './annotationFollow';
 import { noteChange, noteMove } from './journal';
 
-/** 写一份文件（字符串按 utf8）。`mkdir`：父目录不在就补齐。`flag` 原样交给 `writeFile`（`wx`：已经有了就失败）。 */
+/**
+ * 写一份文件（字符串按 utf8）。`mkdir`：父目录不在就补齐。`flag` 原样交给 `writeFile`（`wx`：已经有了就失败）。
+ * 这份有批注的话，批注跟着改动挪（`annotationFollow.ts`）。
+ */
 export async function writeOnDisk(
   project: NovelProject,
   abs: string,
@@ -19,10 +23,18 @@ export async function writeOnDisk(
   opts: { mkdir?: boolean; flag?: string } = {}
 ): Promise<void> {
   await noteChange(project, abs);
-  if (opts.mkdir) {
-    await fs.mkdir(path.dirname(abs), { recursive: true });
-  }
-  await fs.writeFile(abs, data, typeof data === 'string' ? { encoding: 'utf8', flag: opts.flag } : { flag: opts.flag });
+  await writeFollowingAnnotations(
+    project,
+    abs,
+    data,
+    async () => {
+      if (opts.mkdir) {
+        await fs.mkdir(path.dirname(abs), { recursive: true });
+      }
+      await fs.writeFile(abs, data, typeof data === 'string' ? { encoding: 'utf8', flag: opts.flag } : { flag: opts.flag });
+    },
+    (annAbs, text) => writeOnDisk(project, annAbs, text, { mkdir: true })
+  );
 }
 
 /** 改名 / 搬家（一份文件或整个目录），父目录不在就补齐。搬进回收站也是它。 */

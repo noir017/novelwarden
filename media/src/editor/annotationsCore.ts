@@ -1,15 +1,16 @@
 /**
- * 批注在编辑区里的那一半的纯函数（零 DOM）：批过的那段字跟着改动怎么挪、画成哪几段、保存时哪几条要跟上改过的字、
- * 「交给 Agent」那句话怎么写。DOM 与收发在 `annotations.ts`；格式与定位在 core 的 `model/annotation.ts`（前后端同一份）。
+ * 批注在编辑区里的那一半的纯函数（零 DOM）：批过的那段字跟着打字怎么挪、画成哪几段、「交给 Agent」那句话怎么写。
+ * DOM 与收发在 `annotations.ts`；格式与定位在 core 的 `model/annotation.ts`（前后端同一份）。
  *
  * ## 跟着改动挪：与高亮镜像层平移图层不一样（⚑）
  *
  * `highlight.ts` 的平移规则是「压在改动上的那几段丢掉」（查找、体检、名词那几层下一帧就重算，丢了也马上回来）。批注不能这样：
- * 作者在批过的句子里改几个字，批注要照样贴着、跟着伸缩——这正是「保存时把批注记的原文换成现在那一段」的依据。所以这里
- * 自己算：改动整个在前面就平移，整个在后面就不动，压在上面就把这一段撑开或缩小；整段都被删掉了才算没了。
+ * 作者在批过的句子里改几个字，批注要照样贴着、跟着伸缩。所以这里自己算：改动整个在前面就平移，整个在后面就不动，压在上面就把
+ * 这一段撑开或缩小；整段都被删掉了才算没了。这只管编辑区里还没保存的那一截：保存之后磁盘上的位置由网关按改前改后挪好
+ * （core 的 `followTextChange`，压在批注上的改动并进批注——agent 改的、整份写回的走那一条），前端重问一次批注就对上了。
  */
-import { ANNOTATION_MODES, ANCHOR_CONTEXT_CHARS, locateAnnotation } from '../protocol';
-import type { Annotation, AnnotationAnchor, AnnotationMode } from '../protocol';
+import { ANNOTATION_MODES, locateAnnotation } from '../protocol';
+import type { Annotation, AnnotationMode } from '../protocol';
 import type { TextChange } from './history';
 
 /** 一条批注此刻在编辑区里的位置。 */
@@ -54,39 +55,15 @@ export function locateLive(text: string, items: readonly Annotation[]): Map<stri
 }
 
 /**
- * 保存之后哪几条要跟上改过的字：编辑区里它现在那一段（连同前后各几个字）与批注记的不一样了。整段删掉了的不在里面
- * （那是 agent 或作者删掉了它，批注留着、标「原文已改动」）。
+ * 「交给 Agent」那句话：一份文件的，或者全书的。Agent 页上同时挂了带标记全文的附件（`attachAnnotations`），这句话只说去处理；
+ * 附件没挂上（还没选 agent、超了份数、复制给外面连进来的 agent）时照着后半句用 `annotations open` 自己看。
  */
-export function reanchorUpdates(
-  text: string,
-  items: readonly Annotation[],
-  live: ReadonlyMap<string, LiveRange>
-): ({ id: string } & AnnotationAnchor)[] {
-  const out: ({ id: string } & AnnotationAnchor)[] = [];
-  for (const item of items) {
-    const r = live.get(item.id);
-    if (!r || r.end <= r.start || r.end > text.length) {
-      continue;
-    }
-    const quote = text.slice(r.start, r.end);
-    if (!quote.trim()) {
-      continue;
-    }
-    const before = text.slice(Math.max(0, r.start - ANCHOR_CONTEXT_CHARS), r.start);
-    const after = text.slice(r.end, r.end + ANCHOR_CONTEXT_CHARS);
-    if (quote !== item.quote || before !== item.before || after !== item.after) {
-      out.push({ id: item.id, quote, before, after });
-    }
-  }
-  return out;
-}
-
-/** 「交给 Agent」填进 Agent 页输入框的那句话：一份文件的，或者全书的。 */
 export function agentPrompt(scope: { path?: string; count: number }): string {
-  const how = '看每条的模式和「该做的事」，再逐条处理，每条改完用 annotations reply 回一句改了什么。';
+  const how =
+    '照每条批注末尾的说明与处理要求改，改正文用 edit，每条处理完用 annotations reply 回一句改了什么；拿不准就不改，在回复里说清楚。';
   return scope.path
-    ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注：先用 annotations list path=${scope.path} ${how}`
-    : `处理全书 ${scope.count} 条待处理批注：先用 annotations list ${how}`;
+    ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没有附件就先用 annotations open path=${scope.path} 看。${how}`
+    : `处理全书 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没挂上的几份先用 annotations list 找、annotations open 看。${how}`;
 }
 
 /** 模式按钮上的字与提示（同一张表，见 core 的 `ANNOTATION_MODES`）。 */
