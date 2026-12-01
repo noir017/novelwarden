@@ -174,7 +174,7 @@ export interface BookConfig {
    */
   paragraphStyle?: ParagraphStyle;
   /**
-   * 一键排版时遇到中文句号（`。`）或问号（`？`）是否自动换行分段。没写或写坏了是缺席，用的地方按缺省 false。
+   * 一键排版时遇到中文句号（`。`）是否自动换行分段。没写或写坏了是缺席，用的地方按缺省 false。
    * **会重写 `config.md` 的路径都要把它带过去**，不许静默丢掉。
    */
   breakOnPeriod?: boolean;

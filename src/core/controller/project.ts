@@ -264,7 +264,7 @@ export async function setParagraphStyle(c: ChatController, style: unknown): Prom
 }
 
 /**
- * 内置编辑器「编辑 → 排版遇句号/问号换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
+ * 内置编辑器「编辑 → 排版遇句号换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
  * 正文一个字节不动（`Workspace.setBreakOnPeriod`）。
  */
 export async function setBreakOnPeriod(c: ChatController, enabled: unknown): Promise<void> {
@@ -278,7 +278,7 @@ export async function setBreakOnPeriod(c: ChatController, enabled: unknown): Pro
   }
   const rel = await c.workspace.setBreakOnPeriod(enabled);
   if (rel) {
-    log.info(`排版遇句号/问号换行已${enabled ? '开启' : '关闭'}`, rel);
+    log.info(`排版遇句号换行已${enabled ? '开启' : '关闭'}`, rel);
   }
   await c.pushState();
 }

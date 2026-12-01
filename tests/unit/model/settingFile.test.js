@@ -195,7 +195,7 @@ describe('分段格式 paragraphStyle', () => {
   });
 });
 
-describe('排版遇句号/问号换行 breakOnPeriod', () => {
+describe('排版遇句号换行 breakOnPeriod', () => {
   test('解析布尔值与中文说法，写坏了退化为 undefined', () => {
     assert.equal(S.parseBookConfig('---\nbreakOnPeriod: true\n---\n', 'x').breakOnPeriod, true);
     assert.equal(S.parseBookConfig('---\nbreakOnPeriod: false\n---\n', 'x').breakOnPeriod, false);
