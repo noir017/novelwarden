@@ -102,18 +102,18 @@ export interface LayoutOptions {
    */
   fragment?: boolean;
   /**
-   * 遇到中文句号（`。`）或问号（`？`）时自动换行分段（默认 false）。
+   * 遇到中文句号（`。`）时自动换行分段（默认 false）。
    * 紧跟其后的收尾引号/括号留在句尾；连续句号（`。。。`）、标题行、场景分隔行、frontmatter 不拆。
    */
   breakOnPeriod?: boolean;
 }
 
-/** 紧跟在句号/问号后的收尾引号与括号：留在同一句末尾，不拆到下一行开头。 */
+/** 紧跟在句号后的收尾引号与括号：留在同一句末尾，不拆到下一行开头。 */
 const TRAILING_CLOSERS = /[”’」』）》】]/;
 
 /**
- * 按中文句号（`。`）与问号（`？`）把一段正文拆成多段。
- * 连续句号（`。。` / `。。。`，常被当省略号用）不拆；连续问号（`？？`）合并算一次句末。
+ * 按中文句号（`。`）把一段正文拆成多段。
+ * 连续句号（`。。` / `。。。`，常被当省略号用）不拆。
  */
 function splitSentenceSegments(content: string): string[] {
   const parts: string[] = [];
@@ -130,25 +130,6 @@ function splitSentenceSegments(content: string): string[] {
         // 连续句号当省略号，不拆行。
         i = end;
         continue;
-      }
-      while (end < content.length && TRAILING_CLOSERS.test(content[end])) {
-        end++;
-      }
-      const seg = content.slice(segStart, end).trim();
-      if (seg) {
-        parts.push(seg);
-      }
-      i = end;
-      while (i < content.length && /\s/.test(content[i])) {
-        i++;
-      }
-      segStart = i;
-      continue;
-    }
-    if (ch === '？') {
-      let end = i + 1;
-      while (end < content.length && content[end] === '？') {
-        end++;
       }
       while (end < content.length && TRAILING_CLOSERS.test(content[end])) {
         end++;

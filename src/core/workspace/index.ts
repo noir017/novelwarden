@@ -1412,7 +1412,7 @@ export class Workspace {
   }
 
   /**
-   * 切换一键排版「遇句号/问号自动换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
+   * 切换一键排版「遇句号自动换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
    * 其余与 {@link setParagraphStyle} 一致。
    */
   async setBreakOnPeriod(enabled: boolean): Promise<string | undefined> {

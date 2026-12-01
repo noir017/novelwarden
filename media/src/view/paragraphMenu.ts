@@ -33,8 +33,8 @@ export function paragraphMenuEntries(): MenuEntry[] {
       })),
     },
     {
-      label: '排版遇句号/问号换行',
-      detail: '一键排版时遇到句号（。）或问号（？）自动分段',
+      label: '排版遇句号换行',
+      detail: '一键排版时遇到句号（。）自动分段',
       disabled: !project,
       checked: breakOnPeriod,
       run: () => vscode.postMessage({ type: 'setBreakOnPeriod', enabled: !breakOnPeriod }),

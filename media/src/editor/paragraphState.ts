@@ -42,7 +42,7 @@ export function paragraphStyle(): ParagraphStyle {
   return style;
 }
 
-/** 当前工程的一键排版是否遇句号/问号自动换行（`config.md` 的 `breakOnPeriod`，缺省关）。 */
+/** 当前工程的一键排版是否遇句号自动换行（`config.md` 的 `breakOnPeriod`，缺省关）。 */
 export function breakOnPeriodEnabled(): boolean {
   return breakOnPeriod;
 }

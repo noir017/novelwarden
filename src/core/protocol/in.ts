@@ -411,7 +411,7 @@ export type InMessage =
    */
   | { type: 'setParagraphStyle'; style: ParagraphStyle }
   /**
-   * 内置编辑器「编辑 → 排版遇句号/问号换行」：切换一键排版遇句号/问号是否自动换行。
+   * 内置编辑器「编辑 → 排版遇句号换行」：切换一键排版遇句号是否自动换行。
    * 后端只改 `config.md` frontmatter 的 `breakOnPeriod` 这一个键（`Workspace.setBreakOnPeriod`），然后 `pushState`。
    */
   | { type: 'setBreakOnPeriod'; enabled: boolean }

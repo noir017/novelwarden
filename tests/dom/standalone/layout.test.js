@@ -117,11 +117,11 @@ describe('一键排版', { skip: JSDOM_SKIP }, () => {
     assert.equal(draft.querySelector('textarea').value, `${W}草稿\n`);
   });
 
-  test('开启 breakOnPeriod 后：一键排版遇到句号和问号自动换行', () => {
+  test('开启 breakOnPeriod 后：一键排版遇到句号自动换行，问号不换行', () => {
     h.state({ paragraphStyle: 'indent', breakOnPeriod: true });
     h.open('chapters/004-问路.md', '他推开门。你来了？他点点头。', 'chapter');
     h.ui.clickEl(h.formatBtn());
-    assert.equal(h.area().value, `${W}他推开门。\n${W}你来了？\n${W}他点点头。\n`);
+    assert.equal(h.area().value, `${W}他推开门。\n${W}你来了？他点点头。\n`);
     h.state({ paragraphStyle: 'indent', breakOnPeriod: false });
   });
 });
@@ -212,19 +212,19 @@ describe('「编辑」菜单：段落格式与成对符号开关', { skip: JSDOM
     h.state({ initialized: false, paragraphStyle: 'blank' });
     const parent = h.menuItem('段落格式');
     assert.equal(parent.disabled, true);
-    assert.equal(h.menuItem('排版遇句号/问号换行').disabled, true);
+    assert.equal(h.menuItem('排版遇句号换行').disabled, true);
     parent.dispatchEvent(new h.ui.window.MouseEvent('mouseenter'));
     assert.equal(h.ui.doc.querySelector('.wb-menu-drop.submenu'), null);
     h.state({ paragraphStyle: 'both' });
   });
 
-  test('「排版遇句号/问号换行」点了发 setBreakOnPeriod，✓ 跟着 state 走', () => {
-    const item = h.menuItem('排版遇句号/问号换行');
+  test('「排版遇句号换行」点了发 setBreakOnPeriod，✓ 跟着 state 走', () => {
+    const item = h.menuItem('排版遇句号换行');
     assert.equal(item.getAttribute('aria-checked'), 'false');
     h.ui.clickEl(item);
     assert.equal(h.ui.last('setBreakOnPeriod')?.enabled, true);
     h.state({ paragraphStyle: 'both', breakOnPeriod: true });
-    assert.equal(h.menuItem('排版遇句号/问号换行').getAttribute('aria-checked'), 'true');
+    assert.equal(h.menuItem('排版遇句号换行').getAttribute('aria-checked'), 'true');
     h.state({ paragraphStyle: 'both', breakOnPeriod: false });
   });
 
