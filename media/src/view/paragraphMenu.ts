@@ -18,6 +18,7 @@ import { hasWorkspace, store, vscode } from './store';
 export function paragraphMenuEntries(): MenuEntry[] {
   const project = hasWorkspace() && !!store.state?.initialized;
   const current = store.state?.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE;
+  const breakOnPeriod = !!store.state?.breakOnPeriod;
   const status = queryParagraph();
   return [
     { label: 'sep' },
@@ -30,6 +31,13 @@ export function paragraphMenuEntries(): MenuEntry[] {
         checked: style === current,
         run: () => vscode.postMessage({ type: 'setParagraphStyle', style }),
       })),
+    },
+    {
+      label: '排版遇句号/问号换行',
+      detail: '一键排版时遇到句号（。）或问号（？）自动分段',
+      disabled: !project,
+      checked: breakOnPeriod,
+      run: () => vscode.postMessage({ type: 'setBreakOnPeriod', enabled: !breakOnPeriod }),
     },
     { label: '成对符号自动补全', checked: status.autoPair, run: () => commandParagraph('toggleAutoPair') },
     { label: 'sep' },

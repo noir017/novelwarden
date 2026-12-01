@@ -129,6 +129,42 @@ describe('formatProse', () => {
   test('节选：不认 frontmatter、不补文末换行', () => {
     assert.equal(P.formatProse('---\na: b\n---\n他推开门。', 'indent', { fragment: true }), `---\n${W}a: b\n---\n${W}他推开门。`);
   });
+
+  test('breakOnPeriod：遇到句号与问号自动换行分段，按分段格式接上间隔与缩进', () => {
+    const src = '他推开门。她问：“你来了？”他点点头。\n';
+    assert.equal(
+      P.formatProse(src, 'blank', { breakOnPeriod: true }),
+      '他推开门。\n\n她问：“你来了？”\n\n他点点头。\n'
+    );
+    assert.equal(
+      P.formatProse(src, 'indent', { breakOnPeriod: true }),
+      `${W}他推开门。\n${W}她问：“你来了？”\n${W}他点点头。\n`
+    );
+    assert.equal(
+      P.formatProse(src, 'both', { breakOnPeriod: true }),
+      `${W}他推开门。\n\n${W}她问：“你来了？”\n\n${W}他点点头。\n`
+    );
+  });
+
+  test('breakOnPeriod：紧跟在句号/问号后的收尾引号与括号留在句尾', () => {
+    assert.equal(
+      P.formatProse('他说：“走吧。”然后转身。（真的吗？）没人回答。', 'blank', { breakOnPeriod: true }),
+      '他说：“走吧。”\n\n然后转身。\n\n（真的吗？）\n\n没人回答。\n'
+    );
+  });
+
+  test('breakOnPeriod：连续句号不拆，连续问号合并拆一次，标题行与 frontmatter 不拆', () => {
+    const text = '---\ntitle: 谁来了？\n---\n# 第一章 真的吗？\n他愣住了。。。然后走了。真的吗？？我不信。\n';
+    assert.equal(
+      P.formatProse(text, 'blank', { breakOnPeriod: true }),
+      '---\ntitle: 谁来了？\n---\n# 第一章 真的吗？\n\n他愣住了。。。然后走了。\n\n真的吗？？\n\n我不信。\n'
+    );
+  });
+
+  test('breakOnPeriod：已经排好时幂等（changes 为 0）', () => {
+    const text = `${W}他推开门。\n${W}你来了？\n`;
+    assert.deepEqual(P.layoutProse(text, 'indent', { breakOnPeriod: true }), { text, changes: 0 });
+  });
 });
 
 describe('toFullWidthPunct', () => {

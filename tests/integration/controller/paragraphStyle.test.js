@@ -130,6 +130,22 @@ describe('setParagraphStyle：只改 config.md 的这一个键', () => {
     assert.match(text, /^paragraphStyle: both$/m);
     assert.match(text, /少年入宗。/);
   });
+
+  test('setBreakOnPeriod：只改 config.md 的 breakOnPeriod，推送 state 与工程树，重写配置不丢', async () => {
+    posted = [];
+    await controller.handle({ type: 'setBreakOnPeriod', enabled: true });
+    assert.match(t.read(CONFIG), /^breakOnPeriod: true$/m);
+    assert.equal(t.read(CHAPTER), CHAPTER_TEXT);
+    assert.equal(lastOf('state')?.state.breakOnPeriod, true);
+    assert.equal(lastOf('project')?.tree.breakOnPeriod, true);
+    const ws = new bundle.workspace.Workspace(t.project);
+    await ws.write(
+      CONFIG,
+      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心梗概: '少年入宗。' }, config: { totalChapters: 50 } } },
+      { mode: 'overwrite', review: false }
+    );
+    assert.match(t.read(CONFIG), /^breakOnPeriod: true$/m);
+  });
 });
 
 describe('setParagraphStyle：没有 config.md 时', () => {

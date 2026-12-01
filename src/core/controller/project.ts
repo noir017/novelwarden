@@ -263,6 +263,26 @@ export async function setParagraphStyle(c: ChatController, style: unknown): Prom
   await c.pushState();
 }
 
+/**
+ * 内置编辑器「编辑 → 排版遇句号/问号换行」：只改 `config.md` frontmatter 的 `breakOnPeriod` 这一行，
+ * 正文一个字节不动（`Workspace.setBreakOnPeriod`）。
+ */
+export async function setBreakOnPeriod(c: ChatController, enabled: unknown): Promise<void> {
+  if (typeof enabled !== 'boolean') {
+    log.warn(`认不出的 breakOnPeriod 值：${String(enabled)}，忽略`);
+    return;
+  }
+  if (!(await c.project.isInitialized())) {
+    getHost().toast('还不是小说工程，先初始化工程再改排版设置。', 'error');
+    return;
+  }
+  const rel = await c.workspace.setBreakOnPeriod(enabled);
+  if (rel) {
+    log.info(`排版遇句号/问号换行已${enabled ? '开启' : '关闭'}`, rel);
+  }
+  await c.pushState();
+}
+
 /** 工具栏上的「＋ 文件夹」没有落点，先问建到哪个区。 */
 export async function pickSection(c: ChatController): Promise<Section | undefined> {
   return getHost().pick<Section>(

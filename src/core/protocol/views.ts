@@ -93,6 +93,8 @@ export interface ViewState {
    * 是因为工程树只在「工程」页签开着时才推，而内置编辑器的回车、标题栏「段落格式」的勾在哪个页签都要用。
    */
   paragraphStyle: ParagraphStyle;
+  /** 一键排版遇到句号（。）或问号（？）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
+  breakOnPeriod?: boolean;
   /**
    * 可用的托管 ACP agent 列表与状态。
    * 宿主未调用 `attachAgents` 时恒为空数组（前端据此不渲染托管相关入口）。
@@ -165,6 +167,8 @@ export interface ProjectTree {
   book: BookView;
   /** 正文的分段格式（`config.md` 的 `paragraphStyle`）。总是有值，没写是 `blank`。 */
   paragraphStyle: ParagraphStyle;
+  /** 一键排版遇到句号（。）或问号（？）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
+  breakOnPeriod?: boolean;
 }
 
 /**

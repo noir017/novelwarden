@@ -26,6 +26,7 @@ interface EditorPrefs {
 }
 
 let style: ParagraphStyle = DEFAULT_PARAGRAPH_STYLE;
+let breakOnPeriod = false;
 /**
  * 整份偏好在内存里的那一份（含这里不认识的那几项）。localStorage 读得到时每次读都以它为准（别的模块、别的窗口
  * 可能刚写过）；读不了 / 写不进时（`storageOk` 落成 false）以内存里这一份为准，照样生效。
@@ -39,6 +40,11 @@ const prefListeners = new Set<() => void>();
 /** 当前工程的分段格式。 */
 export function paragraphStyle(): ParagraphStyle {
   return style;
+}
+
+/** 当前工程的一键排版是否遇句号/问号自动换行（`config.md` 的 `breakOnPeriod`，缺省关）。 */
+export function breakOnPeriodEnabled(): boolean {
+  return breakOnPeriod;
 }
 
 /** 成对符号自动补全开着没有。 */
@@ -129,8 +135,10 @@ export function trackParagraphStyle(): void {
   onMessage((msg) => {
     if (msg.type === 'init' || msg.type === 'state') {
       take(msg.state.paragraphStyle);
+      takeBreakOnPeriod(msg.state.breakOnPeriod);
     } else if (msg.type === 'project') {
       take(msg.tree.paragraphStyle);
+      takeBreakOnPeriod(msg.tree.breakOnPeriod);
     }
   });
 }
@@ -139,6 +147,12 @@ export function trackParagraphStyle(): void {
 function take(value: unknown): void {
   if (isParagraphStyle(value)) {
     style = value;
+  }
+}
+
+function takeBreakOnPeriod(value: unknown): void {
+  if (typeof value === 'boolean') {
+    breakOnPeriod = value;
   }
 }
 

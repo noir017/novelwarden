@@ -100,6 +100,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       nextChapterNo: 1,
       book: { idea: '', configHasContent: false, plotFilledNos: [] },
       paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
+      breakOnPeriod: false,
     };
   }
 
@@ -309,6 +310,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       plotFilledNos: [...book.plotFilledNos],
     },
     paragraphStyle: pipelineIndex.config.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
+    breakOnPeriod: pipelineIndex.config.breakOnPeriod ?? false,
   };
 }
 

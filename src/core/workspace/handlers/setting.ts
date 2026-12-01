@@ -38,6 +38,7 @@ export const settingHandler: Handler = {
       wordsPerChapter: fields.wordsPerChapter ?? current.wordsPerChapter,
       // 分段格式：产物（配置草稿的 frontmatter）没带就沿用磁盘那份，绝不静默丢掉。
       paragraphStyle: fields.paragraphStyle ?? current.paragraphStyle,
+      breakOnPeriod: fields.breakOnPeriod ?? current.breakOnPeriod,
       sections: { ...current.sections, ...artifact.sections } as typeof current.sections,
     });
   },

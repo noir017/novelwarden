@@ -63,7 +63,15 @@ export type { RosterEntry, LoreListEntry, LoreDraft };
 export type ConfigFields = Partial<
   Pick<
     BookConfig,
-    'genre' | 'subGenre' | 'audience' | 'structure' | 'pov' | 'totalChapters' | 'wordsPerChapter' | 'paragraphStyle'
+    | 'genre'
+    | 'subGenre'
+    | 'audience'
+    | 'structure'
+    | 'pov'
+    | 'totalChapters'
+    | 'wordsPerChapter'
+    | 'paragraphStyle'
+    | 'breakOnPeriod'
   >
 >;
 
@@ -432,6 +440,7 @@ function parseConfigDraft(text: string): Extract<Artifact, { kind: 'settingDoc' 
     wordsPerChapter: c.wordsPerChapter,
     // 草稿是 `config.md` 全文，frontmatter 里带着作者的分段格式（mergeWithAuthor 从磁盘那份抄来的）。
     paragraphStyle: c.paragraphStyle,
+    breakOnPeriod: c.breakOnPeriod,
   });
 
   if (/^---\s*\r?\n/.test(text)) {

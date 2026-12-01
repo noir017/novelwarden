@@ -67,7 +67,7 @@ import {
 import type { PendingGate } from './gate';
 import { cancelGates, resendGates, resolveGate } from './gate';
 import { fileAction, openChapter, openDraft, openPlot, pushDirListings, revealQuote } from './files';
-import { characterAction, projectAction, setParagraphStyle } from './project';
+import { characterAction, projectAction, setBreakOnPeriod, setParagraphStyle } from './project';
 import {
   deleteSession,
   newSession,
@@ -853,6 +853,10 @@ export class ChatController {
         await setParagraphStyle(this, msg.style);
         return;
 
+      case 'setBreakOnPeriod':
+        await setBreakOnPeriod(this, msg.enabled);
+        return;
+
       case 'setGitAutoSync':
         await this.gitSync.setEnabled(msg.enabled === true);
         return;
@@ -962,6 +966,7 @@ export class ChatController {
           contextWindow: 0,
           maxOutputTokens: 0,
           paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
+          breakOnPeriod: false,
           agents: await this.agents.getHarnesses(),
           chatSessionId: this.current.id,
           agentSessionId: this.agents.currentId,
@@ -997,6 +1002,7 @@ export class ChatController {
         maxOutputTokens: config.maxOutputTokens,
         // 流水线索引那一趟已经读过 config.md，不另读。
         paragraphStyle: book.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
+        breakOnPeriod: book.breakOnPeriod ?? false,
         agents: await this.agents.getHarnesses(),
         chatSessionId: this.current.id,
         agentSessionId: this.agents.currentId,
