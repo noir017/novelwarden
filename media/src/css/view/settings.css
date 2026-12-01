@@ -1,6 +1,11 @@
 /* 设置页：服务商卡片与模型行。 */
 
+/*
+ * 页签条是 #pane-settings（竖排 flex、自己滚）的子项，又因横向可滚成了滚动容器，最小高度按 0 算：
+ * 内容一超出（窄屏上字折行、或展开高级设置）它就被压扁到只剩底线，切不了页。不许它缩。
+ */
 .settings-subtabs {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 2px;
