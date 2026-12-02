@@ -3,7 +3,7 @@
  *
  * 都是工程页上的按钮背后的同一个函数。叙事线从情节大纲排，由机器**只追加**（第 19 条）：
  * 一条线一个新文件（`.novelwarden/threads/`），同名跳过，作者写的字一个都不动。从已写正文补记叙事线（四期）同样只追加：
- * 定稿过、叙事线还没判的章逐章认事件（带原文证据）、新线、新伏笔，当前进度作者改过的不写。设定条目从前也在这里（通读全书生成），
+ * 定稿过、细纲里还没记「叙事线」一节的章逐章认事件（带原文证据）写进细纲，新线与新伏笔定义写进 `.novelwarden/threads/`。设定条目从前也在这里（通读全书生成），
  * 那一套删了，换成 `lore` 工具（定稿时顺手记、按名录建条目与整合）。
  */
 import { countedBy, defineActionTool } from './actions';
@@ -38,7 +38,7 @@ export const extractTool = defineActionTool({
     },
     threadsFromText: {
       label:
-        '从已写正文补记叙事线：同步过、叙事线还没判的章按章号逐章认这一章在叙事线上发生了什么（每章写 1–3 次、每次写完转写 1 次；一条线都没有时先从情节大纲排一次），只往 .novelwarden/threads/ 里追加',
+        '从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从情节大纲排一次）',
       costly: true,
       async run(ctx) {
         return countedBy(await backfillThreads(ctx.project), '补记叙事线', '没有要补记的章（叙事线已经跟上同步进度，或还没有同步过的章）');
