@@ -114,14 +114,14 @@ export interface ThreadsOverviewLine {
   relPath: string;
   kind: ThreadKind;
   status: ThreadStatus;
-  /** 计划区间（frontmatter 的 `plan`），画一条淡底。 */
+  /** 计划区间（从各章细纲计划行现算），画一条淡底。 */
   from?: number;
   to?: number;
   /** 与工程页那一行同一份（`views/threads.ts` 的 `lineOf`）：`感情线 · 进行中 · 最近第 12 章 · 2 条伏笔没收`。 */
   detail: string;
   /** 断了几章、几条伏笔逾期、过了计划收束的第几章。 */
   warnings: string[];
-  /** 意图与当前进度（悬停线名看）。 */
+  /** 意图与最近进展（悬停线名看）。 */
   tip: string;
   /** 线自己的事件（推进 / 关系 / 收束 / 放弃）；伏笔的事件在伏笔那几行。 */
   cells: ThreadsOverviewCell[];
@@ -152,7 +152,7 @@ export interface ThreadsOverview {
   /** 「未归属的伏笔」。一条伏笔都没有时缺席。 */
   unfiled?: { relPath: string; foreshadowing: ThreadsOverviewForeshadow[] };
   /**
-   * 计划里提到的章号太远（多半是手误，`plan: 3-30000`）、列数被截在上限（`views/threads.ts` 的 `OVERVIEW_MAX_CHAPTERS`）时，
+   * 细纲里提到的章号太远、列数被截在上限（`views/threads.ts` 的 `OVERVIEW_MAX_CHAPTERS`）时，
    * 原本要画到第几章。截掉的那几章上的事件不画，界面上照实说一句（第 2 条的精神：不静默截断）。
    */
   clippedFrom?: number;

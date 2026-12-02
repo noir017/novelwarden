@@ -117,7 +117,7 @@ describe('规划时的角色图谱：只给近期活跃的一段', () => {
       assert.ok(!r.text.includes('周婶的身份'), '只列名字的不带身份');
       assert.match(
         r.note,
-        /^1 人（主角、近 20 章出场的、这一次提到的）取身份、人物关系、当前状态的开头；整张卡在「相关角色设定」的 2 人只点名；其余 3 人只列名字（上下文详细度「详细」）$/
+        /^1 人（主角、近 20 章出场的、这一次提到的）取身份、人物关系、此刻处境的开头；整张卡在「相关角色设定」的 2 人只点名；其余 3 人只列名字（上下文详细度「详细」）$/
       );
       // 点了名的两张卡确实整张带了。
       for (const name of ['林昭', '沈青']) {
@@ -147,7 +147,7 @@ describe('规划时的角色图谱：只给近期活跃的一段', () => {
       const r = roster(await build(PLOT_ONE, { contextDetail: 4 }));
       assert.equal(described(r).length, 6);
       assert.equal(namedLine(r), '');
-      assert.equal(r.note, '每人只取身份、人物关系、当前状态的开头；完整角色卡在正文层才带');
+      assert.equal(r.note, '每人只取身份、人物关系、此刻处境的开头；完整角色卡在正文层才带');
     }));
 
   test('批次拆细纲：这一批空壳的梗概里提到周婶，周婶给一段', () =>
@@ -184,12 +184,12 @@ describe('续写大纲与架构', () => {
       { plots: false }
     ));
 
-  test('架构阶段（世界观）全员一段，不变', () =>
+  test('架构阶段（设定清单）全员一段，不变', () =>
     withProject(async (build) => {
       const r = roster(
-        await build({ action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'world' }, ask: '' })
+        await build({ action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'lore' }, ask: '' })
       );
       assert.equal(described(r).length, 6);
-      assert.equal(r.note, '每人只取身份、人物关系、当前状态的开头；完整角色卡在正文层才带');
+      assert.equal(r.note, '每人只取身份、人物关系、此刻处境的开头；完整角色卡在正文层才带');
     }));
 });

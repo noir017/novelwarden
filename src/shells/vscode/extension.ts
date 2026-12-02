@@ -315,7 +315,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
 
-    // 定稿 = 照正文更新细纲（带连续性事实）+ 出场角色的当前状态 + 叙事线，与工程页、主按钮同一份。
+    // 定稿 = 照正文更新细纲（带人物处境与连续性事实）+ 叙事线，与工程页、主按钮同一份。
     await finalizeChapterTask(target, chapter);
     await refresh();
   });

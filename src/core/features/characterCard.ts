@@ -27,7 +27,6 @@ import { explainDroppedAliases, normalizeName, sanitizeAliases } from '../model/
 import { keepGender } from '../model/gender';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
-import { stampState } from '../model/characterState';
 import { cardTranscribeSpec, ParsedCard } from './characterCardParse';
 import { UPDATE_SYSTEM } from './characterCardPrompt';
 import { unique, uniqueNumbers } from './parse';
@@ -910,23 +909,18 @@ async function runCardUpdate(
       detail,
     });
   }
-  // 「当前状态」是机器按读到的最后一章写的：盖章（D15），作者采纳之后这一节归机器，
-  // 定稿时接着往后更新。
-  const merged = stampState(
-    {
-      slug: card.slug,
-      name: card.name,
-      aliases,
-      tags,
-      gender,
-      firstAppear: appearances[0] ?? card.firstAppear,
-      lastSeen: appearances[appearances.length - 1] ?? card.lastSeen,
-      appearsIn: appearances,
-      updatedThrough,
-      sections,
-    },
-    updatedThrough
-  );
+  const merged = {
+    slug: card.slug,
+    name: card.name,
+    aliases,
+    tags,
+    gender,
+    firstAppear: appearances[0] ?? card.firstAppear,
+    lastSeen: appearances[appearances.length - 1] ?? card.lastSeen,
+    appearsIn: appearances,
+    updatedThrough,
+    sections,
+  };
 
   const proposedText = renderCharacterCard(merged);
   if (opts.skipReview) {

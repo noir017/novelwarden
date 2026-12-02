@@ -91,6 +91,7 @@ async function writePlot(i, { full = true } = {}) {
     `.novelwarden/summaries/${stem}.md`,
     `---\nno: ${i}\ntitle: 第${i}章\nupstreamHash: h\nsourceHash: ${sourceHash}\ncast: [林昭]\n---\n\n` +
       `# 第${i}章\n\n## 梗概\n梗概\n\n## 出场人物\n林昭\n\n## 关键事件\n事件\n` +
+      `\n## 叙事线\n${i === 1 ? '- 玉佩 · 推进：玉佩露面 〔证据：「玉佩」〕' : i === 2 ? '- 玉佩 · 推进：待收 〔未发生〕' : '无'}\n` +
       (full ? '\n## 看点\n看点\n' : '')
   );
 }
@@ -110,11 +111,9 @@ before(async () => {
     await writePlot(i);
   }
   // 叙事线（一条线一个文件）：有这几份，下面「至多读一次」那条才管得到它们。七期的 threads.md 不认、不读。
-  t.write('.novelwarden/threads/玉佩.md', '---\nkind: 支线\nplan: 1-2\n---\n\n# 玉佩\n\n## 进展\n- 第 1 章 · 推进：玉佩露面 〔证据：「玉佩」〕\n');
+  t.write('.novelwarden/threads/玉佩.md', '---\nkind: 支线\n---\n\n# 玉佩\n\n## 意图\n玉佩来历\n');
   t.write('.novelwarden/threads/未归属的伏笔.md', '# 未归属的伏笔\n\n## 伏笔\n- 断剑\n');
   t.write('.novelwarden/threads.md', '# 叙事线\n\n## 旧格式\n');
-  // 四十章定稿时叙事线都判过了（四期的水位在 project.json）：线的状态按判到的那一章算。
-  await project.writeManifest({ ...(await project.readManifest()), threadsThrough: PLOTS });
 });
 
 after(() => {

@@ -50,7 +50,7 @@ before(async () => {
   legacy = await makeTempProject(bundle.project, { prefix: 'legacy-nf', title: '旧书' });
   fs.renameSync(legacy.rel('.novelwarden'), legacy.rel('.novelforge'));
   legacy.project = bundle.project.NovelProject.open(legacy.dir);
-  legacy.write('.novelforge/config.md', '# 小说配置\n\n## 核心梗概\n\n旧工程配置。\n');
+  legacy.write('.novelforge/config.md', '# 小说配置\n\n## 核心卖点\n\n旧工程配置。\n');
   legacy.write(
     '.novelforge/characters/林昭.md',
     '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n青崖旧人。\n'
@@ -65,7 +65,7 @@ before(async () => {
 
   // 新工程（.novelwarden/）
   modern = await makeTempProject(bundle.project, { prefix: 'modern-nw', title: '新书' });
-  modern.write('.novelwarden/config.md', '# 小说配置\n\n## 核心梗概\n\n新工程配置。\n');
+  modern.write('.novelwarden/config.md', '# 小说配置\n\n## 核心卖点\n\n新工程配置。\n');
   modern.write(
     '.novelwarden/characters/沈青.md',
     '---\nname: 沈青\ntags: [配角]\n---\n\n# 沈青\n\n## 身份\n\n新工程角色。\n'

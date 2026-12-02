@@ -36,7 +36,7 @@ const CH = (no) => `chapters/${pad3(no)}-第${no}章.md`;
 const DIR = '.novelwarden/threads';
 
 /** 一份细纲：`sourceHash` 给了就是定稿过的。 */
-function plotText(no, { cast = '林昭', sourceHash } = {}) {
+function plotText(no, { cast = '林昭', sourceHash, state, threads } = {}) {
   return [
     '---',
     `no: ${no}`,
@@ -59,40 +59,31 @@ function plotText(no, { cast = '林昭', sourceHash } = {}) {
     '',
     `- 第 ${no} 章的事`,
     '',
+    ...(state ? ['## 状态变更', '', state, ''] : []),
+    ...(threads !== undefined ? ['## 叙事线', '', ...(threads.length ? threads : ['无']), ''] : []),
   ].join('\n');
 }
 
 const MAIN = [
   '---',
   'kind: 主线',
-  'plan: 1-40',
   '---',
   '',
   '## 意图',
   '查清那场火。',
   '',
-  '## 进展',
-  '- 第 1 章 · 推进：起火 〔证据：「火光」〕',
-  '',
 ].join('\n');
 const PAIR = [
   '---',
   'kind: 感情线',
-  'plan: 2-30',
   '---',
   '',
   '## 伏笔',
-  '- 玉佩的来历：沈家旧物（计划第 2 章埋、第 5 章前收）',
-  '- 旧伤（第 6 章前收）',
-  '',
-  '## 进展',
-  '- 第 2 章 · 推进：初遇 〔证据：「初遇」〕',
-  '- 第 2 章 · 埋〈玉佩的来历〉：玉佩露面 〔证据：「玉佩」〕',
-  '- 第 7 章 · 计划 · 推进：挡刀',
-  '- 第 7 章 · 计划 · 收〈旧伤〉：旧伤复发',
+  '- 玉佩的来历：沈家旧物',
+  '- 旧伤',
   '',
 ].join('\n');
-const UNFILED = '# 未归属的伏笔\n\n## 伏笔\n- 提灯人（第 3 章前收）\n\n## 进展\n- 第 2 章 · 埋〈提灯人〉：x 〔证据：「x」〕\n- 第 3 章 · 收〈提灯人〉：y 〔证据：「y」〕\n';
+const UNFILED = '# 未归属的伏笔\n\n## 伏笔\n- 提灯人\n';
 
 function attach() {
   controller.attach({
@@ -139,19 +130,31 @@ before(async () => {
   }
   project.invalidate();
   const chapters = await project.listChapters();
+  const baseThreads = {
+    1: ['- 青崖旧案 · 推进：起火 〔证据：「火光」〕'],
+    2: ['- 林昭与沈青 · 推进：初遇 〔证据：「初遇」〕', '- 埋〈玉佩的来历〉：玉佩露面 〔证据：「玉佩」〕', '- 埋〈提灯人〉：x 〔证据：「x」〕'],
+    3: ['- 收〈提灯人〉：y 〔证据：「y」〕'],
+    4: [],
+    5: ['- 收〈玉佩的来历〉：收'],
+    7: ['- 林昭与沈青 · 推进：挡刀', '- 收〈旧伤〉：旧伤复发'],
+  };
   for (let no = 1; no <= 8; no++) {
     const hash = no <= 4 ? chapters.find((c) => c.order === no).contentHash : undefined;
-    t.write(PLOT(no), plotText(no, { sourceHash: hash, ...(no === 7 ? { cast: '林昭、沈秋' } : {}) }));
+    t.write(
+      PLOT(no),
+      plotText(no, {
+        sourceHash: hash,
+        ...(no === 7 ? { cast: '林昭、沈秋' } : {}),
+        // 处境不在卡上：沈秋第 4 章死了，写在第 4 章细纲的「状态变更」里。
+        ...(no === 4 ? { state: '- 沈秋：已死亡（第 4 章被刺杀）' } : {}),
+        ...(baseThreads[no] !== undefined ? { threads: baseThreads[no] } : {}),
+      })
+    );
   }
-  t.write(
-    '.novelwarden/characters/沈秋.md',
-    ['---', 'name: 沈秋', 'stateThrough: 4', '---', '', '# 沈秋', '', '## 当前状态', '', '已死亡（第 4 章被刺杀）', ''].join('\n')
-  );
+  t.write('.novelwarden/characters/沈秋.md', ['---', 'name: 沈秋', '---', '', '# 沈秋', '', '## 身份', '', '渡口的船家', ''].join('\n'));
   t.write(`${DIR}/青崖旧案.md`, MAIN);
   t.write(`${DIR}/林昭与沈青.md`, PAIR);
   t.write(`${DIR}/未归属的伏笔.md`, UNFILED);
-  // 第 1–4 章定稿时叙事线判过了：水位记在 project.json（四期）。「还没记上」的那几章按它注。
-  await project.writeManifest({ ...(await project.readManifest()), threadsThrough: 4 });
   project.invalidate();
   controller = new bundle.controller.ChatController(project);
   attach();
@@ -172,7 +175,7 @@ describe('预检：叙事线的两类提醒（不进 risks）', () => {
       { kind: 'overdue', name: '旧伤', resolve: 7, at: 8 },
       { kind: 'stalled', name: '青崖旧案', lineKind: '主线', gap: 6, at: 8 },
     ]);
-    assert.equal(r.threadsThrough, 4);
+    assert.equal(r.judgedThrough, 4);
   });
 
   test('第 7 章：本章计划里收了旧伤、推进了感情线，不提；收了的伏笔不提；细纲排了死人照样是风险', async () => {
@@ -184,7 +187,7 @@ describe('预检：叙事线的两类提醒（不进 risks）', () => {
   test('说法：注一句中间没定稿的章', async () => {
     const r = await bundle.preflight.preflightChapter(project, 6);
     assert.equal(
-      bundle.preflight.describeThreadNotes('本章', r.threads, r.threadsThrough, 6),
+      bundle.preflight.describeThreadNotes('本章', r.threads, r.judgedThrough, 6),
       '叙事线提醒：伏笔〈玉佩的来历〉计划第 5 章前收，还没收，本章计划里也没安排收（第 5 章还没同步或还没补记，叙事线还没记上，提醒可能不准）。只是提醒，照写不拦。'
     );
   });
@@ -252,13 +255,21 @@ describe('对话页：预检卡片与写章卡片的说明', () => {
 // 复跑报告问题 9：「阿婆的真实身份」计划第 5 章埋，到第 15 章还是「计划」，两类提醒都不管。第三类：计划埋了却一直没埋，
 // 照现有两类的做法——不拦人，预检、工作台、批量写章的确认框、对话页都显示（前端批量弹窗在 tests/dom/view/forms.test.js）。
 describe('第三类：计划埋了却一直没埋', () => {
-  const UNPLANTED = UNFILED.replace('- 提灯人（第 3 章前收）', '- 提灯人（第 3 章前收）\n- 阿婆的身份：阿婆当年在场（计划第 3 章埋）\n- 井底的回声（计划第 7 章埋）');
+  const UNPLANTED = UNFILED.replace('- 提灯人', '- 提灯人\n- 阿婆的身份：阿婆当年在场\n- 井底的回声');
+  let prev3;
+  let prev7;
   before(() => {
+    prev3 = t.read(PLOT(3));
+    prev7 = t.read(PLOT(7));
     t.write(`${DIR}/未归属的伏笔.md`, UNPLANTED);
+    t.write(PLOT(3), prev3.replace('## 叙事线\n\n- 收〈提灯人〉：y 〔证据：「y」〕', '## 叙事线\n\n- 收〈提灯人〉：y 〔证据：「y」〕\n- 埋〈阿婆的身份〉：露面 〔未发生〕'));
+    t.write(PLOT(7), prev7.replace('## 叙事线\n\n', '## 叙事线\n\n- 埋〈井底的回声〉：回声\n'));
     project.invalidate();
   });
   after(() => {
     t.write(`${DIR}/未归属的伏笔.md`, UNFILED);
+    t.write(PLOT(3), prev3);
+    t.write(PLOT(7), prev7);
     project.invalidate();
   });
 

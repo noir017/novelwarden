@@ -268,7 +268,7 @@ const HEADING_FM_RE = /^#{1,3}\s+(?:name|title)\s*:/i;
 const SQUASHED_NO_FENCE_RE =
   /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief)\s*:/i;
 const SQUASHED_FIELD_RE =
-  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|stateThrough|stateHash|keywords|brief|bodyHash)\s*:/;
+  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|keywords|brief|bodyHash)\s*:/;
 
 /**
  * 角色卡 / 设定条目的 YAML frontmatter 轻量前置校验（供 `write` 纯文本新建/覆盖使用）。

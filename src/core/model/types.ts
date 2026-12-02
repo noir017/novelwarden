@@ -63,28 +63,21 @@ export interface CharacterCard {
    * （手写的卡也是这个状态），此时增量等于全量。
    */
   updatedThrough?: number;
-  /**
-   * 「当前状态」一节写到第几章为止（D15）。0 = 开篇（角色图谱建卡时写的）。
-   * 缺席 = 从没被机器写过。
-   */
-  stateThrough?: number;
-  /**
-   * 机器最后一次写「当前状态」时这一节的指纹（model/characterState.ts 的 `stateHashOf`）。
-   * 与这一节现在的内容对不上，就说明作者改过——定稿时不覆盖。
-   */
-  stateHash?: string;
   /** 除 frontmatter 外的正文全文。 */
   body: string;
   sections: CharacterSections;
 }
 
+/**
+ * 角色卡只放**不随章节变的事**（一类信息一个写入处，2026-12-02）。某一章之后她处于什么样子写在那一章细纲的
+ * 「状态变更」里，截至某章的处境现算（model/castState.ts），卡上没有这一节。
+ */
 export interface CharacterSections {
   身份: string;
   外貌: string;
   性格: string;
   语言习惯: string;
   人物关系: string;
-  当前状态: string;
   /**
    * 此人读者还不知道的事（身世、秘密、真实目的）——真相是什么。叙事线重做（设计稿「六、角色卡」⚑ 定案 B）之前叫
    * 「未收伏笔」：伏笔并进了叙事线（「什么时候、怎么揭开」归叙事线），这一节只管真相。与设定条目的「暗设」（第 27 条）
@@ -100,7 +93,6 @@ export const CHARACTER_SECTION_KEYS: (keyof CharacterSections)[] = [
   '性格',
   '语言习惯',
   '人物关系',
-  '当前状态',
   '暗设',
 ];
 
@@ -116,15 +108,14 @@ export const CHARACTER_DETAIL_LIMITS: Record<Exclude<keyof CharacterSections, '�
   外貌: 120,
   性格: 120,
   语言习惯: 120,
-  当前状态: 120,
   暗设: 120,
 };
 
 /**
  * 预算不足（或上下文详细度「精简」）时只留的角色卡小节。「暗设」写正文时本来就不带，规划时它是排伏笔、守秘密
- * 最要紧的那一节，留着。
+ * 最要紧的那一节，留着。此刻的处境不在卡上，另算一行带上（context/layers/background.ts）。
  */
-export const CHARACTER_ESSENTIAL_KEYS: (keyof CharacterSections)[] = ['身份', '当前状态', '暗设'];
+export const CHARACTER_ESSENTIAL_KEYS: (keyof CharacterSections)[] = ['身份', '暗设'];
 
 /**
  * 设定条目，存于 `.novelwarden/lore/<分类>/<名>.md`。格式与认法在 model/loreFile.ts。
@@ -160,13 +151,6 @@ export interface ProjectManifest {
   chapters: ManifestChapter[];
   /** 上次重建全文大纲时，已覆盖到的最大章号。 */
   globalSummaryThrough?: number;
-  /**
-   * 叙事线判到第几章（水位，叙事线重做四期）：从第 1 章起连续判过的最后一章——定稿第三步的认事件成了就算判过。缺席是 0。
-   * 认法与怎么往后推见 model/threadFile.ts 的 `ThreadsMark`。
-   */
-  threadsThrough?: number;
-  /** 水位之后另外判过的章（不连续的那几章，升序）；水位推过去就从这里拿掉。缺席是没有。 */
-  threadsJudged?: number[];
   /** 工程级设置：开启后保存文件或同步章节按节流自动 git commit，有远端时在空闲时 pull --rebase && push。默认关闭。 */
   gitAutoSync?: boolean;
 }

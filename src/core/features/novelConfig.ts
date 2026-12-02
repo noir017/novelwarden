@@ -71,28 +71,16 @@ export function isGuidanceValid(text: string): boolean {
 /** 模型那边的键 → `config.md` 的小节。 */
 const SECTION_OF: Record<string, ConfigSectionKey> = {
   logline: '一句话',
-  coreOutline: '核心梗概',
   sellingPoints: '核心卖点',
-  worldSetting: '世界观要点',
-  goldenFinger: '金手指',
-  protagonistProfile: '主角档案',
   globalGuidance: '全局要求',
   referenceWorks: '参考作品',
 };
 
-/** 必填的十个文本字段（上游 `REQUIRED_CONFIG_TEXT_FIELDS` 的九个，外加核心卖点）。缺了记进 `missing`。 */
-const REQUIRED = [
-  'genre',
-  'targetAudience',
-  'subGenre',
-  'coreOutline',
-  'sellingPoints',
-  'worldSetting',
-  'goldenFinger',
-  'protagonistProfile',
-  'globalGuidance',
-  'writingStyle',
-] as const;
+/**
+ * 必填的六个文本字段。缺了记进 `missing`。剧情、世界规则、金手指、主角不在配置里（一类信息一个写入处，2026-12-02）：
+ * 它们归全书走向与设定条目。
+ */
+const REQUIRED = ['genre', 'targetAudience', 'subGenre', 'sellingPoints', 'globalGuidance', 'writingStyle'] as const;
 
 /** 模型产出的那一份，还没和磁盘上的合并。 */
 export interface GeneratedConfig {
@@ -123,7 +111,7 @@ function positive(v: unknown): number | undefined {
 }
 
 /**
- * 解码模型给的配置 JSON。中文键（`核心梗概`）也认：模型偶尔会照着工程里的文件写。
+ * 解码模型给的配置 JSON。中文键（`核心卖点`）也认：模型偶尔会照着工程里的文件写。
  * 整段不是 JSON 对象才算失败。
  */
 export function decodeNovelConfig(text: string): ConfigDecode {
@@ -175,11 +163,7 @@ export function decodeNovelConfig(text: string): ConfigDecode {
     genre: !!value.genre,
     targetAudience: !!value.audience,
     subGenre: !!value.subGenre,
-    coreOutline: !!sections.核心梗概,
     sellingPoints: !!sections.核心卖点,
-    worldSetting: !!sections.世界观要点,
-    goldenFinger: !!sections.金手指,
-    protagonistProfile: !!sections.主角档案,
     globalGuidance: !!sections.全局要求,
     writingStyle: !!value.writingStyle,
   };

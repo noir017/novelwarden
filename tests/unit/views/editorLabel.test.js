@@ -116,9 +116,9 @@ describe('editorLabel · 有中文称呼的固定文件', () => {
     assert.equal(crumbs('.novelwarden/config.md'), '故事架构[.novelwarden] › 小说配置');
   });
 
-  test('故事前提、世界观、情节大纲', () => {
-    assert.equal(describeFile('.novelwarden/premise.md').title, '故事前提');
-    assert.equal(describeFile('.novelwarden/world.md').title, '世界观');
+  test('全书走向、情节大纲；world.md 不再是架构文档', () => {
+    assert.equal(describeFile('.novelwarden/premise.md').title, '全书走向');
+    assert.notEqual(describeFile('.novelwarden/world.md').title, '世界观');
     assert.equal(crumbs('.novelwarden/outline.md'), '故事架构[.novelwarden] › 情节大纲');
   });
 

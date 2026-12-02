@@ -103,7 +103,7 @@ async function setup(prefix, n, summarized, opts = {}) {
   t.write(PLOT(n + 1), plotText(n + 1));
   t.write(
     '.novelwarden/characters/林昭.md',
-    `---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\nstateThrough: ${opts.stateThrough ?? 6}\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n`
+    `---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n`
   );
   t.project.invalidate();
   const chapters = await t.project.listChapters();
@@ -117,7 +117,7 @@ async function setup(prefix, n, summarized, opts = {}) {
         ];
     t.write(
       PLOT(no),
-      `---\nno: ${no}\ntitle: 第${no}章\nsourceHash: ${ch.contentHash}\ncast: [林昭, 沈氏]\n---\n\n# 第${no}章 第${no}章\n\n## 梗概\n\n第${no}章的事。\n\n## 出场人物\n\n林昭、沈氏\n\n## 连续性事实\n\n${facts.join('\n')}\n`
+      `---\nno: ${no}\ntitle: 第${no}章\nsourceHash: ${ch.contentHash}\ncast: [林昭, 沈氏]\n---\n\n# 第${no}章 第${no}章\n\n## 梗概\n\n第${no}章的事。\n\n## 出场人物\n\n林昭、沈氏\n\n## 状态变更\n\n- 林昭：收着第${no}块令牌\n\n## 连续性事实\n\n${facts.join('\n')}\n`
     );
   }
   t.project.invalidate();
@@ -183,15 +183,16 @@ describe('evidence · 写第 9 章（前 8 章写过，第 8 章还没定稿）'
     assert.ok(b.items.some((i) => i.id === 'manuscriptFull:7' && i.status === 'included'));
   });
 
-  test('D23：第 8 章还没定稿，明细里写明，角色状态截至第几章', () => {
+  test('D23：第 8 章还没定稿，明细里写明，人物处境取自哪里', () => {
     const e = byId.get('evidence:8');
     assert.equal(e.status, 'dropped');
-    assert.equal(e.note, '第 8 章还没同步：没有连续性事实，角色状态截至第 6 章');
+    assert.equal(e.note, '第 8 章还没同步：没有连续性事实，这一章也没有细纲，人物处境取自更早的章');
   });
 
-  test('角色卡的说明带「状态截至第 K 章」', () => {
+  test('角色卡的说明带「处境取自第 K 章细纲」', () => {
     const card = b.items.find((i) => i.id === 'character:林昭');
-    assert.match(card.note, /状态截至第 6 章/);
+    assert.match(card.note, /处境取自第 7 章细纲/);
+    assert.ok(card.text.includes('## 此刻处境\n\n第 7 章之后：收着第7块令牌'), card.text);
   });
 
   test('消息里一节，按章号正序', () => {
@@ -229,10 +230,10 @@ describe('evidence · 上一章定稿之后正文又改过', () => {
   });
   after(() => cleanup(t.dir, bundle.db));
 
-  test('D23：明细里写明事实不作数，角色状态截至第几章', () => {
+  test('D23：明细里写明事实不作数，人物处境按那一章的细纲算', () => {
     const e = b.items.find((i) => i.id === 'evidence:8');
     assert.equal(e.status, 'dropped');
-    assert.equal(e.note, '第 8 章同步之后正文又改过：连续性事实不作数，角色状态截至第 6 章');
+    assert.equal(e.note, '第 8 章同步之后正文又改过：连续性事实不作数，人物处境按这一章的细纲算');
   });
 });
 

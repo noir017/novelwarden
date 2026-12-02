@@ -77,6 +77,6 @@ export function cardTranscribeSpec(label: string): TranscribeSpec<ParsedCard> {
         : { ok: false, message: '整理不出角色卡：身份到暗设七节全是空的，或者不是一个 JSON 对象' };
     },
     mapped: ['性别', 'gender'],
-    looksLike: (source) => /身份|性格|语言习惯|当前状态/.test(source),
+    looksLike: (source) => /身份|性格|语言习惯/.test(source),
   };
 }

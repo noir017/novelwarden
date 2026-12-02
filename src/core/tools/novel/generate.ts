@@ -105,7 +105,7 @@ export const generateTool: ToolDef = {
 
   description:
     '调用创作模型，为某一份产物生成内容。target 是那份产物的工程内相对路径，' +
-    '层由路径决定：.novelwarden/config.md、premise.md、world.md 是架构层，角色图谱给角色目录 .novelwarden/characters 本身（一次排出一批角色卡），' +
+    '层由路径决定：.novelwarden/config.md、premise.md 是架构层，角色图谱给角色目录 .novelwarden/characters 本身（一次排出一批角色卡），' +
     '设定清单给设定目录 .novelwarden/lore 本身（一次排一批设定条目），' +
     '展开一条设定给那一条条目的路径（.novelwarden/lore/ 下的 .md，如 .novelwarden/lore/宗门/天机阁.md：照已排的细纲把它往前想细，可能建议拆出几条空条目），' +
     '.novelwarden/outline.md 是大纲层（各章细纲「梗概」的汇总，采纳时按章号写回各章细纲），.novelwarden/summaries/ 下的细纲是细纲层（一章一份，与正文同样的相对路径、扩展名 .md，' +
@@ -174,7 +174,7 @@ export const generateTool: ToolDef = {
         text: '',
         error:
           `认不出「${rel}」是哪一层的产物。` +
-          '架构给 .novelwarden/config.md / premise.md / world.md（角色图谱给 .novelwarden/characters，设定清单给 .novelwarden/lore，展开一条设定给 .novelwarden/lore/ 下那一条的 .md），大纲给 .novelwarden/outline.md，' +
+          '架构给 .novelwarden/config.md / premise.md（角色图谱给 .novelwarden/characters，设定清单给 .novelwarden/lore，展开一条设定给 .novelwarden/lore/ 下那一条的 .md），大纲给 .novelwarden/outline.md，' +
           '细纲给 .novelwarden/summaries/ 下那一章的细纲（与正文同样的相对路径），正文给那一章的章节路径（chapters/ 下）。' +
           '可以先用 list 看看那个目录下实际有什么。',
       };

@@ -40,7 +40,7 @@ describe('markdown.ts', () => {
   describe('pickSections', () => {
     let sections;
     before(() => {
-      sections = md.pickSections(parsed.body, ['身份', '语言习惯', '当前状态', '不存在的小节']);
+      sections = md.pickSections(parsed.body, ['身份', '语言习惯', '暗设', '不存在的小节']);
     });
 
     test('抽取「身份」小节', () => {
@@ -51,8 +51,8 @@ describe('markdown.ts', () => {
       assert.ok(sections.语言习惯.includes('答话极短'), sections.语言习惯);
     });
 
-    test('抽取「当前状态」小节', () => {
-      assert.ok(sections.当前状态.includes('停舟'), sections.当前状态);
+    test('抽取「暗设」小节', () => {
+      assert.ok(sections.暗设.includes('名册'), sections.暗设);
     });
 
     test('缺失小节返回空串', () => {

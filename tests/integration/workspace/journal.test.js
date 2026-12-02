@@ -173,29 +173,27 @@ describe('搬家', () => {
   });
 });
 
-describe('两个进度', () => {
+describe('全文大纲进度', () => {
   test('推了就记推之前与之后；撤销时放回', async () => {
     const { project, ws } = await fresh('journalMarks');
     const r = await step(project, async () => {
-      await ws.markThreadsJudged(1);
       await ws.writeGlobalSummary('全书。', 3);
     });
     assert.deepEqual(r.marks.before, {});
-    assert.deepEqual(r.marks.after, { globalSummaryThrough: 3, threadsThrough: 1 });
+    assert.deepEqual(r.marks.after, { globalSummaryThrough: 3 });
     const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
     assert.equal(out.marks, 'restored');
     const m = await project.readManifest();
-    assert.equal(m.threadsThrough, undefined);
     assert.equal(m.globalSummaryThrough, undefined);
   });
 
   test('之后又推过：不动', async () => {
     const { project, ws } = await fresh('journalMarksMoved');
-    const r = await step(project, () => ws.markThreadsJudged(1));
-    await ws.markThreadsJudged(2);
+    const r = await step(project, () => ws.writeGlobalSummary('前1章。', 1));
+    await ws.writeGlobalSummary('前2章。', 2);
     const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
     assert.equal(out.marks, 'moved');
-    assert.equal((await project.readManifest()).threadsThrough, 2);
+    assert.equal((await project.readManifest()).globalSummaryThrough, 2);
   });
 });
 

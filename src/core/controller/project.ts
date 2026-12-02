@@ -29,7 +29,6 @@ import { backfillTimeline, refreshTimeline } from '../features/timelineBackfill'
 import { editTimelineEntry, setTimelineStart } from '../features/timelineEdit';
 import { chapterForSummary, rebuildGlobalSummary, syncSummaries } from '../features/summarize';
 import { askFinalizeChapterTask, finalizeChapterTask } from '../features/finalize';
-import { reviewCharacterState } from '../features/characterState';
 import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
 import { CharacterAction, ProjectAction } from '../protocol';
@@ -121,7 +120,7 @@ export async function projectAction(
       }
       // 传进来的可能是细纲路径（从流水线那一侧点的），也可能是章节路径
       // （从工程页那一行点的）。定稿读的是正文，所以统一解析成章节。
-      // 定稿 = 照正文更新细纲（带连续性事实）+ 出场角色的当前状态 + 叙事线（features/finalize.ts）。
+      // 定稿 = 照正文更新细纲（带连续性事实与状态变更）+ 叙事线（features/finalize.ts）。
       const chapter = await chapterForSummary(c.project, relPath);
       if (!chapter) {
         log.warn(`找不到 ${relPath} 对应的章节，可能还没写正文或刚被改名`);
@@ -332,12 +331,6 @@ export async function characterAction(
       break;
     case 'mergeDuplicates':
       await mergeDuplicateCharacterCards(c.project);
-      break;
-    case 'reviewState':
-      // 定稿时没覆盖的那一版（作者改过这张卡的当前状态，D15）：对比后决定用不用。
-      if (relPath) {
-        await reviewCharacterState(c.project, relPath);
-      }
       break;
   }
   await c.pushState();

@@ -285,7 +285,7 @@ describe('架构层 · 同一阶段的四件靠 target 分辨', () => {
         { signal: new AbortController().signal }
       )
     ).draft;
-    replyFn = () => '## 核心梗概\n\n林昭回青崖镇查火。\n\n## 金手指\n\n一块残缺的令牌。';
+    replyFn = () => '## 核心卖点\n\n林昭回青崖镇查火。\n\n## 全局要求\n\n不写上帝视角。';
     config = (
       await gen.generate(
         project,
@@ -305,7 +305,7 @@ describe('架构层 · 同一阶段的四件靠 target 分辨', () => {
   test('小说配置解析成一份文档', () => {
     assert.equal(config.artifact.kind, 'settingDoc', JSON.stringify(config.artifact));
     assert.equal(config.artifact.doc, 'config');
-    assert.equal(config.summary, '小说配置 · 2/8 节', config.summary);
+    assert.equal(config.summary, '小说配置 · 2/4 节', config.summary);
   });
 
   // 同一段文本，target 不同解析出来就不同：采纳时重新解析也必须带上 target。

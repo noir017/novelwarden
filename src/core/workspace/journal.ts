@@ -214,8 +214,6 @@ async function readMarks(project: NovelProject): Promise<ProgressMarks> {
   const m = await project.readManifest();
   return {
     ...(m.globalSummaryThrough !== undefined ? { globalSummaryThrough: m.globalSummaryThrough } : {}),
-    ...(m.threadsThrough !== undefined ? { threadsThrough: m.threadsThrough } : {}),
-    ...(m.threadsJudged !== undefined ? { threadsJudged: [...m.threadsJudged] } : {}),
   };
 }
 

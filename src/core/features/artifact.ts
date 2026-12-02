@@ -262,8 +262,7 @@ function describeLoreEntries(artifact: Extract<Artifact, { kind: 'loreEntries' }
 
 const SETTING_TITLE: Record<SettingFileDoc, string> = {
   config: '小说配置',
-  premise: '故事前提',
-  world: '世界观',
+  premise: '全书走向',
 };
 
 // ---------------------------------------------------------------- 细纲
@@ -374,13 +373,12 @@ export function parsePlotBatch(text: string, range: ChapterRange): BlueprintItem
 
 /** 各件兜底塞进哪一节：那一件的主体，也就是「填过没有」看的那一节。 */
 const SETTING_FALLBACK: Record<SettingFileDoc, string> = {
-  config: '核心梗概',
-  premise: '核心冲突链',
-  world: '规则与漏洞',
+  config: '核心卖点',
+  premise: '分卷走向',
 };
 
 /**
- * 小说配置 / 前提 / 世界观：JSON 同名键 → Markdown 小节 → 全文塞进主体那一节。
+ * 小说配置 / 全书走向：JSON 同名键 → Markdown 小节 → 全文塞进主体那一节。
  *
  * 配置另外认两种形状：生成链交来的规范化草稿（带 frontmatter 的 `config.md` 全文，
  * 末尾可能有一节「文风」），以及上游合同的英文键 JSON（模型第一次调用的原样输出）。

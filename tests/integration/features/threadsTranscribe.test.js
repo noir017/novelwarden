@@ -37,7 +37,7 @@ const CH = (no) => `chapters/${pad3(no)}-第${no}章.md`;
 const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-第${no}章.md`;
 
 const TRANSCRIBER = '格式转写员';
-const PLAN_MARK = '只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线';
+const PLAN_MARK = '只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线';
 const FIND_MARK = '你是小说定稿事实审查员';
 const MERGE_MARK = '判断它们是不是已有的某一条换了个说法';
 const PROGRESS_MARK = '给每一条写一两句「当前进度」';
@@ -121,14 +121,12 @@ after(() => {
 const PLAN_PROSE = [
   '## 林昭与沈青',
   '种类：感情线',
-  '章节：第 3 章—第 18 章',
   '意图：从互相猜忌到并肩。',
   '伏笔：',
-  '- 玉佩的来历：林昭的玉佩是沈家旧物（第 3 章埋，第 18 章前收）',
+  '- 玉佩的来历：林昭的玉佩是沈家旧物',
   '',
   '## 沈家旧案',
   '种类：主线',
-  '章节：不定',
   '意图：查清十年前那把火是谁放的。',
   '伏笔：无',
 ].join('\n');
@@ -140,10 +138,8 @@ const planCopy = (over = {}) =>
       {
         title: '林昭与沈青',
         kind: '感情线',
-        from: 3,
-        to: 18,
         intent: '从互相猜忌到并肩。',
-        foreshadowing: [{ title: '玉佩的来历', what: '林昭的玉佩是沈家旧物', plant: 3, resolve: 18 }],
+        foreshadowing: [{ title: '玉佩的来历', what: '林昭的玉佩是沈家旧物' }],
         ...over,
       },
       { title: '沈家旧案', kind: '主线', intent: '查清十年前那把火是谁放的。', foreshadowing: [] },
@@ -179,12 +175,12 @@ describe('排线 · 按格式写，转写模型照抄成 JSON', () => {
     assert.ok(!userOf(1).includes('少年背着旧案入宗'), userOf(1));
   });
 
-  test('照抄的落了盘：种类、章号按对应关系填，伏笔挂在线下', async () => {
+  test('照抄的落了盘：种类按对应关系填，伏笔挂在线下（不带章号）', async () => {
     assert.deepEqual(names(), ['林昭与沈青.md', '沈家旧案.md']);
     const { threads } = await project.readThreads();
     const by = Object.fromEntries(threads.map((x) => [x.name, x]));
-    assert.deepEqual([by['林昭与沈青'].kind, by['林昭与沈青'].from, by['林昭与沈青'].to, by['林昭与沈青'].intent], ['感情线', 3, 18, '从互相猜忌到并肩。']);
-    assert.deepEqual(by['林昭与沈青'].foreshadowing, [{ name: '玉佩的来历', what: '林昭的玉佩是沈家旧物', plant: 3, resolve: 18 }]);
+    assert.deepEqual([by['林昭与沈青'].kind, by['林昭与沈青'].intent], ['感情线', '从互相猜忌到并肩。']);
+    assert.deepEqual(by['林昭与沈青'].foreshadowing, [{ name: '玉佩的来历', what: '林昭的玉佩是沈家旧物' }]);
     assert.deepEqual([by['沈家旧案'].kind, by['沈家旧案'].foreshadowing], ['主线', []]);
   });
 
@@ -321,32 +317,33 @@ describe('补记一章 · 认事件、归并、当前进度都按格式写，转
     confirm = h.confirms.at(-1);
   });
 
-  test('确认框：每章 2–6 次（含转写），转写单列一行', () => {
-    assert.ok(confirm.message.includes('（每章 2–6 次）') && confirm.message.includes('预计 2–6 次调用，最多 9 次'), confirm.message);
+  test('确认框：每章 2–4 次（含转写），转写单列一行', () => {
+    assert.ok(confirm.message.includes('（每章 2–4 次）') && confirm.message.includes('预计 2–4 次调用，最多 6 次'), confirm.message);
     assert.ok(confirm.detail.includes('每写一次转写模型照抄成 JSON 1 次'), confirm.detail);
     assert.equal(confirm.call.fixed?.length, 1, JSON.stringify(confirm.call));
   });
 
-  test('认事件写 1 次、转写 1 次；归并写的「无需归并」不转写；当前进度写 1 次、转写 1 次', () => {
-    assert.equal(fake.callCount(), 5);
-    assert.equal(n, 5);
+  test('认事件写 1 次、转写 1 次；归并写的「无需归并」不转写', () => {
+    assert.equal(fake.callCount(), 3);
+    assert.equal(n, 3);
     const steps = fake.calls.map((c) => c[0].content).map((s) =>
-      s.includes(TRANSCRIBER) ? '转写' : s.includes(FIND_MARK) ? '认事件' : s.includes(MERGE_MARK) ? '归并' : s.includes(PROGRESS_MARK) ? '当前进度' : '?'
+      s.includes(TRANSCRIBER) ? '转写' : s.includes(FIND_MARK) ? '认事件' : s.includes(MERGE_MARK) ? '归并' : '?'
     );
-    assert.deepEqual(steps, ['认事件', '转写', '归并', '当前进度', '转写']);
-    assert.deepEqual(fake.calls.map((c) => c.ref), ['p/big', 'p/small', 'p/big', 'p/big', 'p/small']);
+    assert.deepEqual(steps, ['认事件', '转写', '归并']);
+    assert.deepEqual(fake.calls.map((c) => c.ref), ['p/big', 'p/small', 'p/big']);
   });
 
   test('写的那几次不要 JSON；转写只带合同与那一次的原文', () => {
-    assert.ok(userOf(0).endsWith('请按上面的格式写。') && userOf(2).endsWith('请按上面的格式写。') && userOf(3).endsWith('请按上面的格式写。'));
+    assert.ok(userOf(0).endsWith('请按上面的格式写。') && userOf(2).endsWith('请按上面的格式写。'));
     assert.ok(userOf(1).includes('【叙事线事件 JSON 合同】') && userOf(1).includes(`【原文】\n${FIND_PROSE}`), userOf(1));
     // 原文里只有引出来的那几句正文：整章正文不进转写。
     assert.ok(!userOf(1).includes('【第1章'), userOf(1).slice(0, 600));
-    assert.ok(userOf(4).includes('【当前进度 JSON 合同】') && userOf(4).includes('【线】林昭与沈青\n当前进度：林昭与沈青走到了这里。'), userOf(4));
   });
 
-  test('照抄的证据对正文核过才记；新线、新伏笔、当前进度落了盘；水位推到第 1 章', async () => {
-    const pair = bundle.threadFile.parseThreadFile(t.read(file('林昭与沈青')), file('林昭与沈青'));
+  test('照抄的证据对正文核过才记；新线、新伏笔落了盘；水位推到第 1 章', async () => {
+    project.invalidate();
+    const { threads } = await project.readThreads();
+    const pair = threads.find((x) => x.name === '林昭与沈青');
     assert.deepEqual(
       pair.events.map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.evidence]),
       [
@@ -354,8 +351,8 @@ describe('补记一章 · 认事件、归并、当前进度都按格式写，转
         [1, '埋', '玉佩的来历', '把那块玉佩翻过来，背面刻着一个小小的沈字'],
       ]
     );
-    assert.equal(pair.progress, '林昭与沈青走到了这里。');
-    const grown = bundle.threadFile.parseThreadFile(t.read(file('沈家旧案')), file('沈家旧案'));
+    assert.equal(pair.progress, '第 1 章：玉佩背面刻着沈字。');
+    const grown = threads.find((x) => x.name === '沈家旧案');
     assert.deepEqual([grown.kind, grown.origin, grown.intent], ['支线', '正文', '沈家当年出了什么事。']);
     assert.deepEqual(grown.foreshadowing.map((f) => f.name), ['提灯人']);
     assert.deepEqual(await project.readThreadsMark(), { through: 1, judged: [] });

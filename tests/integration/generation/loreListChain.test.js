@@ -40,7 +40,7 @@ const MANIFEST = {
     { title: '林昭', category: '地域', keywords: [], brief: '主角' },
   ],
 };
-const body = (title) => `## 概要\n${title}的概要。\n\n## 规则与边界\n${title}的规矩。\n\n## 现状\n（未交代）`;
+const body = (title) => `## 概要\n${title}的概要。\n\n## 规则与边界\n${title}的规矩。`;
 const detailsOf = (...titles) => JSON.stringify({ entries: titles.map((title) => ({ title, body: body(title) })) });
 
 function attach() {
@@ -93,9 +93,8 @@ before(async () => {
   });
   t = await makeTempProject(bundle.project, { prefix: 'lorelist', title: '青云剑录' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ngenre: 仙侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭入青云宗查旧案。\n');
-  t.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n灭门 → 入宗 → 查案。\n');
-  t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n北境诸镇凭过所出入，崖字令能开镇口的卡子。\n');
+  t.write('.novelwarden/config.md', '---\ngenre: 仙侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭入青云宗查旧案。\n');
+  t.write('.novelwarden/premise.md', '# 全书走向\n\n## 核心冲突\n\n北境诸镇凭过所出入，崖字令能开镇口的卡子。\n\n## 分卷走向\n\n灭门 → 入宗 → 查案。\n');
   t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿。\n');
   t.write('.novelwarden/lore/宗门/青云宗.md', QINGYUN);
   project.invalidate();
@@ -134,7 +133,7 @@ describe('设定清单 · 两段式落盘', () => {
   });
 
   // 清单要照用本书的目录、照抄已有条目的名字：分类表与已有条目一行一条由 lore 层带进来。
-  test('清单那一次带着世界观、本书的分类表与已有条目', () => {
+  test('清单那一次带着全书走向、本书的分类表与已有条目', () => {
     const u = userOf(0);
     assert.ok(u.includes('崖字令能开镇口的卡子'), u.slice(0, 2000));
     assert.ok(u.includes('本书的设定分类：宗门'), u);

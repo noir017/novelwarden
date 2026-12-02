@@ -376,7 +376,7 @@ describe('确认框：一个 action 一颗按钮，调模型之前那一问带�
   let scope;
   let call;
 
-  // 按目录整理设定：先问整理范围（两颗按钮），再问调模型（`confirmCall`）。sample-novel 的两条设定都在根目录（未分类）。
+  // 按目录整理设定：先问整理范围（两颗按钮），再问调模型（`confirmCall`）。sample-novel 的四条设定都在根目录（未分类）。
   // 点第二颗按钮：从前网页弹窗只认第一颗，这一步就走不下去。最后取消，不调模型、不写盘。
   before(async () => {
     conn.drain();
@@ -390,12 +390,12 @@ describe('确认框：一个 action 一颗按钮，调模型之前那一问带�
   });
 
   test('普通确认框带上全部按钮', () => {
-    assert.deepEqual(scope.actions, ['只整理未分类的 2 条', '全部 2 条都看一遍']);
+    assert.deepEqual(scope.actions, ['只整理未分类的 4 条', '全部 4 条都看一遍']);
     assert.equal(scope.call, undefined);
   });
 
   test('点第二颗按钮也走得下去：接着问调模型', () => {
-    assert.ok(call.message.startsWith('整理 2 条设定'), call.message);
+    assert.ok(call.message.startsWith('整理 4 条设定'), call.message);
     assert.deepEqual(call.actions, ['开始']);
   });
 

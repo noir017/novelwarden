@@ -4,7 +4,7 @@
  *
  * ```
  * 一、细纲（第 1–N 章里没定稿的、定稿后正文改过的）  ← 第一次确认：只报细纲的次数
- * 二、配置 → 前提 → 角色卡 → 世界观（只补空白）     ← 第二次确认：细纲出来之后次数才算得准
+ * 二、配置 → 全书走向 → 角色卡（只补空白）     ← 第二次确认：细纲出来之后次数才算得准
  *     → 设定条目（还一条都没有时，从名录建）
  *     → 全文大纲（落后就增量更新）
  *     → 叙事线（一条线都没有时先从情节大纲排一次；再从水位之后逐章补记，每章写 1–3 次、每次写完转写 1 次）
@@ -21,7 +21,7 @@
  *
  * ## 为什么是这个顺序
  *
- * 与新链路往下展开的顺序一致，每一件都吃前面几件：前提照着配置写，世界观照着前提与角色。
+ * 与新链路往下展开的顺序一致，每一件都吃前面几件：全书走向照着配置写，设定清单照着全书走向与角色。
  * 细纲排最前：建卡要从定稿过的细纲里认出场人物，情节大纲就是细纲的梗概。设定条目排在建卡之后：名录里
  * 撞上角色卡的名字是人、不是设定，卡建好了才认得出来。
  *
@@ -298,7 +298,7 @@ async function deriveRest(
           return 'failed';
         };
 
-        // 架构几件：配置 → 前提 → 角色卡 → 世界观。
+        // 架构几件：配置 → 全书走向 → 角色卡。
         for (const doc of plan.settings) {
           const label = doc === 'characters' ? '角色卡' : SETTING_DOC_LABEL[doc];
           report({ message: label, current: step, total: steps });
@@ -442,7 +442,7 @@ async function planRest(project: NovelProject, through: number, written: Chapter
     project.listLore(),
   ]);
   // 设定清单不在这里：有正文的书那一件算填过，设定条目单独一步从名录建（见 `planLore`）。
-  const settings: SettingDoc[] = (['config', 'premise', 'characters', 'world'] as SettingDoc[]).filter((doc) => !facts.settings[doc]);
+  const settings: SettingDoc[] = (['config', 'premise', 'characters'] as const).filter((doc) => !facts.settings[doc]);
 
   let cards: DerivePlan['cards'];
   if (settings.includes('characters')) {
@@ -549,7 +549,7 @@ function tasksOf(plan: DerivePlan): LlmTask[] {
 function describePlan(plan: DerivePlan, through: number): string {
   const lines: string[] = [];
   lines.push(
-    '按 配置 → 前提 → 角色卡 → 世界观 → 设定条目 → 全文大纲 → 叙事线 的顺序一件一件来，每件都照已写正文整理；已经有的不会被改动。一件失败就停，已经写好的留着（设定条目、叙事线没补成不停）。' +
+    '按 配置 → 全书走向 → 角色卡 → 设定条目 → 全文大纲 → 叙事线 的顺序一件一件来，每件都照已写正文整理；已经有的不会被改动。一件失败就停，已经写好的留着（设定条目、叙事线没补成不停）。' +
       '情节大纲不用另外整理：它是各章细纲梗概的汇总，细纲齐了它就齐了。'
   );
   if (plan.setup) {

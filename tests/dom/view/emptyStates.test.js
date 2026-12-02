@@ -41,7 +41,7 @@ const STEPS = {
   premise: {
     stage: 'setting',
     capability: 'generate',
-    label: '生成故事前提',
+    label: '生成全书走向',
     hint: '',
     target: { kind: 'setting', doc: 'premise' },
     calls: { low: 1, high: 1, max: 1 },
@@ -100,7 +100,7 @@ describe('W12 · 章节组写出全书的下一步', { skip: JSDOM_SKIP }, () =>
 
   test('空分组：「下一步：」后面就是主按钮那一句', () => {
     ui.post({ type: 'project', tree: blankTree({ next: STEPS.premise }) });
-    assert.equal(nextIn(ui, '章节').querySelector('.row-hint-text').textContent, '下一步：生成故事前提');
+    assert.equal(nextIn(ui, '章节').querySelector('.row-hint-text').textContent, '下一步：生成全书走向');
   });
 
   // 新手上手（2026-10-24）：编辑器为主，空书最常见的开头是自己写第 1 章或者把写好的书导进来——摆在下一步上面。

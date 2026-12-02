@@ -1145,7 +1145,7 @@ async function beforeGenerate(
   const pre = no ? await preflightChapter(c.project, no) : undefined;
   const { risks, exempted, plotRelPath: plotRel } = pre ?? { risks: [], exempted: [], plotRelPath: undefined };
   const notes = exempted.map(describeExempted);
-  const threadNote = pre && no ? describeThreadNotes('本章', pre.threads, pre.threadsThrough, no) : '';
+  const threadNote = pre && no ? describeThreadNotes('本章', pre.threads, pre.judgedThrough, no) : '';
   if (threadNote) {
     log.info(`写第 ${no} 章之前的叙事线提醒：${pre!.threads.length} 条（不拦）`, threadNote);
     notes.push(threadNote);

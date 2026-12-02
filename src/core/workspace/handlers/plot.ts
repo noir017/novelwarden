@@ -162,6 +162,7 @@ export function renderFinalizedPlot(input: {
     sections: input.sections,
     // 「设定」一节：定稿记下的实际出现；没给（老调用）就沿用磁盘那份。
     lore: input.lore ?? current?.lore,
+    ...(current?.storyTime !== undefined ? { storyTime: current.storyTime } : {}),
   };
   const writtenFrom = plotContentHash(parsePlotFile(renderPlotFile(plot), input.rel));
   return renderPlotFile({ ...plot, writtenFrom });

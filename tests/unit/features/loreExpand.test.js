@@ -40,20 +40,20 @@ const good = (over = {}) =>
   JSON.stringify({
     brief: '江湖上卖消息的楼阁',
     keywords: ['天机楼', '阁中'],
-    body: { 概要: '一座卖消息的楼。', 规则与边界: '一问一价，不问来者。', 现状: '阁主闭关。', 暗设: '阁主是前朝太子。' },
+    body: { 概要: '一座卖消息的楼。', 规则与边界: '一问一价，不问来者。', 暗设: '阁主是前朝太子。' },
     children: [{ name: '阁规', category: '制度', brief: '天机阁的十条规矩' }],
     questions: ['阁规是成文的还是口传的？', '阁主闭关多久了？'],
     ...over,
   });
 
 describe('解码', () => {
-  test('四节、一句话、关键词、子条目、问题都收下', () => {
+  test('三节、一句话、关键词、子条目、问题都收下', () => {
     const d = E.decodeLoreExpansion(good(), KNOWN);
     assert.ok(d.ok, d.message);
     assert.equal(d.value.brief, '江湖上卖消息的楼阁');
     assert.equal(
       d.value.body,
-      '## 概要\n一座卖消息的楼。\n\n## 规则与边界\n一问一价，不问来者。\n\n## 现状\n阁主闭关。\n\n## 暗设\n阁主是前朝太子。'
+      '## 概要\n一座卖消息的楼。\n\n## 规则与边界\n一问一价，不问来者。\n\n## 暗设\n阁主是前朝太子。'
     );
     assert.deepEqual(d.value.keywords, ['天机楼', '阁中']);
     assert.deepEqual(d.value.children, [{ name: '阁规', category: '制度', brief: '天机阁的十条规矩' }]);
@@ -61,20 +61,19 @@ describe('解码', () => {
     assert.deepEqual(d.warnings, []);
   });
 
-  // 第 27 条：明面三节合计 600（每节 150 / 250 / 150），暗设另算 200；一句话 40。
+  // 第 27 条：明面两节合计 450（每节 150 / 250），暗设另算 200；一句话 40。
   test('超长按上限截，截了都说出来', () => {
     const d = E.decodeLoreExpansion(
       good({
         brief: '长'.repeat(50),
-        body: { 概要: '甲'.repeat(200), 规则与边界: '乙'.repeat(300), 现状: '丙'.repeat(200), 暗设: '丁'.repeat(260) },
+        body: { 概要: '甲'.repeat(200), 规则与边界: '乙'.repeat(300), 暗设: '丁'.repeat(260) },
       }),
       KNOWN
     );
     assert.ok(d.ok);
     const { visible, hidden } = F.splitLoreHidden(d.value.body);
     assert.ok(visible.includes(`## 概要\n${'甲'.repeat(150)}\n`), visible.slice(0, 200));
-    assert.ok(visible.includes(`## 规则与边界\n${'乙'.repeat(250)}\n`));
-    assert.ok(visible.includes(`## 现状\n${'丙'.repeat(150)}`));
+    assert.ok(visible.includes(`## 规则与边界\n${'乙'.repeat(250)}`));
     assert.equal(hidden, '丁'.repeat(200));
     assert.equal(Array.from(d.value.brief).length, 40);
     assert.ok(d.warnings.some((w) => w.includes('正文超长')), d.warnings.join('|'));
@@ -84,15 +83,15 @@ describe('解码', () => {
 
   test('正文写成 Markdown 也认，暗设按「暗设」开头的标题切；没写到的节是「（未交代）」', () => {
     const d = E.decodeLoreExpansion(
-      JSON.stringify({ brief: 'b', keywords: [], body: '## 概要\n一座楼。\n\n## 暗设（未揭示）\n楼下有密道。\n\n## 现状\n还开着。' })
+      JSON.stringify({ brief: 'b', keywords: [], body: '## 概要\n一座楼。\n\n## 暗设（未揭示）\n楼下有密道。' })
     );
     assert.ok(d.ok, d.message);
-    assert.equal(d.value.body, '## 概要\n一座楼。\n\n## 规则与边界\n（未交代）\n\n## 现状\n还开着。\n\n## 暗设\n楼下有密道。');
+    assert.equal(d.value.body, '## 概要\n一座楼。\n\n## 规则与边界\n（未交代）\n\n## 暗设\n楼下有密道。');
   });
 
   test('暗设写「无」「（未交代）」或空着都当没有', () => {
     for (const none of ['', '无', '（未交代）', '（待补充）']) {
-      const d = E.decodeLoreExpansion(good({ body: { 概要: '一座楼。', 规则与边界: '', 现状: '', 暗设: none } }));
+      const d = E.decodeLoreExpansion(good({ body: { 概要: '一座楼。', 规则与边界: '', 暗设: none } }));
       assert.ok(d.ok);
       assert.ok(!d.value.body.includes('暗设'), `${none} → ${d.value.body}`);
     }
@@ -173,7 +172,7 @@ describe('过滤', () => {
 describe('气泡往返', () => {
   test('渲染进气泡的文本解析回来一字不差（questions 也在）', () => {
     const d = E.decodeLoreExpansion(
-      good({ body: { 概要: '一座楼。', 规则与边界: '', 现状: '阁主闭关。', 暗设: '阁主是前朝太子。' } }),
+      good({ body: { 概要: '一座楼。', 规则与边界: '', 暗设: '阁主是前朝太子。' } }),
       KNOWN
     );
     const text = E.renderLoreExpansion(d.value);
@@ -213,12 +212,12 @@ describe('产物', () => {
     assert.equal(art.kind, 'loreEntries');
     assert.equal(art.entries[0].relPath, REL);
     assert.equal(A.isArtifactEmpty(art), false);
-    assert.equal(A.describeArtifact(art), '设定 · 天机阁 · 展开 3/3 节 + 暗设 · 拆出 1 条 · 还没定的 2 问');
+    assert.equal(A.describeArtifact(art), '设定 · 天机阁 · 展开 2/2 节 + 暗设 · 拆出 1 条 · 还没定的 2 问');
   });
 
   test('写成「（未交代）」的节不算展开了', () => {
-    const art = A.parseArtifact(action, good({ body: { 概要: '一座楼。', 现状: '（未交代）' }, children: [], questions: [] }), target);
-    assert.equal(A.describeArtifact(art), '设定 · 天机阁 · 展开 1/3 节');
+    const art = A.parseArtifact(action, good({ body: { 概要: '一座楼。', 规则与边界: '（未交代）' }, children: [], questions: [] }), target);
+    assert.equal(A.describeArtifact(art), '设定 · 天机阁 · 展开 1/2 节');
   });
 
   test('解析不了就是空的（没有落盘卡片），不做全文兜底', () => {

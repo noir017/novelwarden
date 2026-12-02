@@ -22,18 +22,17 @@
 | [askCall.ts](askCall.ts) | ★ 调模型之前的那一问：确认框上模型与上下文详细度两个下拉框只在这里拼（第 4 条）。 |
 | [transcribe.ts](transcribe.ts) | ★ 转写的整条走法 `transcribeJson`：照抄 → 「无」换空 → 逐段核对出自原文 → 原来的解码，不合格重转一次。 |
 | [poolIO.ts](poolIO.ts) | 工程页任务那条路的 `ChainIO`（走分档池、用干活那个模型的窗口、不带思考深度），以及转写的 `lazyTranscriber` / `transcribeWith`。 |
-| [finalize.ts](finalize.ts) | ★ 定稿一章：照正文反向更新细纲 → 出场角色的当前状态 → 叙事线 → 故事时间。 |
-| [finalizeSteps.ts](finalizeSteps.ts) | 定稿的后几步（角色状态、叙事线 `judgeChapterThreads`）与 `ModelRunner`，单章定稿与「立即同步」共用。 |
-| [threads.ts](threads.ts) | 叙事线：从情节大纲排线（`generateThreads`）与定稿时认事件 / 归并 / 当前进度（`recordThreads`）。 |
-| [threadsBackfill.ts](threadsBackfill.ts) | **从已写正文补记叙事线**：`planThreadsBackfill` 算出水位之后要判的章（零调用），`runThreadsBackfill` 按章号串行补。 |
+| [finalize.ts](finalize.ts) | ★ 定稿一章：照正文反向更新细纲 → 叙事线 → 故事时间。 |
+| [finalizeSteps.ts](finalizeSteps.ts) | 定稿的后几步（叙事线 `judgeChapterThreads`、故事时间）与 `ModelRunner`，单章定稿与「立即同步」共用。 |
+| [threads.ts](threads.ts) | 叙事线：从情节大纲排线（`generateThreads`）与定稿时认事件 / 归并写进细纲（`recordThreads`）。 |
+| [threadsBackfill.ts](threadsBackfill.ts) | **从已写正文补记叙事线**：`planThreadsBackfill` 算出未记叙事线的定稿章（零调用），`runThreadsBackfill` 按章号串行补。 |
 | [storyTime.ts](storyTime.ts) | **认时间**：同步一章时单独推一次故事时间（`recordChapterTime`），补推、重推也走 `judgeTimes`。 |
 | [timelineBackfill.ts](timelineBackfill.ts) | **补推、重推故事时间**：几章一批，只动机器写的行。 |
 | [timelineEdit.ts](timelineEdit.ts) | **作者在工程页改故事时间**（零调用）：改一行、改历法与起点，经网关只改那一行、那两个键。 |
-| [threadPlan.ts](threadPlan.ts) | 叙事线的计划事件随细纲走：`writePlannedThreads` 整组换掉那几章的计划事件、新伏笔加在线下。 |
-| [threadsPrompt.ts](threadsPrompt.ts) | 叙事线的四段系统提示（排线、认事件、当前进度、归并），按格式写、转写成 JSON。 |
+| [threadPlan.ts](threadPlan.ts) | 叙事线的计划事件随细纲走：`writePlannedThreads` 写进各章细纲「叙事线」节、新伏笔加在线下。 |
+| [threadsPrompt.ts](threadsPrompt.ts) | 叙事线的三段系统提示（排线、认事件、归并），按格式写、转写成 JSON。 |
 | [plotCheck.ts](plotCheck.ts) | 写前冲突检查（只在批量写章里跑）：本章细纲比对前面的连续性事实，对不上就停在那一章前面。 |
 | [preflight.ts](preflight.ts) | 一致性预检的取数（零调用；判断在 `model/preflight.ts`），对话页写第 N 章之前与批量写章两个入口。 |
-| [characterState.ts](characterState.ts) | 定稿时更新本章出场角色的「当前状态」：归机器的卡只换那一节，作者改过的不写、挂黄 ❗。 |
 | [summarize.ts](summarize.ts) | 定稿第一步（`summarizeChapter`）、「立即同步」（`syncSummaries`）与全文大纲（`updateGlobalSummary` / `rebuildGlobalSummary`）。 |
 | [summarizePrompt.ts](summarizePrompt.ts) | 定稿（照正文整理细纲）、阶段大纲与全文大纲的系统提示，以及转写合同 `SUMMARY_JSON_CONTRACT`。 |
 | [characters.ts](characters.ts) | 从选定的几段正文批量提取 / 更新角色卡（剧作称谓换成真名、同一批先去重）。 |
@@ -43,14 +42,14 @@
 | [lorePrompt.ts](lorePrompt.ts) | 「设定」字段说明（定稿与单独记设定共用）与建条目、整合、按目录整理的提示词及转写合同；字数上限是第 27 条的锚点。 |
 | [characterCard.ts](characterCard.ts) | ★ **单个角色**的档案更新编排；解析在 characterCardParse.ts，提示词在 characterCardPrompt.ts。 |
 | [characterCardParse.ts](characterCardParse.ts) | 角色卡更新的 JSON 解析（`parseCardResponse`）与转写那一步的说明（`cardTranscribeSpec`：合同、解码、性别按对应关系填）。 |
-| [characterCardPrompt.ts](characterCardPrompt.ts) | 更新角色卡与定稿时更新当前状态（`STATE_SYSTEM`）的系统提示，及各自的转写合同。 |
+| [characterCardPrompt.ts](characterCardPrompt.ts) | 更新角色卡的系统提示及其转写合同。 |
 | [characterMaintenance.ts](characterMaintenance.ts) | ★ 两条不调模型的整理动作：`cleanCharacterAliases` 删非专属别名、`mergeDuplicateCharacterCards` 合并重复卡；只改 frontmatter。 |
 | [style.ts](style.ts) | 从样章归纳文风指南写入 `.novelwarden/style.md`。 |
 | [stylePrompt.ts](stylePrompt.ts) | 文风提取与从参考书学写法的系统提示（只学技法，不复述情节、不抄原句）。 |
 | [bookText.ts](bookText.ts) | 拆书两条路共用的取书：作者可挑本机任意位置的 txt（上限 64 MiB），agent 给的路径只认工程里的清单。 |
 | [importManuscript.ts](importManuscript.ts) | ★ **导入原稿**（拆书 A）：挑 txt → 切章 → 确认 → 一批建好章节，再问要不要从已写正文补齐。 |
 | [exportBook.ts](exportBook.ts) | **导出全文**（零调用）：全部章节按章号拼成 `导出/<书名>.txt`。 |
-| [derive.ts](derive.ts) | ★ **从已写正文补齐**（拆书 A）：按 细纲 → 配置 → 前提 → 角色卡 → 世界观 → 设定条目 → 全文大纲 的顺序只补空白。 |
+| [derive.ts](derive.ts) | ★ **从已写正文补齐**（拆书 A）：按 细纲 → 配置 → 前提 → 角色卡 → 设定条目 → 全文大纲 的顺序只补空白。 |
 | [outlineRewrite.ts](outlineRewrite.ts) | **分段重写情节大纲**：只重写还没写正文的章，20 章一段，全部写完一次审阅。 |
 | [reference.ts](reference.ts) | **从参考书学写法**（拆书 B）：学文风写 `style.md`、学写法写成本工程的写作技能；原文不进工程。 |
 | [bookReplace.ts](bookReplace.ts) | ★ **全书替换**（零调用）：预览里勾着的几处经网关逐份写；未保存的、hash 对不上的跳过，换之前先存一版历史。 |

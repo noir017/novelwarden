@@ -54,8 +54,9 @@ import {
   settingTemplate,
 } from './settingFile';
 import { SettingDoc, isFallbackChapterTitle, isLoreListFilled } from './pipeline';
-import { TIMELINE_NAME, ThreadBook, ThreadsMark, UNFILED_NAME, parseThreadFile, parseUnfiledFile, threadsMarkOf } from './threadFile';
-import { parseTimelineFile } from './timelineFile';
+import { ThreadBook, ThreadsMark, UNFILED_NAME, markOfJudged, parseThreadFile, parseUnfiledFile } from './threadFile';
+import { assembleThreadBook, judgedThreadChapters } from './plotThreads';
+import { assembleTimeline } from './timelineFile';
 import {
   countWords,
   exists,
@@ -105,7 +106,7 @@ const MAX_TREE_DEPTH = 8;
  * `plots/` 也不读了。老工程磁盘上的 `volumes/`、`manuscripts/`、`plots/` 一个字节都不动，
  * 这里只是不再读它们。
  *
- * 架构层的三份文档（`config.md` / `premise.md` / `world.md`）与大纲、文风同级，
+ * 架构层的两份文档（`config.md` / `premise.md`）与大纲、文风同级，
  * 格式定义在 model/settingFile.ts。
  *
  * 章节 / 角色 / 设定三个目录都是**递归扫描**的：作者可以按卷、按阵营
@@ -116,6 +117,7 @@ const MAX_TREE_DEPTH = 8;
 export class NovelProject {
   private chapterCache: Chapter[] | undefined;
   private plotCache: Plot[] | undefined;
+  private bookConfigCache: BookConfig | undefined;
 
   /**
    * 正在进行的 `listChapters()` / `listPlots()`。
@@ -128,6 +130,7 @@ export class NovelProject {
    */
   private chapterScan: Promise<Chapter[]> | undefined;
   private plotScan: Promise<Plot[]> | undefined;
+  private bookConfigRead: Promise<BookConfig> | undefined;
 
   /**
    * 缓存的世代号。`invalidate()` 让它 +1。
@@ -243,11 +246,6 @@ export class NovelProject {
     return path.join(this.threadsDir, `${UNFILED_NAME}.md`);
   }
 
-  /** 故事时间（`threads/时间线.md`，2026-10-24，格式见 model/timelineFile.ts）。也是保留名。同步时第一次推出时间才建。 */
-  get timelinePath(): string {
-    return path.join(this.threadsDir, `${TIMELINE_NAME}.md`);
-  }
-
   /**
    * 本工程的写作技能（`.novelwarden/skills/<名字>/SKILL.md`）。可选：作者手放进来的，
    * 初始化时不建。我的技能库在工程外（`~/.novelwarden/skills/`），见 core/skills/。
@@ -296,14 +294,9 @@ export class NovelProject {
     return path.join(this.novelDir, 'config.md');
   }
 
-  /** 故事前提（`.novelwarden/premise.md`）。 */
+  /** 全书走向（`.novelwarden/premise.md`）。 */
   get premisePath(): string {
     return path.join(this.novelDir, 'premise.md');
-  }
-
-  /** 世界观（`.novelwarden/world.md`）。 */
-  get worldPath(): string {
-    return path.join(this.novelDir, 'world.md');
   }
 
   /** 架构文档的绝对路径。角色图谱、设定清单没有自己的文件，给的是角色目录、设定目录。 */
@@ -313,8 +306,6 @@ export class NovelProject {
         return this.configPath;
       case 'premise':
         return this.premisePath;
-      case 'world':
-        return this.worldPath;
       case 'characters':
         return this.charactersDir;
       case 'lore':
@@ -579,12 +570,14 @@ export class NovelProject {
   invalidate(): void {
     this.chapterCache = undefined;
     this.plotCache = undefined;
+    this.bookConfigCache = undefined;
     // 元数据目录可能刚被初始化 / 迁移 / 改名（磁盘变过了）：下一次访问重新解析。
     this.novelDirCache = undefined;
     // 在途的那一轮扫的是**变更之前**的磁盘状态：不能再让新调用方搭它的车，
     // 世代号 +1 也让它扫完后不要回填缓存（见 generation）。
     this.chapterScan = undefined;
     this.plotScan = undefined;
+    this.bookConfigRead = undefined;
     this.generation++;
   }
 
@@ -806,9 +799,6 @@ export class NovelProject {
         // 所以哪怕整份索引丢了，也只是这一次刷新多读几个文件。
         chapters: parsed.chapters ?? [],
         globalSummaryThrough: parsed.globalSummaryThrough,
-        // 叙事线的水位（四期）：原样带着，`syncManifest` 重写索引时才不会把它冲掉；认法在 `threadsMarkOf`（手改坏了不崩）。
-        ...(parsed.threadsThrough !== undefined ? { threadsThrough: parsed.threadsThrough } : {}),
-        ...(parsed.threadsJudged !== undefined ? { threadsJudged: parsed.threadsJudged } : {}),
         ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
       };
     } catch {
@@ -1066,11 +1056,32 @@ export class NovelProject {
 
   /** 读小说配置。文件不在就是一份全空的配置（字段全部缺席），绝不抛。 */
   async readBookConfig(): Promise<BookConfig> {
-    const raw = (await readTextIfExists(this.configPath).catch(() => undefined)) ?? '';
-    return parseBookConfig(raw, this.relPath(this.configPath));
+    if (this.bookConfigCache) {
+      return this.bookConfigCache;
+    }
+    if (this.bookConfigRead) {
+      return this.bookConfigRead;
+    }
+    const gen = this.generation;
+    const p = (async () => {
+      const raw = (await readTextIfExists(this.configPath).catch(() => undefined)) ?? '';
+      const parsed = parseBookConfig(raw, this.relPath(this.configPath));
+      if (this.generation === gen) {
+        this.bookConfigCache = parsed;
+      }
+      return parsed;
+    })();
+    this.bookConfigRead = p;
+    try {
+      return await p;
+    } finally {
+      if (this.bookConfigRead === p) {
+        this.bookConfigRead = undefined;
+      }
+    }
   }
 
-  /** 读前提 / 世界观（配置也能读，只取小节）。文件不在就是全空的小节。 */
+  /** 读全书走向（配置也能读，只取小节）。文件不在就是全空的小节。 */
   async readSettingDoc(doc: SettingFileDoc): Promise<SettingDocFile> {
     const abs = this.settingPath(doc);
     const raw = (await readTextIfExists(abs).catch(() => undefined)) ?? '';
@@ -1093,10 +1104,9 @@ export class NovelProject {
     lore?: readonly LoreEntry[];
     chapters?: readonly Chapter[];
   }): Promise<Record<SettingDoc, boolean>> {
-    const [config, premise, world, characters, chapters] = await Promise.all([
+    const [config, premise, characters, chapters] = await Promise.all([
       known?.config ? { sections: known.config.sections as Record<string, string> } : this.readSettingDoc('config'),
       this.readSettingDoc('premise'),
-      this.readSettingDoc('world'),
       known?.characters ?? this.listCharacters(),
       known?.chapters ?? this.listChapters(),
     ]);
@@ -1106,7 +1116,6 @@ export class NovelProject {
     return {
       config: isSettingFilled('config', config.sections),
       premise: isSettingFilled('premise', premise.sections),
-      world: isSettingFilled('world', world.sections),
       characters: characters.length > 0,
       lore: isLoreListFilled(entries, hasProse),
     };
@@ -1138,7 +1147,7 @@ export class NovelProject {
     } catch {
       return [];
     }
-    const special = [this.relPath(this.unfiledPath), this.relPath(this.timelinePath)];
+    const special = [this.relPath(this.unfiledPath)];
     const rels = names
       .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }))
       .map((name) => this.relPath(path.join(this.threadsDir, name)));
@@ -1146,34 +1155,37 @@ export class NovelProject {
   }
 
   /**
-   * 叙事线：一次把 `threads/` 读完——各条线（按文件名排，`index` 是这个顺序）、「未归属的伏笔」与故事时间（「时间线」）。没有目录、
-   * 没有那两份保留文件都当空的。解析失败退化为认不出的行跳过，绝不抛（第 1 条）。
+   * 叙事线：线文件（只有定义：各条线按文件名排，`index` 是这个顺序；「未归属的伏笔」）+ 各章细纲的「叙事线」一节（事件）+ 故事时间
+   * （`config.md` 的历法与起点 + 各章细纲的「故事时间」一节），拼成一份（model/plotThreads.ts、model/timelineFile.ts）。没有目录、
+   * 没有那份保留文件都当空的。解析失败退化为认不出的行跳过，绝不抛（第 1 条）。
    */
   async readThreads(): Promise<ThreadBook> {
     const unfiledRel = this.relPath(this.unfiledPath);
-    const timelineRel = this.relPath(this.timelinePath);
     const threads: ThreadBook['threads'] = [];
     let unfiledRaw = '';
-    let timelineRaw = '';
     for (const rel of await this.listThreadPaths()) {
       const raw = await readText(this.pathOf(rel));
       if (rel === unfiledRel) {
         unfiledRaw = raw;
-      } else if (rel === timelineRel) {
-        timelineRaw = raw;
       } else {
         threads.push(parseThreadFile(raw, rel, threads.length));
       }
     }
-    return { threads, unfiled: parseUnfiledFile(unfiledRaw, unfiledRel), timeline: parseTimelineFile(timelineRaw, timelineRel) };
+    const [plots, book] = await Promise.all([this.listPlots(), this.readBookConfig()]);
+    const assembled = assembleThreadBook({ threads, unfiled: parseUnfiledFile(unfiledRaw, unfiledRel) }, plots);
+    const timeline = assembleTimeline(
+      { relPath: this.relPath(this.configPath), calendar: book.calendar, start: book.storyStart },
+      plots
+    );
+    return { ...assembled, timeline };
   }
 
   /**
-   * 叙事线判到哪（四期）：`project.json` 的水位 `threadsThrough` 与水位之后另外判过的 `threadsJudged`。手改坏了的不认（第 1 条）；
-   * 没有这两项是一章都没判过。推水位在网关（`Workspace.markThreadsJudged`）。
+   * 叙事线判到哪：定稿过、细纲里有「叙事线」一节的章（「无」也算）。从第 1 章起连续判过的是水位，之后零散判过的另列。
+   * 不落盘：判没判过就看细纲里有没有这一节（model/plotThreads.ts）。
    */
   async readThreadsMark(): Promise<ThreadsMark> {
-    return threadsMarkOf(await this.readManifest());
+    return markOfJudged(judgedThreadChapters(await this.listPlots()));
   }
 
   // ---------------------------------------------------------------- 角色 / 设定 / 文风
@@ -1196,8 +1208,6 @@ export class NovelProject {
         lastSeen: asNumber(frontmatter.lastSeen),
         appearsIn: asNumberArray(frontmatter.appearsIn),
         updatedThrough: asNumber(frontmatter.updatedThrough),
-        stateThrough: asNumber(frontmatter.stateThrough),
-        stateHash: asString(frontmatter.stateHash) || undefined,
         body: stripH1(body),
         sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
       });
@@ -1384,10 +1394,6 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
     // 也方便作者/日后的检索功能按人物找章节。
     appearsIn: card.appearsIn?.length ? card.appearsIn.map(String) : undefined,
     updatedThrough: card.updatedThrough,
-    // 「当前状态」归谁（D15，model/characterState.ts）：原样带着走。维护类动作重写整张卡时
-    // 不重新盖章——作者改过的那一节，换个别名不该让它变成「机器写的」。
-    stateThrough: card.stateThrough,
-    stateHash: card.stateHash,
   });
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
@@ -1414,7 +1420,6 @@ export function emptyCharacterSections(): CharacterSections {
     性格: '',
     语言习惯: '',
     人物关系: '',
-    当前状态: '',
     暗设: '',
   };
 }

@@ -6,8 +6,8 @@
  *   按八个小标题写 1 次、转写成 JSON 再 1–2 次；转写没成按小节读原文，都读不出来才红 ❗、细纲不动
  *   （`SummarizeError` 带着调了几次）。落盘走 `Workspace.finalizePlot`：旧版先进回收站，七节整体替换。
  * - 连续性事实的证据在这里挂：模型只给陈述，证据句用 bigram 在整章正文里找（`model/continuity.ts`），找不到的丢掉。
- * - `syncSummaries`（工程页「立即同步」）：先并发照正文更新细纲（`summarizeChapters`），再按章号串行走角色状态与
- *   叙事线（`finalizeSteps.ts`）；中途取消时后两步没走到的章挂黄 ❗。
+ * - `syncSummaries`（工程页「立即同步」）：先并发照正文更新细纲（`summarizeChapters`），再按章号串行走叙事线与
+ *   故事时间（`finalizeSteps.ts`）；中途取消时后两步没走到的章挂黄 ❗。
  * - `updateGlobalSummary`：旧摘要 + 之后定稿过的各章细纲，1 次出新版；批量写章「写完即定稿」落后
  *   `GLOBAL_SUMMARY_EVERY` 章调一次。`rebuildGlobalSummary` 收所有定稿过的细纲重建。
  *
@@ -27,6 +27,7 @@ import { describeError, elapsed, formatDuration, scoped } from '../runtime/logge
 import { runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
+import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
 import { PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
 import { CallChoice } from '../model/callChoice';
 import { withCallChoice } from '../runtime/callScope';
@@ -37,8 +38,8 @@ import { ContinuityFact, attachEvidence, parseContinuityFacts, renderContinuityF
 import { sanitizeAliases } from '../model/naming';
 import { LoreLine, PLOT_LORE_KEY, loreLinesFromJson, parseLoreLines, renderLoreLines } from '../model/loreFile';
 import { checkLore, loreHint } from './loreRecord';
-import { STATE_OP } from './characterState';
-import { StateAndThreadsOutcome, updateStateAndThreads } from './finalizeSteps';
+import { ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
+import { THREADS_OP, ThreadsBefore } from './threads';
 import { checkpointBefore } from './checkpoint';
 import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context/tokenizer';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
@@ -65,7 +66,7 @@ export interface SummaryData {
 
 /**
  * 定稿第一步写好的那份细纲：落盘的七节与出场人物，外加连续性事实挂证据的结果——
- * 定稿（features/finalize.ts）要拿出场人物去更新角色状态，丢了几条事实要说出来。
+ * 定稿（features/finalize.ts）丢了几条事实要说出来。
  */
 export interface SummaryOutcome extends SummaryData {
   relPath: string;
@@ -77,6 +78,11 @@ export interface SummaryOutcome extends SummaryData {
   dropped: string[];
   /** 这一步实际调了几次模型：写 1 次，转写 0–2 次（2026-10-25 起改成转写）。 */
   calls: number;
+  /**
+   * 重写细纲时从「叙事线」一节拿出来的东西（那一节随后由认事件重写，见 features/threads.ts 的 `ThreadsBefore`）：没定稿过的细纲，
+   * 那几行全是这一章的计划；定稿过的，计划是标了〔未发生〕的，作者手写的（不带证据的）原样留着。
+   */
+  threadsBefore: ThreadsBefore;
 }
 
 /**
@@ -283,6 +289,13 @@ export async function summarizeChapter(
   }
   // 「设定」一节：名字要逐字出现在正文里、说明要找得到依据、人名不算（不调模型）。
   const lore = await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
+  const current = await project.plotOfChapter(chapter);
+  const was = current?.threads ?? [];
+  const rawThreads = current ? pickSections(current.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY] : undefined;
+  const kept = extractKeptThreadLines(rawThreads, !!current?.sourceHash);
+  const threadsBefore: ThreadsBefore = current?.sourceHash
+    ? { plan: was.filter((l) => l.missed), kept }
+    : { plan: was, kept };
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
   await clearFailures(project, 'chapter', chapter.relPath, 'summarize');
@@ -302,7 +315,7 @@ export async function summarizeChapter(
       `${read.calls > 0 ? `｜转写 ${read.calls} 次` : ''}` +
       `${usageNote ? `｜${usageNote}` : ''}`
   );
-  return { relPath, trashed, sections, cast, lore, facts, dropped, calls };
+  return { relPath, trashed, sections, cast, lore, facts, dropped, calls, threadsBefore };
 }
 
 /**
@@ -350,10 +363,10 @@ async function knownNamesHint(project: NovelProject): Promise<string> {
  * 同一套（finalize.ts）：
  *
  * 1. 照正文更新细纲：各章之间无先后，按配置并发（`summarizeChapters`）；
- * 2. 角色状态、叙事线（finalizeSteps.ts）：**按章号串行**——角色卡的「当前状态」要一章一章往后推，
- *    叙事线事件按章追加，并发会两章抢写同一张卡、同一条线。第一步没成的章不走这两步。
+ * 2. 叙事线、故事时间（finalizeSteps.ts）：**按章号串行**——故事时间要看着上一章推，
+ *    叙事线事件按章追加，并发会两章抢写同一条线。第一步没成的章不走这两步。
  *
- * 从前只做第一步，章被标成已定稿、角色状态与叙事线却停在原地，而同步过的章不再「待定稿」，黄条也不会
+ * 从前只做第一步，章被标成已定稿、叙事线却停在原地，而同步过的章不再「待定稿」，黄条也不会
  * 再提醒，只能逐章重新定稿去补。中途取消时，细纲已经更新、这两步还没走到的章挂黄 ❗（第 16 条：部分完成）。
  *
  * 返回**实际调用了几次模型**（取消或无事可做时是 0）——MCP 的 `summary` 工具拿它记账。
@@ -377,12 +390,12 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
   const each = FINALIZE_CALLS;
   const calls: CallEstimate = { low: stale.length * each.low, high: stale.length * each.high, max: stale.length * each.max };
   const answer = await askCall({
-    message: `有 ${stale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲、更新出场角色的当前状态、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。现在同步？`,
+    message: `有 ${stale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。现在同步？`,
     actions: ['开始同步'],
     detail:
       `每章 ${each.low}–${each.high} 次（${each.why}）。\n` +
       (lanes > 1 ? `照正文更新细纲并发 ${lanes} 路；` : '照正文更新细纲逐章串行（并发数为 1）；') +
-      '角色状态、叙事线与故事时间按章号逐章串行（要一章一章往后推）。\n每章的旧版细纲先复制一份进 .novelwarden/.trash/。',
+      '叙事线与故事时间按章号逐章串行（要一章一章往后推）。\n每章的旧版细纲先复制一份进 .novelwarden/.trash/。',
     tasks: ['plotSummary', 'characterCard', 'transcribe'],
     // 定稿认叙事线带几条线、几条伏笔随详细度（`recordThreads`）。
     contextDetail: true,
@@ -398,15 +411,13 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
       log.error('没有可用的模型，同步中止');
       return 0;
     }
-    // 角色状态走「角色卡」档（与批量写章「写完即定稿」同一个分法），没配就沿用定稿那一档。
-    const statePool = (await createModelPool({ task: 'characterCard', concurrent: false })) ?? pool;
     log.info(`使用模型 ${pool.label}`, lanes > 1 ? `并发 ${lanes} 路，轮转负载均衡` : '串行');
 
     let used = 0;
     await runTask(
       '同步章节细纲',
       async ({ signal, report }) => {
-        // 先存一个存档点（features/checkpoint.ts）：逐章改细纲、角色卡与叙事线，整本退得回去。
+        // 先存一个存档点（features/checkpoint.ts）：逐章改细纲与叙事线，整本退得回去。
         await checkpointBefore(project, `同步章节细纲之前（${stale.length} 章）`);
         const startedAt = Date.now();
         // 转写（2026-10-25 起）：几章几步共用一个转写池，第一次用到时才建；那一档一个可用的模型都没有时用定稿那一档。
@@ -414,32 +425,32 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
         const { ok: okCount, failed, updated, calls: summaryCalls } = await summarizeChapters(project, stale, { pool, lanes, signal, report, transcribe });
         used += summaryCalls;
         if (signal.aborted) {
-          log.warn(`同步被取消，已更新 ${okCount} 章细纲，角色状态与叙事线一章都没走`);
+          log.warn(`同步被取消，已更新 ${okCount} 章细纲，叙事线与故事时间一章都没走`);
           await markHalfDone(project, updated);
           return;
         }
 
         // 第二步：按章号串行（updated 已按章号排好）。
         const partial: number[] = [];
-        const results: StateAndThreadsOutcome[] = [];
+        const results: ThreadsAndTimeOutcome[] = [];
         for (let i = 0; i < updated.length; i++) {
           const { chapter, summary } = updated[i];
-          report({ message: `角色状态、叙事线与故事时间 · 第 ${chapter.order} 章《${chapter.title}》`, current: i, total: updated.length });
+          report({ message: `叙事线与故事时间 · 第 ${chapter.order} 章《${chapter.title}》`, current: i, total: updated.length });
           try {
-            const rest = await updateStateAndThreads(project, chapter, summary.cast, {
-              state: statePool,
+            const rest = await updateThreadsAndTime(project, chapter, {
               threads: pool,
+              before: summary.threadsBefore,
               signal,
               transcribe,
             });
             used += rest.calls;
             results.push(rest);
-            if (rest.stateError || rest.threadsError || rest.timeError || rest.threads?.progressError || rest.threads?.mergeError) {
+            if (rest.threadsError || rest.timeError || rest.threads?.mergeError) {
               partial.push(chapter.order);
             }
           } catch (err) {
             if (err instanceof CancelledError || signal.aborted) {
-              log.warn(`同步被取消，停在第 ${chapter.order} 章的角色状态与叙事线`);
+              log.warn(`同步被取消，停在第 ${chapter.order} 章的叙事线与故事时间`);
               await markHalfDone(project, updated.slice(i));
               return;
             }
@@ -450,7 +461,7 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
         report({ message: '收尾', current: updated.length, total: updated.length });
         const notes = [
           failed.length > 0 ? `第 ${failed.map((f) => f.no).join('、')} 章细纲没更新成` : '',
-          partial.length > 0 ? `第 ${partial.join('、')} 章的角色状态、叙事线或故事时间没更新成（挂了黄 ❗）` : '',
+          partial.length > 0 ? `第 ${partial.join('、')} 章的叙事线或故事时间没更新成（挂了黄 ❗）` : '',
         ].filter(Boolean);
         if (notes.length > 0) {
           log.warn(
@@ -470,18 +481,17 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
 }
 
 /**
- * 「立即同步」完成提示里角色状态与叙事线那半句，按实际结果说（从前一律说「跟到了这几章」，一条线都没有时也这么说）：
- * 「林昭的当前状态更新到了最后定稿的那一章；叙事线：记下 5 个事件，新认出 1 条线、2 条伏笔」，什么都没有就说
- * 「叙事线没有新进展」。没收的记录、没写上的当前进度跟在后面（第 2 条；试跑：单章定稿说了，同步没说）。
+ * 「立即同步」完成提示里叙事线与故事时间那半句，按实际结果说（从前一律说「跟到了这几章」，一条线都没有时也这么说）：
+ * 「叙事线：记下 5 个事件，新认出 1 条线、2 条伏笔」，什么都没有就说
+ * 「叙事线没有新进展」。没收的记录跟在后面（第 2 条；试跑：单章定稿说了，同步没说）。
  */
-export function describeSynced(results: readonly StateAndThreadsOutcome[]): string {
-  const names = [...new Set(results.flatMap((r) => r.states?.updated ?? []))];
-  const sum = (f: (r: StateAndThreadsOutcome) => number): number => results.reduce((n, r) => n + f(r), 0);
+export function describeSynced(results: readonly ThreadsAndTimeOutcome[]): string {
+  const sum = (f: (r: ThreadsAndTimeOutcome) => number): number => results.reduce((n, r) => n + f(r), 0);
   const events = sum((r) => r.threads?.recorded.length ?? 0);
   const lines = sum((r) => r.threads?.newThreads.length ?? 0);
   const fores = sum((r) => r.threads?.newForeshadowing.length ?? 0);
   const dropped = sum((r) => r.threads?.dropped.length ?? 0);
-  const unwritten = sum((r) => r.threads?.unwritten.length ?? 0);
+  const missed = sum((r) => r.threads?.missed ?? 0);
   const found = [lines > 0 ? `${lines} 条线` : '', fores > 0 ? `${fores} 条伏笔` : ''].filter(Boolean).join('、');
   // 故事时间（2026-10-24 重做）：写进时间线的（推不出记了 +? 的也算）、其中正文写明了日子的、推不出的、你定的没改的。
   const timed = results.filter((r) => r.time?.entry && !r.time.authored && r.time.action !== 'kept');
@@ -492,18 +502,17 @@ export function describeSynced(results: readonly StateAndThreadsOutcome[]): stri
       ? `故事时间：推了 ${timed.length} 章${[dated > 0 ? `${dated} 章正文写明了日子` : '', unknown > 0 ? `${unknown} 章推不出（按紧接上一章算）` : ''].filter(Boolean).map((s) => `，${s}`).join('')}`
       : '';
   return [
-    names.length > 0 ? `${names.join('、')}的当前状态更新到了最后同步的那一章` : '',
     events > 0 ? `叙事线：记下 ${events} 个事件${found ? `，新认出 ${found}` : ''}` : '叙事线没有新进展',
     timeText,
+    missed > 0 ? `计划的 ${missed} 件事正文里没写到（细纲里标了〔未发生〕）` : '',
     dropped > 0 ? `另有 ${dropped} 条叙事线的记录没有收（见日志）` : '',
-    unwritten > 0 ? `${unwritten} 条线的当前进度没写上（见日志）` : '',
   ]
     .filter(Boolean)
     .join('；');
 }
 
 /**
- * 同步中途停下：细纲已经照正文更新（这几章不再「待定稿」，黄条不会再提醒），角色状态与叙事线还没走到。
+ * 同步中途停下：细纲已经照正文更新（这几章不再「待定稿」，黄条不会再提醒），叙事线与故事时间还没走到。
  * 挂黄 ❗ 在章节上，说清要重新定稿这一章才补得上（单章定稿成功时 `clearFailures` 会把它清掉）。
  */
 async function markHalfDone(project: NovelProject, left: readonly { chapter: Chapter }[]): Promise<void> {
@@ -513,9 +522,9 @@ async function markHalfDone(project: NovelProject, left: readonly { chapter: Cha
       targetKind: 'chapter',
       targetKey: chapter.relPath,
       severity: 'warn',
-      op: STATE_OP,
-      message: '同步中途停了：细纲已照正文更新，角色状态与叙事线还没跟上',
-      detail: '右键这一章「同步」重新同步一次，角色状态与叙事线就补上了。',
+      op: THREADS_OP,
+      message: '同步中途停了：细纲已照正文更新，叙事线与故事时间还没跟上',
+      detail: '右键这一章「同步」重新同步一次，叙事线与故事时间就补上了。',
     });
   }
 }
@@ -523,7 +532,7 @@ async function markHalfDone(project: NovelProject, left: readonly { chapter: Cha
 /**
  * 并发照正文更新这几章的细纲：`syncSummaries` 与「从已写正文补齐」（features/derive.ts）共用。
  * **不弹框、不开任务**，确认与进度条归调用方。失败的挂在那一章上（第 16 条），按章号排好交回去；
- * 取消的不算失败。更新成了的连同第一步的结果（出场人物）也按章号交回去，同步拿它接着走角色状态与叙事线。
+ * 取消的不算失败。更新成了的连同第一步的结果（出场人物）也按章号交回去，同步拿它接着走叙事线与故事时间。
  */
 export async function summarizeChapters(
   project: NovelProject,

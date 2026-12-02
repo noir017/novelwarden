@@ -93,7 +93,7 @@ before(async () => {
   });
   t = await makeTempProject(bundle.project, { prefix: 'outlineContinue', title: '天机录' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
   t.write(CH(1), '# 第1章\n\n第1章的正文。\n');
   t.write(CH(2), '# 第2章\n\n第2章的正文。\n');
   for (const no of [1, 2, 3]) {
@@ -187,7 +187,7 @@ describe('拦下', () => {
   });
 
   test('要续的那一段里已经有正文：不调模型，指去从已写正文补齐', async () => {
-    t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 60\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+    t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 60\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
     t.write(CH(31), '# 第31章\n\n先写了的第31章。\n');
     project.invalidate();
     const before0 = controller.current.turns.length;

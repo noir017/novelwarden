@@ -482,7 +482,7 @@ const pipelineView = (extra) =>
 
 /**
  * 一份工作区卡视图，字段与 `WorkbenchView` 一致。缺省是第 12 章细纲那一层。
- * `layer` 没给就照后端的口径从标题推：「架构 · 故事前提」→「故事前提」，「正文 · 第 12 章…」→「正文」。
+ * `layer` 没给就照后端的口径从标题推：「架构 · 全书走向」→「全书走向」，「正文 · 第 12 章…」→「正文」。
  */
 const workbenchView = (extra) => {
   const view = Object.assign(
@@ -571,14 +571,13 @@ function sampleTree() {
       ],
       unfiled: { relPath: '.novelwarden/threads/未归属的伏笔.md', total: 2, detail: '2 条', warnings: [] },
     },
-    // 故事架构：五件文档 + 情节大纲，顺序即生成顺序。世界观还没写。
+    // 故事架构：四件文档 + 情节大纲，顺序即生成顺序。全书走向还没写。
     // 角色图谱、设定清单没有自己的文件，relPath 给的是角色目录、设定目录。这棵树已经写了正文，
     // 设定清单算填过（一条条目都没有也照实说 0 条）。
     architecture: [
       { key: 'config', label: '小说配置', relPath: '.novelwarden/config.md', filled: true, detail: '' },
-      { key: 'premise', label: '故事前提', relPath: '.novelwarden/premise.md', filled: true, detail: '' },
+      { key: 'premise', label: '全书走向', relPath: '.novelwarden/premise.md', filled: false, detail: '待生成' },
       { key: 'characters', label: '角色图谱', relPath: '.novelwarden/characters', filled: true, detail: '2 人' },
-      { key: 'world', label: '世界观', relPath: '.novelwarden/world.md', filled: false, detail: '待生成' },
       { key: 'lore', label: '设定清单', relPath: '.novelwarden/lore', filled: true, detail: '0 条' },
       { key: 'outline', label: '情节大纲', relPath: '.novelwarden/outline.md', filled: true, detail: '覆盖到第 20 章' },
     ],

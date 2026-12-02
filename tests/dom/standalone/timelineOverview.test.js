@@ -290,7 +290,7 @@ describe('时间线总览 · 竖轴与卡片', { skip: JSDOM_SKIP }, () => {
 
   test('右键卡片：改时间、重推这一章、从这一章起重推、打开正文 / 细纲 / 时间线文件；发的是工程页同一个动作', () => {
     const items = h.ui.itemsOf(h.ui.rightClick(h.card(3)));
-    assert.deepEqual(items, ['改时间…', '重推这一章', '从这一章起重推（到第 8 章）', '打开这一章', '打开细纲', '打开时间线文件']);
+    assert.deepEqual(items, ['改时间…', '重推这一章', '从这一章起重推（到第 8 章）', '打开这一章', '打开细纲', '打开小说配置']);
     const n = h.ui.sent.length;
     h.ui.pick(h.doc.querySelector('.ctx-menu'), '改时间…');
     h.ui.pick(h.ui.rightClick(h.card(3)), '从这一章起重推（到第 8 章）');
@@ -308,9 +308,9 @@ describe('时间线总览 · 竖轴与卡片', { skip: JSDOM_SKIP }, () => {
     h.ui.closeMenu();
   });
 
-  test('右键标题栏：改历法与起点、补推、重推、打开时间线文件、刷新（设置都在这里，标题栏上没有按钮）', () => {
+  test('右键标题栏：改历法与起点、补推、重推、打开小说配置、刷新（设置都在这里，标题栏上没有按钮）', () => {
     const items = h.ui.itemsOf(h.ui.rightClick(h.doc.querySelector('.tlp-head')));
-    assert.deepEqual(items, ['改历法与起点…', '从正文补推故事时间', '重推机器写的 4 行…', '打开时间线文件', '刷新']);
+    assert.deepEqual(items, ['改历法与起点…', '从正文补推故事时间', '重推机器写的 4 行…', '打开小说配置', '刷新']);
     const n = h.ui.sent.length;
     h.ui.pick(h.doc.querySelector('.ctx-menu'), '改历法与起点…');
     h.ui.pick(h.ui.rightClick(h.doc.querySelector('.tlp-scroll')), '从正文补推故事时间');

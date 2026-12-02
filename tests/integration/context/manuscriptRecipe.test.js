@@ -137,7 +137,7 @@ describe('正文配方 · 写第 4 章（后续章）', () => {
     assert.ok(!cfg.text.includes('悬疑靠信息差推进'), cfg.text);
     assert.match(cfg.note, /全局要求/);
     assert.ok(byId.has('setting:premise'));
-    assert.ok(byId.has('setting:world'));
+    assert.ok(!byId.has('setting:world'));
     // 全局要求在整条消息里只出现一次。
     assert.equal(lastUser(b).split('悬疑靠信息差推进').length, 2);
   });

@@ -373,7 +373,7 @@ describe('对架构文档调 generate', () => {
 
   before(async () => {
     resetCtx();
-    replyFn = () => '## 一句话\n\n少年入宗。\n\n## 核心梗概\n\n林昭夜入青云宗，追查一块令牌的来历。\n';
+    replyFn = () => '## 一句话\n\n少年入宗。\n\n## 核心卖点\n\n林昭夜入青云宗，追查一块令牌的来历。\n';
     r = await run({ target: CONFIG_REL, capability: 'generate', ask: '玄幻，入宗流' });
   });
 
@@ -390,11 +390,11 @@ describe('对架构文档调 generate', () => {
     assert.ok(fake.calls[0][0].content.includes('资深网文策划编辑'), fake.calls[0][0].content.slice(0, 60));
   });
 
-  // 2026-10-25 起配置按小标题写（八节与 config.md 同名），JSON 合同（上游的英文键）挪给转写那一步。
+  // 2026-10-25 起配置按小标题写（四节与 config.md 同名），JSON 合同（上游的英文键）挪给转写那一步。
   test('输出契约是小说配置的格式；转写那一次带 JSON 合同', () => {
     const first = fake.calls[0][fake.calls[0].length - 1].content;
-    assert.ok(first.includes('【小说配置格式】') && first.includes('## 核心梗概') && !first.includes('"coreOutline"'), first.slice(-600));
-    assert.ok(lastSystem().includes('格式转写员') && lastUser().includes('"coreOutline"'), lastUser().slice(0, 600));
+    assert.ok(first.includes('【小说配置格式】') && first.includes('## 核心卖点') && !first.includes('"sellingPoints"'), first.slice(-600));
+    assert.ok(lastSystem().includes('格式转写员') && lastUser().includes('"sellingPoints"'), lastUser().slice(0, 600));
   });
 
   // 假模型转写时照样回那段 Markdown：两次都转不成，按小节读原文（同从前模型没按 JSON 答时）。
@@ -403,7 +403,7 @@ describe('对架构文档调 generate', () => {
   });
 
   test('返回文本里有形状描述', () => {
-    assert.ok(r.text.includes('小说配置 · 2/8 节'), r.text);
+    assert.ok(r.text.includes('小说配置 · 2/4 节'), r.text);
   });
 
   test('返回文本里没有正文', () => {
