@@ -27,6 +27,8 @@ import { describeError, elapsed, formatDuration, scoped } from '../runtime/logge
 import { runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
+import { pickSections } from '../model/markdown';
+import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
 import { PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
 import { CallChoice } from '../model/callChoice';
 import { withCallChoice } from '../runtime/callScope';
@@ -290,9 +292,11 @@ export async function summarizeChapter(
   const lore = await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
   const current = await project.plotOfChapter(chapter);
   const was = current?.threads ?? [];
+  const rawThreads = current ? pickSections(current.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY] : undefined;
+  const kept = extractKeptThreadLines(rawThreads, !!current?.sourceHash);
   const threadsBefore: ThreadsBefore = current?.sourceHash
-    ? { plan: was.filter((l) => l.missed), kept: was.filter((l) => !l.missed && !l.evidence) }
-    : { plan: was, kept: [] };
+    ? { plan: was.filter((l) => l.missed), kept }
+    : { plan: was, kept };
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
   await clearFailures(project, 'chapter', chapter.relPath, 'summarize');

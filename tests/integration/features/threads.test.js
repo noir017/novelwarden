@@ -478,9 +478,10 @@ describe('定稿 · 叙事线：认事件、归并、当前进度', () => {
       JSON.stringify({ events: [{ line: '林昭与沈青', type: '推进', what: '换个说法', evidence: '沈青坐在廊下。' }], newThreads: [], newForeshadowing: [] });
     const again = await bundle.finalize.finalizeChapter(project, await chapter4());
     const text = t.read('.novelwarden/summaries/004-夜谈.md');
+    const sec = text.slice(text.indexOf('## 叙事线')).split(/\n## /)[0];
     assert.ok(!text.includes('从今往后'), text);
-    assert.ok(text.includes('- 作者自己加的备注'), text);
-    assert.equal((text.match(/沈青坐在廊下/g) ?? []).length, 1, text);
+    assert.ok(sec.includes('- 作者自己加的备注'), sec);
+    assert.equal((sec.match(/沈青坐在廊下/g) ?? []).length, 1, sec);
     assert.ok(t.has('.novelwarden/history/.novelwarden/summaries/004-夜谈.md'), '改之前存了一版历史');
   });
 
