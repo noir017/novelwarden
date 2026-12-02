@@ -28,7 +28,7 @@ let fake;
 let t;
 let project;
 
-const TIMELINE = '.novelwarden/threads/时间线.md';
+const CONFIG = '.novelwarden/config.md';
 const pad3 = (n) => String(n).padStart(3, '0');
 const CH = (no) => `chapters/${pad3(no)}-第${no}章.md`;
 const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-第${no}章.md`;
@@ -93,7 +93,20 @@ async function chapterNo(no) {
   return (await project.listChapters()).find((c) => c.order === no);
 }
 
-const timelineOf = () => bundle.timeline.parseTimelineFile(t.read(TIMELINE), TIMELINE);
+const timelineOf = async () => {
+  project.invalidate();
+  return (await project.readThreads()).timeline;
+};
+const plotStoryTime = async (no) => {
+  project.invalidate();
+  return (await project.readPlot(PLOT(no)))?.storyTime ?? '';
+};
+function setPlotStoryTime(no, body) {
+  const raw = t.read(PLOT(no));
+  const stripped = raw.replace(/\n*## 故事时间[\s\S]*?(?=\n## |\n*$)/u, '').trimEnd();
+  t.write(PLOT(no), body ? `${stripped}\n\n## 故事时间\n\n${body}\n` : `${stripped}\n`);
+  project.invalidate();
+}
 const failuresOf = async (rel) => (await bundle.errorLog.listActiveFailures(project))[rel] ?? [];
 
 before(async () => {
@@ -166,11 +179,11 @@ describe('同步一章：单独一次认时间', () => {
     assert.ok(u.includes('请给第 2 章各判一次时间'), u);
   });
 
-  test('时间线按模板新建：章内一跳加成历时、开头与结尾时段；第一章的差值不算', () => {
-    const raw = t.read(TIMELINE);
-    assert.match(raw, /^---\ncalendar: 简单历\nstart: \n/);
-    assert.ok(raw.includes('- 第 2 章：+1 天，清晨 → 夜里，历时 3 天〔依据：「第2章那天的清晨，林昭走进青崖镇。」〕'), raw);
-    const days = bundle.timeline.computeTimeline(timelineOf()).days;
+  test('故事时间写进各章细纲：章内一跳加成历时、开头与结尾时段；第一章的差值不算', async () => {
+    const st2 = await plotStoryTime(2);
+    assert.ok(st2.includes('+1 天，清晨 → 夜里，历时 3 天〔依据：「第2章那天的清晨，林昭走进青崖镇。」〕'), st2);
+    const tl = await timelineOf();
+    const days = bundle.timeline.computeTimeline(tl).days;
     assert.deepEqual(days.map((d) => [d.chapter, d.start, d.end]), [
       [1, 1, 3],
       [2, 4, 6],
@@ -184,11 +197,10 @@ describe('同步一章：单独一次认时间', () => {
   test('重新同步：机器写的行照新推的换（依据还在也换）；作者写的不动，完成提示说「你定的」', async () => {
     timeOf = (no) => (no === 2 ? { chapter: 2, days: 5, evidence: '两日后的夜里' } : undefined);
     await bundle.finalize.finalizeChapter(project, await chapterNo(2));
-    assert.ok(t.read(TIMELINE).includes('- 第 2 章：+5 天〔依据：「两日后的夜里」〕'), t.read(TIMELINE));
-    t.write(TIMELINE, t.read(TIMELINE).replace('- 第 2 章：+5 天〔依据：「两日后的夜里」〕', '- 第 2 章：三月十四'));
-    const before = t.read(TIMELINE);
+    assert.ok((await plotStoryTime(2)).includes('+5 天〔依据：「两日后的夜里」〕'), await plotStoryTime(2));
+    setPlotStoryTime(2, '三月十四');
     const again = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
-    assert.equal(t.read(TIMELINE), before);
+    assert.equal(await plotStoryTime(2), '三月十四');
     assert.ok(bundle.finalize.describeFinalize(2, again).includes('时间线里这一章是你定的，没改'), bundle.finalize.describeFinalize(2, again));
     timeOf = () => undefined;
   });
@@ -235,8 +247,7 @@ describe('补推：同步过、时间线里没有（或还推不出）的章', (
     // 第 6–9 章同步过，叙事线一章都没判（补推不再要求判过）；第 8 章同步之后正文又改了；第 5 章是机器写的 +?。
     await writeFinalized(6, 9);
     t.write(CH(8), `${text(8)}\n又加了一段。\n`);
-    const raw = t.read(TIMELINE).replace(/- 第 5 章：[^\n]*\n/u, '');
-    t.write(TIMELINE, `${raw.trimEnd()}\n- 第 5 章：+?〔推不出：没说〕\n`);
+    setPlotStoryTime(5, '+?〔推不出：没说〕');
     project.invalidate();
   });
 
@@ -255,7 +266,7 @@ describe('补推：同步过、时间线里没有（或还推不出）的章', (
     assert.deepEqual(batches.map((b) => b.map((c) => c.order)), [[1, 2], [3, 4, 5, 6, 7], [8, 9]]);
   });
 
-  test('一批没成：停下，失败挂在时间线文件上（红 ❗），这一批一行都没写', async () => {
+  test('一批没成：停下，失败挂在配置上（红 ❗），这一批一行都没写', async () => {
     brokenTime = new Set([4]);
     h.expect('开始补推');
     await bundle.timeBackfill.backfillTimeline(project);
@@ -264,10 +275,10 @@ describe('补推：同步过、时间线里没有（或还推不出）的章', (
     assert.ok(c.message.includes('预计 4 次调用，最多 6 次'), c.message);
     assert.ok(c.detail.includes('第 8 章同步之后正文又改过'), c.detail);
     assert.ok(!('contextDetail' in c.call));
-    const [f] = await failuresOf(TIMELINE);
+    const [f] = await failuresOf(CONFIG);
     assert.equal(f?.severity, 'error');
     assert.equal(f.op, 'timelineBackfill');
-    assert.ok(!t.read(TIMELINE).includes('第 4 章'));
+    assert.equal(await plotStoryTime(4), '');
   });
 
   test('再点一次：推完；第一批带上一章（第 3 章）的结尾；模型漏了的说出来；失败清掉', async () => {
@@ -279,10 +290,11 @@ describe('补推：同步过、时间线里没有（或还推不出）的章', (
     assert.deepEqual(timeAsks.map((a) => a.nos), [[4, 5, 6, 7], [9]]);
     assert.ok(timeAsks[0].user.includes('【第 3 章的结尾】'), timeAsks[0].user);
     assert.ok(timeAsks[0].user.includes('请给第 4、5、6、7 章各判一次时间'), timeAsks[0].user);
-    const tl = timelineOf();
+    const tl = await timelineOf();
     assert.deepEqual(tl.entries.map((e) => e.chapter).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 9]);
-    assert.match(t.read(TIMELINE), /- 第 4 章：\+1 天[^\n]*\n- 第 5 章：\+1 天/);
-    assert.deepEqual(await failuresOf(TIMELINE), []);
+    assert.match(await plotStoryTime(4), /^\+1 天/);
+    assert.match(await plotStoryTime(5), /^\+1 天/);
+    assert.deepEqual(await failuresOf(CONFIG), []);
     const toast = h.toasts.at(-1);
     assert.ok(toast.includes('补推故事时间：推了 4 章（第 4–6、9 章）'), toast);
     assert.ok(toast.includes('模型漏了第 7 章'), toast);
@@ -300,10 +312,9 @@ describe('重推：机器写的行照新推的换', () => {
     assert.match(c.message, /^重推故事时间：第 1、3–4 章/);
     assert.ok(c.detail.includes('会换掉 3 行机器写的'), c.detail);
     assert.ok(c.detail.includes('第 2 章是你定的，一个字不动'), c.detail);
-    const raw = t.read(TIMELINE);
-    assert.ok(raw.includes('- 第 2 章：三月十四'), raw);
+    assert.ok((await plotStoryTime(2)).includes('三月十四'), await plotStoryTime(2));
     for (const no of [3, 4]) {
-      assert.ok(raw.includes(`- 第 ${no} 章：+7 天〔依据：「两日后的夜里」〕`), raw);
+      assert.ok((await plotStoryTime(no)).includes('+7 天〔依据：「两日后的夜里」〕'), await plotStoryTime(no));
     }
     // 不连号（第 2 章是你定的）：第 1 章单独一批，第 3–4 章一批。
     assert.deepEqual(timeAsks.map((a) => a.nos), [[1], [3, 4]]);
@@ -325,7 +336,7 @@ describe('模型报的章号对不上：按先后认作送去的那一章', () =
     timeOf = (no) => ({ ...defaultTime(no), chapter: 22, days: 4 });
     const o = await bundle.finalize.finalizeChapter(project, await chapterNo(1));
     assert.equal(o.time.missing, undefined);
-    assert.ok(t.read(TIMELINE).includes('- 第 1 章：+4 天'), t.read(TIMELINE));
+    assert.ok((await plotStoryTime(1)).includes('+4 天'), await plotStoryTime(1));
     timeOf = () => undefined;
   });
 });
@@ -333,7 +344,7 @@ describe('模型报的章号对不上：按先后认作送去的那一章', () =
 describe('作者在界面上改：改时间、改历法与起点（0 次）', () => {
   test('改时间：预填现在的值、校验写法；写下的去掉行尾那一段，之后重推不动它', async () => {
     fake.reset();
-    const before = timelineOf().entries.find((e) => e.chapter === 3);
+    const before = (await timelineOf()).entries.find((e) => e.chapter === 3);
     assert.ok(bundle.timeline.isMachineEntry(before));
     h.expect('+6 天，傍晚');
     await bundle.timeEdit.editTimelineEntry(project, 3);
@@ -342,7 +353,7 @@ describe('作者在界面上改：改时间、改历法与起点（0 次）', ()
     assert.equal(ask.value, bundle.timeline.renderTimeValue(before.value) + (before.part ? `，${before.part}` : ''));
     assert.match(ask.validate('过了好一阵'), /^认不出/);
     assert.equal(ask.validate('第 20 天'), undefined);
-    const after = timelineOf().entries.find((e) => e.chapter === 3);
+    const after = (await timelineOf()).entries.find((e) => e.chapter === 3);
     assert.deepEqual(after.value, { kind: 'delta', days: 6 });
     assert.equal(after.part, '傍晚');
     assert.equal(after.basis, undefined);
@@ -352,17 +363,17 @@ describe('作者在界面上改：改时间、改历法与起点（0 次）', ()
     h.expect();
     await bundle.timeBackfill.refreshTimeline(project, { from: 3, to: 3 });
     assert.equal(fake.callCount(), 0);
-    assert.deepEqual(timelineOf().entries.find((e) => e.chapter === 3).value, { kind: 'delta', days: 6 });
+    assert.deepEqual((await timelineOf()).entries.find((e) => e.chapter === 3).value, { kind: 'delta', days: 6 });
   });
 
   test('改时间：清空就是删掉那一行；取消（没答）什么都不动', async () => {
-    const before = t.read(TIMELINE);
+    const before = t.read(PLOT(3));
     h.expect(undefined);
     await bundle.timeEdit.editTimelineEntry(project, 3);
-    assert.equal(t.read(TIMELINE), before);
+    assert.equal(t.read(PLOT(3)), before);
     h.expect('');
     await bundle.timeEdit.editTimelineEntry(project, 3);
-    assert.ok(!timelineOf().entries.some((e) => e.chapter === 3));
+    assert.ok(!(await timelineOf()).entries.some((e) => e.chapter === 3));
     assert.ok(h.toasts.at(-1).includes('删掉了'), h.toasts.at(-1));
   });
 
@@ -371,13 +382,13 @@ describe('作者在界面上改：改时间、改历法与起点（0 次）', ()
     await bundle.timeEdit.setTimelineStart(project);
     assert.deepEqual(h.picks.at(-1).choices.map((c) => c.value), ['简单历', '公历']);
     assert.match(h.inputs.at(-1).validate('很久以前'), /^认不出/);
-    let tl = timelineOf();
+    let tl = await timelineOf();
     assert.equal(tl.calendar, '公历');
     assert.equal(tl.startText, '2026-03-07');
     h.expect();
     await bundle.timeEdit.setTimelineStart(project, '2026-03-05');
     assert.equal(h.inputs.length + h.picks.length, 0);
-    tl = timelineOf();
+    tl = await timelineOf();
     assert.equal(tl.calendar, '公历');
     assert.equal(tl.startText, '2026-03-05');
   });

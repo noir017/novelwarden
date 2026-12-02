@@ -83,6 +83,7 @@ import {
   plannedFor,
   threadFileName,
   threadKey,
+  threadPlanSpan,
   threadStatus,
   threadsToJudge,
   verifyFinds,
@@ -113,7 +114,8 @@ export const THREADS_OP = 'threads';
 
 /** 已有的一条线在提示里的样子：名字、种类、区间、意图，叫模型别重复。 */
 function existingLine(t: LineThread): string {
-  const range = t.from !== undefined || t.to !== undefined ? ` · 计划第 ${t.from ?? '?'}–${t.to ?? '?'} 章` : '';
+  const { from, to } = threadPlanSpan(t);
+  const range = from !== undefined || to !== undefined ? ` · 计划第 ${from ?? '?'}–${to ?? '?'} 章` : '';
   return `- ${t.name}（${t.kind}${range}）${t.intent ? `意图：${clipLine(t.intent, 60)}` : ''}`;
 }
 
@@ -244,7 +246,7 @@ export async function planThreadsFromOutline(
       throw new Error(asked.error);
     }
     const list = asked.value;
-    const verified = verifyThreadPlans(list, { threads: book.threads, foreshadowing: knownFore }, bookConfig.totalChapters);
+    const verified = verifyThreadPlans(list, { threads: book.threads, foreshadowing: knownFore });
     const notes = [
       ...verified.dropped.map((d) => `线 ${d.name}：${d.why}`),
       ...verified.foreshadowDropped.map((d) => `伏笔 ${d.name}：${d.why}`),
@@ -303,7 +305,7 @@ export async function planThreadsFromOutline(
   out.bad = bad;
   log.info(
     `排出 ${out.added.length} 条叙事线、${out.foreshadowing} 条伏笔`,
-    out.added.map((p) => `${p.name}（${p.kind}${p.from !== undefined ? ` · 第 ${p.from}–${p.to ?? '?'} 章` : ''}）`).join('\n')
+    out.added.map((p) => `${p.name}（${p.kind}）`).join('\n')
   );
   return out;
 }
@@ -374,10 +376,7 @@ export function describePlanned(r: PlanThreadsOutcome, rel: string): string {
     : `排出的线在 ${rel}/ 里都已经有了，没有改动。`;
 }
 
-// ---------------------------------------------------------------- 定稿第三步：认事件、当前进度、归并
-
-/** 失败记录的 op：定稿给一条线记了新进展，「当前进度」作者改过、没覆盖（挂在那条线的文件上）。 */
-export const PROGRESS_OP = 'threadProgress';
+// ---------------------------------------------------------------- 定稿第三步：认事件、归并
 
 /** {@link recordThreads} 的结果。 */
 export interface ThreadsOutcome {
@@ -597,7 +596,8 @@ export class ThreadsFindError extends Error {
 
 /** 送去认的一条线：名字、种类、状态、区间、意图、现在走到哪、最近一次实际事件（都按写到这一章时算）。 */
 function judgeLine(t: LineThread): string {
-  const range = t.from !== undefined || t.to !== undefined ? `计划第 ${t.from ?? '?'}–${t.to ?? '?'} 章` : '';
+  const { from, to } = threadPlanSpan(t);
+  const range = from !== undefined || to !== undefined ? `计划第 ${from ?? '?'}–${to ?? '?'} 章` : '';
   const head = [t.kind, threadStatus(t), range].filter(Boolean).join(' · ');
   const last = actualEvents(t).slice(-1)[0];
   return [

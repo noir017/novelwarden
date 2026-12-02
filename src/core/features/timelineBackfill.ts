@@ -182,7 +182,7 @@ export async function runTimeline(
   const { signal, report, pool } = opts;
   const transcribe = opts.transcribe ?? poolTranscriber(signal, pool);
   const out: TimelineRunOutcome = { calls: 0, written: [], unknown: [], dated: [], missed: [], left: [] };
-  const rel = project.relPath(project.timelinePath);
+  const rel = project.relPath(project.configPath);
   const verb = plan.mode === 'refresh' ? '重推' : '补推';
   const total = plan.batches.length;
   for (let i = 0; i < total; i++) {
@@ -310,7 +310,6 @@ async function timelineAction(project: NovelProject, mode: TimelineWriteMode, ra
     return 0;
   }
   const where = describeChapterRuns(chapters.map((c) => c.order));
-  const rel = project.relPath(project.timelinePath);
   const action = mode === 'refresh' ? '开始重推' : '开始补推';
   const answer = await askCall({
     message:
@@ -322,7 +321,7 @@ async function timelineAction(project: NovelProject, mode: TimelineWriteMode, ra
       `共 ${chapters.length} 章，分 ${plan.batches.length} 批（一批最多 ${TIME_BATCH_CHAPTERS} 章），按章号一批一批往后推（后一批要看前一批推出来的时间），可以随时停下，已经推出来的留着；一批没成就停在那里，再点一次从那里接着推。`,
       mode === 'refresh'
         ? `会换掉 ${plan.replacing.length} 行机器写的（行尾带〔依据〕〔推测〕〔推不出〕的）${plan.authored.length > 0 ? `；${describeChapterRuns(plan.authored)}是你定的，一个字不动` : ''}。你改过值、却还留着行尾那一段的行分不出是你改的，也会被换——想保住就删掉行尾那一段，或者在时间线组里右键「改时间」。开跑前先存一个存档点。`
-        : `只往 ${rel} 里填空：没有的写上，推不出的「+?」重推；你写的行一个字不动。`,
+        : '只往各章细纲「故事时间」里填空：没有的写上，推不出的「+?」重推；你写的行一个字不动。',
       '日期按 start 现算，在叙事线页签与总览里看。',
       plan.stale.length > 0 ? `${describeChapterRuns(plan.stale)}同步之后正文又改过，这一次不推——先同步，同步时会一起推。` : '',
     ]

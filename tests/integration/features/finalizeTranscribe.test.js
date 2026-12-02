@@ -170,7 +170,10 @@ async function chapterNo(no) {
 }
 
 const failuresOf = async (rel) => (await bundle.errorLog.listActiveFailures(project))[rel] ?? [];
-const timelineOf = () => bundle.timeline.parseTimelineFile(t.read(TIMELINE), TIMELINE);
+const timelineOf = async () => {
+  project.invalidate();
+  return (await project.readThreads()).timeline;
+};
 
 before(async () => {
   bundle = loadBundle({
@@ -269,9 +272,9 @@ describe('同步一章 · 细纲、故事时间都按格式写，转写模型照
     assert.equal(t.read(CARD), `---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n`);
   });
 
-  test('时间线写上这一章：晚 1 天，依据是正文原句，章内跳了 2 天，「无」的理由不留', () => {
-    const e = timelineOf().entries.find((x) => x.chapter === 2);
-    assert.ok(e, t.read(TIMELINE));
+  test('时间线写上这一章：晚 1 天，依据是正文原句，章内跳了 2 天，「无」的理由不留', async () => {
+    const e = (await timelineOf()).entries.find((x) => x.chapter === 2);
+    assert.ok(e, t.read(PLOT(2)));
     assert.deepEqual(e.value, { kind: 'delta', days: 1 });
     assert.equal(e.span, 3);
     assert.equal(e.basis.kind, '依据');
@@ -333,9 +336,9 @@ describe('补推时间 · 一批两章：写一次、转一次', () => {
     assert.ok(userOf(1).includes('## 第3章') && userOf(1).includes('## 第4章'), userOf(1));
   });
 
-  test('「看不出」转成推不出（+?），另一章晚 1 天', () => {
-    const entries = timelineOf().entries;
-    assert.equal(entries.find((e) => e.chapter === 3)?.value.kind, 'unknown', t.read(TIMELINE));
+  test('「看不出」转成推不出（+?），另一章晚 1 天', async () => {
+    const entries = (await timelineOf()).entries;
+    assert.equal(entries.find((e) => e.chapter === 3)?.value.kind, 'unknown', t.read(PLOT(3)));
     assert.deepEqual(entries.find((e) => e.chapter === 4)?.value, { kind: 'delta', days: 1 });
   });
 });
@@ -362,7 +365,7 @@ describe('转写模型调用失败：照这几步原来解析失败的走法', (
     const marks = await failuresOf(CH(5));
     assert.deepEqual(marks.map((m) => m.op).sort(), ['timeline']);
     assert.ok(marks.every((m) => m.severity === 'warn'), JSON.stringify(marks));
-    assert.ok(!timelineOf().entries.some((e) => e.chapter === 5));
+    assert.ok(!(await timelineOf()).entries.some((e) => e.chapter === 5));
   });
 
   test('发出去的转写也算钱：写 3 次 + 转写 2 次（都失败了）', () => {

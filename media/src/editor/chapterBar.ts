@@ -84,7 +84,7 @@ export function installChapterBar(stage: HTMLElement, post: (msg: InMessage) => 
       button('审稿', 'review', written, `逐条引原文挑出这一章的问题，逐项核对细纲的关键事件；只出报告，不改文件。${describeCalls(REVIEW_CALLS)}`, briefCalls(REVIEW_CALLS))
     );
     actions.appendChild(
-      button('同步', 'finalize', written, `照正文更新细纲（带人物处境与连续性事实），再认这一章在叙事线上发生了什么（带原文证据记下事件、更新各条线的当前进度，正文里新长出来的线也认出来）、推这一章的故事时间。${describeCalls(FINALIZE_CALLS)}`, briefCalls(FINALIZE_CALLS))
+      button('同步', 'finalize', written, `照正文更新细纲（带人物处境与连续性事实），再认这一章在叙事线上发生了什么（带原文证据记下事件，正文里新长出来的线也认出来）、推这一章的故事时间。${describeCalls(FINALIZE_CALLS)}`, briefCalls(FINALIZE_CALLS))
     );
 
     // 另一份没开着：给一颗把它并排打开的按钮。窄屏上没有第二块，开在同一块里成了另一个标签（editor/index.ts），不说「并排」。

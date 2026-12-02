@@ -117,6 +117,7 @@ const MAX_TREE_DEPTH = 8;
 export class NovelProject {
   private chapterCache: Chapter[] | undefined;
   private plotCache: Plot[] | undefined;
+  private bookConfigCache: BookConfig | undefined;
 
   /**
    * 正在进行的 `listChapters()` / `listPlots()`。
@@ -129,6 +130,7 @@ export class NovelProject {
    */
   private chapterScan: Promise<Chapter[]> | undefined;
   private plotScan: Promise<Plot[]> | undefined;
+  private bookConfigRead: Promise<BookConfig> | undefined;
 
   /**
    * 缓存的世代号。`invalidate()` 让它 +1。
@@ -568,12 +570,14 @@ export class NovelProject {
   invalidate(): void {
     this.chapterCache = undefined;
     this.plotCache = undefined;
+    this.bookConfigCache = undefined;
     // 元数据目录可能刚被初始化 / 迁移 / 改名（磁盘变过了）：下一次访问重新解析。
     this.novelDirCache = undefined;
     // 在途的那一轮扫的是**变更之前**的磁盘状态：不能再让新调用方搭它的车，
     // 世代号 +1 也让它扫完后不要回填缓存（见 generation）。
     this.chapterScan = undefined;
     this.plotScan = undefined;
+    this.bookConfigRead = undefined;
     this.generation++;
   }
 
@@ -1052,8 +1056,29 @@ export class NovelProject {
 
   /** 读小说配置。文件不在就是一份全空的配置（字段全部缺席），绝不抛。 */
   async readBookConfig(): Promise<BookConfig> {
-    const raw = (await readTextIfExists(this.configPath).catch(() => undefined)) ?? '';
-    return parseBookConfig(raw, this.relPath(this.configPath));
+    if (this.bookConfigCache) {
+      return this.bookConfigCache;
+    }
+    if (this.bookConfigRead) {
+      return this.bookConfigRead;
+    }
+    const gen = this.generation;
+    const p = (async () => {
+      const raw = (await readTextIfExists(this.configPath).catch(() => undefined)) ?? '';
+      const parsed = parseBookConfig(raw, this.relPath(this.configPath));
+      if (this.generation === gen) {
+        this.bookConfigCache = parsed;
+      }
+      return parsed;
+    })();
+    this.bookConfigRead = p;
+    try {
+      return await p;
+    } finally {
+      if (this.bookConfigRead === p) {
+        this.bookConfigRead = undefined;
+      }
+    }
   }
 
   /** 读全书走向（配置也能读，只取小节）。文件不在就是全空的小节。 */

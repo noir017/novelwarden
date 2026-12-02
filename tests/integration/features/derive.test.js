@@ -194,11 +194,11 @@ describe('从已写正文补齐 · 全套', () => {
 
   test('第二次把其余几样一次列全，次数按细纲算准；不再另排细纲', () => {
     // 2026-10-25 起结构化的每一次都多一次转写：配置 2（上限 5）+ 全书走向 1 + 两批卡 × 2（上限 × 3）+ 全文大纲 1（上限 5）
-    // + 叙事线：排线 2（上限 3）+ 7 章 × 2–6（上限 9）。
+    // + 叙事线：排线 2（上限 3）+ 7 章 × 2–4（上限 6）。
     // 情节大纲不另外整理：它是各章细纲梗概的汇总，第一步整理出细纲它就齐了。
     assert.equal(
       h.confirms[1].message,
-      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、全文大纲、叙事线，预计 24–52 次调用，最多 83 次。现在补？'
+      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、全文大纲、叙事线，预计 24–38 次调用，最多 62 次。现在补？'
     );
   });
 
@@ -218,7 +218,7 @@ describe('从已写正文补齐 · 全套', () => {
   test('第二次的说明：叙事线一条都没有，先从情节大纲排、再逐章补记；没判成不算补齐失败', () => {
     assert.match(
       h.confirms[1].detail,
-      /叙事线：还没有一条线，先从情节大纲排一次（排 1 次、转写 1 次）；再逐章认第 1–7 章在叙事线上发生了什么（7 章，每章 2–6 次，按章号串行）；一章没判成就停在那里，不算补齐失败/
+      /叙事线：还没有一条线，先从情节大纲排一次（排 1 次、转写 1 次）；再逐章认第 1–7 章在叙事线上发生了什么（7 章，每章 2–4 次，按章号串行）；一章没判成就停在那里，不算补齐失败/
     );
     assert.match(h.confirms[1].detail, /→ 全文大纲 → 叙事线 的顺序/);
   });
@@ -227,7 +227,7 @@ describe('从已写正文补齐 · 全套', () => {
     assert.ok(h.confirms[1].call.tiers.length >= 4, JSON.stringify(h.confirms[1].call.tiers));
   });
 
-  test('按链路顺序一件一件来：叙事线排在最后，先排线、再按章号逐章认事件与当前进度', () => {
+  test('按链路顺序一件一件来：叙事线排在最后，先排线、再按章号逐章认事件', () => {
     assert.deepEqual(kinds(), [
       ...Array(7).fill('plot'),
       'config',
@@ -236,21 +236,23 @@ describe('从已写正文补齐 · 全套', () => {
       'card',
       'global',
       'threadPlan',
-      ...Array(7).fill(['threads', 'threadProgress']).flat(),
+      ...Array(7).fill('threads'),
     ]);
     const asked = fake.calls.filter((m) => kindOf(m) === 'threads').map((m) => Number(/【第(\d+)章/.exec(m[m.length - 1].content)[1]));
     assert.deepEqual(asked, [1, 2, 3, 4, 5, 6, 7]);
   });
 
   test('返回实际次数', () => {
-    assert.equal(calls, 27);
+    assert.equal(calls, 20);
   });
 
   test('叙事线：排出的线里记下了七章的推进，水位推到第 7 章', async () => {
-    const raw = t.read('.novelwarden/threads/青云旧案.md');
+    assert.ok(t.has('.novelwarden/threads/青云旧案.md'));
     for (let no = 1; no <= 7; no++) {
-      assert.ok(raw.includes(`第 ${no} 章 · 推进：第 ${no} 章又见沈青 〔证据：「林昭第${no}次见到沈青。」〕`), raw);
+      const plot = t.read(PLOT(no));
+      assert.ok(plot.includes(`青云旧案 · 推进：第 ${no} 章又见沈青 〔证据：「林昭第${no}次见到沈青。」〕`), plot);
     }
+    t.project.invalidate();
     assert.deepEqual(await t.project.readThreadsMark(), { through: 7, judged: [] });
   });
 
@@ -333,7 +335,7 @@ describe('从已写正文补齐 · 全套', () => {
 
   test('完成提示报出补了什么与次数', () => {
     assert.ok(
-      h.toasts.some((x) => x.includes('已从第 1–7 章补上：7 章细纲、') && x.includes('全文大纲、叙事线 7 章') && x.includes('调用 27 次')),
+      h.toasts.some((x) => x.includes('已从第 1–7 章补上：7 章细纲、') && x.includes('全文大纲、叙事线 7 章') && x.includes('调用 20 次')),
       h.toasts.join('|')
     );
   });
@@ -366,10 +368,10 @@ describe('从已写正文补齐 · 设定条目（从名录建）', () => {
   });
 
   test('确认框把设定条目算进去：出现过的都建，每条写 1 次、转写 1 次，整理不出来的重写一次', () => {
-    // 配置 2（上限 5）+ 全书走向 1 + 两批卡 × 2（上限 × 3）+ 设定条目 2 × 2（上限 × 6）+ 全文大纲 1（上限 5）+ 叙事线 2（上限 3）+ 7 × 2–6（上限 9）
+    // 配置 2（上限 5）+ 全书走向 1 + 两批卡 × 2（上限 × 3）+ 设定条目 2 × 2（上限 × 6）+ 全文大纲 1（上限 5）+ 叙事线 2（上限 3）+ 7 × 2–4（上限 6）
     assert.equal(
       h.confirms[1].message,
-      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、设定条目、全文大纲、叙事线，预计 28–56 次调用，最多 95 次。现在补？'
+      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、设定条目、全文大纲、叙事线，预计 28–42 次调用，最多 74 次。现在补？'
     );
     assert.match(h.confirms[1].detail, /设定条目：给山门、门外建条目（细纲里出现 1 章以上、还没有条目/);
     assert.match(h.confirms[1].detail, /只读同步过的细纲里提到它们的那几行，预计 4 次调用，最多 12 次/);
@@ -377,8 +379,8 @@ describe('从已写正文补齐 · 设定条目（从名录建）', () => {
 
   test('建卡之后、全文大纲之前建条目', () => {
     assert.deepEqual(kinds().slice(0, 14), [...Array(7).fill('plot'), 'config', 'premise', 'card', 'card', 'lore', 'lore', 'global']);
-    // 后面是叙事线：排线 1 + 7 章各认事件、当前进度 2。
-    assert.equal(calls, 14 + 1 + 14);
+    // 后面是叙事线：排线 1 + 7 章各认事件 1。
+    assert.equal(calls, 14 + 1 + 7);
   });
 
   test('条目建在名录给的分类目录里：标题、关键词、一句话、机器写的指纹、水位到最后一章定稿', async () => {
@@ -507,7 +509,7 @@ describe('从已写正文补齐 · 只补空白', () => {
   });
 
   test('定稿过的第 2 章细纲一个字不动', () => {
-    assert.equal(t.read(PLOT(2)), finalizedText);
+    assert.ok(t.read(PLOT(2)).startsWith(finalizedText.trimEnd()), t.read(PLOT(2)));
   });
 
   test('排过计划的第 3 章：拿着当前细纲与正文对照着改', () => {

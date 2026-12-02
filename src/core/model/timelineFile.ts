@@ -1545,6 +1545,36 @@ export function checkTimeInput(text: string, tl: Pick<Timeline, 'calendar' | 'st
 }
 
 /**
+ * 改一章细纲「故事时间」一节为作者给的值（「改时间…」）：值换成作者写的、去掉行尾的〔依据〕〔推测〕〔推不出〕（改过就是
+ * 作者定的，机器不再动），时段、历时、〔文中〕〔季节〕没另写就照留；清空 = 删掉这一节（留给机器重推）。字认不出返回 undefined。
+ */
+export function editPlotStoryTime(
+  existing: string | undefined,
+  chapter: number,
+  text: string,
+  cal: TimelineCalendar = '简单历'
+): { text: string | undefined; action: 'added' | 'replaced' | 'removed' | 'kept' } | undefined {
+  const wanted = text.trim();
+  if (!wanted) {
+    return existing !== undefined ? { text: undefined, action: 'removed' } : { text: undefined, action: 'kept' };
+  }
+  const typed = parseTimelineLine(`第 ${chapter} 章：${wanted}`, cal);
+  if (!typed || !('entry' in typed)) {
+    return undefined;
+  }
+  const oldGot = existing?.trim() ? parseTimelineLine(`第 ${chapter} 章：${existing.trim()}`, cal) : undefined;
+  const old = oldGot && 'entry' in oldGot ? oldGot.entry : undefined;
+  const next = plotTimeText(merged(chapter, typed.entry, wanted, old));
+  if (existing === undefined) {
+    return { text: next, action: 'added' };
+  }
+  if (next === existing.trim()) {
+    return { text: existing, action: 'kept' };
+  }
+  return { text: next, action: 'replaced' };
+}
+
+/**
  * 把第 N 章那一行改成作者给的值（「改时间…」）：值换成作者写的、**去掉行尾的〔依据〕〔推测〕〔推不出〕**（改过就是作者定的，机器不再动，
  * ⚑11），时段、历时、〔文中〕〔季节〕没另写就照留；作者写了时段、历时的照作者的。清空 = 删掉这一行（留给机器重推）。没有这一行就按章号
  * 插进去；还没有这份文件按模板新建。别的行、frontmatter 一个字不动。字认不出返回 undefined（调用方先用 {@link checkTimeInput} 拦）。

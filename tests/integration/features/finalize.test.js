@@ -371,7 +371,7 @@ describe('定稿：有细纲时照正文反向更新它', () => {
   // 2026-10-25 起每一次写完都转写一次（low / high 翻倍），转写不合格各重转一次（max 再加一份）。
   test('定稿的次数估算：写 3–5 次、转写 3–5 次，最多 15 次（叙事线重做：认事件每次都跑；故事时间单独一次）', () => {
     const { low, high, max } = bundle.pipeline.FINALIZE_CALLS;
-    assert.deepEqual({ low, high, max }, { low: 6, high: 10, max: 15 });
+    assert.deepEqual({ low, high, max }, { low: 6, high: 8, max: 12 });
   });
 
   test('再定稿一次：回收站里同名的旧版不被覆盖，新的一份加 -2', async () => {
@@ -477,7 +477,7 @@ describe('工程页章节右键「定稿」「重新定稿」：先问这一次�
   test('确认框报次数、只有一颗「重新定稿」；模型缺省是对话页那个，带详细度下拉框', () => {
     const [c] = h.confirms;
     assert.deepEqual(c.actions, ['重新同步']);
-    assert.match(c.message, /^重新同步第 1 章《.+》：.*预计 6–10 次调用，最多 15 次。$/);
+    assert.match(c.message, /^重新同步第 1 章《.+》：.*预计 6–8 次调用，最多 12 次。$/);
     // 转写那一档单列一行（不跟这一次挑的模型）。
     assert.ok(c.call.fixed?.some((f) => f.startsWith('转写') && f.endsWith('（不跟这一次挑的模型）')), JSON.stringify(c.call));
     assert.equal(c.call.model, 'fake/m');

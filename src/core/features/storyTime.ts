@@ -16,6 +16,7 @@ import { CancelledError, StreamOptions } from '../llm/provider';
 import { collectText } from '../llm/collect';
 import { readConfig } from '../config';
 import { NovelProject } from '../model/project';
+import { PLOT_TIME_KEY } from '../model/plotFile';
 import { Chapter } from '../model/types';
 import {
   Timeline,
@@ -25,8 +26,10 @@ import {
   describeTimeEntry,
   emptyTimeline,
   isMachineEntry,
+  machineMayReplace,
+  parseTimelineLine,
+  plotTimeText,
   recentTimeNote,
-  upsertTimelineEntry,
   verifyTime,
 } from '../model/timelineFile';
 import { estimateTokens, tokensToChars } from '../context/tokenizer';
@@ -128,20 +131,35 @@ export interface TimeResult {
   missing?: true;
 }
 
-/** 一行时间写进时间线。写之前那一刻重读（`updateThread`），覆盖前存历史版本（网关）。返回写成了什么样。 */
+/** 一行时间写进这一章细纲的「故事时间」一节。覆盖前存历史版本（网关）。返回写成了什么样。 */
 export async function writeTimeEntry(
   project: NovelProject,
   entry: TimelineEntry,
   chapterText: string,
   mode: TimelineWriteMode = 'fill'
 ): Promise<TimelineWrite> {
-  let action: TimelineWrite = 'kept';
-  await new Workspace(project).updateThread(project.relPath(project.timelinePath), (raw) => {
-    const r = upsertTimelineEntry(raw, entry, chapterText, mode);
-    action = r.action;
-    return r.action === 'kept' ? undefined : r.text;
-  });
-  return action;
+  const plot = await project.getPlot(entry.chapter);
+  if (!plot) {
+    return 'kept';
+  }
+  const book = await project.readBookConfig();
+  const cal = /公历|阳历|西历|gregorian/iu.test(book.calendar ?? '') ? '公历' : '简单历';
+  const row = plotTimeText(entry);
+  const existing = plot.storyTime?.trim();
+  if (!existing) {
+    await new Workspace(project).updatePlotSection(plot.relPath, PLOT_TIME_KEY, row);
+    return 'added';
+  }
+  const got = parseTimelineLine(`第 ${entry.chapter} 章：${existing}`, cal);
+  if (!got || !('entry' in got)) {
+    return 'kept';
+  }
+  const may = mode === 'refresh' ? isMachineEntry(got.entry) : machineMayReplace(got.entry, chapterText);
+  if (!may || existing === row) {
+    return 'kept';
+  }
+  await new Workspace(project).updatePlotSection(plot.relPath, PLOT_TIME_KEY, row);
+  return 'replaced';
 }
 
 /**
@@ -251,7 +269,7 @@ export async function judgeTimes(
   chapters: readonly Chapter[],
   opts: TimeStepOpts & { mode: TimelineWriteMode; label: string }
 ): Promise<{ results: TimeResult[]; calls: number }> {
-  const timeline = (await project.readThreads()).timeline ?? emptyTimeline(project.relPath(project.timelinePath));
+  const timeline = (await project.readThreads()).timeline ?? emptyTimeline(project.relPath(project.configPath));
   const texts = await Promise.all(chapters.map((c) => project.readChapterText(c)));
   const hints = await Promise.all(chapters.map(async (c) => (await project.plotOfChapter(c))?.sections.时间地点?.replace(/\s+/gu, ' ').trim() || undefined));
   const budget = Math.max(2000, opts.budget.contextWindow - opts.budget.maxOutputTokens - estimateTokens(TIME_SYSTEM) - 500);

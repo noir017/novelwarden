@@ -1095,13 +1095,13 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
     assert.deepEqual(none.calls, { low: 0, high: 0, max: 0 });
   });
 
-  // 2026-10-25 起叙事线判一章的几次都转写：认事件 / 归并 / 当前进度各写 1 次、转写 1 次、不合格重转 1 次。
-  test('叙事线判一章 2–6 次、最多 9 次；补记 n 章是 n 倍，先排线再加排线那一份', () => {
+  // 2026-10-25 起叙事线判一章的几次都转写：认事件 / 归并各写 1 次、转写 1 次、不合格重转 1 次。
+  test('叙事线判一章 2–4 次、最多 6 次；补记 n 章是 n 倍，先排线再加排线那一份', () => {
     const { low, high, max, why } = pipeline.THREADS_JUDGE_CALLS;
-    assert.deepEqual({ low, high, max }, { low: 2, high: 6, max: 9 });
+    assert.deepEqual({ low, high, max }, { low: 2, high: 4, max: 6 });
     assert.ok(why.includes('每写一次转写模型照抄成 JSON 1 次，转写不合格重转 1 次'), why);
-    assert.deepEqual(pipeline.threadsBackfillCalls(3, false), { low: 6, high: 18, max: 27 });
-    assert.deepEqual(pipeline.threadsBackfillCalls(3, true), { low: 8, high: 20, max: 30 });
+    assert.deepEqual(pipeline.threadsBackfillCalls(3, false), { low: 6, high: 12, max: 18 });
+    assert.deepEqual(pipeline.threadsBackfillCalls(3, true), { low: 8, high: 14, max: 21 });
   });
 
   test('区间写反了照样认；全都排过时一批都没有', () => {
@@ -1125,14 +1125,14 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
 
   // 定稿 = 细纲（人物处境就在细纲「状态变更」里，不另调一次）；叙事线 1–3 次（认事件每次都跑，设计稿 ⚑6），故事时间 1 次，
   // 所以最少写 3 次。2026-10-25 起每次写完都转写一次、不合格各重转一次。
-  test('定稿第 N 章报「预计 6–10 次调用，最多 15 次」，并说清各做什么、写几次转写几次', () => {
+  test('定稿第 N 章报「预计 6–8 次调用，最多 12 次」，并说清各做什么、写几次转写几次', () => {
     const step = pipeline.deriveNextStep('finalize', { no: 3, words: 900, ratio: 1, upstreamStale: false });
     assert.equal(step.label, '同步第 3 章');
     assert.equal(step.projectAction, 'finalizeChapter');
     assert.deepEqual(step.calls, pipeline.FINALIZE_CALLS);
     assert.equal(
       pipeline.describeCalls(step.calls),
-      '预计 6–10 次调用，最多 15 次（照正文更新细纲 1 次；叙事线认事件 1 次，有线动过时更新当前进度 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–5 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–5 次），转写不合格各重转 1 次）'
+      '预计 6–8 次调用，最多 12 次（照正文更新细纲 1 次；叙事线认事件 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–4 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–4 次），转写不合格各重转 1 次）'
     );
   });
 
@@ -1192,9 +1192,9 @@ describe('pipeline.ts · 批量写章的切分', () => {
     assert.deepEqual(plan.calls, { low: 3, high: 12, max: 36 });
   });
 
-  test('写完即定稿：每章再加定稿的 6–10 次（最多 15 次）', () => {
+  test('写完即定稿：每章再加定稿的 6–8 次（最多 12 次）', () => {
     const plan = pipeline.planWriteBatch({ ...base, mode: 'finalize', from: 1, to: 3 });
-    assert.deepEqual(plan.calls, { low: 21, high: 42, max: 81 });
+    assert.deepEqual(plan.calls, { low: 21, high: 36, max: 72 });
     assert.equal(plan.mode, 'finalize');
     assert.equal(plan.review, false);
   });
@@ -1205,7 +1205,7 @@ describe('pipeline.ts · 批量写章的切分', () => {
     assert.equal(plan.review, true);
     assert.deepEqual(plan.calls, { low: 9, high: 18, max: 57 });
     const both = pipeline.planWriteBatch({ ...base, mode: 'finalize', review: true, from: 1, to: 3 });
-    assert.deepEqual(both.calls, { low: 27, high: 48, max: 102 });
+    assert.deepEqual(both.calls, { low: 27, high: 42, max: 93 });
   });
 
   // 第 19 条批量那一面：已有产物的一律跳过，不问、不覆盖。

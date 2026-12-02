@@ -30,13 +30,13 @@ const timeline = (lines, start = '三月初七') =>
   tl.parseTimelineFile(['---', 'calendar: 简单历', `start: ${start}`, '---', '', '# 时间线', '', ...lines, ''].join('\n'), REL);
 
 function line(name, kind, events, index = 0) {
-  const raw = ['---', `kind: ${kind}`, '---', '', `# ${name}`, '', '## 意图', '', '', '## 伏笔', '', '', '## 进展', '', ...events.map((e) => `- ${e}`), ''].join('\n');
-  return tf.parseThreadFile(raw, `${DIR}/${name}.md`, index);
+  const raw = ['---', `kind: ${kind}`, '---', '', `# ${name}`, '', '## 意图', '', '', '## 伏笔', ''].join('\n');
+  return { ...tf.parseThreadFile(raw, `${DIR}/${name}.md`, index), events: events.map((e) => tf.parseEventLine(e)).filter(Boolean) };
 }
 
 function unfiled(events = []) {
-  const raw = ['# 未归属的伏笔', '', '## 伏笔', '', '', '## 进展', '', ...events.map((e) => `- ${e}`), ''].join('\n');
-  return tf.parseUnfiledFile(raw, `${DIR}/未归属的伏笔.md`);
+  const raw = ['# 未归属的伏笔', '', '## 伏笔', ''].join('\n');
+  return { ...tf.parseUnfiledFile(raw, `${DIR}/未归属的伏笔.md`), events: events.map((e) => tf.parseEventLine(e)).filter(Boolean) };
 }
 
 const ev = (no, type, what, fore) => `第 ${no} 章 · ${type}${fore ? `〈${fore}〉` : ''}：${what} 〔证据：「原文${no}」〕`;

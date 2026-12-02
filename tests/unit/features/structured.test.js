@@ -211,7 +211,7 @@ describe('blueprint.ts · 细纲批次', () => {
     assert.equal(r.ok, true);
     assert.deepEqual(r.items[0].threads, [
       { line: '林昭与沈青', type: '推进', what: '两人联手' },
-      { line: '', type: '埋', foreshadowing: '玉佩的来历', what: '玉佩露面', resolve: 9 },
+      { line: '', type: '埋', foreshadowing: '玉佩的来历', what: '玉佩露面' },
       { line: '青崖旧案', type: '收', foreshadowing: '断剑', what: '断剑出水' },
       { line: '青崖旧案', type: '收束', what: '这条线走完了' },
       { line: '甲', type: '推进', what: '第 5 条' },
