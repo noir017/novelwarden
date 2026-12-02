@@ -122,7 +122,7 @@ export interface ThreadsBackfillOutcome {
   /** 停下时还没走到的章（没判成的那一章之后的、取消时剩下的）。 */
   left: number[];
   cancelled?: boolean;
-  /** 认出来了、当前进度或归并没成的章（挂了黄 ❗）。 */
+  /** 认出来了、归并没成的章（挂了黄 ❗）。 */
   partial: number[];
   /** 跑完之后的水位。 */
   through: number;
@@ -177,7 +177,7 @@ export async function runThreadsBackfill(
       out.judged.push(chapter.order);
       out.results.push(step.threads);
       const th = step.threads;
-      if (th.progressError || th.mergeError || th.unwritten.length > 0) {
+      if (th.mergeError) {
         out.partial.push(chapter.order);
       }
     } catch (err) {
@@ -204,7 +204,6 @@ export function describeBackfill(o: ThreadsBackfillOutcome, plan: Pick<ThreadsBa
   const lines = sum((r) => r.newThreads.length);
   const fores = sum((r) => r.newForeshadowing.length);
   const dropped = sum((r) => r.dropped.length);
-  const unwritten = sum((r) => r.unwritten.length);
   const found = [lines > 0 ? `${lines} 条线` : '', fores > 0 ? `${fores} 条伏笔` : ''].filter(Boolean).join('、');
   const head =
     o.judged.length > 0
@@ -227,9 +226,8 @@ export function describeBackfill(o: ThreadsBackfillOutcome, plan: Pick<ThreadsBa
     `叙事线补记：${head}`,
     stop,
     plan.skipped.length > 0 ? `${describeChapterRuns(plan.skipped.map((s) => s.no))}没判（${[...new Set(plan.skipped.map((s) => s.why))].join('、')}；先同步，同步时会一并判）` : '',
-    o.partial.length > 0 ? `${describeChapterRuns(o.partial)}的当前进度或归并没成（挂了黄 ❗）` : '',
+    o.partial.length > 0 ? `${describeChapterRuns(o.partial)}的归并没成（挂了黄 ❗）` : '',
     dropped > 0 ? `另有 ${dropped} 条叙事线的记录没有收（见日志）` : '',
-    unwritten > 0 ? `${unwritten} 条线的当前进度没写上（见日志）` : '',
     o.through >= plan.current ? `叙事线判到第 ${o.through} 章，跟上了同步进度` : `叙事线判到第 ${o.through} 章（同步到第 ${plan.current} 章）`,
   ];
   return `${parts.filter(Boolean).join('；')}。`;
@@ -263,7 +261,7 @@ export async function backfillThreads(project: NovelProject): Promise<number> {
     actions: ['开始补记'],
     detail: [
       `共 ${n} 章，按章号一章一章往后判（后一章要看前一章记下的事件与新认出的线），可以随时停下，已经判过的留着；一章没判成就停在那里，再点一次从那一章接着判。`,
-      `每章：${THREADS_JUDGE_CALLS.why}。只往 ${rel}/ 里追加带原文证据的事件、正文里认出的新线与新伏笔；当前进度由机器维护，你改过的不写；已有的一个字不动。`,
+      `每章：${THREADS_JUDGE_CALLS.why}。把带原文证据的事件记进各章细纲「叙事线」一节，正文里认出的新线与新伏笔放进 ${rel}/；已有的一个字不动。`,
       plan.planFirst ? '还没有一条叙事线：先从情节大纲排一次（排 1 次、转写 1 次，算在上面的数里；没排成不挡补记，线照样能从正文里认出来）。' : '',
       plan.skipped.length > 0
         ? `${plan.skipped.map((s) => `第 ${s.no} 章${s.why}`).slice(0, 8).join('、')}${plan.skipped.length > 8 ? ` 等 ${plan.skipped.length} 章` : ''}，这一次不判——先同步，同步时会一并判。`

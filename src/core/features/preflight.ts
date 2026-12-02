@@ -28,8 +28,8 @@ export interface PreflightResult {
   plotRelPath?: string;
   /** 叙事线的提醒（二期）：伏笔逾期、线断了。不拦（不进 `risks`），说明里提一句（{@link describeThreadNotes}）。 */
   threads: ThreadReminder[];
-  /** 叙事线记到第几章（定稿到的最后一章）：与这一章之间还有没定稿的章时，提醒可能不准，说法里注一句。 */
-  threadsThrough: number;
+  /** 叙事线判到第几章（从第 1 章起连续判过的，现算）：与这一章之间还有没定稿的章时，提醒可能不准，说法里注一句。 */
+  judgedThrough: number;
 }
 
 /**
@@ -38,9 +38,9 @@ export interface PreflightResult {
  */
 export async function preflightChapter(project: NovelProject, no: number): Promise<PreflightResult> {
   const plot = await project.getPlot(no);
-  const { reminders: threads, through: threadsThrough } = await threadReminders(project, [no]);
+  const { reminders: threads, through: judgedThrough } = await threadReminders(project, [no]);
   if (!plot || plot.characters.length === 0) {
-    return { risks: [], exempted: [], ...(plot ? { plotRelPath: plot.relPath } : {}), threads, threadsThrough };
+    return { risks: [], exempted: [], ...(plot ? { plotRelPath: plot.relPath } : {}), threads, judgedThrough };
   }
   const [cards, plots, finalized] = await Promise.all([project.listCharacters(), project.listPlots(), project.finalizedFacts(no)]);
   const all = findPreflightRisks({
@@ -53,13 +53,13 @@ export async function preflightChapter(project: NovelProject, no: number): Promi
         name: c.name,
         aliases: c.aliases,
         state: state?.text ?? '',
-        ...(state ? { stateThrough: state.chapter } : {}),
+        ...(state ? { stateChapter: state.chapter } : {}),
         relPath: c.relPath,
       };
     }),
     facts: finalized.map((f) => ({ no: f.no, relPath: f.relPath, statements: f.facts.map((x) => x.statement) })),
   });
-  return { ...splitExempt(all, plot.preflightOk), plotRelPath: plot.relPath, threads, threadsThrough };
+  return { ...splitExempt(all, plot.preflightOk), plotRelPath: plot.relPath, threads, judgedThrough };
 }
 
 /**

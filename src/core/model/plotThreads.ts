@@ -174,7 +174,6 @@ export function assembleThreadBook(
       ...t,
       events: mine,
       progress: last ? `第 ${last.chapter} 章：${last.what}` : '',
-      ...(last ? { progressThrough: last.chapter } : {}),
     };
   });
   return { threads, unfiled: { ...files.unfiled, events: events.get(files.unfiled) ?? [] } };

@@ -164,7 +164,7 @@ describe('单独记一章', () => {
     const cut = (s) => s.slice(0, s.indexOf('## 设定'));
     assert.equal(cut(after2), cut(before2));
     // 令牌不在正文里（只有「残令」），丢掉。
-    assert.match(after2, /## 设定\n\n- 残令〔信物〕\n?$/);
+    assert.match(after2, /## 设定\n\n- 残令〔信物〕/);
   });
 
   test('没定稿的章不让单独记', async () => {

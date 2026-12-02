@@ -12,6 +12,7 @@ import {
   isForeshadowEvent,
   isThreadsJudged,
   threadKey,
+  threadPlanSpan,
   threadStateAt,
   threadWatch,
   unjudgedChapters,
@@ -180,7 +181,7 @@ function compareLines(ta: Thread, a: ThreadLineView, tb: Thread, b: ThreadLineVi
   return (
     KIND_ORDER.get(a.kind)! - KIND_ORDER.get(b.kind)! ||
     (b.lastActive ?? -1) - (a.lastActive ?? -1) ||
-    (ta.from ?? Infinity) - (tb.from ?? Infinity) ||
+    (threadPlanSpan(ta).from ?? Infinity) - (threadPlanSpan(tb).from ?? Infinity) ||
     ta.index - tb.index
   );
 }
@@ -188,6 +189,7 @@ function compareLines(ta: Thread, a: ThreadLineView, tb: Thread, b: ThreadLineVi
 /** 一条线一行。 */
 function lineOf(t: Thread, current: number): ThreadLineView {
   const state = threadStateAt(t, current);
+  const span = threadPlanSpan(t);
   const fores = foreshadowingOf(t, current);
   const open = fores.filter((f) => !isForeshadowClosed(f.status)).length;
   const overdueFores = fores.filter((f) => f.overdue).length;
@@ -202,11 +204,11 @@ function lineOf(t: Thread, current: number): ThreadLineView {
   const warnings = [
     state.stalled ? `断了 ${state.gap} 章` : '',
     overdueFores > 0 ? `${overdueFores} 条伏笔逾期` : '',
-    state.overdue ? `过了计划收束的第 ${t.to} 章` : '',
+    state.overdue ? `过了计划收束的第 ${span.to} 章` : '',
   ].filter(Boolean);
   const tip = [
     t.intent ? `意图：${clipLine(t.intent, TIP_CHARS)}` : '',
-    t.progress ? `当前进度${t.progressThrough !== undefined ? `（写到第 ${t.progressThrough} 章）` : ''}：${clipLine(t.progress, TIP_CHARS)}` : '',
+    t.progress ? `当前进度：${clipLine(t.progress, TIP_CHARS)}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -224,13 +226,14 @@ function lineOf(t: Thread, current: number): ThreadLineView {
 
 /** 还没推进过的线写计划区间：`计划第 3–40 章`、`计划第 3 章起`、`计划第 40 章收`。都没写是空串。 */
 function planOf(t: Thread): string {
-  if (t.from !== undefined && t.to !== undefined) {
-    return `计划第 ${t.from}–${t.to} 章`;
+  const { from, to } = threadPlanSpan(t);
+  if (from !== undefined && to !== undefined) {
+    return `计划第 ${from}–${to} 章`;
   }
-  if (t.from !== undefined) {
-    return `计划第 ${t.from} 章起`;
+  if (from !== undefined) {
+    return `计划第 ${from} 章起`;
   }
-  return t.to !== undefined ? `计划第 ${t.to} 章收` : '';
+  return to !== undefined ? `计划第 ${to} 章收` : '';
 }
 
 /**
@@ -385,11 +388,7 @@ export function buildThreadsMatrix(
   const fileMax = chapters.reduce((m, c) => Math.max(m, c.no), Math.max(0, current));
   const tl = book.timeline?.exists ? book.timeline : undefined;
   const calc = tl ? computeTimeline(tl) : undefined;
-  const mentioned = [
-    ...files.flatMap((f) => f.events.map((e) => e.chapter)),
-    ...files.flatMap((f) => f.foreshadowing.flatMap((x) => [x.plant ?? 0, x.resolve ?? 0])),
-    ...book.threads.flatMap((t) => [t.from ?? 0, t.to ?? 0]),
-  ];
+  const mentioned = files.flatMap((f) => f.events.map((e) => e.chapter));
   const wanted = mentioned.reduce((m, n) => Math.max(m, n), fileMax);
   const last = Math.min(wanted, Math.max(limit, fileMax));
 
@@ -419,13 +418,14 @@ export function buildThreadsMatrix(
     .sort((a, b) => compareLines(a.t, a.view, b.t, b.view));
   const groups: ThreadsOverviewGroup[] = [];
   for (const { t, view } of order) {
+    const span = threadPlanSpan(t);
     const line: ThreadsOverviewLine = {
       name: t.name,
       relPath: t.relPath,
       kind: t.kind,
       status: view.status,
-      ...(t.from !== undefined ? { from: t.from } : {}),
-      ...(t.to !== undefined ? { to: t.to } : {}),
+      ...(span.from !== undefined ? { from: span.from } : {}),
+      ...(span.to !== undefined ? { to: span.to } : {}),
       detail: view.detail,
       warnings: view.warnings,
       tip: view.tip,
@@ -528,8 +528,8 @@ function foreshadowRows(
       name: f.name,
       what: f.what,
       status: f.status,
-      ...(f.plant !== undefined ? { plant: f.plant } : {}),
-      ...(f.resolve !== undefined ? { resolve: f.resolve } : {}),
+      ...(f.plantBy !== undefined ? { plant: f.plantBy } : {}),
+      ...(f.resolveBy !== undefined ? { resolve: f.resolveBy } : {}),
       ...(f.resolveBy !== undefined ? { resolveBy: f.resolveBy } : {}),
       ...(f.plantedAt !== undefined ? { plantedAt: f.plantedAt } : {}),
       ...(f.closedAt !== undefined ? { closedAt: f.closedAt } : {}),
@@ -572,7 +572,7 @@ function spanOf(
   if (f.plantedAt !== undefined) {
     return clip({ from: f.plantedAt, to: Math.max(f.plantedAt, ...(ends.length > 0 ? ends : [current])), kind: 'open' });
   }
-  const from = f.plant ?? (plannedPlants.length > 0 ? Math.min(...plannedPlants) : undefined);
+  const from = f.plantBy ?? (plannedPlants.length > 0 ? Math.min(...plannedPlants) : undefined);
   if (from === undefined || ends.length === 0) {
     return undefined;
   }
@@ -589,17 +589,11 @@ function plantedDays(f: ForeshadowState, current: number, dayOf: (no: number) =>
   return from !== undefined && to !== undefined && to >= from ? to - from : undefined;
 }
 
-/** 悬停伏笔名看的几行：是什么、计划第几章埋 / 第几章前收（推迟过的另说推迟到哪）、现在怎样（埋了多少天，时间线推得出时）。 */
+/** 悬停伏笔名看的几行：是什么、计划第几章埋 / 第几章前收、现在怎样（埋了多少天，时间线推得出时）。 */
 function foreshadowTip(f: ForeshadowState, days?: number): string {
-  const later = (written: number | undefined, by: number | undefined): string =>
-    by !== undefined && by !== written ? `${written !== undefined ? '，' : ''}推迟到第 ${by} 章` : '';
   const plan = [
-    f.plant !== undefined || f.plantBy !== undefined
-      ? `${f.plant !== undefined ? `计划第 ${f.plant} 章埋` : '计划'}${later(f.plant, f.plantBy)}${f.plant === undefined ? '埋' : ''}`
-      : '',
-    f.resolve !== undefined || f.resolveBy !== undefined
-      ? `${f.resolve !== undefined ? `第 ${f.resolve} 章前收` : ''}${later(f.resolve, f.resolveBy)}${f.resolve === undefined ? '收' : ''}`
-      : '',
+    f.plantBy !== undefined ? `计划第 ${f.plantBy} 章埋` : '',
+    f.resolveBy !== undefined ? `第 ${f.resolveBy} 章前收` : '',
   ]
     .filter(Boolean)
     .join('、');

@@ -25,7 +25,9 @@ let bundle;
 let t;
 let project;
 
-const plot = (no, title, extra = '') => `---\nno: ${no}\ntitle: ${title}\n${extra}---\n\n# ${title}\n\n## 梗概\n梗概\n\n## 关键事件\n事件\n`;
+const plot = (no, title, extra = '', threads = []) =>
+  `---\nno: ${no}\ntitle: ${title}\n${extra}---\n\n# ${title}\n\n## 梗概\n梗概\n\n## 关键事件\n事件\n` +
+  (threads.length ? `\n## 叙事线\n${threads.join('\n')}\n` : '');
 
 /** 工程目录下全部文件的「路径 → 内容」（看读完之后有没有写盘）。 */
 function snapshot(dir) {
@@ -59,14 +61,26 @@ before(async () => {
 
   // 第 1 章：根下，定稿过。
   t.write('chapters/001-楔子.md', '# 楔子\n\n雨下了三天。');
-  t.write('.novelwarden/summaries/001-楔子.md', plot(1, '楔子', 'sourceHash: abc\n'));
+  t.write(
+    '.novelwarden/summaries/001-楔子.md',
+    plot(1, '楔子', 'sourceHash: abc\n', [
+      '- 林昭与沈青 · 推进：两人初遇 〔证据：「她的剑停在他喉前三寸」〕',
+      '- 埋〈玉佩的来历〉：玉佩露面 〔证据：「他摸了摸怀里的玉佩」〕',
+    ])
+  );
   // 第 2 章：第一卷里，定稿过；细纲的标题优先。
   t.write('chapters/第一卷/002-入镇.md', '# 入镇\n\n他走进镇子。');
-  t.write('.novelwarden/summaries/第一卷/002-入镇.md', plot(2, '入镇（改）', 'sourceHash: def\n'));
+  t.write(
+    '.novelwarden/summaries/第一卷/002-入镇.md',
+    plot(2, '入镇（改）', 'sourceHash: def\n', [
+      '- 林昭与沈青 · 推进：结盟 〔未发生〕',
+      '- 青崖旧案 · 推进：找到令牌 〔证据：「令牌」〕',
+    ])
+  );
   // 第 3 章：写了没定稿，没有细纲。
   t.write('chapters/第一卷/003-夜访.txt', '夜里有人敲门。');
   // 第 4 章：只有细纲。
-  t.write('.novelwarden/summaries/第一卷/004-北行.md', plot(4, '北行'));
+  t.write('.novelwarden/summaries/第一卷/004-北行.md', plot(4, '北行', '', ['- 收〈玉佩的来历〉：认出云纹']));
   // 第 5 章：正文在外面改了名，旧细纲成了孤儿——不冒认，这一章「写了没定稿」。
   t.write('chapters/第一卷/005-新名.md', '# 新名\n\n正文');
   t.write('.novelwarden/summaries/第一卷/005-旧名.md', plot(5, '旧名', 'sourceHash: ghi\n'));
@@ -76,7 +90,6 @@ before(async () => {
     [
       '---',
       'kind: 感情线',
-      'plan: 1-8',
       '---',
       '',
       '# 林昭与沈青',
@@ -85,22 +98,14 @@ before(async () => {
       '从互相猜忌到并肩',
       '',
       '## 伏笔',
-      '- 玉佩的来历：林昭的玉佩是沈家旧物（计划第 1 章埋、第 6 章前收）',
-      '',
-      '## 进展',
-      '- 第 1 章 · 推进：两人初遇 〔证据：「她的剑停在他喉前三寸」〕',
-      '- 第 1 章 · 埋〈玉佩的来历〉：玉佩露面 〔证据：「他摸了摸怀里的玉佩」〕',
-      '- 第 2 章 · 计划 · 推进：结盟',
-      '- 第 4 章 · 计划 · 收〈玉佩的来历〉：认出云纹',
+      '- 玉佩的来历：林昭的玉佩是沈家旧物',
       '',
     ].join('\n')
   );
-  t.write('.novelwarden/threads/青崖旧案.md', '---\nkind: 主线\n---\n\n# 青崖旧案\n\n## 进展\n- 第 2 章 · 推进：找到令牌\n');
-  t.write('.novelwarden/threads/未归属的伏笔.md', '# 未归属的伏笔\n\n## 伏笔\n- 断剑（第 3 章前收）\n');
+  t.write('.novelwarden/threads/青崖旧案.md', '---\nkind: 主线\n---\n\n# 青崖旧案\n\n## 意图\n查案\n');
+  t.write('.novelwarden/threads/未归属的伏笔.md', '# 未归属的伏笔\n\n## 伏笔\n- 断剑\n');
   // 七期的单文件不认。
   t.write('.novelwarden/threads.md', '# 叙事线\n\n## 旧的线\n- 第 1 章 · 推进：不该出现\n');
-  // 第 1、2 章定稿时叙事线判过了：水位记在 project.json（四期），偏差只算判过的章。
-  await project.writeManifest({ ...(await project.readManifest()), threadsThrough: 2 });
   project.invalidate();
 });
 
@@ -109,7 +114,7 @@ after(() => {
 });
 
 describe('views/threads › buildThreadsOverview', () => {
-  test('列：有细纲或正文的章一章一列，标题、卷、定稿状态、两份路径；计划提到的第 6–8 章补 none', async () => {
+  test('列：有细纲或正文的章一章一列，标题、卷、定稿状态、两份路径', async () => {
     const o = await bundle.threads.buildThreadsOverview(project);
     assert.equal(o.initialized, true);
     assert.deepEqual(
@@ -120,9 +125,6 @@ describe('views/threads › buildThreadsOverview', () => {
         [3, '夜访', '第一卷', 'written'],
         [4, '北行', '第一卷', 'planned'],
         [5, '新名', '第一卷', 'written'],
-        [6, '', '第一卷', 'none'],
-        [7, '', '第一卷', 'none'],
-        [8, '', '第一卷', 'none'],
       ]
     );
     const at = (no) => o.chapters.find((c) => c.no === no);
@@ -153,9 +155,9 @@ describe('views/threads › buildThreadsOverview', () => {
     assert.equal(pair.cells.find((c) => c.chapter === 2).deviation, true);
     const jade = pair.foreshadowing[0];
     assert.equal(jade.name, '玉佩的来历');
-    // 第 4 章计划收、第 4 章没定稿：不是偏差；虚线从第 1 章延到回收章第 6 章。
+    // 第 4 章计划收、第 4 章没定稿：不是偏差；虚线从第 1 章延到第 4 章。
     assert.equal(jade.cells.find((c) => c.chapter === 4).deviation, false);
-    assert.deepEqual(jade.span, { from: 1, to: 6, kind: 'open' });
+    assert.deepEqual(jade.span, { from: 1, to: 4, kind: 'open' });
     assert.deepEqual(o.unfiled.foreshadowing.map((f) => f.name), ['断剑']);
     assert.ok(!JSON.stringify(o).includes('不该出现'));
   });

@@ -98,7 +98,7 @@ export interface ContextLimits {
    */
   readonly plotListMax: number;
   /**
-   * 规划时（大纲、细纲）角色图谱里带身份、关系、当前状态的：近几章出场的（与这一次提到的）。其余只列名字；
+   * 规划时（大纲、细纲）角色图谱里带身份、关系、此刻处境的：近几章出场的（与这一次提到的）。其余只列名字；
    * `Infinity` = 全员都带（2026-10-24）。
    */
   readonly rosterRecent: number;
@@ -108,7 +108,7 @@ export interface ContextLimits {
   readonly nextPlots: number;
   /** 对话历史最多占预算的几成（落定细纲另有固定的 0.6）。 */
   readonly historyCap: number;
-  /** 角色卡一律只带要点：身份 / 当前状态 / 暗设（写正文时暗设不带，`context/layers/render.ts` 的 `essentialCardKeys`）。 */
+  /** 角色卡一律只带要点：身份 / 人物关系 / 暗设（写正文时暗设不带，`context/layers/render.ts` 的 `essentialCardKeys`）。 */
   readonly essentialCards: boolean;
   /** 挑出场角色时看前几章定稿过的细纲的「出场人物」。 */
   readonly castSummaries: number;

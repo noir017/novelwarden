@@ -51,7 +51,7 @@ function chapterText(no) {
 }
 
 /** 一份还没定稿的细纲（计划）。 */
-function plotText(no) {
+function plotText(no, threads = []) {
   return [
     '---',
     `no: ${no}`,
@@ -77,13 +77,14 @@ function plotText(no) {
     '',
     '- 井底有人。',
     '',
+    ...(threads.length > 0 ? ['## 叙事线', '', ...threads.map((l) => `- ${l}`), ''] : []),
   ].join('\n');
 }
 
-/** 五条都与第 13 章有关（区间盖住第 13 章），「精简」只带得下 3 条。一条线一个文件。 */
+/** 五条都在第 13 章细纲有计划，「精简」只带得下 3 条。一条线一个文件。 */
 const THREADS = ['玉佩', '名册', '大火', '师父', '来信'].map((name) => [
   `.novelwarden/threads/${name}之谜.md`,
-  `---\nkind: 支线\nplan: 10-20\n---\n\n# ${name}之谜\n\n## 意图\n${name}的来历。\n`,
+  `---\nkind: 支线\n---\n\n# ${name}之谜\n\n## 意图\n${name}的来历。\n`,
 ]);
 
 let bundle;
@@ -104,7 +105,7 @@ async function setupManuscript() {
   for (let no = 1; no <= N; no++) {
     t.write(CH(no), chapterText(no));
   }
-  t.write(PLOT(N + 1), plotText(N + 1));
+  t.write(PLOT(N + 1), plotText(N + 1, ['玉佩', '名册', '大火', '师父', '来信'].map((name) => `${name}之谜 · 推进：往下查`)));
   t.write(
     '.novelwarden/characters/林昭.md',
     '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 外貌\n\n左眉有一道疤\n'

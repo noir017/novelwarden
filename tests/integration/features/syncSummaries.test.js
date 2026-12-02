@@ -34,7 +34,6 @@ const textOf = (no) => `林昭在第${no}章摸了摸怀里的玉佩。\n\n沈�
 let brokenNo;
 
 const THREAD_MARK = '你是小说定稿事实审查员';
-const PROGRESS_MARK = '给每一条写一两句「当前进度」';
 
 function reply(messages) {
   const system = messages[0]?.content ?? '';
@@ -59,9 +58,6 @@ function reply(messages) {
       newThreads: [],
       newForeshadowing: [],
     });
-  }
-  if (system.includes(PROGRESS_MARK)) {
-    return JSON.stringify({ progress: [{ line: '玉佩的来历', text: `第 ${no} 章，玉佩还在林昭怀里。` }] });
   }
   // 故事时间（同步时单独一次，2026-10-24 重做）：都紧接上一章。
   if ((messages[0]?.content ?? '').includes(TIME_MARK)) {
@@ -115,7 +111,7 @@ before(async () => {
   t.write(CARD, '---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n回镇的人\n');
   t.write(
     THREADS,
-    bundle.threadFile.renderThreadFile({ name: '玉佩的来历', kind: '支线', origin: '计划', from: 1, to: 9, intent: '玉佩是沈家旧物。', foreshadowing: [] })
+    bundle.threadFile.renderThreadFile({ name: '玉佩的来历', kind: '支线', origin: '计划', intent: '玉佩是沈家旧物。', foreshadowing: [] })
   );
 });
 
@@ -137,7 +133,7 @@ describe('同步：三章逐章定稿，叙事线与故事时间按章号走', (
     const { message, detail } = h.confirms.at(-1);
     assert.ok(message.startsWith('有 3 章写了正文还没同步'), message);
     assert.ok(message.includes('照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间'), message);
-    assert.ok(message.includes('预计 18–30 次调用，最多 45 次'), message);
+    assert.ok(message.includes('预计 18–24 次调用，最多 36 次'), message);
     assert.ok(detail.includes('叙事线与故事时间按章号逐章串行'), detail);
   });
 
@@ -160,16 +156,16 @@ describe('同步：三章逐章定稿，叙事线与故事时间按章号走', (
     assert.deepEqual(bundle.castState.stateOf(['林昭'], await project.listPlots(), Infinity), { chapter: 3, text: '第 3 章之后，玉佩还在怀里' });
   });
 
-  test('那条线按章记上了三条事件，当前进度推到了第 3 章', () => {
-    const thread = bundle.threadFile.parseThreadFile(t.read(THREADS), THREADS);
+  test('那条线从各章细纲拼出三条事件，当前进度现算到第 3 章', async () => {
+    project.invalidate();
+    const thread = (await project.readThreads()).threads.find((x) => x.name === '玉佩的来历');
     assert.deepEqual(thread.events.map((e) => e.chapter), [1, 2, 3]);
-    assert.equal(thread.progress, '第 3 章，玉佩还在林昭怀里。');
-    assert.equal(thread.progressThrough, 3);
+    assert.equal(thread.progress, '第 3 章：玉佩又露面');
   });
 
-  test('返回实际调用次数：3 章 ×（细纲、认叙事线、当前进度、故事时间）', () => {
-    assert.equal(used, 12);
-    assert.equal(fake.calls.length, 12);
+  test('返回实际调用次数：3 章 ×（细纲、认叙事线、故事时间）', () => {
+    assert.equal(used, 9);
+    assert.equal(fake.calls.length, 9);
   });
 
   // 叙事线重做：按实际结果说，不再一律说「跟到了这几章」。
@@ -182,13 +178,13 @@ describe('同步：三章逐章定稿，叙事线与故事时间按章号走', (
   });
 
   // 试跑：单章定稿说了没收的那几条，「立即同步」的提示没说（第 2 条）。
-  test('完成提示也说没收的叙事线记录与没写上的当前进度', () => {
-    const th = (o) => ({ recorded: [], newThreads: [], newForeshadowing: [], dropped: [], unwritten: [], ...o });
+  test('完成提示也说没收的叙事线记录', () => {
+    const th = (o) => ({ recorded: [], newThreads: [], newForeshadowing: [], dropped: [], ...o });
     const said = bundle.summarize.describeSynced([
-      { calls: 3, threads: th({ recorded: [{}, {}], dropped: [{ what: 'a', why: '证据在正文里找不到' }], unwritten: ['主线'] }) },
+      { calls: 3, threads: th({ recorded: [{}, {}], dropped: [{ what: 'a', why: '证据在正文里找不到' }] }) },
       { calls: 2, threads: th({ dropped: [{ what: 'b', why: '认不出是哪一条线' }] }) },
     ]);
-    assert.equal(said, '叙事线：记下 2 个事件；另有 2 条叙事线的记录没有收（见日志）；1 条线的当前进度没写上（见日志）');
+    assert.equal(said, '叙事线：记下 2 个事件；另有 2 条叙事线的记录没有收（见日志）');
   });
 });
 
@@ -216,8 +212,8 @@ describe('同步：第一步没成的章不走后两步', () => {
     assert.ok(!(await project.readPlot(PLOT(4)))?.sourceHash);
   });
 
-  test('失败的那一次也算钱：2 次更新细纲 + 第 5 章的 3 次', () => {
-    assert.equal(used, 5);
+  test('失败的那一次也算钱：2 次更新细纲 + 第 5 章的 2 次', () => {
+    assert.equal(used, 4);
   });
 
   test('收尾提示说出哪一章细纲没更新成', () => {

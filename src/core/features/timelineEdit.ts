@@ -9,16 +9,16 @@
  */
 import { getHost } from '../host';
 import { NovelProject } from '../model/project';
+import { PLOT_TIME_KEY } from '../model/plotFile';
 import {
   TIMELINE_CALENDARS,
   TimelineCalendar,
   checkTimeInput,
   computeTimeline,
+  editPlotStoryTime,
   emptyTimeline,
   parseDate,
   renderTimeValue,
-  setTimelineHead,
-  setTimelineValue,
   suggestStart,
 } from '../model/timelineFile';
 import { describeError, scoped } from '../runtime/logger';
@@ -29,8 +29,13 @@ const log = scoped('故事时间');
 /** 右键一章「改时间…」：问一句，照作者写的改那一行。`no` 是章号。 */
 export async function editTimelineEntry(project: NovelProject, no: number): Promise<void> {
   const host = getHost();
-  const rel = project.relPath(project.timelinePath);
+  const rel = project.relPath(project.configPath);
   const tl = (await project.readThreads()).timeline ?? emptyTimeline(rel);
+  const plot = await project.getPlot(no);
+  if (!plot) {
+    host.toast(`第 ${no} 章还没有细纲，先拆细纲或同步后再改时间。`, 'error');
+    return;
+  }
   const e = tl.entries.find((x) => x.chapter === no);
   const current = e ? `${renderTimeValue(e.value)}${e.part ? `，${e.part}` : ''}` : '';
   const answer = await host.input({
@@ -45,13 +50,13 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
   if (answer === undefined || answer.trim() === current) {
     return;
   }
-  const done: { action: 'added' | 'replaced' | 'removed' | 'kept' } = { action: 'kept' };
+  const r = editPlotStoryTime(plot.storyTime, no, answer, tl.calendar);
+  if (!r || r.action === 'kept') {
+    return;
+  }
+  const done = { action: r.action };
   try {
-    await new Workspace(project).updateThread(rel, (raw) => {
-      const r = setTimelineValue(raw, no, answer);
-      done.action = r?.action ?? 'kept';
-      return r && r.action !== 'kept' ? r.text : undefined;
-    });
+    await new Workspace(project).updatePlotSection(plot.relPath, PLOT_TIME_KEY, r.text);
   } catch (err) {
     log.warn(`第 ${no} 章的时间没改成：${describeError(err)}`, err);
     host.toast(`第 ${no} 章的时间没改成：${describeError(err)}`, 'error');
@@ -60,7 +65,7 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
   if (done.action === 'removed') {
     log.info(`第 ${no} 章的时间删掉了`, '留给机器重推');
     host.toast(`第 ${no} 章那一行删掉了：按紧接上一章算，同步或重推时机器再推。`);
-  } else if (done.action !== 'kept') {
+  } else {
     log.info(`第 ${no} 章的时间改成「${answer.trim()}」`);
     host.toast(`第 ${no} 章的时间改成「${answer.trim()}」：这一行是你定的，机器不再动，后面的章跟着顺延。`);
   }
@@ -71,7 +76,7 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
  */
 export async function setTimelineStart(project: NovelProject, suggested?: string): Promise<void> {
   const host = getHost();
-  const rel = project.relPath(project.timelinePath);
+  const rel = project.relPath(project.configPath);
   const tl = (await project.readThreads()).timeline ?? emptyTimeline(rel);
   let calendar: TimelineCalendar | undefined;
   let start: string | undefined = suggested?.trim();
@@ -101,7 +106,7 @@ export async function setTimelineStart(project: NovelProject, suggested?: string
     }
   }
   try {
-    await new Workspace(project).updateThread(rel, (raw) => setTimelineHead(raw, { ...(calendar ? { calendar } : {}), start }));
+    await new Workspace(project).setStoryTime({ ...(calendar ? { calendar } : {}), start });
   } catch (err) {
     log.warn(`时间线的起点没改成：${describeError(err)}`, err);
     host.toast(`起点没改成：${describeError(err)}`, 'error');

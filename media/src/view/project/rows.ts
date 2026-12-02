@@ -295,7 +295,7 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
     if (written) {
       items.push({ label: '重写正文', run: () => rewriteManuscript(p.plotPath) });
       // 定稿 = 照正文更新细纲（带人物处境与连续性事实）+ 这一章在叙事线上发生了什么
-      // （叙事线重做：认事件、当前进度、归并）。调用次数与主按钮同源。后端先弹确认框挑这一次的模型。
+      // （叙事线：认事件、归并）。调用次数与主按钮同源。后端先弹确认框挑这一次的模型。
       items.push({
         label: p.stale ? `同步（细纲 + 叙事线 + 故事时间，${describeCalls(FINALIZE_CALLS).replace(/（.*）$/, '')}）` : '重新同步',
         run: () => projectAction('askFinalizeChapter', p.chapterPath),

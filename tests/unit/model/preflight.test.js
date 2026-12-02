@@ -67,8 +67,8 @@ describe('preflight.ts · 终态判定', () => {
 
 describe('preflight.ts · 找风险', () => {
   const cards = [
-    { name: '沈秋', aliases: ['阿秋'], state: '已死亡（第 2 章被刺杀）', stateThrough: 2, relPath: 'c/沈秋.md' },
-    { name: '林昭', aliases: [], state: '左臂受伤，往北去了', stateThrough: 2 },
+    { name: '沈秋', aliases: ['阿秋'], state: '已死亡（第 2 章被刺杀）', stateChapter: 2, relPath: 'c/沈秋.md' },
+    { name: '林昭', aliases: [], state: '左臂受伤，往北去了', stateChapter: 2 },
     { name: '老周', aliases: [], state: '病逝' },
   ];
 
@@ -98,7 +98,7 @@ describe('preflight.ts · 找风险', () => {
   });
 
   test('处境取自哪一章就说哪一章', () => {
-    const risks = p.findPreflightRisks({ no: 4, planned: ['甲'], cards: [{ name: '甲', aliases: [], state: '身亡', stateThrough: 3 }] });
+    const risks = p.findPreflightRisks({ no: 4, planned: ['甲'], cards: [{ name: '甲', aliases: [], state: '身亡', stateChapter: 3 }] });
     assert.match(p.describeRisk(risks[0]), /（第 3 章之后）/);
   });
 });
@@ -133,12 +133,12 @@ describe('preflight.ts · 定稿事实', () => {
   });
 
   test('卡上状态没跟上（还写着活着）：事实照判；卡上判出来了就只报卡上那一条', () => {
-    const alive = [{ name: '钱执事', aliases: ['钱老鬼'], state: '在药园克扣灵草', stateThrough: 9 }];
+    const alive = [{ name: '钱执事', aliases: ['钱老鬼'], state: '在药园克扣灵草', stateChapter: 9 }];
     const byFact = p.findPreflightRisks({ no: 26, planned: ['钱老鬼'], cards: alive, facts });
     assert.equal(byFact.length, 1);
     assert.equal(byFact[0].name, '钱执事');
     assert.equal(byFact[0].source, 'fact');
-    const dead = [{ name: '钱执事', aliases: [], state: '已死亡', stateThrough: 10 }];
+    const dead = [{ name: '钱执事', aliases: [], state: '已死亡', stateChapter: 10 }];
     const byCard = p.findPreflightRisks({ no: 26, planned: ['钱执事'], cards: dead, facts });
     assert.equal(byCard.length, 1);
     assert.equal(byCard[0].source, 'card');
@@ -152,8 +152,8 @@ describe('preflight.ts · 永久放行', () => {
     no: 8,
     planned: ['沈秋', '李叔'],
     cards: [
-      { name: '沈秋', aliases: [], state: '已死亡', stateThrough: 5 },
-      { name: '李叔', aliases: [], state: '已于第 6 章病逝', stateThrough: 6 },
+      { name: '沈秋', aliases: [], state: '已死亡', stateChapter: 5 },
+      { name: '李叔', aliases: [], state: '已于第 6 章病逝', stateChapter: 6 },
     ],
   });
 

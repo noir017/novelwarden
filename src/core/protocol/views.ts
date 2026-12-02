@@ -210,7 +210,7 @@ export interface ThreadsView {
  * （docs/design/plans/2026-10-24-timeline-page.md）：历法与起点那一行去掉（挪到组标题的悬停里），点一章打开总览。
  */
 export interface TimelineGroupView {
-  /** `threads/时间线.md`（还没有这份文件时也给：补推会建它）。 */
+  /** `config.md`（历法与起点所在文件）。 */
   relPath: string;
   /** 文件在不在。 */
   exists: boolean;
@@ -289,7 +289,7 @@ export interface TimelineChapterView {
 export interface ThreadLineView {
   /** 线名（文件名就是线名）。 */
   name: string;
-  /** 这条线的文件。点这一行打开它；当前进度作者改过的黄 ❗ 挂在它上面。 */
+  /** 这条线的文件。点这一行打开它。 */
   relPath: string;
   kind: ThreadKind;
   status: ThreadStatus;
@@ -299,7 +299,7 @@ export interface ThreadLineView {
   detail: string;
   /** 有问题的（不带 ⚠，前端加）：`断了 15 章`、`1 条伏笔逾期`、`过了计划收束的第 40 章`。 */
   warnings: string[];
-  /** 鼠标移上去看的：意图与当前进度。 */
+  /** 鼠标移上去看的：意图与最近进展。 */
   tip: string;
 }
 

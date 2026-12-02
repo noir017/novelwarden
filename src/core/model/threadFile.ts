@@ -73,12 +73,10 @@ export interface ThreadEvent {
   evidence?: string;
 }
 
-/** 「伏笔」里的一行：`名：是什么（计划第 a 章埋、第 b 章前收）`，括号可缺。 */
+/** 「伏笔」里的一行：`名：是什么`。不留章号，计划埋与收写在各章细纲「叙事线」一节里。 */
 export interface Foreshadowing {
   name: string;
   what: string;
-  plant?: number;
-  resolve?: number;
 }
 
 /** 一份叙事线文件（一条线，或「未归属的伏笔」）都有的部分。 */
@@ -93,15 +91,9 @@ export interface ThreadFileBase {
 export interface Thread extends ThreadFileBase {
   kind: ThreadKind;
   origin: ThreadOrigin;
-  /** 计划第几章开。 */
-  from?: number;
-  /** 计划第几章收。 */
-  to?: number;
   intent: string;
   /** 当前进度（现算）：最近一条实际事件，「第 N 章：……」。一条都没有是空串。 */
   progress: string;
-  /** 当前进度取自第几章。 */
-  progressThrough?: number;
   /** 在目录里排第几（0 起，按文件名）。同档排序时按它。 */
   index: number;
 }
@@ -239,41 +231,6 @@ export function isForeshadowEvent(type: ThreadEventType): type is ForeshadowEven
   return (FORESHADOW_EVENT_TYPES as readonly string[]).includes(type);
 }
 
-/**
- * frontmatter 的 `plan`：`3-40`、`3–40`、`第3-40章`、`3-`（只写开头）、`-40`（只写收束章）、`3`。
- * 认不出返回空对象。
- */
-export function parsePlan(text: string): { from?: number; to?: number } {
-  const s = (text ?? '').trim();
-  // 只写了收束章（`-40`）。
-  const onlyTo = /^[-–—~～至到]+\s*(?:第\s*)?(\d+)/u.exec(s);
-  if (onlyTo) {
-    const b = Number(onlyTo[1]);
-    return b > 0 ? { to: b } : {};
-  }
-  const m =/(\d+)\s*(?:章)?\s*(?:[-–—~～至到]+\s*(?:第\s*)?(\d+)?)?/u.exec(s);
-  if (!m) {
-    return {};
-  }
-  const a = Number(m[1]);
-  const b = m[2] !== undefined ? Number(m[2]) : undefined;
-  if (!(a > 0)) {
-    return {};
-  }
-  if (b === undefined || !(b > 0)) {
-    return { from: a };
-  }
-  return { from: Math.min(a, b), to: Math.max(a, b) };
-}
-
-/** 写回 frontmatter 的 `plan`。两头都没有时是 undefined（不写这个键）。 */
-export function planText(from?: number, to?: number): string | undefined {
-  if (from === undefined && to === undefined) {
-    return undefined;
-  }
-  return `${from ?? ''}-${to ?? ''}`;
-}
-
 // ---------------------------------------------------------------- 解析
 
 const BULLET = /^\s*(?:[-*•·]|\d+[.)、])\s+/u;
@@ -350,33 +307,16 @@ function evidenceOf(s: string): { evidence?: string } {
   return evidence ? { evidence } : {};
 }
 
-/** `名：是什么（计划第 a 章埋、第 b 章前收）`（项目符号已经去掉）。没有名字返回 undefined。 */
+/** `名：是什么`（项目符号已经去掉）。没有名字返回 undefined。 */
 export function parseForeshadowLine(line: string): Foreshadowing | undefined {
-  let s = line.trim();
-  let plant: number | undefined;
-  let resolve: number | undefined;
-  const paren = /[（(]([^（()）]*)[)）]\s*$/u.exec(s);
-  if (paren) {
-    const p = /第?\s*(\d+)\s*章\s*(?:埋下|埋设|埋)/u.exec(paren[1]);
-    const r = /第?\s*(\d+)\s*章\s*(?:之?前)?\s*(?:回收|揭开|收)/u.exec(paren[1]);
-    if (p || r) {
-      plant = p ? Number(p[1]) : undefined;
-      resolve = r ? Number(r[1]) : undefined;
-      s = s.slice(0, paren.index).trim();
-    }
-  }
+  const s = line.trim();
   const colon = s.search(/[:：]/u);
   const name = (colon >= 0 ? s.slice(0, colon) : s).trim().replace(/^[〈<《「]\s*|\s*[〉>》」]$/gu, '');
   const what = colon >= 0 ? s.slice(colon + 1).trim() : '';
   if (!name || !hasContent(name)) {
     return undefined;
   }
-  return {
-    name,
-    what,
-    ...(plant !== undefined && plant > 0 ? { plant } : {}),
-    ...(resolve !== undefined && resolve > 0 ? { resolve } : {}),
-  };
+  return { name, what };
 }
 
 /** 认得出的几节。小节名按 `normalizeSectionKey` 宽松认。 */
@@ -473,14 +413,11 @@ function nameOf(stem: string, h1: string | undefined): string {
 export function parseThreadFile(raw: string, relPath: string, index = 0): Thread {
   const { frontmatter, body } = parseMarkdown(raw ?? '');
   const parsed = parseBody(body);
-  const { from, to } = parsePlan(asString(frontmatter.plan));
   return {
     name: nameOf(stemOf(relPath), parsed.h1),
     relPath,
     kind: threadKindOf(asString(frontmatter.kind)) ?? '支线',
     origin: asString(frontmatter.origin).includes('正文') ? '正文' : '计划',
-    ...(from !== undefined ? { from } : {}),
-    ...(to !== undefined ? { to } : {}),
     intent: parsed.intent,
     progress: '',
     foreshadowing: parsed.foreshadowing,
@@ -548,19 +485,36 @@ export function lastActiveChapter(file: ThreadFileBase): number | undefined {
   return latest(actualEvents(file))?.chapter;
 }
 
+/** 一条线的计划区间（现算）：最早、最晚一条计划事件所在的章。没有计划行时两头都缺席。 */
+export function threadPlanSpan(file: ThreadFileBase): { from?: number; to?: number } {
+  const planned = plannedEvents(file);
+  if (planned.length === 0) {
+    return {};
+  }
+  let from = planned[0].chapter;
+  let to = planned[0].chapter;
+  for (const e of planned) {
+    if (e.chapter < from) from = e.chapter;
+    if (e.chapter > to) to = e.chapter;
+  }
+  return { from, to };
+}
+
 /**
- * 写到第 `no` 章时这份文件的样子：只留第 `no` 章**之前**的事件；「当前进度」写到第 `no` 章或更晚时
- * 也不用（那里面已经有第 `no` 章自己的事）。重写、重新定稿早前的章时，后面几章记下的事在那一章看来还没有
- * 发生——带进去就是把后面的剧情透给前面（七期 `asOf` 同一个道理）。
+ * 写到第 `no` 章时这份文件的样子：只留第 `no` 章**之前**的事件，并重算 `progress`。重写、重新定稿早前的章时，
+ * 后面几章记下的事在那一章看来还没有发生——带进去就是把后面的剧情透给前面（七期 `asOf` 同一个道理）。
  */
 export function asOf<T extends ThreadFileBase>(file: T, no: number): T {
   const events = file.events.filter((e) => e.chapter < no);
-  const t = file as T & Partial<Pick<Thread, 'progress' | 'progressThrough'>>;
-  const stale = t.progressThrough !== undefined && t.progressThrough >= no && !!t.progress;
-  if (events.length === file.events.length && !stale) {
+  if (events.length === file.events.length) {
     return file;
   }
-  return { ...file, events, ...(stale ? { progress: '' } : {}) };
+  const t = file as T & Partial<Pick<Thread, 'progress'>>;
+  if (t.progress === undefined) {
+    return { ...file, events };
+  }
+  const last = [...events].reverse().find((e) => !e.planned);
+  return { ...file, events, progress: last ? `第 ${last.chapter} 章：${last.what}` : '' };
 }
 
 /** 一条线此刻的样子（工程页一行、写前检查、挑线共用）。 */
@@ -582,25 +536,26 @@ export function threadStateAt(thread: Thread, current: number): ThreadState {
   const lastActive = lastActiveChapter(thread);
   const open = !isClosed(status);
   const gap = status === '进行中' && lastActive !== undefined ? Math.max(0, current - lastActive) : undefined;
+  const { to } = threadPlanSpan(thread);
   return {
     status,
     ...(lastActive !== undefined ? { lastActive } : {}),
     ...(gap !== undefined ? { gap } : {}),
     stalled: gap !== undefined && gap >= STALL_CHAPTERS[thread.kind],
-    overdue: open && thread.to !== undefined && current > thread.to,
+    overdue: open && to !== undefined && current > to,
   };
 }
 
-/** 一条伏笔此刻的样子。`plant`、`resolve` 是伏笔那一行写的；推迟过的按 `plantBy`、`resolveBy` 算。 */
+/** 一条伏笔此刻的样子。`plantBy`、`resolveBy` 从各章细纲的计划事件现算。 */
 export interface ForeshadowState extends Foreshadowing {
   status: ForeshadowStatus;
   /** 实际埋在第几章。 */
   plantedAt?: number;
   /** 实际收（或弃）在第几章。 */
   closedAt?: number;
-  /** 按第几章前埋算（{@link dueOf}：那一行写的、计划里埋它的那一章、写明的「推迟到第 N 章埋」取晚的）。都没写时缺席。 */
+  /** 计划在第几章埋（从细纲计划行现算）。没排时缺席。 */
   plantBy?: number;
-  /** 按第几章前收算（同上，收）。都没写时缺席。 */
+  /** 计划在第几章收（从细纲计划行现算）。没排时缺席。 */
   resolveBy?: number;
   /** 过了 {@link resolveBy} 还没收、也没弃。 */
   overdue: boolean;
@@ -614,58 +569,9 @@ export interface ForeshadowState extends Foreshadowing {
 const FORESHADOW_STATUS: Record<Exclude<ForeshadowEventType, '强化'>, ForeshadowStatus> = { 埋: '已埋', 收: '已收', 弃: '已弃' };
 
 /**
- * 推迟的写法（拆细纲合同：给伏笔所在的线写一条推进，「〈伏笔名〉推迟到第 N 章收」）。认的是归一形（去空白与标点），
- * 动词缺席当「收」。
- */
-const DEFER_RE = /推迟(?:到|至)?第?(\d+)章(?:再|才)?(埋下|埋设|埋|回收|收回|揭开|兑现|收)?/u;
-/** 伏笔名之后多远以内的「推迟到第 N 章」算它的（同一句话里还提到别的伏笔时，不认到后面那一条的头上）。 */
-const DEFER_NEAR = 4;
-
-/** 一句话里写明的「〈伏笔名〉推迟到第 N 章收 / 埋」。没写、或推迟的不是这一条，返回 undefined。 */
-export function deferralOf(what: string, name: string): { chapter: number; type: '埋' | '收' } | undefined {
-  const key = threadKey(name);
-  const text = normalizeQuote(what);
-  const at = key ? text.indexOf(key) : -1;
-  if (at < 0) {
-    return undefined;
-  }
-  const m = DEFER_RE.exec(text.slice(at + key.length));
-  const chapter = m ? Number(m[1]) : 0;
-  return m && m.index <= DEFER_NEAR && chapter > 0 ? { chapter, type: m[2]?.startsWith('埋') ? '埋' : '收' } : undefined;
-}
-
-/**
- * 一条伏笔按第几章前埋、第几章前收算（⚑ 2026-10-24 作者定的，改了二期 ⚑6「推迟只是一句话」）：伏笔那一行写的、计划里埋 / 收它的
- * 那一章、`events` 里任何一条写明的「〈伏笔名〉推迟到第 N 章收 / 埋」，**取晚的**。伏笔那一行机器照旧不改（第 28 条）。
- * 从原样那一份的事件里认：写第 N 章时 {@link asOf} 去掉了这一章及以后的计划，可那正是推迟到的地方。
- */
-export function dueOf(f: Foreshadowing, events: readonly ThreadEvent[]): { plant?: number; resolve?: number } {
-  const key = threadKey(f.name);
-  let plant = f.plant;
-  let resolve = f.resolve;
-  const later = (a: number | undefined, b: number): number => (a === undefined || b > a ? b : a);
-  for (const e of events) {
-    if (e.planned && e.foreshadowing && threadKey(e.foreshadowing) === key) {
-      if (e.type === '收') {
-        resolve = later(resolve, e.chapter);
-      } else if (e.type === '埋') {
-        plant = later(plant, e.chapter);
-      }
-    }
-    const d = e.what ? deferralOf(e.what, f.name) : undefined;
-    if (d?.type === '收') {
-      resolve = later(resolve, d.chapter);
-    } else if (d) {
-      plant = later(plant, d.chapter);
-    }
-  }
-  return { ...(plant !== undefined ? { plant } : {}), ...(resolve !== undefined ? { resolve } : {}) };
-}
-
-/**
  * 这份文件里的伏笔，各自现在的状态。「伏笔」一节写了的在前（按写的顺序），只在事件里出现过名字的
  * 跟在后面（作者只记了一笔事件、没在「伏笔」里登记，也算一条）。状态取章号最大的那条实际的埋 / 收 / 弃。
- * `plans` 是认推迟用的事件（{@link dueOf}），缺省是这份文件自己的；传进来的是 {@link asOf} 过的，就把原样那一份的事件传进来。
+ * `plans` 是算计划埋/收章号用的事件，缺省是这份文件自己的；传进来的是 {@link asOf} 过的，就把原样那一份的事件传进来。
  */
 export function foreshadowingOf(file: ThreadFileBase, current: number, plans: readonly ThreadEvent[] = file.events): ForeshadowState[] {
   const list: Foreshadowing[] = [...file.foreshadowing];
@@ -687,15 +593,22 @@ export function foreshadowingOf(file: ThreadFileBase, current: number, plans: re
     const closedAt = status === '已收' || status === '已弃' ? last!.chapter : undefined;
     const reinforced = mine.filter((e) => e.type === '强化');
     const lastTouched = latest([...planted, ...reinforced])?.chapter;
-    const by = dueOf(f, plans);
+    let plantBy: number | undefined;
+    let resolveBy: number | undefined;
+    for (const e of plans) {
+      if (e.planned && e.foreshadowing && threadKey(e.foreshadowing) === key) {
+        if (e.type === '埋' && (plantBy === undefined || e.chapter > plantBy)) plantBy = e.chapter;
+        if (e.type === '收' && (resolveBy === undefined || e.chapter > resolveBy)) resolveBy = e.chapter;
+      }
+    }
     return {
       ...f,
       status,
       ...(plantedAt !== undefined ? { plantedAt } : {}),
       ...(closedAt !== undefined ? { closedAt } : {}),
-      ...(by.plant !== undefined ? { plantBy: by.plant } : {}),
-      ...(by.resolve !== undefined ? { resolveBy: by.resolve } : {}),
-      overdue: (status === '计划' || status === '已埋') && by.resolve !== undefined && current > by.resolve,
+      ...(plantBy !== undefined ? { plantBy } : {}),
+      ...(resolveBy !== undefined ? { resolveBy } : {}),
+      overdue: (status === '计划' || status === '已埋') && resolveBy !== undefined && current > resolveBy,
       reinforced: reinforced.length,
       ...(lastTouched !== undefined ? { lastTouched } : {}),
     };
@@ -717,13 +630,10 @@ export function renderEventLine(e: ThreadEvent): string {
   return `第 ${e.chapter} 章 · ${e.planned ? '计划 · ' : ''}${e.type}${fore}：${what}${evidence}`;
 }
 
-/** `名：是什么（计划第 a 章埋、第 b 章前收）`（不带项目符号）。 */
+/** `名：是什么`（不带项目符号）。 */
 export function renderForeshadowLine(f: Foreshadowing): string {
-  const plan = [f.plant !== undefined ? `计划第 ${f.plant} 章埋` : '', f.resolve !== undefined ? `第 ${f.resolve} 章前收` : '']
-    .filter(Boolean)
-    .join('、');
   const what = f.what.replace(/\s+/g, ' ').trim();
-  return `${f.name.trim()}${what ? `：${what}` : ''}${plan ? `（${plan}）` : ''}`;
+  return `${f.name.trim()}${what ? `：${what}` : ''}`;
 }
 
 /** 新建一条线要的东西（排线、定稿认出新线）。事件不在线文件里，写在各章细纲。 */
@@ -731,8 +641,6 @@ export interface NewThread {
   name: string;
   kind: ThreadKind;
   origin: ThreadOrigin;
-  from?: number;
-  to?: number;
   intent: string;
   foreshadowing: Foreshadowing[];
 }
@@ -742,7 +650,6 @@ export function renderThreadFile(t: NewThread): string {
   const fm = stringifyFrontmatter({
     kind: t.kind,
     origin: t.origin,
-    plan: planText(t.from, t.to),
     generatedBy: 'novelwarden',
   });
   return [
@@ -985,12 +892,6 @@ export const FORESHADOW_WHAT_MAX = 100;
 /** {@link verifyThreadPlans} 给重名那一条的原因。完成提示里把它和「不合格」分开说。 */
 export const SAME_THREAD = '同名的线已经有了';
 
-/** 字段可能是数字，也可能是「3」这样的字符串。 */
-function intOf(v: unknown): number | undefined {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN;
-  return Number.isSafeInteger(n) ? n : undefined;
-}
-
 function strOf(v: unknown): string {
   return typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
 }
@@ -1032,14 +933,13 @@ export interface PlanDrop {
  * - 名字 1–30 字、不是「未归属的伏笔」，与已有的线、与同一批里前面的重名就跳过（{@link SAME_THREAD}）；
  * - 种类必须是四种之一（认不出的不收：读文件时认不出当支线，那是容错；排线时是模型没照合同写）；
  * - **全书只能有一条主线**：已经有了，或同一批里前面已经排了一条，就不收；
- * - 意图截到 {@link INTENT_MAX} 字，空的不收；计划区间可以缺，给了就要 `1 ≤ from ≤ to`，知道总章数时不越界；
+ * - 意图截到 {@link INTENT_MAX} 字，空的不收；
  * - 伏笔每条线最多 {@link PLAN_FORESHADOW_LIMIT} 条：名字同上，与全书已有的伏笔、同一批里前面的重名跳过；
- *   「是什么」截到 {@link FORESHADOW_WHAT_MAX} 字；埋 / 收的章号不合理的只去掉章号、伏笔照收。
+ *   「是什么」截到 {@link FORESHADOW_WHAT_MAX} 字。
  */
 export function verifyThreadPlans(
   raw: readonly unknown[],
-  existing: { threads: readonly Pick<Thread, 'name' | 'kind'>[]; foreshadowing: readonly string[] },
-  totalChapters?: number
+  existing: { threads: readonly Pick<Thread, 'name' | 'kind'>[]; foreshadowing: readonly string[] }
 ): { plans: NewThread[]; dropped: PlanDrop[]; foreshadowDropped: PlanDrop[] } {
   const seen = new Set(existing.threads.map((t) => threadKey(t.name)));
   let hasMain = existing.threads.some((t) => t.kind === '主线');
@@ -1047,21 +947,16 @@ export function verifyThreadPlans(
   const plans: NewThread[] = [];
   const dropped: PlanDrop[] = [];
   const foreshadowDropped: PlanDrop[] = [];
-  const inBook = (n: number | undefined): boolean => n !== undefined && n >= 1 && (!totalChapters || n <= totalChapters);
   for (const item of raw) {
     const o = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
     const name = strOf(o.title ?? o.name).replace(/^#+\s*/, '');
     const kind = threadKindOf(strOf(o.kind ?? o.type));
     const intent = cut(strOf(o.intent), INTENT_MAX);
-    const from = intOf(o.from);
-    const to = intOf(o.to);
     let why = nameProblem(name);
     if (!why && !kind) {
       why = '种类不是主线 / 支线 / 感情线 / 人物线之一';
     } else if (!why && !intent) {
       why = '意图是空的';
-    } else if (!why && ((o.from !== undefined && !inBook(from)) || (o.to !== undefined && !inBook(to)) || (from !== undefined && to !== undefined && to < from))) {
-      why = totalChapters ? `计划区间不对（全书 ${totalChapters} 章）` : '计划区间不对';
     } else if (!why && seen.has(threadKey(name))) {
       why = SAME_THREAD;
     } else if (!why && kind === '主线' && hasMain) {
@@ -1093,23 +988,15 @@ export function verifyThreadPlans(
         continue;
       }
       knownFore.add(threadKey(fname));
-      let plant = intOf(x.plant);
-      let resolve = intOf(x.resolve);
-      plant = inBook(plant) ? plant : undefined;
-      resolve = inBook(resolve) && (plant === undefined || resolve! >= plant) ? resolve : undefined;
       foreshadowing.push({
         name: fname,
         what: cut(strOf(x.what), FORESHADOW_WHAT_MAX),
-        ...(plant !== undefined ? { plant } : {}),
-        ...(resolve !== undefined ? { resolve } : {}),
       });
     }
     plans.push({
       name,
       kind: kind!,
       origin: '计划',
-      ...(from !== undefined ? { from } : {}),
-      ...(to !== undefined ? { to } : {}),
       intent,
       foreshadowing,
     });
@@ -1996,7 +1883,8 @@ export function manuscriptThreads(book: ThreadBook, no: number, plotText: string
     const key = threadKey(t.name);
     const named = key.length >= 2 && plot.includes(key);
     const state = threadStateAt(t, no - 1);
-    const near = t.to !== undefined && (t.to < no || t.to - no <= NEAR_CLOSE);
+    const span = threadPlanSpan(full);
+    const near = span.to !== undefined && (span.to < no || span.to - no <= NEAR_CLOSE);
     let rank: number;
     let why: string;
     let tie = 0;
@@ -2008,13 +1896,13 @@ export function manuscriptThreads(book: ThreadBook, no: number, plotText: string
       why = '主线';
     } else if (near || fores.due) {
       rank = 2;
-      why = near ? (t.to! < no ? `已过计划收束的第 ${t.to} 章` : `计划第 ${t.to} 章收束，就在附近`) : '有伏笔该收了';
-      tie = t.to ?? Number.MAX_SAFE_INTEGER;
+      why = near ? (span.to! < no ? `已过计划收束的第 ${span.to} 章` : `计划第 ${span.to} 章收束，就在附近`) : '有伏笔该收了';
+      tie = span.to ?? Number.MAX_SAFE_INTEGER;
     } else if (state.lastActive !== undefined) {
       rank = 3;
       why = `最近第 ${state.lastActive} 章动过`;
       tie = -state.lastActive;
-    } else if (status === '计划中' && t.from !== undefined && t.from <= no) {
+    } else if (status === '计划中' && span.from !== undefined && span.from <= no) {
       rank = 3;
       why = '本章在它的计划区间里';
     } else {
@@ -2028,7 +1916,7 @@ export function manuscriptThreads(book: ThreadBook, no: number, plotText: string
         : t.intent
           ? `意图：${clip(t.intent, LINE_INTENT_MAX)}`
           : '';
-    const head = [t.kind, status, t.to !== undefined && t.to < no ? `已过计划收束的第 ${t.to} 章` : t.to === no ? '计划在本章收束' : '']
+    const head = [t.kind, status, span.to !== undefined && span.to < no ? `已过计划收束的第 ${span.to} 章` : span.to === no ? '计划在本章收束' : '']
       .filter(Boolean)
       .join(' · ');
     const parts = [now, planned.length > 0 ? `本章计划：${plannedText(planned)}` : '', fores.text ? `没收的伏笔：${fores.text}` : ''].filter(Boolean);
@@ -2129,20 +2017,20 @@ function rangePlanText(events: readonly ThreadEvent[], bare = false): string {
 }
 
 /** 一条线头上的计划区间：`计划第 3–40 章` / `计划第 3 章起` / `计划第 40 章收束`；过了、落在这几章里的另说。都没写是空串。 */
-function linePlanHead(t: Thread, range: { from: number; to: number }): string {
-  if (t.to !== undefined && t.to < range.from) {
-    return `已过计划收束的第 ${t.to} 章`;
+function linePlanHead(span: { from?: number; to?: number }, range: { from: number; to: number }): string {
+  if (span.to !== undefined && span.to < range.from) {
+    return `已过计划收束的第 ${span.to} 章`;
   }
-  if (t.to !== undefined && t.to <= range.to) {
-    return `计划在第 ${t.to} 章收束`;
+  if (span.to !== undefined && span.to <= range.to) {
+    return `计划在第 ${span.to} 章收束`;
   }
-  if (t.from !== undefined && t.to !== undefined) {
-    return `计划第 ${t.from}–${t.to} 章`;
+  if (span.from !== undefined && span.to !== undefined) {
+    return `计划第 ${span.from}–${span.to} 章`;
   }
-  if (t.from !== undefined) {
-    return `计划第 ${t.from} 章起`;
+  if (span.from !== undefined) {
+    return `计划第 ${span.from} 章起`;
   }
-  return t.to !== undefined ? `计划第 ${t.to} 章收束` : '';
+  return span.to !== undefined ? `计划第 ${span.to} 章收束` : '';
 }
 
 /**
@@ -2188,7 +2076,8 @@ export function plotThreads(
     const planned = full.events.filter(inRange);
     const linePlan = planned.filter((e) => !isForeshadowEvent(e.type));
     const lastActive = lastActiveChapter(t);
-    const notYet = status === '计划中' && t.from !== undefined && t.from > to;
+    const span = threadPlanSpan(full);
+    const notYet = status === '计划中' && span.from !== undefined && span.from > to;
     if (notYet) {
       later.add(threadKey(t.name));
     }
@@ -2208,17 +2097,17 @@ export function plotThreads(
     } else if (!notYet) {
       rank = 3;
       why = `${scope}在它的计划区间里`;
-      tie = t.from ?? 0;
+      tie = span.from ?? 0;
     } else {
       rank = 4;
-      why = `计划第 ${t.from} 章起，${scope}还不到`;
-      tie = t.from!;
+      why = `计划第 ${span.from} 章起，${scope}还不到`;
+      tie = span.from!;
     }
     const recent = actualEvents(t)
       .slice(-2)
       .map((e) => `第 ${e.chapter} 章${e.type}${e.foreshadowing ? `〈${e.foreshadowing}〉` : ''}${e.what ? `：${clip(e.what, LINE_ITEM_MAX)}` : ''}`)
       .join('；');
-    const head = [t.kind, status, linePlanHead(t, range)].filter(Boolean).join(' · ');
+    const head = [t.kind, status, linePlanHead(span, range)].filter(Boolean).join(' · ');
     const parts = [
       t.intent ? `意图：${clip(t.intent, LINE_INTENT_MAX)}` : '',
       t.progress ? `现在：${clip(t.progress, LINE_NOW_MAX)}` : '',
@@ -2349,8 +2238,6 @@ export interface PlanEntry {
   /** 埋 / 收的是哪一条伏笔。 */
   foreshadowing?: string;
   what: string;
-  /** 埋一条新伏笔时：计划第几章前收。 */
-  resolve?: number;
 }
 
 /** 一章最多写几条计划（设计稿：一章最多 6 条）。 */
@@ -2409,10 +2296,6 @@ export function decodePlanEntries(raw: unknown, no: number): { entries?: PlanEnt
       ...(isForeshadowEvent(type!) ? { foreshadowing: fore } : {}),
       what: cut(strOf(x.what ?? x.reason), EVENT_WHAT_MAX),
     };
-    const resolve = intOf(x.resolve);
-    if (type === '埋' && resolve !== undefined && resolve > no) {
-      entry.resolve = resolve;
-    }
     const same = entries.some(
       (e) =>
         e.type === entry.type &&
@@ -2438,7 +2321,6 @@ export function planEntryJson(e: PlanEntry): Record<string, unknown> {
     type: e.type,
     ...(e.foreshadowing ? { foreshadowing: e.foreshadowing } : {}),
     what: e.what,
-    ...(e.resolve !== undefined ? { resolve: e.resolve } : {}),
   };
 }
 
@@ -2552,8 +2434,6 @@ export function resolvePlanEvents(
       const foreshadowing: Foreshadowing = {
         name: p.foreshadowing!,
         what: cut(p.what, FORESHADOW_WHAT_MAX),
-        plant: no,
-        ...(p.resolve !== undefined ? { resolve: p.resolve } : {}),
       };
       owner.set(threadKey(foreshadowing.name), { name: foreshadowing.name, ...(line ? { line } : {}) });
       notePlant(foreshadowing.name, no);
@@ -2610,18 +2490,12 @@ export function unplannedDue(book: ThreadBook, chapters: readonly { no: number; 
       }
     }
   }
-  const delays = chapters.flatMap((c) => c.entries.map((e) => e.what)).filter((w) => w.includes('推迟')).map(normalizeQuote);
-  const delayed = (name: string): boolean => {
-    const key = threadKey(name);
-    return key.length > 0 && delays.some((w) => w.includes(key));
-  };
   const out: UnplannedDue[] = [];
   const files: { file: ThreadFileBase; line?: string }[] = [...book.threads.map((t) => ({ file: t, line: t.name })), { file: book.unfiled }];
   for (const { file, line } of files) {
-    // 推迟认原样那一份，这一次换掉的那几章原来的计划除外（这一批的推迟在上面 `delayed` 里认）。
     const plans = file.events.filter((e) => !rewriting.has(e.chapter));
     for (const f of foreshadowingOf(asOf(file, from), from - 1, plans)) {
-      if (isForeshadowClosed(f.status) || delayed(f.name)) {
+      if (isForeshadowClosed(f.status)) {
         continue;
       }
       const key = threadKey(f.name);
@@ -2703,12 +2577,8 @@ export function threadWatch(book: ThreadBook, no?: number): ThreadWatch {
 // ---------------------------------------------------------------- 水位：叙事线判到第几章（四期）
 
 /**
- * 叙事线判到哪（设计稿「九、补记已经写了的书」）：`project.json` 的 `threadsThrough` 是**水位**——从第 1 章起连续判过的最后
- * 一章；`threadsJudged` 是水位之后另外判过的几章（不连续的，单章定稿跳着定、中间一章没判成时会有）。
- *
- * ⚑ **「判过」= 定稿第三步的 a（认事件）成了、认出来的落了盘**：b（当前进度）、c（归并）没成也算（a 记下的照样算数，黄 ❗ 照样
- * 挂在章节上），在 b 那里取消了也算（事件已经在线里了）；a 没成、在落盘之前取消了不算。记在 `project.json`（同全文大纲的 `globalSummaryThrough`），不放 SQLite（第 17 条：那里只放可丢的痕迹，
- * 丢了就得把几十章重判一遍），也不放细纲的 frontmatter（定稿第一步整份重写细纲，记号跟着一起没了，还得另找一处带过去）。
+ * 叙事线判到哪（现算，不落盘）：从第 1 章起连续判过的最后一章是 `through`；之后另外判过的几章是 `judged`。
+ * 判没判过就看定稿过的细纲里有没有「叙事线」一节（「无」也算，model/plotThreads.ts）。
  */
 export interface ThreadsMark {
   /** 水位：从第 1 章起连续判过的最后一章。一章都没判过是 0。 */
@@ -2717,36 +2587,19 @@ export interface ThreadsMark {
   judged: number[];
 }
 
-/** 从 `project.json` 读出来的两项认成 {@link ThreadsMark}。手改坏了的（不是正整数、重复、落在水位以内）不认，不崩（第 1 条）。 */
-export function threadsMarkOf(manifest: { threadsThrough?: unknown; threadsJudged?: unknown }): ThreadsMark {
-  const whole = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
-  let through = whole(manifest.threadsThrough) ? manifest.threadsThrough : 0;
-  const ahead = new Set(Array.isArray(manifest.threadsJudged) ? manifest.threadsJudged.filter(whole) : []);
-  // 手改出来的「水位 + 1 也在 judged 里」：顺着推上去（与 advanceThreadsMark 同一个口径）。
-  while (ahead.has(through + 1)) {
-    ahead.delete(through + 1);
-    through++;
-  }
-  return { through, judged: [...ahead].filter((no) => no > through).sort((a, b) => a - b) };
-}
-
 /** 判过的章号 → {@link ThreadsMark}（从第 1 章起连续的是水位，之后零散的另列）。 */
 export function markOfJudged(judged: Iterable<number>): ThreadsMark {
-  return threadsMarkOf({ threadsThrough: 0, threadsJudged: [...new Set(judged)] });
-}
-
-/**
- * 判过第 `no` 章之后的水位：`no` 正好是水位 + 1 就往后推，并顺着后面已经判过的章接着推；更靠后的记进 `judged`；水位以内的
- * （重新定稿早前的章）不变。单章定稿、立即同步、写完即定稿、从已写正文补记判完一章都走它。
- */
-export function advanceThreadsMark(mark: ThreadsMark, no: number): ThreadsMark {
-  if (!Number.isInteger(no) || no <= mark.through) {
-    return mark;
+  const sorted = [...new Set(judged)].filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+  let through = 0;
+  const rest: number[] = [];
+  for (const n of sorted) {
+    if (n === through + 1) {
+      through = n;
+    } else if (n > through + 1) {
+      rest.push(n);
+    }
   }
-  if (no > mark.through + 1) {
-    return mark.judged.includes(no) ? mark : { through: mark.through, judged: [...mark.judged, no].sort((a, b) => a - b) };
-  }
-  return threadsMarkOf({ threadsThrough: no, threadsJudged: mark.judged });
+  return { through, judged: rest };
 }
 
 /** 第 `no` 章的叙事线判过没有：在水位以内，或者水位之后另外判过。 */

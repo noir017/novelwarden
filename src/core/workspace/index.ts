@@ -45,7 +45,7 @@ import { Chapter, SummaryCast } from '../model/types';
 import { parseMarkdown, removeSection, replaceSection, rewriteFrontmatter, stringifyFrontmatter } from '../model/markdown';
 import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
 import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
-import { setConfigBreakOnPeriod, setConfigParagraphStyle } from '../model/settingFile';
+import { setConfigBreakOnPeriod, setConfigParagraphStyle, setConfigStoryTime } from '../model/settingFile';
 import type { ParagraphStyle } from '../model/paragraphFormat';
 import { isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
 import { isFallbackChapterTitle } from '../model/pipeline';
@@ -1376,6 +1376,25 @@ export class Workspace {
     const rel = this.project.relPath(this.project.configPath);
     const raw = await readTextIfExists(this.project.configPath);
     const next = setConfigBreakOnPeriod(raw ?? '', enabled);
+    if (raw !== undefined && next === raw) {
+      return undefined;
+    }
+    await this.write(
+      rel,
+      { text: next },
+      { mode: 'overwrite', review: false, baseHash: raw === undefined ? undefined : hash(raw) }
+    );
+    return rel;
+  }
+
+  /**
+   * 改 `config.md` frontmatter 里故事时间的历法（`calendar`）与起点（`start`）：只改这两行，
+   * 其余与 {@link setParagraphStyle} 一致。
+   */
+  async setStoryTime(head: { calendar?: string; start?: string }): Promise<string | undefined> {
+    const rel = this.project.relPath(this.project.configPath);
+    const raw = await readTextIfExists(this.project.configPath);
+    const next = setConfigStoryTime(raw ?? '', head);
     if (raw !== undefined && next === raw) {
       return undefined;
     }
