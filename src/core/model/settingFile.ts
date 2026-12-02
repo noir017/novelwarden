@@ -1,5 +1,5 @@
 /**
- * 架构层的三份文档：小说配置 `config.md`、故事前提 `premise.md`、世界观 `world.md`。
+ * 架构层的两份文档：小说配置 `config.md`、全书走向 `premise.md`。
  *
  * **纯函数、零 I/O**，与 plotFile.ts / chapterFile.ts 同类；路径在 model/project.ts，
  * 解析与渲染只在这里定义一次。
@@ -10,9 +10,14 @@
  * 上一次的发挥去约束它下一次的发挥。第一章动笔时没有角色名单、没有世界规则、
  * 没有金手指的机制，人物和设定全靠边写边编。
  *
- * 现在的顺序是 **配置 → 前提 → 角色图谱 → 世界观 → 情节大纲**，每一步都吃上一步
- * 的产出（思路来自 AI-Novel-Writer，GPL-3.0，源自 AI_NovelGenerator）。角色图谱
- * 没有自己的文件，它就是 `characters/` 下那一组角色卡；这里只管另外三份。
+ * 现在的顺序是 **配置 → 全书走向 → 角色图谱 → 设定清单 → 情节大纲**，每一步都吃上一步
+ * 的产出（思路来自 AI-Novel-Writer，GPL-3.0，源自 AI_NovelGenerator）。角色图谱与设定清单
+ * 没有自己的文件，它们就是 `characters/`、`lore/` 下那一组条目；这里只管另外两份。
+ *
+ * ## 一类信息一个写入处（docs/design/specs/2026-12-02-single-source-design.md）
+ *
+ * 配置只放写作要求（类型、规模、卖点、跨章规则），全书走向只放细纲还没排到的远期走向；世界规则、能力、
+ * 人物一律是设定条目，某一章的事一律在那一章的细纲。这里不留第二份。
  *
  * ## `config.md` 的两个硬性规模参数
  *
@@ -36,34 +41,21 @@ import {
 } from './markdown';
 import { PARAGRAPH_STYLES, PARAGRAPH_STYLE_LABEL, ParagraphStyle } from './paragraphFormat';
 
-/** 有自己文件的三件。「角色图谱」就是 `characters/` 目录，「设定清单」就是 `lore/` 目录。 */
-export type SettingFileDoc = 'config' | 'premise' | 'world';
+/** 有自己文件的两件。「角色图谱」就是 `characters/` 目录，「设定清单」就是 `lore/` 目录。 */
+export type SettingFileDoc = 'config' | 'premise';
 
-export const SETTING_FILE_DOCS: readonly SettingFileDoc[] = ['config', 'premise', 'world'];
+export const SETTING_FILE_DOCS: readonly SettingFileDoc[] = ['config', 'premise'];
 
 /**
- * 小说配置的八节。顺序即「读它们的顺序」：先是作者的那句话，再是展开后的梗概与读者追读的理由（核心卖点），
- * 然后是世界、金手指、主角，最后是跨章的规则与参考。
+ * 小说配置的四节：作者的那句话、读者追读的理由（核心卖点：爽点怎样一次次兑现）、跨章的规则、参考。
  *
  * 「全局要求」只写**跨章**的规则（≤600 字、4–8 行），禁止逐章列大纲——那是
  * 大纲与细纲的活，写在这里会被每一章都读一遍。
  */
-export const CONFIG_SECTION_KEYS = [
-  '一句话',
-  '核心梗概',
-  '核心卖点',
-  '世界观要点',
-  '金手指',
-  '主角档案',
-  '全局要求',
-  '参考作品',
-] as const;
+export const CONFIG_SECTION_KEYS = ['一句话', '核心卖点', '全局要求', '参考作品'] as const;
 
-/** 故事前提四节：一句话前提、冲突链、爽点循环（金手指怎样一次次兑现爽点）、悬念骨架。 */
-export const PREMISE_SECTION_KEYS = ['一句话前提', '核心冲突链', '爽点循环', '悬念骨架'] as const;
-
-/** 世界观三节：规则与它的漏洞、阶层与资源、深层危机。 */
-export const WORLD_SECTION_KEYS = ['规则与漏洞', '阶层与资源', '深层危机'] as const;
+/** 全书走向两节：核心冲突（谁要什么、谁挡着、赌注）、分卷走向（每卷的起点、转折、卷末，最后一卷写到结局）。 */
+export const PREMISE_SECTION_KEYS = ['核心冲突', '分卷走向'] as const;
 
 /**
  * 「全局要求」一节的合同：4–8 条跨章规则，总计不超过 600 字，不许逐章列大纲。
@@ -76,26 +68,23 @@ export const GUIDANCE_MAX_RULES = 8;
 export const SETTING_SECTION_KEYS: Record<SettingFileDoc, readonly string[]> = {
   config: CONFIG_SECTION_KEYS,
   premise: PREMISE_SECTION_KEYS,
-  world: WORLD_SECTION_KEYS,
 };
 
 /**
  * 判「填过没有」看哪几节——任意一节有内容就算。
  *
- * 配置只看「核心梗概」：只写了「一句话」的配置是作者刚把脑洞丢进来，还没展开，
- * 主按钮仍该是「生成小说配置」。前提看冲突链：那是它的主体，一句话前提只是标题。
+ * 配置只看「核心卖点」：只写了「一句话」的配置是作者刚把脑洞丢进来，还没展开，
+ * 主按钮仍该是「生成小说配置」。全书走向看分卷走向：那是它的主体。
  */
 const FILLED_BY: Record<SettingFileDoc, readonly string[]> = {
-  config: ['核心梗概'],
-  premise: ['核心冲突链'],
-  world: WORLD_SECTION_KEYS,
+  config: ['核心卖点'],
+  premise: ['分卷走向'],
 };
 
 /** 文档标题行。渲染时写，解析时忽略（身份由路径决定）。 */
 export const SETTING_DOC_HEADING: Record<SettingFileDoc, string> = {
   config: '小说配置',
-  premise: '故事前提',
-  world: '世界观',
+  premise: '全书走向',
 };
 
 // ---------------------------------------------------------------- 故事结构与视角
@@ -178,6 +167,12 @@ export interface BookConfig {
    * **会重写 `config.md` 的路径都要把它带过去**，不许静默丢掉。
    */
   breakOnPeriod?: boolean;
+  /**
+   * 故事时间的历法（「简单历」/「公历」）与第 1 章那一天（2026-12-02 起从时间线文件挪到这里：时间线不再是一份文件，每一章的
+   * 那一行在细纲「故事时间」一节）。原文照存，认法在 model/timelineFile.ts。**会重写 `config.md` 的路径都要把它们带过去**。
+   */
+  calendar?: string;
+  storyStart?: string;
   sections: Record<ConfigSectionKey, string>;
   /** frontmatter 之外的正文全文。作者可能加了自定义小节，读回来时保留。 */
   body: string;
@@ -207,7 +202,7 @@ function parseBool(raw: string): boolean | undefined {
  * 按小节表抽取，**占位文字读回来就是空串**。
  *
  * 渲染时空小节写成 `（待补充）`（作者手改时知道该往哪填），读回来要认得它：
- * 不然这行字会被当成内容一路送进 prompt，模型读到的是「金手指：（待补充）」。
+ * 不然这行字会被当成内容一路送进 prompt，模型读到的是「核心卖点：（待补充）」。
  */
 function pickFilled<K extends string>(body: string, keys: readonly K[]): Record<K, string> {
   const raw = pickSections<K>(body, keys);
@@ -233,6 +228,8 @@ export function parseBookConfig(text: string, relPath: string): BookConfig {
     wordsPerChapter: positiveInt(frontmatter.wordsPerChapter),
     paragraphStyle: pickEnum(asString(frontmatter.paragraphStyle), PARAGRAPH_STYLES, PARAGRAPH_STYLE_LABEL),
     breakOnPeriod: parseBool(asString(frontmatter.breakOnPeriod)),
+    ...(asString(frontmatter.calendar).trim() ? { calendar: asString(frontmatter.calendar).trim() } : {}),
+    ...(asString(frontmatter.start).trim() ? { storyStart: asString(frontmatter.start).trim() } : {}),
     sections: pickFilled<ConfigSectionKey>(body, CONFIG_SECTION_KEYS),
     body,
   };
@@ -255,6 +252,8 @@ export function renderBookConfig(config: WritableBookConfig): string {
     wordsPerChapter: config.wordsPerChapter,
     paragraphStyle: config.paragraphStyle,
     breakOnPeriod: config.breakOnPeriod,
+    calendar: config.calendar,
+    start: config.storyStart,
     generatedBy: 'novelwarden',
   });
   const body = stringifySections(config.sections, CONFIG_SECTION_KEYS, { keepEmpty: true });
@@ -268,7 +267,7 @@ export function renderBookConfig(config: WritableBookConfig): string {
  * - frontmatter 里已有这一行：只换它的值。
  * - 有 frontmatter 但没有这一行：加在收尾的 `---` 之前。
  * - 没有 frontmatter（作者手写的、或文件根本不存在传了空串）：最前面补一段只有这一行的 frontmatter。
- *   这不加任何小节，「小说配置」照旧算没填（`isSettingFilled` 只看「核心梗概」）。
+ *   这不加任何小节，「小说配置」照旧算没填（`isSettingFilled` 只看「核心卖点」）。
  *
  * BOM 与换行符（`\r\n` / `\n`）原样留着。
  */
@@ -293,6 +292,18 @@ function setConfigFrontmatterField(text: string, key: string, value: string): st
   return bom + rest.slice(0, bodyEnd) + eol + line + rest.slice(bodyEnd);
 }
 
+/** 只改 `config.md` frontmatter 里故事时间的历法（`calendar`）与起点（`start`）那两行，别的字节一个不动。 */
+export function setConfigStoryTime(text: string, head: { calendar?: string; start?: string }): string {
+  let out = text;
+  if (head.calendar !== undefined) {
+    out = setConfigFrontmatterField(out, 'calendar', head.calendar);
+  }
+  if (head.start !== undefined) {
+    out = setConfigFrontmatterField(out, 'start', head.start);
+  }
+  return out;
+}
+
 export function setConfigParagraphStyle(text: string, style: ParagraphStyle): string {
   return setConfigFrontmatterField(text, 'paragraphStyle', style);
 }
@@ -302,7 +313,7 @@ export function setConfigBreakOnPeriod(text: string, enabled: boolean): string {
   return setConfigFrontmatterField(text, 'breakOnPeriod', String(enabled));
 }
 
-// ---------------------------------------------------------------- 前提 / 世界观
+// ---------------------------------------------------------------- 全书走向
 
 export interface SettingDocFile {
   doc: SettingFileDoc;
@@ -321,7 +332,7 @@ export function parseSettingDoc(doc: SettingFileDoc, text: string, relPath: stri
   return { doc, relPath, sections: pickFilled(body, SETTING_SECTION_KEYS[doc]), body };
 }
 
-/** 渲染前提或世界观。配置有 frontmatter 字段，走 {@link renderBookConfig}。 */
+/** 渲染全书走向。配置有 frontmatter 字段，走 {@link renderBookConfig}。 */
 export function renderSettingDoc(doc: Exclude<SettingFileDoc, 'config'>, sections: Record<string, string>): string {
   const fm = stringifyFrontmatter({ generatedBy: 'novelwarden' });
   const body = stringifySections(sections, SETTING_SECTION_KEYS[doc], { keepEmpty: true });

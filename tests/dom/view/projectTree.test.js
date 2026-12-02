@@ -91,9 +91,9 @@ describe('工程页目录树', { skip: JSDOM_SKIP }, () => {
 });
 
 /*
- * 「故事架构」组：小说配置 / 故事前提 / 角色图谱 / 世界观 / 设定清单 / 情节大纲。
+ * 「故事架构」组：小说配置 / 全书走向 / 角色图谱 / 设定清单 / 情节大纲。
  *
- * 它是后面一切的上游（写正文要读前提、角色与世界观），所以排在章节组之前，
+ * 它是后面一切的上游（写正文要读全书走向、角色与设定），所以排在章节组之前，
  * 组标题直接报「填了几件」——缺哪件，全书状态机的主按钮就推哪件。
  */
 describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
@@ -121,17 +121,17 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
     assert.equal(panel.querySelector('.group'), group());
   });
 
-  // 顺序即生成顺序：每一件都吃前面几件的产出。设定清单排在世界观之后、情节大纲之前。
-  test('六行，顺序即生成顺序', () => {
+  // 顺序即生成顺序：每一件都吃前面几件的产出。设定清单排在角色图谱之后、情节大纲之前。
+  test('五行，顺序即生成顺序', () => {
     assert.deepEqual(
       rows().map((r) => r.querySelector('.row-label').textContent),
-      ['小说配置', '故事前提', '角色图谱', '世界观', '设定清单', '情节大纲']
+      ['小说配置', '全书走向', '角色图谱', '设定清单', '情节大纲']
     );
   });
 
-  // 夹具里世界观还没写，其余五件都填过。
-  test('组标题报填了几件（x/6）', () => {
-    assert.equal(groupMeta(), '5/6', groupMeta());
+  // 夹具里全书走向还没写，其余四件都填过。
+  test('组标题报填了几件（x/5）', () => {
+    assert.equal(groupMeta(), '4/5', groupMeta());
   });
 
   test('填过的那一件打实心点', () => {
@@ -141,7 +141,7 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
   });
 
   test('没填的那一件打空心点', () => {
-    const dot = row('世界观').querySelector('.dot');
+    const dot = row('全书走向').querySelector('.dot');
     assert.equal(dot.textContent, '○', dot.outerHTML);
     assert.ok(dot.classList.contains('stale'), dot.className);
   });
@@ -157,7 +157,7 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
   });
 
   test('没填的那一件说「待生成」', () => {
-    assert.equal(row('世界观').querySelector('.row-detail')?.textContent, '待生成', row('世界观').outerHTML);
+    assert.equal(row('全书走向').querySelector('.row-detail')?.textContent, '待生成', row('全书走向').outerHTML);
   });
 
   // 架构行复用章节行的样式，但它们不是一章：不带 data-plot（细纲浮窗认的就是它）。
@@ -169,23 +169,23 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
   test('只有第一件没填的那一行有「去生成」', () => {
     const go = rows().filter((r) => r.querySelector('.row-go'));
     assert.equal(go.length, 1, String(go.length));
-    assert.equal(go[0], row('世界观'));
+    assert.equal(go[0], row('全书走向'));
     assert.equal(go[0].querySelector('.row-go').textContent, '去生成');
   });
 
   // 它只是「进入这一层」：真正花钱的那一下仍是对话页的主按钮。
   test('点「去生成」进入那一层，不直接开写', () => {
     ui.sent.length = 0;
-    ui.clickEl(row('世界观').querySelector('.row-go'));
-    assert.equal(JSON.stringify(ui.last('setTarget')?.target), JSON.stringify({ kind: 'setting', doc: 'world' }), JSON.stringify(ui.sent));
+    ui.clickEl(row('全书走向').querySelector('.row-go'));
+    assert.equal(JSON.stringify(ui.last('setTarget')?.target), JSON.stringify({ kind: 'setting', doc: 'premise' }), JSON.stringify(ui.sent));
     assert.ok(!ui.sent.some((m) => m.type === 'send'), JSON.stringify(ui.sent));
   });
 
   // 点名字 = 打开那份文件，与章节行同一个习惯。
   test('点文档名打开那份文件', () => {
     ui.sent.length = 0;
-    ui.clickEl(row('故事前提').querySelector('.row-label'));
-    assert.equal(ui.last('openFile')?.path, '.novelwarden/premise.md', JSON.stringify(ui.sent));
+    ui.clickEl(row('小说配置').querySelector('.row-label'));
+    assert.equal(ui.last('openFile')?.path, '.novelwarden/config.md', JSON.stringify(ui.sent));
   });
 
   // 角色图谱没有自己的文件（它就是 characters/ 下那一组卡）：已有卡时点它切到「角色」页签、展开那一组，
@@ -248,12 +248,12 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
     ui.closeMenu();
   });
 
-  // 新书走到世界观之后：设定清单是第一件没填的，「去生成」挂在它上面，点了进入那一层（与别的几件一样）。
+  // 新书走到角色图谱之后：设定清单是第一件没填的，「去生成」挂在它上面，点了进入那一层（与别的几件一样）。
   test('设定清单还没填、是第一件没填的：「去生成」进入那一层；点名字也进入那一层', () => {
     const ui2 = mount();
     const tree = sampleTree();
     tree.architecture = tree.architecture.map((a) =>
-      a.key === 'world' ? { ...a, filled: true, detail: '' } : a.key === 'lore' ? { ...a, filled: false, detail: '待生成' } : a
+      a.key === 'premise' ? { ...a, filled: true, detail: '' } : a.key === 'lore' ? { ...a, filled: false, detail: '待生成' } : a
     );
     ui2.post({ type: 'project', tree });
     const r = [...ui2.doc.querySelectorAll('#projectBody .row-architecture')].find(
@@ -274,30 +274,30 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
     assert.ok(!ui2.last('openFile'), JSON.stringify(ui2.sent));
   });
 
-  let worldItems;
+  let premiseItems;
   test('没填的那一件右键给「进入这一层（去生成）」', () => {
-    worldItems = ui.itemsOf(ui.rightClick(row('世界观')));
-    assert.ok(worldItems.includes('进入这一层（去生成）'), JSON.stringify(worldItems));
+    premiseItems = ui.itemsOf(ui.rightClick(row('全书走向')));
+    assert.ok(premiseItems.includes('进入这一层（去生成）'), JSON.stringify(premiseItems));
   });
 
   test('有文件的那一件右键也给「打开」', () => {
-    assert.ok(worldItems.includes('打开'), JSON.stringify(worldItems));
+    assert.ok(premiseItems.includes('打开'), JSON.stringify(premiseItems));
   });
 
   // 四件文档与大纲是工程的固定文件：改名或删掉，状态机就认不出它们了。
   test('架构行不给重命名 / 删除 / 移动', () => {
     assert.ok(
-      !['重命名', '删除（移到回收站）', '移动到…'].some((l) => worldItems.includes(l)),
-      JSON.stringify(worldItems)
+      !['重命名', '删除（移到回收站）', '移动到…'].some((l) => premiseItems.includes(l)),
+      JSON.stringify(premiseItems)
     );
     ui.closeMenu();
   });
 
   test('「进入这一层」发 setTarget，带的是那一件文档', () => {
-    ui.pick(ui.rightClick(row('世界观')), '进入这一层（去生成）');
+    ui.pick(ui.rightClick(row('全书走向')), '进入这一层（去生成）');
     const t = ui.last('setTarget');
     assert.equal(t?.target.kind, 'setting', JSON.stringify(t));
-    assert.equal(t?.target.doc, 'world', JSON.stringify(t));
+    assert.equal(t?.target.doc, 'premise', JSON.stringify(t));
   });
 
   // 填过的那一件：「讨论」只进入那一层，「重写…」直接发一轮生成（后端先问要求）。
@@ -318,7 +318,7 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
   });
 
   test('没填的那一件不给「重写…」', () => {
-    assert.ok(!worldItems.includes('重写…'), JSON.stringify(worldItems));
+    assert.ok(!premiseItems.includes('重写…'), JSON.stringify(premiseItems));
   });
 
   test('角色图谱的菜单没有「打开」', () => {
@@ -328,11 +328,11 @@ describe('「故事架构」组', { skip: JSDOM_SKIP }, () => {
     ui.closeMenu();
   });
 
-  test('全部填满后组标题是 6/6', () => {
+  test('全部填满后组标题是 5/5', () => {
     const full = sampleTree();
     full.architecture = full.architecture.map((a) => ({ ...a, filled: true }));
     ui.post({ type: 'project', tree: full });
-    assert.equal(groupMeta(), '6/6', groupMeta());
+    assert.equal(groupMeta(), '5/5', groupMeta());
   });
 });
 
@@ -693,10 +693,10 @@ describe('工程页的右键菜单', { skip: JSDOM_SKIP }, () => {
     assert.ok(legacyItems.includes('打开正文'), JSON.stringify(legacyItems));
   });
 
-  // 定稿 = 照正文更新细纲（带连续性事实）+ 出场角色的当前状态（四期）+ 叙事线（七期），
+  // 定稿 = 照正文更新细纲（带人物处境与连续性事实）+ 叙事线（七期）+ 故事时间，
   // 菜单上写着调用次数（D17）。
-  test('没定稿的章给「定稿（细纲 + 角色状态 + 叙事线）」并写着调用次数', () => {
-    assert.ok(legacyItems.includes('同步（细纲 + 角色状态 + 叙事线 + 故事时间，预计 6–12 次调用，最多 18 次）'), JSON.stringify(legacyItems));
+  test('没定稿的章给「同步（细纲 + 叙事线 + 故事时间）」并写着调用次数', () => {
+    assert.ok(legacyItems.includes('同步（细纲 + 叙事线 + 故事时间，预计 6–8 次调用，最多 12 次）'), JSON.stringify(legacyItems));
     assert.ok(!legacyItems.includes('重新同步'), JSON.stringify(legacyItems));
     // 没定稿的章「设定」一节是计划，记了也会被定稿冲掉：不给单独记设定。
     assert.ok(!legacyItems.includes('记设定（预计 2 次调用，最多 3 次）'), JSON.stringify(legacyItems));
@@ -708,7 +708,7 @@ describe('工程页的右键菜单', { skip: JSDOM_SKIP }, () => {
   });
 
   test('「定稿」发 askFinalizeChapter，带的是章节路径', () => {
-    ui.pick(ui.rightClick(plotRow('入镇')), '同步（细纲 + 角色状态 + 叙事线 + 故事时间，预计 6–12 次调用，最多 18 次）');
+    ui.pick(ui.rightClick(plotRow('入镇')), '同步（细纲 + 叙事线 + 故事时间，预计 6–8 次调用，最多 12 次）');
     const msg = ui.last('projectAction');
     assert.equal(msg?.action, 'askFinalizeChapter', JSON.stringify(msg));
     assert.equal(msg?.relPath, 'chapters/002-入镇.md', JSON.stringify(msg));
@@ -730,7 +730,7 @@ describe('工程页的右键菜单', { skip: JSDOM_SKIP }, () => {
   });
 
   // 定稿、草稿读的都是正文——没有正文就无从谈起。
-  for (const label of ['重写正文', '重新同步', '同步（细纲 + 角色状态 + 叙事线 + 故事时间，预计 6–12 次调用，最多 18 次）', '打开草稿', '新建草稿']) {
+  for (const label of ['重写正文', '重新同步', '同步（细纲 + 叙事线 + 故事时间，预计 6–8 次调用，最多 12 次）', '打开草稿', '新建草稿']) {
     test(`没写正文的章菜单不含「${label}」`, () => {
       assert.ok(!planningItems.includes(label), JSON.stringify(planningItems));
     });

@@ -157,15 +157,6 @@ describe('规划阶段：整条带全部，暗设标明读者还不知道', () =
     const b = await build({ stage: 'outline', capability: 'generate' }, { kind: 'outline' }, { ask: '天机阁的分舵' });
     assert.ok(lore(b, '天机阁').text.endsWith(MARKED), lore(b, '天机阁').text);
   });
-
-  test('世界观：作者点名的整条带，含暗设', async () => {
-    const b = await build(
-      { stage: 'setting', capability: 'generate' },
-      { kind: 'setting', doc: 'world' },
-      { ask: '把天机阁写进去' }
-    );
-    assert.ok(lore(b, '天机阁').text.endsWith(MARKED), lore(b, '天机阁').text);
-  });
 });
 
 describe('@ 引用的设定条目', () => {

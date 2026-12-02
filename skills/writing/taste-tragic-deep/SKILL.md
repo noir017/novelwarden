@@ -7,7 +7,7 @@ stage: planning
 license: Apache-2.0
 origin: 改编自 jarvis-write（github.com/ynnyh/jarvis-write，Copyright 2026 ynnyh，Apache-2.0）prompts/dna_capsules.py 的 tragic_deep、GENRE_PAIRWISE；标点改成全角，改写成 SKILL.md
 ---
-规划这本书（小说配置、故事前提、角色、世界观、大纲、细纲）时，参照「虐恋深情·意难平」这种故事味道：题材质感、情感基调、场景取向、冲突来源。只学要哪种味道，不要照搬示范里的具体情节。
+规划这本书（小说配置、全书走向、角色、设定、大纲、细纲）时，参照「虐恋深情·意难平」这种故事味道：题材质感、情感基调、场景取向、冲突来源。只学要哪种味道，不要照搬示范里的具体情节。
 
 ## 味道
 

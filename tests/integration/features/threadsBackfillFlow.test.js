@@ -42,7 +42,7 @@ let broken = new Set();
 function reply(messages) {
   const system = messages[0]?.content ?? '';
   const user = messages[messages.length - 1].content;
-  if (system.includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线')) {
+  if (system.includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线')) {
     return JSON.stringify({
       threads: [
         {
@@ -157,11 +157,11 @@ const treeOf = async (project) => {
   project.invalidate();
   return bundle.projectView.buildProjectTree(project);
 };
-const actualOf = (t, rel) =>
-  bundle.threadFile
-    .parseThreadFile(t.read(rel), rel)
-    .events.filter((e) => !e.planned)
-    .map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.evidence ?? '']);
+const actualOf = async (project, name) => {
+  project.invalidate();
+  const line = (await project.readThreads()).threads.find((x) => x.name === name);
+  return (line?.events ?? []).filter((e) => !e.planned).map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.evidence ?? '']);
+};
 
 describe('叙事线重做四期验收：一本已写 5 章、没有任何线的书——补记，再写一章、单章定稿', () => {
   let book;
@@ -192,18 +192,18 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
     assert.ok(overviewBefore.chapters.slice(5).every((c) => c.state === 'planned' && !c.unjudged), JSON.stringify(overviewBefore.chapters.slice(5)));
   });
 
-  // 2026-10-25 起含转写：排线 2 次（最多 3）+ 5 章 × 2–6 次（最多 9）。
-  test('确认框写明章数与次数：先排线 2 次 + 5 章 × 2–6 次', () => {
+  // 2026-10-25 起含转写：排线 2 次（最多 3）+ 5 章 × 2–4 次（最多 6）。
+  test('确认框写明章数与次数：先排线 2 次 + 5 章 × 2–4 次', () => {
     assert.match(confirm.message, /^从已写正文补记叙事线：第 1–5 章同步过、叙事线还没判/);
     assert.ok(
-      confirm.message.includes('先从情节大纲排一次（排 1 次、转写 1 次）') && confirm.message.includes('预计 12–32 次调用，最多 48 次'),
+      confirm.message.includes('先从情节大纲排一次（排 1 次、转写 1 次）') && confirm.message.includes('预计 12–22 次调用，最多 33 次'),
       confirm.message
     );
     assert.deepEqual(confirm.actions, ['开始补记']);
   });
 
-  test('线文件里有带证据的实际事件：排出来的主线每章一条推进、第 1 章埋下玉佩；正文里长出来的线也建了', () => {
-    assert.deepEqual(actualOf(book.t, MAIN), [
+  test('各章细纲拼出带证据的实际事件：排出来的主线每章一条推进、第 1 章埋下玉佩；正文里长出来的线也建了', async () => {
+    assert.deepEqual(await actualOf(book.project, '青崖旧案'), [
       [1, '推进', '', '林昭在第1章摸了摸怀里的玉佩。'],
       [1, '埋', '玉佩的来历', '林昭在第1章摸了摸怀里的玉佩'],
       [2, '推进', '', '林昭在第2章摸了摸怀里的玉佩。'],
@@ -211,16 +211,14 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
       [4, '推进', '', '林昭在第4章摸了摸怀里的玉佩。'],
       [5, '推进', '', '林昭在第5章摸了摸怀里的玉佩。'],
     ]);
-    const main = bundle.threadFile.parseThreadFile(book.t.read(MAIN), MAIN);
-    assert.equal(main.progressThrough, 5);
-    const grown = bundle.threadFile.parseThreadFile(book.t.read(`${THREADS}/名册之谜.md`), `${THREADS}/名册之谜.md`);
+    book.project.invalidate();
+    const grown = (await book.project.readThreads()).threads.find((x) => x.name === '名册之谜');
     assert.equal(grown.origin, '正文');
     assert.deepEqual(grown.events.map((e) => e.chapter), [2]);
   });
 
   test('水位到第 5 章；工程页不再提示落后，线按第 5 章算；总览不再标「还没判」', async () => {
     assert.deepEqual(await book.project.readThreadsMark(), { through: 5, judged: [] });
-    assert.equal((await book.project.readManifest()).threadsThrough, 5);
     const tree = await treeOf(book.project);
     assert.equal(tree.threads.through, 5);
     assert.equal(tree.threads.lag, undefined);
@@ -239,8 +237,8 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
   test('实际调用次数不超过确认框报的上限', () => {
     const plan = bundle.pipelineModel.threadsBackfillCalls(5, true);
     assert.ok(backfillCalls <= plan.max, `${backfillCalls} > ${plan.max}`);
-    // 排线 1；第 1 章认事件 + 当前进度；第 2 章认事件 + 归并 + 当前进度；第 3–5 章各认事件 + 当前进度。
-    assert.equal(backfillCalls, 1 + 2 + 3 + 3 * 2);
+    // 排线 1；第 1 章认事件 1；第 2 章认事件 + 归并 2；第 3–5 章各认事件 1。
+    assert.equal(backfillCalls, 1 + 1 + 2 + 3);
   });
 
   test('再写一章、单章定稿：水位推到第 6 章，工程页照样不落后', async () => {
@@ -250,7 +248,7 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
     await book.controller.handle({ type: 'projectAction', action: 'finalizeChapter', relPath: CH(6) });
     assert.ok(h.toasts.some((x) => x.includes('第 6 章已同步')), h.toasts.join('|'));
     assert.deepEqual(await book.project.readThreadsMark(), { through: 6, judged: [] });
-    assert.ok(actualOf(book.t, MAIN).some(([no, type]) => no === 6 && type === '推进'));
+    assert.ok((await actualOf(book.project, '青崖旧案')).some(([no, type]) => no === 6 && type === '推进'));
     const tree = await treeOf(book.project);
     assert.equal(tree.threads.current, 6);
     assert.equal(tree.threads.through, 6);
@@ -271,7 +269,7 @@ describe('叙事线重做四期验收：补记到第 3 章没判成——水位�
 
   test('已判的第 1、2 章留着，第 3 章起没记；水位停在第 2 章', async () => {
     assert.deepEqual(
-      actualOf(book.t, MAIN).map(([no]) => no),
+      (await actualOf(book.project, '青崖旧案')).map(([no]) => no),
       [1, 1, 2]
     );
     assert.deepEqual(await book.project.readThreadsMark(), { through: 2, judged: [] });

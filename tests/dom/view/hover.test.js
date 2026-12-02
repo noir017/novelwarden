@@ -130,10 +130,10 @@ describe('章节细纲的悬停浮窗', { skip: JSDOM_SKIP }, () => {
   });
 
   // 架构行与章节行共用 `.row-plot` 的样式，但它们不是一章，没有细纲可取。
-  // 抓手是 data-plot 而不是类名——漏了这一点，悬停「故事前提」会去要一份不存在的细纲。
+  // 抓手是 data-plot 而不是类名——漏了这一点，悬停「全书走向」会去要一份不存在的细纲。
   test('故事架构的行不弹细纲浮窗', async () => {
     ui.sent.length = 0;
-    hover(archRow('故事前提'));
+    hover(archRow('全书走向'));
     await settle();
     assert.ok(!tip());
     assert.ok(!ui.last('requestSummary'), JSON.stringify(ui.sent));
@@ -258,7 +258,7 @@ describe('章节细纲的悬停浮窗', { skip: JSDOM_SKIP }, () => {
       hover(rowWith('楔子'));
       await settle();
       hover(ui.doc.querySelector('#projectBody .group-head'));
-      hover(archRow('故事前提'));
+      hover(archRow('全书走向'));
       await grace();
       assert.ok(!tip());
       await moveAway();
@@ -654,7 +654,7 @@ describe('失败标记与悬停浮窗', { skip: JSDOM_SKIP }, () => {
         { at: '2026-08-10T11:25:00.000Z', severity: 'error', message: '定稿失败：模型返回无法解析' },
       ],
       [PREMISE]: [
-        { at: '2026-08-10T11:10:00.000Z', severity: 'error', message: '故事前提解析失败，文件未改动' },
+        { at: '2026-08-10T11:10:00.000Z', severity: 'error', message: '全书走向解析失败，文件未改动' },
       ],
     };
     ui.post({ type: 'project', tree });
@@ -703,7 +703,7 @@ describe('失败标记与悬停浮窗', { skip: JSDOM_SKIP }, () => {
   // 生成架构文档失败时，「故事架构」那一行同样要看得见——那是后面一切的上游。
   test('出错的架构行也挂上感叹号', () => {
     const row = [...ui.doc.querySelectorAll('#projectBody .row-architecture')]
-      .find((n) => n.textContent.includes('故事前提'));
+      .find((n) => n.textContent.includes('全书走向'));
     assert.ok(row && row.querySelector('.row-failure.is-error'), row && row.outerHTML);
   });
 

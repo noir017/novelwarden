@@ -20,7 +20,7 @@ export function describeForReview(path: PathKind, rel: string): string {
   const no = path.no;
   switch (path.kind) {
     case 'setting':
-      return path.doc ? SETTING_DOC_LABEL[path.doc] : '世界观';
+      return path.doc ? SETTING_DOC_LABEL[path.doc] : '小说配置';
     case 'outline':
       return '情节大纲';
     case 'style':

@@ -35,7 +35,7 @@ export interface QuickOpenLore {
 }
 
 /** 架构三件、情节大纲、文风、叙事线（一条线一项）、全文大纲。 */
-export type QuickOpenDocKey = 'config' | 'premise' | 'world' | 'outline' | 'style' | 'threads' | 'globalSummary';
+export type QuickOpenDocKey = 'config' | 'premise' | 'outline' | 'style' | 'threads' | 'globalSummary';
 
 export interface QuickOpenDoc {
   key: QuickOpenDocKey;

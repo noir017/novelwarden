@@ -106,8 +106,8 @@ describe('derive · 平时不带', () => {
 });
 
 describe('derive · 单件生成架构', () => {
-  test('已经写了正文：配置、前提、世界观自动照正文整理，写到第几章按连续有正文算；不带规划技能', async () => {
-    for (const doc of ['config', 'premise', 'world']) {
+  test('已经写了正文：配置、全书走向自动照正文整理，写到第几章按连续有正文算；不带规划技能', async () => {
+    for (const doc of ['config', 'premise']) {
       const b = await build({ action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc } });
       assert.ok(written(b).length > 0, doc);
       assert.ok(user(b).includes('从已写正文整理'), doc);
@@ -158,11 +158,11 @@ describe('derive · 架构', () => {
   test('只看第 1–through 章', async () => {
     const b = await build({
       action: { stage: 'setting', capability: 'generate' },
-      target: { kind: 'setting', doc: 'world' },
+      target: { kind: 'setting', doc: 'premise' },
       derive: { through: 3 },
     });
     assert.ok(written(b).every((i) => i.id === 'written:synopsis' || Number(i.id.split(':')[1]) <= 3));
-    assert.match(user(b), /基于「已写正文」与小说配置/);
+    assert.match(user(b), /依据是上面的「已写正文」，以及上面「故事架构」里的小说配置/);
   });
 
   test('梗概放不下时降级（隔章抽）或丢弃，写明预算不足', async () => {

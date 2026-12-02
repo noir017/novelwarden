@@ -27,7 +27,7 @@ export const BOOK_FIND_SCOPE_HINT: Record<BookFindScope, string> = {
   draft: 'drafts/ 下的草稿',
   character: '角色卡（.novelwarden/characters/）',
   lore: '设定条目（.novelwarden/lore/）',
-  doc: '情节大纲、小说配置、故事前提、世界观、文风指南、叙事线、全文大纲',
+  doc: '情节大纲、小说配置、全书走向、文风指南、叙事线、全文大纲',
 };
 
 /** 打开面板时缺省勾上哪几项：只有正文（⚑ 作者最常搜的是正文；要连细纲、角色卡一起改名时自己勾上）。 */

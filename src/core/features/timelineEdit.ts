@@ -2,23 +2,22 @@
  * 作者在工程页改故事时间（2026-10-24 重做，设计见 docs/design/plans/2026-10-24-story-timeline-rework.md「五」；推翻了上一稿「只改文件」）：
  * 「时间线」组里右键一章「改时间…」、点第一行改历法与起点、右键「填为起点」。**不调模型**。
  *
- * - 都只改那一行、那两个键（`model/timelineFile.ts` 的 `setTimelineValue` / `setTimelineHead`），经网关写（`updateThread`：写之前那一刻
- *   重读、覆盖前存历史版本）。文件照样能手改。
+ * - 改时间只改那一章细纲的「故事时间」一节（`editPlotStoryTime` + `updatePlotSection`）；改历法与起点只改 `config.md` 的那两个键（`setConfigTimelineHead`）。
  * - 改时间写下的是作者定的：去掉行尾的〔依据〕〔推测〕〔推不出〕，机器再也不动这一行（第 28 条）；清空 = 删掉这一行，留给机器重推。
  * - 输入框就是那一问（第 3 条）：作者自己写的值，不另弹对比。
  */
 import { getHost } from '../host';
 import { NovelProject } from '../model/project';
+import { PLOT_TIME_KEY } from '../model/plotFile';
 import {
   TIMELINE_CALENDARS,
   TimelineCalendar,
   checkTimeInput,
   computeTimeline,
+  editPlotStoryTime,
   emptyTimeline,
   parseDate,
   renderTimeValue,
-  setTimelineHead,
-  setTimelineValue,
   suggestStart,
 } from '../model/timelineFile';
 import { describeError, scoped } from '../runtime/logger';
@@ -29,8 +28,13 @@ const log = scoped('故事时间');
 /** 右键一章「改时间…」：问一句，照作者写的改那一行。`no` 是章号。 */
 export async function editTimelineEntry(project: NovelProject, no: number): Promise<void> {
   const host = getHost();
-  const rel = project.relPath(project.timelinePath);
+  const rel = project.relPath(project.configPath);
   const tl = (await project.readThreads()).timeline ?? emptyTimeline(rel);
+  const plot = await project.getPlot(no);
+  if (!plot) {
+    host.toast(`第 ${no} 章还没有细纲，先拆细纲或同步后再改时间。`, 'error');
+    return;
+  }
   const e = tl.entries.find((x) => x.chapter === no);
   const current = e ? `${renderTimeValue(e.value)}${e.part ? `，${e.part}` : ''}` : '';
   const answer = await host.input({
@@ -45,13 +49,13 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
   if (answer === undefined || answer.trim() === current) {
     return;
   }
-  const done: { action: 'added' | 'replaced' | 'removed' | 'kept' } = { action: 'kept' };
+  const r = editPlotStoryTime(plot.storyTime, no, answer, tl.calendar);
+  if (!r || r.action === 'kept') {
+    return;
+  }
+  const done = { action: r.action };
   try {
-    await new Workspace(project).updateThread(rel, (raw) => {
-      const r = setTimelineValue(raw, no, answer);
-      done.action = r?.action ?? 'kept';
-      return r && r.action !== 'kept' ? r.text : undefined;
-    });
+    await new Workspace(project).updatePlotSection(plot.relPath, PLOT_TIME_KEY, r.text);
   } catch (err) {
     log.warn(`第 ${no} 章的时间没改成：${describeError(err)}`, err);
     host.toast(`第 ${no} 章的时间没改成：${describeError(err)}`, 'error');
@@ -60,7 +64,7 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
   if (done.action === 'removed') {
     log.info(`第 ${no} 章的时间删掉了`, '留给机器重推');
     host.toast(`第 ${no} 章那一行删掉了：按紧接上一章算，同步或重推时机器再推。`);
-  } else if (done.action !== 'kept') {
+  } else {
     log.info(`第 ${no} 章的时间改成「${answer.trim()}」`);
     host.toast(`第 ${no} 章的时间改成「${answer.trim()}」：这一行是你定的，机器不再动，后面的章跟着顺延。`);
   }
@@ -71,7 +75,7 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
  */
 export async function setTimelineStart(project: NovelProject, suggested?: string): Promise<void> {
   const host = getHost();
-  const rel = project.relPath(project.timelinePath);
+  const rel = project.relPath(project.configPath);
   const tl = (await project.readThreads()).timeline ?? emptyTimeline(rel);
   let calendar: TimelineCalendar | undefined;
   let start: string | undefined = suggested?.trim();
@@ -101,7 +105,7 @@ export async function setTimelineStart(project: NovelProject, suggested?: string
     }
   }
   try {
-    await new Workspace(project).updateThread(rel, (raw) => setTimelineHead(raw, { ...(calendar ? { calendar } : {}), start }));
+    await new Workspace(project).setStoryTime({ ...(calendar ? { calendar } : {}), start });
   } catch (err) {
     log.warn(`时间线的起点没改成：${describeError(err)}`, err);
     host.toast(`起点没改成：${describeError(err)}`, 'error');

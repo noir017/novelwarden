@@ -40,17 +40,15 @@ export interface FileChange {
   wordsAfter?: number;
 }
 
-/** `project.json` 里的两个进度（`ProjectManifest` 的同名字段）。 */
+/** `project.json` 里的进度（`ProjectManifest` 的同名字段）。叙事线判到哪不落盘：看各章细纲有没有「叙事线」一节。 */
 export interface ProgressMarks {
   globalSummaryThrough?: number;
-  threadsThrough?: number;
-  threadsJudged?: number[];
 }
 
 /** 一步动了什么。 */
 export interface AgentStepChanges {
   files: FileChange[];
-  /** 两个进度被推过时：推之前与这一步结束时的值。 */
+  /** 进度被推过时：推之前与这一步结束时的值。 */
   marks?: { before: ProgressMarks; after: ProgressMarks };
   external?: ExternalChange[];
 }
@@ -61,13 +59,9 @@ export interface AgentStepUndo {
   summary: string;
 }
 
-/** 两份进度是不是一样（`threadsJudged` 按值比）。 */
+/** 两份进度是不是一样。 */
 export function sameMarks(a: ProgressMarks, b: ProgressMarks): boolean {
-  return (
-    a.globalSummaryThrough === b.globalSummaryThrough &&
-    a.threadsThrough === b.threadsThrough &&
-    JSON.stringify(a.threadsJudged ?? []) === JSON.stringify(b.threadsJudged ?? [])
-  );
+  return a.globalSummaryThrough === b.globalSummaryThrough;
 }
 
 /** 一步有没有可撤销的东西。 */
@@ -126,12 +120,7 @@ export function normalizeAgentAnswers(raw: unknown): AgentAnswer[] | undefined {
 
 function normalizeMarks(raw: Record<string, unknown>): ProgressMarks {
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
-  const judged = Array.isArray(raw.threadsJudged) ? raw.threadsJudged.filter((x): x is number => typeof x === 'number') : undefined;
-  return {
-    ...(n(raw.globalSummaryThrough) !== undefined ? { globalSummaryThrough: n(raw.globalSummaryThrough) } : {}),
-    ...(n(raw.threadsThrough) !== undefined ? { threadsThrough: n(raw.threadsThrough) } : {}),
-    ...(judged ? { threadsJudged: judged } : {}),
-  };
+  return n(raw.globalSummaryThrough) !== undefined ? { globalSummaryThrough: n(raw.globalSummaryThrough) } : {};
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {

@@ -5,12 +5,12 @@
  *
  * ```json
  * { "entries": [{ "title": "…", "category": "…", "keywords": ["…"], "brief": "…",
- *                 "body": { "概要": "…", "规则与边界": "…", "现状": "…", "暗设": "…" } }],
+ *                 "body": { "概要": "…", "规则与边界": "…", "暗设": "…" } }],
  *   "questions": ["…"] }
  * ```
  *
  * 程序这一侧的校验不加调用，照展开那一套（features/loreExpand.ts）：一句话截 {@link LORE_ENTRY_LIMITS}.brief 字；
- * 明面三节按上限截、暗设另截（`decodeLoreBody`）；关键词过 `cleanLoreKeywords`、最多
+ * 明面两节按上限截、暗设另截（`decodeLoreBody`）；关键词过 `cleanLoreKeywords`、最多
  * {@link LORE_EXPAND_LIMITS}.keywords 个；`questions` 同展开。另外几条是一批才有的：没名字的、同一批里重名的、
  * 是角色卡上的人的、明面一节内容都没有的丢掉；最多 {@link LORE_SETTLE_LIMITS}.entries 条。认出是已有条目、正文却和
  * 原来一字不差的也丢掉（讨论没改它，只是顺手改了一句话或关键词——真跑时一次落定弹了三张这样的对比）。丢了什么写进
@@ -190,7 +190,7 @@ export function decodeLoreSettle(text: string, known?: LoreSettleKnown): LoreSet
     }
     const body = decodeLoreBody(row, warnings, `「${named}」`);
     if (!body) {
-      warnings.push(`「${named}」正文三节一节内容都没有，丢掉`);
+      warnings.push(`「${named}」正文两节一节内容都没有，丢掉`);
       continue;
     }
     if (existing && sameBody(body, existing.body)) {

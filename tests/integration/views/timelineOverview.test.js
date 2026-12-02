@@ -24,8 +24,10 @@ let bundle;
 let t;
 let project;
 
-const plot = (no, title, { hash = '', synopsis = '梗概', timePlace = '' } = {}) =>
-  `---\nno: ${no}\ntitle: ${title}\n${hash ? `sourceHash: ${hash}\n` : ''}---\n\n# ${title}\n\n## 梗概\n${synopsis}\n\n## 时间地点\n${timePlace}\n\n## 关键事件\n事件\n`;
+const plot = (no, title, { hash = '', synopsis = '梗概', timePlace = '', threads = [], storyTime = '' } = {}) =>
+  `---\nno: ${no}\ntitle: ${title}\n${hash ? `sourceHash: ${hash}\n` : ''}---\n\n# ${title}\n\n## 梗概\n${synopsis}\n\n## 时间地点\n${timePlace}\n\n## 关键事件\n事件\n` +
+  (threads.length ? `\n## 叙事线\n${threads.join('\n')}\n` : '') +
+  (storyTime ? `\n## 故事时间\n${storyTime}\n` : '');
 
 /** 工程目录下全部文件的「路径 → 内容」（看读完之后有没有写盘）。 */
 function snapshot(dir) {
@@ -58,18 +60,15 @@ before(async () => {
 
   // 第 1、2 章同步过（第 2 章在第一卷里，细纲的标题优先）；第 3 章同步过、时间线里还没有；第 4 章写了没同步。
   t.write('chapters/001-楔子.md', '# 楔子\n\n雨下了三天。');
-  t.write('.novelwarden/summaries/001-楔子.md', plot(1, '楔子', { hash: 'abc', synopsis: '林昭在雨夜进了青崖镇。', timePlace: '傍晚，青崖镇' }));
+  t.write('.novelwarden/summaries/001-楔子.md', plot(1, '楔子', { hash: 'abc', synopsis: '林昭在雨夜进了青崖镇。', timePlace: '傍晚，青崖镇', storyTime: '+0 天，傍晚〔依据：「雨下了三天」〕' }));
   t.write('chapters/第一卷/002-入镇.md', '# 入镇\n\n次日他走进镇子。');
-  t.write('.novelwarden/summaries/第一卷/002-入镇.md', plot(2, '入镇（改）', { hash: 'def' }));
+  t.write('.novelwarden/summaries/第一卷/002-入镇.md', plot(2, '入镇（改）', { hash: 'def', threads: ['- 青崖旧案 · 推进：找到令牌 〔证据：「令牌」〕'], storyTime: '+1 天〔依据：「次日」〕' }));
   t.write('chapters/第一卷/003-夜访.md', '# 夜访\n\n夜里有人敲门。');
-  t.write('.novelwarden/summaries/第一卷/003-夜访.md', plot(3, '夜访', { hash: 'ghi' }));
+  t.write('.novelwarden/summaries/第一卷/003-夜访.md', plot(3, '夜访', { hash: 'ghi', threads: ['- 青崖旧案 · 推进：夜探 〔未发生〕'] }));
   t.write('chapters/第一卷/004-北行.txt', '他往北走。');
 
-  t.write('.novelwarden/threads/青崖旧案.md', '---\nkind: 主线\n---\n\n# 青崖旧案\n\n## 进展\n- 第 2 章 · 推进：找到令牌 〔证据：「令牌」〕\n- 第 3 章 · 计划 · 推进：夜探\n');
-  t.write(
-    '.novelwarden/threads/时间线.md',
-    ['---', 'calendar: 简单历', 'start: 大衍三年三月初七', '---', '', '# 时间线', '', '- 第 1 章：+0 天，傍晚〔依据：「雨下了三天」〕', '- 第 2 章：+1 天〔依据：「次日」〕', ''].join('\n')
-  );
+  t.write('.novelwarden/threads/青崖旧案.md', '---\nkind: 主线\n---\n\n# 青崖旧案\n\n## 意图\n查案\n');
+  t.write('.novelwarden/config.md', '---\ncalendar: 简单历\nstart: 大衍三年三月初七\n---\n');
   project.invalidate();
 });
 
@@ -82,7 +81,7 @@ describe('views/threads › buildTimelineOverview', () => {
     const o = await bundle.threads.buildTimelineOverview(project);
     assert.equal(o.initialized, true);
     assert.equal(o.exists, true);
-    assert.equal(o.relPath, '.novelwarden/threads/时间线.md');
+    assert.equal(o.relPath, '.novelwarden/config.md');
     assert.deepEqual(o.days.map((d) => [d.day, d.label, d.month, d.cards.map((c) => c.no)]), [
       [1, '三月初七', '大衍三年三月', [1]],
       [2, '三月初八', '大衍三年三月', [2]],

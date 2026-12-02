@@ -123,7 +123,7 @@ describe('setParagraphStyle：只改 config.md 的这一个键', () => {
     const ws = new bundle.workspace.Workspace(t.project);
     await ws.write(
       CONFIG,
-      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心梗概: '少年入宗。' }, config: { totalChapters: 40 } } },
+      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心卖点: '少年入宗。' }, config: { totalChapters: 40 } } },
       { mode: 'overwrite', review: false }
     );
     const text = t.read(CONFIG);
@@ -141,7 +141,7 @@ describe('setParagraphStyle：只改 config.md 的这一个键', () => {
     const ws = new bundle.workspace.Workspace(t.project);
     await ws.write(
       CONFIG,
-      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心梗概: '少年入宗。' }, config: { totalChapters: 50 } } },
+      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心卖点: '少年入宗。' }, config: { totalChapters: 50 } } },
       { mode: 'overwrite', review: false }
     );
     assert.match(t.read(CONFIG), /^breakOnPeriod: true$/m);
@@ -172,7 +172,7 @@ describe('setParagraphStyle：没有 config.md 时', () => {
     assert.equal(view.next, beforeView.next);
     assert.equal(view.chat, beforeView.chat);
     assert.ok(view.next, '全书那一档有下一步');
-    assert.notEqual(view.next, '生成故事前提', '没有把配置当成填过而跳到下一件');
+    assert.notEqual(view.next, '生成全书走向', '没有把配置当成填过而跳到下一件');
   });
 
   test('工程树带着新值', async () => {

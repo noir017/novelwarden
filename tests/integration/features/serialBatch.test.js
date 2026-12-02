@@ -1,16 +1,16 @@
 /**
  * 四期验收：从排好前 5 章细纲的工程起，工程页「批量写章」第 1–3 章、写完即定稿。
  *
- *   写第 1 章 → 定稿（照正文更新细纲 + 角色状态）→ 写第 2 章 → 定稿 → 写第 3 章 → 定稿
+ *   写第 1 章 → 定稿（照正文更新细纲，人物处境就在细纲里）→ 写第 2 章 → 定稿 → 写第 3 章 → 定稿
  *
  * 经 controller 发出去（与工程页弹窗提交的那一条消息一样），假模型按脚本应答。
  *
  * | 断言 | 为什么 |
  * |---|---|
  * | 三章正文都在，三份细纲都定了稿（sourceHash 对得上正文），连续性事实每条带证据 | 第 23 条：细纲定稿过且对得上才算写完；D18：证据确定性地找 |
- * | 第 2 章定稿后，角色卡的当前状态换成第 2 章给出的那一版 | D15：机器的那一节由定稿维护 |
- * | **第 3 章写正文那一次的装配里**：角色卡是第 2 章更新过的状态，定稿原文片段里有第 2 章证据所在的那一段 | 这一期存在的理由：后一章读得到前一章定稿留下的东西 |
- * | 作者在第 1 章之后手改过沈氏的当前状态：后两章定稿都没覆盖，卡上挂黄 ❗ | 第 3 条：不静默覆盖 |
+ * | 第 2 章定稿后，第 2 章细纲的「状态变更」写着林昭那时的处境 | 一类信息一个写入处：处境只写在细纲里 |
+ * | **第 3 章写正文那一次的装配里**：林昭的卡带着第 2 章细纲里的处境，定稿原文片段里有第 2 章证据所在的那一段 | 这一期存在的理由：后一章读得到前一章定稿留下的东西 |
+ * | 角色卡在整个批量里一个字没动 | 卡只放不随章节变的事 |
  * | 实际调用次数 ≤ 确认框报的上限，完成提示带「打开第 3 章」 | 第 4 条；D24 |
  *
  * 近章全文设成 0：否则第 2 章整章进了上下文，它的片段按去重规则就不单独带了——那条规则
@@ -32,6 +32,8 @@ let t;
 let project;
 let controller;
 const finished = [];
+/** 批量开跑之前两张卡的样子。 */
+let cardsBefore = [];
 
 const TITLES = ['停舟', '令牌', '夜访', '井', '名册'];
 const pad3 = (n) => String(n).padStart(3, '0');
@@ -39,7 +41,6 @@ const CH = (no) => `chapters/${pad3(no)}-${TITLES[no - 1]}.txt`;
 const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-${TITLES[no - 1]}.md`;
 const LIN = '.novelwarden/characters/林昭.md';
 const SHEN = '.novelwarden/characters/沈氏.md';
-const AUTHOR_STATE = '作者写的：沈氏其实早就认出了林昭，只是不说。';
 
 /** 第 N 章的正文：一段带证据的原句夹在两段填充之间。 */
 function chapterText(no) {
@@ -51,9 +52,8 @@ function chapterText(no) {
   ].join('\n\n');
 }
 
-/** 第 3 章那一次写正文调用发出去的 user 消息，与那一刻角色卡的样子。 */
+/** 第 3 章那一次写正文调用发出去的 user 消息。 */
 let ch3Prompt = '';
-let linWhenCh3 = '';
 
 function reply(messages) {
   const system = messages[0]?.content ?? '';
@@ -72,31 +72,16 @@ function reply(messages) {
       出场人物: [{ name: '林昭', aliases: [] }, { name: '沈氏', aliases: [] }],
       时间地点: '青崖镇。',
       关键事件: [`第 ${no} 章的事`],
-      状态变更: '',
+      状态变更: `- 林昭：第 ${no} 章之后左臂有 ${no} 处伤，还在青崖镇\n- 沈氏：守着客栈`,
       连续性事实: [`林昭在第${no}章左臂受伤流血`, `沈氏在第${no}章吹灭了第${no}盏灯`],
-    });
-  }
-  if (system.includes('依据本章正文更新角色的「当前状态」')) {
-    const no = Number(/【第(\d+)章/.exec(user)?.[1] ?? 0);
-    return JSON.stringify({
-      updates: [
-        { name: '林昭', 当前状态: `第 ${no} 章之后：左臂有 ${no} 处伤，还在青崖镇。` },
-        { name: '沈氏', 当前状态: `第 ${no} 章之后：守着客栈。` },
-      ],
     });
   }
   // 写正文那一次：执行卡重列的必需事件以「第 N 章」开头，靠它认是哪一章。
   const card = /- 必需事件：第 (\d+) 章/.exec(user);
   if (card) {
     const no = Number(card[1]);
-    if (no === 2) {
-      // 第 1 章已经定稿：作者这时候手改了沈氏的当前状态。
-      const card = t.read(SHEN);
-      t.write(SHEN, card.replace(/## 当前状态\n\n[^\n]*/, `## 当前状态\n\n${AUTHOR_STATE}`));
-    }
     if (no === 3) {
       ch3Prompt = user;
-      linWhenCh3 = t.read(LIN);
     }
     return { text: chapterText(no), stop: 'end' };
   }
@@ -119,7 +104,6 @@ before(async () => {
     pipelineModel: './src/core/model/pipeline.ts',
     progress: './src/core/runtime/progress.ts',
     errorLog: './src/core/runtime/errorLog.ts',
-    stateModel: './src/core/model/characterState.ts',
     projectView: './src/core/views/projectView.ts',
     db: './src/core/runtime/db.ts',
     config: './src/core/config.ts',
@@ -141,10 +125,9 @@ before(async () => {
 
   t = await makeTempProject(bundle.project, { prefix: 'phase4', title: '青崖记' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
   // 架构四件与大纲都在（二期那一段的产物），主按钮才会落到单章上。
-  t.write('.novelwarden/premise.md', '# 故事前提\n\n## 一句话前提\n\n林昭回镇，必须找出放火的人。\n\n## 核心冲突链\n\n回镇 → 受伤 → 追查。\n');
-  t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n名册决定谁算镇上的人。\n');
+  t.write('.novelwarden/premise.md', '# 全书走向\n\n## 核心冲突\n\n林昭回镇，必须找出放火的人。\n\n## 分卷走向\n\n回镇 → 受伤 → 追查。\n');
   writeOutline(t, outlineOf(20, { text: { 1: '林昭进镇，一路受伤一路查。' } }));
   const ws = new bundle.ws.Workspace(project);
   for (let no = 1; no <= 5; no++) {
@@ -163,22 +146,18 @@ before(async () => {
       },
     });
   }
-  // 两张卡都是角色图谱建的：开篇状态、归机器（与 acceptRoster 盖的章一样）。
-  for (const [rel, name, state] of [[LIN, '林昭', '刚回到青崖镇。'], [SHEN, '沈氏', '客栈老板娘。']]) {
-    await ws.writeCharacter(
-      bundle.stateModel.stampState(
-        {
-          slug: name,
-          name,
-          aliases: [],
-          tags: name === '林昭' ? ['主角'] : [],
-          sections: { ...bundle.project.emptyCharacterSections(), 身份: `${name}的身份`, 当前状态: state },
-        },
-        0
-      )
-    );
+  // 两张卡都是角色图谱建的：只放不随章节变的事。
+  for (const [rel, name] of [[LIN, '林昭'], [SHEN, '沈氏']]) {
+    await ws.writeCharacter({
+      slug: name,
+      name,
+      aliases: [],
+      tags: name === '林昭' ? ['主角'] : [],
+      sections: { ...bundle.project.emptyCharacterSections(), 身份: `${name}的身份` },
+    });
     assert.ok(t.has(rel));
   }
+  cardsBefore = [t.read(LIN), t.read(SHEN)];
   project.invalidate();
 
   controller = new bundle.controller.ChatController(project);
@@ -228,13 +207,12 @@ describe('四期验收：批量写章第 1–3 章、写完即定稿', () => {
     }
   });
 
-  test('第 2 章定稿后，林昭的当前状态换成了第 2 章那一版', () => {
-    assert.match(linWhenCh3, /## 当前状态\n\n第 2 章之后：左臂有 2 处伤，还在青崖镇。/);
-    assert.match(linWhenCh3, /stateThrough: 2/);
+  test('第 2 章定稿后，第 2 章细纲的「状态变更」写着林昭那时的处境', async () => {
+    assert.match((await project.getPlot(2)).sections.状态变更, /^- 林昭：第 2 章之后左臂有 2 处伤，还在青崖镇$/m);
   });
 
-  test('第 3 章写正文时：角色卡是第 2 章更新过的状态', () => {
-    assert.ok(ch3Prompt.includes('第 2 章之后：左臂有 2 处伤，还在青崖镇。'), ch3Prompt.slice(0, 2000));
+  test('第 3 章写正文时：林昭的卡带着第 2 章细纲里的处境', () => {
+    assert.ok(ch3Prompt.includes('第 2 章之后：第 2 章之后左臂有 2 处伤，还在青崖镇'), ch3Prompt.slice(0, 2000));
   });
 
   test('第 3 章写正文时：定稿原文片段里有第 2 章证据所在的那一段', () => {
@@ -245,32 +223,28 @@ describe('四期验收：批量写章第 1–3 章、写完即定稿', () => {
     assert.ok(section.includes('林昭在第1章受了第1处伤'), section.slice(0, 800));
   });
 
-  test('作者手改过的沈氏：后两章定稿都没覆盖，卡上挂黄 ❗', async () => {
-    assert.ok(t.read(SHEN).includes(AUTHOR_STATE), t.read(SHEN));
-    const [f] = (await bundle.errorLog.listActiveFailures(project))[SHEN] ?? [];
-    assert.equal(f?.severity, 'warn');
-    assert.equal(f.op, 'cardState');
-    assert.match(f.message, /第 3 章同步时给出了新的「当前状态」/);
+  test('角色卡在整个批量里一个字没动，也没挂 ❗', async () => {
+    assert.deepEqual([t.read(LIN), t.read(SHEN)], cardsBefore);
+    assert.deepEqual((await bundle.errorLog.listActiveFailures(project))[SHEN] ?? [], []);
   });
 
-  test('林昭最后是第 3 章的状态；工程页的角色行写着「状态截至第 3 章」', async () => {
-    assert.match(t.read(LIN), /第 3 章之后：左臂有 3 处伤/);
+  test('工程页的角色行写着「处境截至第 3 章」（从同步过的细纲现算）', async () => {
     project.invalidate();
     const tree = await bundle.projectView.buildProjectTree(project);
     const lin = tree.characters.find((n) => n.relPath === LIN);
-    assert.match(lin.detail, /状态截至第 3 章/);
+    assert.match(lin.detail, /处境截至第 3 章/);
   });
 
   // 写前冲突检查：第 1 章前面没有定稿过的章，不调；第 2、3 章各一次。
-  test('一共 17 次：一章写一次、更新细纲一次、角色状态一次、认叙事线一次、故事时间一次，第 2、3 章写前各比对一次；没超过确认框的上限', () => {
-    assert.equal(fake.callCount(), 17);
+  test('一共 14 次：一章写一次、更新细纲一次、认叙事线一次、故事时间一次，第 2、3 章写前各比对一次；没超过确认框的上限', () => {
+    assert.equal(fake.callCount(), 14);
     const plan = bundle.pipelineModel.planWriteBatch({ from: 1, to: 3, mode: 'finalize', writtenNos: [], plotFilledNos: [1, 2, 3, 4, 5] });
     assert.ok(fake.callCount() <= plan.calls.max);
   });
 
   test('完成提示：写好 3 章、定稿 3 章，带「打开第 3 章」', () => {
     const f = finished.find((x) => x.title === '批量写章');
-    assert.equal(f.message, '第 1–3 章已写好，同步 3 章（调用 17 次）。');
+    assert.equal(f.message, '第 1–3 章已写好，同步 3 章（调用 14 次）。');
     assert.deepEqual(f.open, { plotRelPath: PLOT(3), label: '打开第 3 章' });
   });
 

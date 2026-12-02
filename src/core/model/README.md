@@ -15,8 +15,8 @@
 | [identity.ts](identity.ts) | ★ 同一人聚类（纯函数）：同章共现作硬约束的贪心聚类，不用并查集。 |
 | [gender.ts](gender.ts) | 角色卡 `gender` 的归一（`normalizeGender`）与合并口径（`keepGender`：卡上写了的不动）。 |
 | [pipeline.ts](pipeline.ts) | ★ **创作流水线的领域模型**：`Stage × Capability × Target`、全书与单章两级状态机（`deriveBookNextStep` / `deriveNextStep` / `deriveStage`）与各动作的调用次数。纯函数。 |
-| [settingFile.ts](settingFile.ts) | ★ 架构层三份文档（`config.md`、`premise.md`、`world.md`）的格式与读写。 |
-| [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」一节、梗概的指纹；写之前是计划，定稿后是实际。 |
+| [settingFile.ts](settingFile.ts) | ★ 架构层两份文档（`config.md`、`premise.md`）的格式与读写。 |
+| [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」「叙事线」「故事时间」、梗概的指纹；写之前是计划，定稿后是实际。 |
 | [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与「暗设」、分类就是目录。 |
 | [outlineFile.ts](outlineFile.ts) | ★ 情节大纲**一章一条**的认法、按远近带，以及从各章细纲梗概汇总、存时拆回的规矩。 |
 | [structureGuide.ts](structureGuide.ts) | 故事结构指导：六种结构按累计百分比切成章号区间。纯函数。 |
@@ -26,9 +26,9 @@
 | [continuity.ts](continuity.ts) | ★ 细纲的「连续性事实」：渲染与读回、定稿时找证据（`attachEvidence`）、写正文时按证据定位（`locateEvidence`）。 |
 | [writingSkill.ts](writingSkill.ts) | 写作技能的纯函数：读 `SKILL.md`、不兼容规则、技能 id、阶段绑定文件的格式。 |
 | [importText.ts](importText.ts) | 拆书的纯函数：解码、认章标题、切章、抽样与篇幅统计。 |
-| [threadFile.ts](threadFile.ts) | ★ 叙事线的格式：一条线一个文件、状态从事件现算、外科式写入、各阶段挑哪几条、判到哪的水位。 |
-| [timelineFile.ts](timelineFile.ts) | ★ 故事时间 `threads/时间线.md`：一章一行的认法、历法与日期推算、对账；机器写的行能换，作者的不动。 |
-| [characterState.ts](characterState.ts) | ★ 角色卡「当前状态」归谁：空着或 `stateHash` 对得上归机器，其余归作者；`patchCardState` 只换那一节。 |
+| [threadFile.ts](threadFile.ts) | ★ 叙事线的格式：一条线一个文件（意图与伏笔定义）、事件与状态从细纲现算、各阶段挑哪几条。 |
+| [plotThreads.ts](plotThreads.ts) | ★ 细纲「叙事线」一节的解析与渲染：区分计划行、实际事件、〔未发生〕与作者手写行。 |
+| [timelineFile.ts](timelineFile.ts) | ★ 故事时间：历法与日期推算、对账；逐章记录在细纲「故事时间」节，历法与起点在 `config.md`。 |
 | [review.ts](review.ts) | ★ 审稿报告：目标冻结、引文归一与定位（`normalizeQuote` / `locateQuote`）、报告的解析。 |
 | [annotation.ts](annotation.ts) | ★ 批注：五种预设模式与给 agent 的缺省意思、批注文件的格式（容错解析、往返渲染）、按位置 + 原文定位（`locateAnnotation`）、跟着正文改动挪（`followTextChange`）、给 agent 的带标记全文（`renderAnnotatedView`）。前端也打包它。 |
 | [textHunks.ts](textHunks.ts) | 两份文字之间改了哪几处（行级 LCS + 行内公共前后缀，`diffHunks`），批注跟着正文挪用它。纯函数、零 import。 |
@@ -70,7 +70,6 @@
 - **定稿对不对得上按章算**：`chapters/` 里的成品写盘后重算 `contentHash`，与正文镜像那份细纲 frontmatter 里的 `sourceHash` 比对（`finalizedPlotOf`），不一致就回到待定稿。**空章不算没定稿**——没有正文就无从定稿，混进来会让同步细纲的确认框报一个虚高的调用次数。不自动重新定稿，只提示。manifest 只是章节索引，不记任何定稿的账。
 - **出场人物有两种形态，一份信息**：定稿过的细纲 frontmatter 的 `cast: [林昭, 年轻守卫(那个年轻人)]` 给程序用（角色页聚合、角色卡关联），`## 出场人物` 小节给人看。定稿时从结构化 cast 渲染出小节，保证两者一致；**读的时候以 frontmatter 为准，字段缺席才从小节文本反解**（见 [castParse.ts](castParse.ts) 的 `castFromText`）——老工程的摘要与作者手写的细纲没有这个字段，不该因此在角色页上凭空少一批人。用括号而不是嵌套 YAML 是因为本层的 frontmatter 解析器刻意只支持字符串与字符串数组，为一个字段引入真正的 yaml 依赖不值得，而括号形式作者也能直接手改。
   `castFromText` 的两条判据（名字 ≤ 8 字、不含「的了是在不没」这类虚词）是为了挡住模型把这一节写成句子的情况——按标点切开会得到一串句子碎片，全都会跑进角色页的「未建卡」组里。宁可漏掉一两个长称呼，也不能让那一组塞满垃圾；漏掉的重新定稿就有了（定稿走结构化 cast，根本不经过这个函数）。计划名单（`plannedNames`）不套这两条：那是作者与排细纲的模型写的名单，「沈从文」不该因为带个「从」就漏掉。
-- **角色卡的 `stateThrough` / `stateHash` 是「当前状态」的归属账**（四期，D15）：前者是这一节写到第几章（0 = 开篇，角色图谱建卡时写的），后者是机器最后一次写它时的指纹。`renderCharacterCard` 原样带着它们走——清理别名、合并重复卡这些维护动作不重新盖章，作者改过的那一节不会因为换了个别名就变成「机器写的」。
 - **角色卡的 `appearsIn` / `updatedThrough` 是缓存**：前者是该角色出场的章号，后者是上次「更新角色卡」读到了第几章（增量更新的依据）。真相永远是各章定稿过的细纲，落在卡里只为两件事——不读全部细纲就能在角色页显示「出场 12 章」，以及日后按人物检索章节。
 - **会话用 JSON 而不是 Markdown**：会话是机器记录（含 token 明细、附件快照），不期待人工编写，但仍是纯文本、可 Git。
 - **选区引用存快照**：`Attachment.text` 对 selection 存当时的快照，历史对话不因原文修改而变；整文件引用每次读盘取最新。

@@ -29,7 +29,6 @@ const ACTIONS = [
   'rebuildAll',
   'cleanAliases',
   'mergeDuplicates',
-  'reviewState',
 ];
 
 let bundle;
@@ -87,19 +86,19 @@ after(() => {
 });
 
 describe('动作清单', () => {
-  test('十个动作都在可选动作里，也都写进了描述', () => {
+  test('九个动作都在可选动作里，也都写进了描述', () => {
     assert.deepEqual(tool().parameters.properties.action.enum, ACTIONS);
     for (const a of ACTIONS) {
       assert.ok(tool().description.includes(`${a}=`), a);
     }
   });
 
-  // 清理别名、合并重复、对比当前状态不调模型，其余都调：描述里各自写明。
+  // 清理别名、合并重复不调模型，其余都调：描述里各自写明。
   test('描述里写明哪几个调模型', () => {
     const d = tool().description;
     assert.ok(d.includes('cleanAliases=清理角色卡别名里的泛称与别人的名字（只改 aliases，正文不动）（不调模型）'), d);
     assert.ok(d.includes('（调模型，要 name）'), d);
-    assert.ok(d.includes('（不调模型，要 path）'), d);
+    assert.ok(d.includes('（调模型，要 path）'), d);
   });
 
   test('参数只有 action、path、name', () => {
@@ -113,7 +112,7 @@ describe('动作清单', () => {
 });
 
 describe('参数不对就当场报错，不花钱', () => {
-  for (const action of ['update', 'rebuild', 'reviewState']) {
+  for (const action of ['update', 'rebuild']) {
     test(`${action} 缺角色卡路径`, async () => {
       resetCtx();
       const r = await run({ action });
@@ -138,7 +137,7 @@ describe('参数不对就当场报错，不花钱', () => {
   test('create 给了 path：说清只有哪几个认', async () => {
     resetCtx();
     const r = await run({ action: 'create', name: '林昭', path: '.novelwarden/characters/林昭.md' });
-    assert.equal(r.error, 'create 不认 path，只有 update / rebuild / reviewState 认。');
+    assert.equal(r.error, 'create 不认 path，只有 update / rebuild 认。');
   });
 
   test('批量动作给了 name 当场报错', async () => {

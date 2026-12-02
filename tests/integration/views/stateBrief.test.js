@@ -131,9 +131,9 @@ describe('架构齐了、还没有大纲', () => {
   before(async () => {
     t.write(
       '.novelwarden/config.md',
-      '---\ngenre: 玄幻\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n少年林昭北上入宗。\n'
+      '---\ngenre: 玄幻\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n少年林昭北上入宗。\n'
     );
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n入宗 → 被疑 → 自证。\n');
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n入宗 → 被疑 → 自证。\n');
     t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n宗门认令牌不认人。\n');
     t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n北地少年。\n');
     project.invalidate();

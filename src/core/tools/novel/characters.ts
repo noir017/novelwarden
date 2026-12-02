@@ -1,5 +1,5 @@
 /**
- * `characters` —— 角色卡：提取、建卡、增量更新 / 重写、清理别名、合并重复、对比「当前状态」。
+ * `characters` —— 角色卡：提取、建卡、增量更新 / 重写、清理别名、合并重复。
  *
  * 每个动作都是工程页角色卡那几颗按钮背后的同一个函数，确认框、提示条都在 feature 自己那里（外部 agent 这条路上替作者答掉）。
  * 这几个 feature 不报调用次数，回给模型的只有一句「交出去了」（`handed`），次数写在途中那一问里（随结果末尾的代答回去）。
@@ -17,7 +17,6 @@ import {
   updateCharacterCard,
 } from '../../features/characterCard';
 import { cleanCharacterAliases, mergeDuplicateCharacterCards } from '../../features/characterMaintenance';
-import { reviewCharacterState } from '../../features/characterState';
 import { extractCharacters } from '../../features/characters';
 
 const CARD = ['path'];
@@ -111,17 +110,6 @@ export const charactersTool = defineActionTool({
       async run(ctx) {
         await mergeDuplicateCharacterCards(ctx.project);
         return handed('重复角色卡合并');
-      },
-    },
-    reviewState: {
-      label: '同步时作者改过、机器没覆盖的那张卡的「当前状态」：拿出机器那一版请作者对比决定换不换',
-      costly: false,
-      uses: CARD,
-      requires: CARD,
-      async run(ctx, args) {
-        const rel = resolveToolPath(ctx.project, String(args.path));
-        await reviewCharacterState(ctx.project, rel);
-        return handed(`角色卡 ${rel} 的当前状态对比`);
       },
     },
   },

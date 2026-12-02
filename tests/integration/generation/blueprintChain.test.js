@@ -1,7 +1,7 @@
 /**
  * 二期验收：从空工程开始，**跟着主按钮走**，一路写到前 5 章细纲。
  *
- *   一句话 → 小说配置 → 故事前提 → 角色图谱 → 世界观 → 设定清单 → 情节大纲（第 1–20 章）→ 第 1–5 章细纲
+ *   一句话 → 小说配置 → 全书走向 → 角色图谱 → 设定清单 → 情节大纲（第 1–20 章）→ 第 1–5 章细纲
  *
  * 每一步都照前端的做法：取后端推来的下一步（`pipeline.next`），按它的 stage / capability /
  * target / range 发送，落盘卡片答「写入」。钉的是整条链接得上：
@@ -10,7 +10,7 @@
  * |---|---|
  * | 主按钮的顺序 | 第 20 条：状态机一次只推一个，推的是对的那一个 |
  * | 每一步的装配里有前面几步的产物 | 架构几件一件吃一件；大纲吃架构与结构指导；细纲吃大纲那一节 |
- * | 一共调了几次模型 | 第 4 条：配置 1、前提 1、角色图谱 2、世界观 1、设定清单 2、大纲 1、细纲 1 |
+ * | 一共调了几次模型 | 第 4 条：配置 1、全书走向 1、角色图谱 2、设定清单 2、大纲 1、细纲 1 |
  * | 一张审阅都不弹 | 新工程里全是空模板，覆盖审阅只在真的要换掉作者的东西时出现 |
  * | 最后主按钮是「写第 1 章」 | 细纲拆完，全书状态机转进单章状态机 |
  */
@@ -39,19 +39,14 @@ const CONFIG_JSON = JSON.stringify({
   subGenre: '悬疑武侠',
   plotStructure: 'three_act',
   narrativePOV: 'third_limited',
-  coreOutline: '林昭携残令回到青崖镇，追查七年前那场火，发现镇上的人集体缄默，而放火的人就在其中。',
-  worldSetting: '江湖式微，镇与镇之间靠一份名册维系。',
-  goldenFinger: '残令能照见持令人最后看见的一幕，每用一次要付出一段记忆。',
-  protagonistProfile: '林昭，外冷内热，唯一的执念是找出放火的人。',
+  sellingPoints: '残令照见死者最后一幕：林昭每一次翻案都在众人面前，代价是一段记忆。',
   globalGuidance: '1. 不写上帝视角\n2. 每章结尾留一个未决的问题\n3. 残令每次使用都有代价\n4. 对白要分得出是谁在说',
   writingStyle: '冷峻克制，短句为主，少用比喻，动作先于心理。',
 });
 
 const PREMISE = [
-  '## 一句话前提', '当孤儿林昭回到青崖镇，必须找出放火的人，否则幸存者一个个死去。',
-  '## 核心冲突链', '灭门之火 → 回镇 → 残令被认出 → 持令人接连出事 → 镇上集体缄默。',
-  '## 爽点循环', '残令照见最后一幕，代价是记忆。',
-  '## 悬念骨架', '显性：谁在杀持令人。隐藏：那场火是镇上的人一起放的。',
+  '## 核心冲突', '孤儿林昭回到青崖镇，必须找出放火的人，否则幸存者一个个死去；镇上的人集体缄默，名册上的人正在被一个个抹掉。',
+  '## 分卷走向', '第一卷：灭门之火 → 回镇 → 残令被认出 → 持令人接连出事 → 镇上集体缄默。',
 ].join('\n\n');
 
 const MANIFEST = JSON.stringify({
@@ -61,12 +56,6 @@ const MANIFEST = JSON.stringify({
     { slotId: '3', name: '李叔', role: 'antagonist', narrativeDuty: '守卫，守着镇上的秘密', relations: [{ targetSlotId: '1', relation: '处处设防' }] },
   ],
 });
-
-const WORLD = [
-  '## 规则与漏洞', '名册决定谁算镇上的人；残令是名册的钥匙。',
-  '## 阶层与资源', '守卫垄断出入，客栈垄断消息。',
-  '## 深层危机', '名册上的人正在被一个个抹掉。',
-].join('\n\n');
 
 /** 一章一条，第 1–20 章（三幕 100 章的第一幕）。 */
 const OUTLINE = outlineOf(20, {
@@ -99,12 +88,11 @@ function reply(messages) {
   if (user.includes('【冻结身份与关系清单】')) {
     const names = /【本批要写详情的人】\n([^\n]+)/.exec(user)[1].split('、');
     return JSON.stringify({
-      entries: names.map((name) => ({ name, 身份: `${name}的身份`, 性格: '冷', 当前状态: '在青崖镇' })),
+      entries: names.map((name) => ({ name, 身份: `${name}的身份`, 性格: '冷' })),
     });
   }
   if (user.includes('【身份清单格式】')) return MANIFEST;
-  if (user.includes('「故事前提」')) return PREMISE;
-  if (user.includes('「世界观」')) return WORLD;
+  if (user.includes('「全书走向」')) return PREMISE;
   if (user.includes('整合为全书的情节大纲')) return OUTLINE;
   const m = /写第 (\d+)(?:–(\d+))? 章的细纲：/.exec(user);
   if (m) {
@@ -220,8 +208,8 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     controller = new bundle.controller.ChatController(project);
     attach();
 
-    // 跟着主按钮走七步。每一步之前记下按钮上的字。
-    for (let i = 0; i < 7; i++) {
+    // 跟着主按钮走六步。每一步之前记下按钮上的字。
+    for (let i = 0; i < 6; i++) {
       const step = await nextStep();
       assert.ok(step, `第 ${i + 1} 步没有下一步`);
       labels.push(step.label);
@@ -235,12 +223,11 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     if (t) cleanup(t.dir, bundle?.db);
   });
 
-  test('主按钮的顺序：配置 → 前提 → 角色图谱 → 世界观 → 设定清单 → 大纲 → 拆细纲', () => {
+  test('主按钮的顺序：配置 → 全书走向 → 角色图谱 → 设定清单 → 大纲 → 拆细纲', () => {
     assert.deepEqual(labels, [
       '生成小说配置',
-      '生成故事前提',
+      '生成全书走向',
       '生成角色图谱',
-      '生成世界观',
       '生成设定清单',
       '生成情节大纲（第 1–20 章）',
       '拆细纲（第 1–5 章）',
@@ -248,14 +235,14 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
   });
 
   test('每一步都出了落盘卡片，而且一张覆盖审阅都没弹', () => {
-    assert.equal(gates.filter(Boolean).length, 7, JSON.stringify(gates.map((g) => g?.title)));
+    assert.equal(gates.filter(Boolean).length, 6, JSON.stringify(gates.map((g) => g?.title)));
     assert.equal(h.reviewed.length, 0, JSON.stringify(h.reviewed.map((r) => r.relPath)));
   });
 
-  // 第 4 条：配置 1、前提 1、角色图谱 2（清单 + 一批 3 人的详情）、世界观 1、设定清单 2（清单 + 一批 5 条的详情）、
+  // 第 4 条：配置 1、全书走向 1、角色图谱 2（清单 + 一批 3 人的详情）、设定清单 2（清单 + 一批 5 条的详情）、
   // 大纲 1、细纲 1。
-  test('一共调了 9 次模型', () => {
-    assert.equal(fake.callCount(), 9);
+  test('一共调了 8 次模型', () => {
+    assert.equal(fake.callCount(), 8);
   });
 
   test('小说配置：一句话、规模、结构都在，文风进了 style.md', async () => {
@@ -267,8 +254,8 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     assert.ok((await project.readStyleGuide()).includes('冷峻克制'));
   });
 
-  test('前提照着配置写：它的装配里有配置的核心梗概', () => {
-    assert.ok(userOf(1).includes('林昭携残令回到青崖镇'), userOf(1).slice(0, 1500));
+  test('全书走向照着配置写：它的装配里有配置的核心卖点', () => {
+    assert.ok(userOf(1).includes('残令照见死者最后一幕'), userOf(1).slice(0, 1500));
   });
 
   test('角色图谱：三张卡，关系写到双方卡上', async () => {
@@ -278,18 +265,13 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     assert.ok(lin.sections.人物关系.includes('与沈氏：互相试探') && lin.sections.人物关系.includes('与李叔：李叔眼中——处处设防'), lin.sections.人物关系);
   });
 
-  test('世界观照着前提与角色写：装配里有前提的冲突链与角色图谱', () => {
-    const world = userOf(4);
-    assert.ok(world.includes('灭门之火 → 回镇') && world.includes('【角色图谱】') && world.includes('- 林昭'), world.slice(0, 2500));
-  });
-
-  // 设定清单吃世界观与角色图谱（一行一人：人不是设定），卡片上事先列出会建哪几条。
-  test('设定清单照着世界观排：装配里有世界观与角色图谱，卡片列出会新建的条目', () => {
-    const lore = userOf(5);
-    assert.ok(lore.includes('名册决定谁算镇上的人') && lore.includes('【角色图谱】') && lore.includes('- 林昭'), lore.slice(0, 2500));
-    assert.ok(lore.includes('世界观讲整体怎么运转，条目讲某一个东西') && lore.includes('人不是设定'), lore.slice(-2500));
-    assert.ok(gates[4].detail.includes('设定清单 · 5 条 · 5 个分类'), gates[4].detail);
-    assert.ok(gates[4].detail.includes('会新建设定条目：青崖镇、停舟客栈、残令、名册、镇口卡子'), gates[4].detail);
+  // 设定清单吃全书走向与角色图谱（一行一人：人不是设定），卡片上事先列出会建哪几条。没有世界观文档：世界规则就是条目。
+  test('设定清单照着全书走向与角色图谱排：卡片列出会新建的条目', () => {
+    const lore = userOf(4);
+    assert.ok(lore.includes('名册上的人正在被一个个抹掉') && lore.includes('【角色图谱】') && lore.includes('- 林昭'), lore.slice(0, 2500));
+    assert.ok(lore.includes('一条只立一样具体的东西') && lore.includes('人不是设定'), lore.slice(-2500));
+    assert.ok(gates[3].detail.includes('设定清单 · 5 条 · 5 个分类'), gates[3].detail);
+    assert.ok(gates[3].detail.includes('会新建设定条目：青崖镇、停舟客栈、残令、名册、镇口卡子'), gates[3].detail);
   });
 
   test('设定清单落了盘：分类目录（空的也建）、条目建在分类里', async () => {
@@ -302,14 +284,14 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
 
   // 三幕 100 章：第一幕是第 1–20 章。结构指导点明这一批落在第一幕。
   test('大纲带着按总章数算好的结构指导，只写第 1–20 章', async () => {
-    const outline = userOf(7);
+    const outline = userOf(6);
     assert.ok(outline.includes('第一幕 · 建置（第 1–20 章）') && outline.includes('本次只写第 1–20 章'), outline.slice(0, 4000));
     assert.equal(bundle.outlineFile.outlineCoverage(await project.readOutline()), 20);
   });
 
   // 按远近带：本批第 1–5 章与前 10 章整条，本批之后的不带。
   test('细纲批次只带大纲里本批那几条，本批之后的不带', () => {
-    const plots = userOf(8);
+    const plots = userOf(7);
     assert.ok(plots.includes('## 第1章：停舟\n林昭进镇，残令被李叔认出。') && plots.includes('## 第5章'), plots.slice(0, 4000));
     assert.ok(!plots.includes('## 第6章') && !plots.includes('名册的存在被揭开'), plots.slice(0, 4000));
   });
@@ -332,7 +314,7 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
 
   test('细纲里的新角色建了卡，卡片上事先列出过', async () => {
     assert.ok((await project.listCharacters()).some((c) => c.name === '周老汉'));
-    assert.ok(gates[6].detail.includes('会新建角色卡：周老汉'), gates[6].detail);
+    assert.ok(gates[5].detail.includes('会新建角色卡：周老汉'), gates[5].detail);
   });
 
   // 设定名录：新设定随细纲一起建空条目（同 D19），建在它的分类目录里，一句话取蓝图的 note；
@@ -344,8 +326,8 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     assert.equal(well.category, '地域/青崖');
     assert.equal(well.brief, '镇北废宅里的枯井');
     assert.equal((await project.listLore()).filter((e) => e.title === '青崖镇').length, 1);
-    assert.ok(gates[6].detail.includes('会新建设定条目：古井'), gates[6].detail);
-    assert.ok(!gates[6].detail.includes('青崖镇'), gates[6].detail);
+    assert.ok(gates[5].detail.includes('会新建设定条目：古井'), gates[5].detail);
+    assert.ok(!gates[5].detail.includes('青崖镇'), gates[5].detail);
     assert.deepEqual((await project.getPlot(4)).lore, [
       { name: '古井', category: '地域/青崖', note: '镇北废宅里的枯井' },
       { name: '青崖镇', category: '地域', note: '' },

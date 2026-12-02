@@ -91,7 +91,7 @@ async function build(project: NovelProject, target: CreationTarget): Promise<Wor
         layer: label,
         relPath: project.relPath(project.loreDir),
         sections: [...byCategory].map(([category, titles]) => ({ key: category || '未分类', text: titles.join('、') })),
-        empty: entries.length > 0 ? undefined : '还没有设定条目。把世界观里点到的地点、势力、能力体系、关键物品排成一份清单。',
+        empty: entries.length > 0 ? undefined : '还没有设定条目。把世界规则、能力体系、势力、地点、关键物品排成一份清单。',
       };
     }
     const doc = await project.readSettingDoc(target.doc);

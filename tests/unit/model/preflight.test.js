@@ -67,8 +67,8 @@ describe('preflight.ts · 终态判定', () => {
 
 describe('preflight.ts · 找风险', () => {
   const cards = [
-    { name: '沈秋', aliases: ['阿秋'], state: '已死亡（第 2 章被刺杀）', stateThrough: 2, relPath: 'c/沈秋.md' },
-    { name: '林昭', aliases: [], state: '左臂受伤，往北去了', stateThrough: 2 },
+    { name: '沈秋', aliases: ['阿秋'], state: '已死亡（第 2 章被刺杀）', stateChapter: 2, relPath: 'c/沈秋.md' },
+    { name: '林昭', aliases: [], state: '左臂受伤，往北去了', stateChapter: 2 },
     { name: '老周', aliases: [], state: '病逝' },
   ];
 
@@ -78,7 +78,7 @@ describe('preflight.ts · 找风险', () => {
     assert.equal(risks[0].name, '沈秋');
     assert.equal(risks[0].through, 2);
     assert.equal(risks[0].relPath, 'c/沈秋.md');
-    assert.equal(p.describeRisk(risks[0]), '沈秋的当前状态（截至第 2 章）写着「已死亡」，本章细纲仍安排这个人出场');
+    assert.equal(p.describeRisk(risks[0]), '沈秋的处境（第 2 章之后）写着「已死亡」，本章细纲仍安排这个人出场');
   });
 
   test('状态已经写到本章或更晚：不判', () => {
@@ -86,10 +86,10 @@ describe('preflight.ts · 找风险', () => {
     assert.deepEqual(p.findPreflightRisks({ no: 1, planned: ['沈秋'], cards }), []);
   });
 
-  test('没记过写到第几章的手写卡照判', () => {
+  test('不知道取自哪一章的处境照判', () => {
     const risks = p.findPreflightRisks({ no: 1, planned: ['老周'], cards });
     assert.equal(risks.length, 1);
-    assert.match(p.describeRisk(risks[0]), /^老周的当前状态写着「病逝」/);
+    assert.match(p.describeRisk(risks[0]), /^老周的处境写着「病逝」/);
   });
 
   test('没有卡的人不查；同一个人名字与别名都排了只报一次', () => {
@@ -97,9 +97,9 @@ describe('preflight.ts · 找风险', () => {
     assert.equal(p.findPreflightRisks({ no: 5, planned: ['沈秋', '阿秋'], cards }).length, 1);
   });
 
-  test('开篇状态的说法', () => {
-    const risks = p.findPreflightRisks({ no: 1, planned: ['甲'], cards: [{ name: '甲', aliases: [], state: '身亡', stateThrough: 0 }] });
-    assert.match(p.describeRisk(risks[0]), /（开篇状态）/);
+  test('处境取自哪一章就说哪一章', () => {
+    const risks = p.findPreflightRisks({ no: 4, planned: ['甲'], cards: [{ name: '甲', aliases: [], state: '身亡', stateChapter: 3 }] });
+    assert.match(p.describeRisk(risks[0]), /（第 3 章之后）/);
   });
 });
 
@@ -133,12 +133,12 @@ describe('preflight.ts · 定稿事实', () => {
   });
 
   test('卡上状态没跟上（还写着活着）：事实照判；卡上判出来了就只报卡上那一条', () => {
-    const alive = [{ name: '钱执事', aliases: ['钱老鬼'], state: '在药园克扣灵草', stateThrough: 9 }];
+    const alive = [{ name: '钱执事', aliases: ['钱老鬼'], state: '在药园克扣灵草', stateChapter: 9 }];
     const byFact = p.findPreflightRisks({ no: 26, planned: ['钱老鬼'], cards: alive, facts });
     assert.equal(byFact.length, 1);
     assert.equal(byFact[0].name, '钱执事');
     assert.equal(byFact[0].source, 'fact');
-    const dead = [{ name: '钱执事', aliases: [], state: '已死亡', stateThrough: 10 }];
+    const dead = [{ name: '钱执事', aliases: [], state: '已死亡', stateChapter: 10 }];
     const byCard = p.findPreflightRisks({ no: 26, planned: ['钱执事'], cards: dead, facts });
     assert.equal(byCard.length, 1);
     assert.equal(byCard[0].source, 'card');
@@ -152,8 +152,8 @@ describe('preflight.ts · 永久放行', () => {
     no: 8,
     planned: ['沈秋', '李叔'],
     cards: [
-      { name: '沈秋', aliases: [], state: '已死亡', stateThrough: 5 },
-      { name: '李叔', aliases: [], state: '已于第 6 章病逝', stateThrough: 6 },
+      { name: '沈秋', aliases: [], state: '已死亡', stateChapter: 5 },
+      { name: '李叔', aliases: [], state: '已于第 6 章病逝', stateChapter: 6 },
     ],
   });
 

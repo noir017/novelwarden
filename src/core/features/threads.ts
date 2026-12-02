@@ -6,7 +6,7 @@
  *
  * 移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`narrative-thread-candidate-generator.ts`
  * 的 `generatePlanCandidates`。七期从细纲排；重做之后**从情节大纲排**：线是在大纲这一层排的，细纲反过来
- * 照着线排（二期拆细纲带上叙事线）。输入是小说配置（规模、一句话）、故事前提、角色图谱（身份、关系、
+ * 照着线排（二期拆细纲带上叙事线）。输入是小说配置（规模、一句话）、全书走向、角色图谱（身份、关系、
  * 暗设——读者还不知道的事）、情节大纲（截到 `threadPlanOutlineChars`）与已有的线和伏笔（叫它别重复）。
  *
  * - **只新建线**（一条线一个文件 `threads/<线名>.md`，伏笔写在线下），同名的跳过，已有的一个字不动——没有东西
@@ -19,15 +19,15 @@
  * 不进主按钮（第 20 条只推一个下一步，设计稿 ⚑8）：入口是工程页（七期那一行，第 8 个提交换成「叙事线」组
  * 标题旁的按钮）与 agent 的 `extract threads`；批量拆细纲开跑时一条线都没有，先排一次（features/pipelineBatch.ts）。
  *
- * ## 定稿时认事件、更新当前进度、归并
+ * ## 定稿时认事件、归并
  *
  * 认事件移植自同一个文件的 `generateEventCandidates`。上游要作者在编辑器里一条线一条线点「AI 识别定稿事件」再逐条
- * 确认；这里是定稿的第三步，**自动做、直接写**——与 D15 角色状态同一个理由：批量「写完即定稿」时没人看，而事件只是在
- * 一条线的「进展」里**追加**一行带原文的记录，不吞任何东西；证据逐字校验（`verifyFinds`）就是那道闸。线是空的也认：
- * 正文里长出来的线只能在这里认出来（设计稿 ⚑6：定稿每章最少 2 次）。当前进度由机器维护、指纹守着（作者改过就不写），
- * 照角色卡「当前状态」的做法。详见 {@link recordThreads}。
+ * 确认；这里是定稿的第三步，**自动做、直接写**：批量「写完即定稿」时没人看，而认出来的事件只写进**这一章细纲**的「叙事线」
+ * 一节（一类信息一个写入处，2026-12-02），不碰别的章；证据逐字校验（`verifyFinds`）就是那道闸。线是空的也认：
+ * 正文里长出来的线只能在这里认出来（设计稿 ⚑6：定稿每章最少 2 次）。线文件只追加新线、新伏笔的定义。没有「当前进度」：
+ * 它就是最近一条实际事件，现算。详见 {@link recordThreads}。
  *
- * 认事件、归并、当前进度 2026-10-25 起也改成转写（{@link askTranscribed}）：模型按格式写自然语言，转写那一档照抄成原来那份
+ * 认事件、归并 2026-10-25 起也改成转写（{@link askTranscribed}）：模型按格式写自然语言，转写那一档照抄成原来那份
  * JSON，解码与校验（model/threadFile.ts 的 `verify…`）一行没改。证据让模型用「」引出原句，转写照抄，之后照旧逐字对正文核。
  */
 import { readConfig } from '../config';
@@ -37,12 +37,12 @@ import { collectText } from '../llm/collect';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { CancelledError, StreamOptions } from '../llm/provider';
 import { estimateTokens, takeHead } from '../context/tokenizer';
-import { cardHidden, cardNote, clipLine } from '../context/layers/render';
+import { cardHidden, clipLine } from '../context/layers/render';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { runTask } from '../runtime/progress';
 import { NovelProject } from '../model/project';
-import { CHARACTER_DETAIL_LIMITS, Chapter, CharacterCard } from '../model/types';
+import { CHARACTER_DETAIL_LIMITS, Chapter } from '../model/types';
 import { LlmProvider } from '../llm/provider';
 import { THREAD_PLAN_CALLS, describeCalls } from '../model/pipeline';
 import { isOutlineFilled, outlineBriefs } from '../model/outlineFile';
@@ -60,14 +60,12 @@ import {
   SAME_THREAD,
   THREAD_PLAN_LIMIT,
   Thread as LineThread,
-  ThreadEvent,
   ThreadFinds,
   ThreadKind,
   ThreadMerge,
   UNFILED_NAME,
   UNFILED_TEMPLATE,
   actualEvents,
-  appendEvents,
   appendForeshadowing,
   applyMerges,
   asOf,
@@ -81,35 +79,31 @@ import {
   isForeshadowEvent,
   lastActiveChapter,
   openForeshadowing,
-  parseThreadFile,
   pasteForeshadowing,
-  patchProgress,
   plannedFor,
-  progressOwnedByMachine,
-  pruneChapterEvents,
   threadFileName,
   threadKey,
+  threadPlanSpan,
   threadStatus,
   threadsToJudge,
   verifyFinds,
   verifyMerges,
-  verifyProgress,
   verifyThreadPlans,
 } from '../model/threadFile';
 import { Workspace } from '../workspace';
 import { readTextIfExists } from '../model/fs';
+import { pickSections } from '../model/markdown';
+import { PLOT_THREADS_KEY, PlotThreadLine, extractKeptThreadLines, renderPlotThreadLines, withPlannedLines } from '../model/plotThreads';
 import { extractJsonObject, jsonList, stripCodeFence, stripTrailingCommas } from './parse';
 import { poolTranscriber } from './poolIO';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import {
   THREAD_FIND_SYSTEM,
   THREAD_MERGE_SYSTEM,
-  THREAD_PROGRESS_SYSTEM,
   threadFindJsonContract,
   threadMergeJsonContract,
   threadPlanJsonContract,
   threadPlanSystem,
-  threadProgressJsonContract,
 } from './threadsPrompt';
 
 const log = scoped('叙事线');
@@ -121,7 +115,8 @@ export const THREADS_OP = 'threads';
 
 /** 已有的一条线在提示里的样子：名字、种类、区间、意图，叫模型别重复。 */
 function existingLine(t: LineThread): string {
-  const range = t.from !== undefined || t.to !== undefined ? ` · 计划第 ${t.from ?? '?'}–${t.to ?? '?'} 章` : '';
+  const { from, to } = threadPlanSpan(t);
+  const range = from !== undefined || to !== undefined ? ` · 计划第 ${from ?? '?'}–${to ?? '?'} 章` : '';
   return `- ${t.name}（${t.kind}${range}）${t.intent ? `意图：${clipLine(t.intent, 60)}` : ''}`;
 }
 
@@ -183,7 +178,7 @@ export async function planThreadsFromOutline(
     .map((k) => `## ${k}\n${premise.sections[k].trim()}`)
     .join('\n\n');
   if (premiseText) {
-    parts.push(`【故事前提】\n${premiseText}`);
+    parts.push(`【全书走向】\n${premiseText}`);
   }
   // 角色图谱：身份与关系，加上各人的「暗设」（读者还不知道的事）——排伏笔最好的原料：伏笔管什么时候、怎么揭开，
   // 暗设管真相是什么。排线是规划，暗设整份带（与装配器在架构 / 大纲 / 细纲时同一个口径，上限就是那一节的 120 字）。
@@ -252,7 +247,7 @@ export async function planThreadsFromOutline(
       throw new Error(asked.error);
     }
     const list = asked.value;
-    const verified = verifyThreadPlans(list, { threads: book.threads, foreshadowing: knownFore }, bookConfig.totalChapters);
+    const verified = verifyThreadPlans(list, { threads: book.threads, foreshadowing: knownFore });
     const notes = [
       ...verified.dropped.map((d) => `线 ${d.name}：${d.why}`),
       ...verified.foreshadowDropped.map((d) => `伏笔 ${d.name}：${d.why}`),
@@ -311,7 +306,7 @@ export async function planThreadsFromOutline(
   out.bad = bad;
   log.info(
     `排出 ${out.added.length} 条叙事线、${out.foreshadowing} 条伏笔`,
-    out.added.map((p) => `${p.name}（${p.kind}${p.from !== undefined ? ` · 第 ${p.from}–${p.to ?? '?'} 章` : ''}）`).join('\n')
+    out.added.map((p) => `${p.name}（${p.kind}）`).join('\n')
   );
   return out;
 }
@@ -382,14 +377,11 @@ export function describePlanned(r: PlanThreadsOutcome, rel: string): string {
     : `排出的线在 ${rel}/ 里都已经有了，没有改动。`;
 }
 
-// ---------------------------------------------------------------- 定稿第三步：认事件、当前进度、归并
-
-/** 失败记录的 op：定稿给一条线记了新进展，「当前进度」作者改过、没覆盖（挂在那条线的文件上）。 */
-export const PROGRESS_OP = 'threadProgress';
+// ---------------------------------------------------------------- 定稿第三步：认事件、归并
 
 /** {@link recordThreads} 的结果。 */
 export interface ThreadsOutcome {
-  /** 调了几次模型：认事件写 1 次、转写 0–2 次，归并、当前进度各 0–3 次（写 1 次、转写 0–2 次）。 */
+  /** 调了几次模型：认事件写 1 次、转写 0–2 次，归并 0–3 次（写 1 次、转写 0–2 次）。 */
   calls: number;
   /** 记下的实际事件：落在哪条线上（缺席是「未归属的伏笔」）。 */
   recorded: FoundEvent[];
@@ -399,24 +391,26 @@ export interface ThreadsOutcome {
   newForeshadowing: { name: string; line?: string }[];
   /** 新认出的、其实是已有的那一条（并进去了，不另建）。 */
   merged: ThreadMerge[];
-  /** 当前进度换成了这一章的那几条线。 */
-  progressed: string[];
-  /** 当前进度作者改过、没有覆盖的那几条线（挂了黄 ❗）。 */
-  guarded: string[];
-  /** 送去写当前进度、模型却没写上的那几条线（没回这一条，或回的线名认不出；第 2 条：说出来）。 */
-  unwritten: string[];
+  /** 本章计划了、却没发生的（细纲里那一行标〔未发生〕）。 */
+  missed: number;
   /** 没记的：证据找不到、认不出是哪一条…… */
   dropped: { what: string; why: string }[];
-  /** 重新定稿时清掉的、证据已经不在正文里的旧事件（设计稿 ⚑7）。 */
-  pruned: number;
   /** 线与伏笔太多、这一次没送去认的。 */
   skipped: string[];
   /** 从「未归属的伏笔」挪到线上的（这一章收了、弃了它，模型说它在那条线上；2026-10-24）。没有就缺席。 */
   rehomed?: { name: string; line: string }[];
-  /** 当前进度那一次没成（认出来的照样记下了）。 */
-  progressError?: string;
   /** 归并那一次没成（新认出的照新的建了）。 */
   mergeError?: string;
+}
+
+/**
+ * 定稿第一步照正文重写细纲时从「叙事线」一节拿出来的东西（细纲里那一节随后由认事件重写）：`plan` 是这一章的计划（没定稿过的细纲里的
+ * 全部行；定稿过的只有标了〔未发生〕的），`kept` 是作者在定稿过的细纲里手写的行（不带证据、也不是〔未发生〕的），原样留着。
+ */
+export interface ThreadsBefore {
+  plan: PlotThreadLine[];
+  /** 原样保留的作者手写行（认得出类型但无证据非〔未发生〕，或认不出类型的备注行）。 */
+  kept: string[];
 }
 
 export interface StepOpts {
@@ -591,18 +585,6 @@ function mergeSpec(no: number): ThreadSpec<Record<string, unknown>> {
   };
 }
 
-/** 当前进度：一条线一段「【线】线名」「当前进度：……」。 */
-function progressSpec(no: number): ThreadSpec<Record<string, unknown>> {
-  return {
-    label: `第 ${no} 章的叙事线当前进度`,
-    contract: threadProgressJsonContract(),
-    decode: decodeObject,
-    looksLike: (s) => s.includes('【线】'),
-    written: /【线】/,
-    items: (o) => listLength(o.progress),
-  };
-}
-
 /** 认事件没成（写了、却没解出来）：带上这一次实际调了几次（写 1 次、转写 0–2 次），调用方照实记账（第 4 条）。 */
 export class ThreadsFindError extends Error {
   constructor(
@@ -616,7 +598,8 @@ export class ThreadsFindError extends Error {
 
 /** 送去认的一条线：名字、种类、状态、区间、意图、现在走到哪、最近一次实际事件（都按写到这一章时算）。 */
 function judgeLine(t: LineThread): string {
-  const range = t.from !== undefined || t.to !== undefined ? `计划第 ${t.from ?? '?'}–${t.to ?? '?'} 章` : '';
+  const { from, to } = threadPlanSpan(t);
+  const range = from !== undefined || to !== undefined ? `计划第 ${from ?? '?'}–${to ?? '?'} 章` : '';
   const head = [t.kind, threadStatus(t), range].filter(Boolean).join(' · ');
   const last = actualEvents(t).slice(-1)[0];
   return [
@@ -639,44 +622,45 @@ function mergeCandidate(f: JudgedForeshadow): string {
 }
 
 /**
- * 定稿第三步（设计稿「三」）：叙事线写 1–3 次，2026-10-25 起每次写完转写 1 次（不合格重转 1 次；原文全是「无」不转）。
+ * 定稿第三步（设计稿「三」）：叙事线写 1–2 次，2026-10-25 起每次写完转写 1 次（不合格重转 1 次；原文全是「无」不转）。
  *
  * ```
  * a. 认事件（1 次，线是空的也跑）：正文 + 没收束的线 + 没收的伏笔 + 本章计划 → 实际事件、新线、新伏笔、关系变动
  *    （verifyFinds：证据逐字校验）
  * c. 归并（0–1 次）：a 报了新线 / 新伏笔、又有已有的可比 → 是不是已有的那一条换了个说法
- * 写盘：清掉这一章证据已经不在正文里的旧事件 → 新线建文件、新伏笔与事件追加（只追加，第 19 条）
- *       → 这一章算判过，推 project.json 里的水位（四期，{@link noteThreadsJudged}）
- * b. 当前进度（0–1 次）：本章有实际事件的那几条线（作者改过的不送、挂黄 ❗）→ 各自的当前进度（指纹守着）
+ * 写盘：新线建文件、新伏笔的定义追加进线文件（只追加，第 19 条）→ 这一章细纲的「叙事线」一节换成认出来的事件，
+ *       本章计划了却没发生的留着、标〔未发生〕。有了这一节，这一章就算判过。
  * ```
  *
- * 归并排在当前进度之前（⚑，设计稿把它列在 b 后面）：先定下事件落在哪条线上，当前进度才写得到对的那几条线。
- *
- * 本章计划只读各条线里这一章的计划事件（二期：拆细纲时随细纲写进线里）。一期还把细纲的「新增伏笔」当作本章计划要埋的
- * 伏笔一起交给模型，二期细纲删了那一节，这一处跟着删——老细纲里留着的那一节当认不出的小节，不读。
+ * 本章计划是 `opts.before.plan`（定稿第一步从细纲里拿出来的那几行，见 {@link ThreadsBefore}）；从已写正文补记时没有计划。
  *
  * `run` 决定怎么调模型（同 `updateCharacterStates`）：单章入口直接用对话页选定的那个，批量入口传「定稿」档
  * （`plotSummary`）的池；转写走「转写」那一档（`opts.transcribe`，缺席见 {@link transcriberOf}）。a 调用失败、转写没成或解析不出来时
  * 抛错（写了却没解出来的是 {@link ThreadsFindError}，带着实际调了几次）——细纲已经更新好了，由调用方把失败挂在章节上；b、c 失败
  * （含转写没成）只记在结果里（a 记下的照样算数），取消照样抛出去。
  */
-export async function recordThreads(project: NovelProject, chapter: Chapter, opts: StepOpts): Promise<ThreadsOutcome> {
+export async function recordThreads(
+  project: NovelProject,
+  chapter: Chapter,
+  opts: StepOpts & { before?: ThreadsBefore }
+): Promise<ThreadsOutcome> {
   const out: ThreadsOutcome = {
     calls: 0,
     recorded: [],
     newThreads: [],
     newForeshadowing: [],
     merged: [],
-    progressed: [],
-    guarded: [],
-    unwritten: [],
+    missed: 0,
     dropped: [],
-    pruned: 0,
     skipped: [],
   };
   const no = chapter.order;
-  const book = await project.readThreads();
   const plot = await project.plotOfChapter(chapter);
+  const before: ThreadsBefore = opts.before ?? {
+    plan: plot?.sourceHash ? (plot.threads ?? []).filter((l) => l.missed) : (plot?.threads ?? []),
+    kept: plot ? extractKeptThreadLines(pickSections(plot.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY], !!plot.sourceHash) : [],
+  };
+  const book = withPlannedLines(await project.readThreads(), no, before.plan);
   const limits = contextLimitsOf(readConfig());
   const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : chapter.title;
   const lines = threadsToJudge(book, no, plotText, limits.threadJudge);
@@ -686,7 +670,7 @@ export async function recordThreads(project: NovelProject, chapter: Chapter, opt
     log.warn(`第 ${no} 章同步：还没收的线与伏笔超过一次能认的条数，有 ${out.skipped.length} 条没送去`, out.skipped.join('、'));
   }
 
-  // 本章计划：各条线里这一章的计划事件（拆细纲时随细纲写进线里）。
+  // 本章计划：定稿第一步从细纲里拿出来的那几行（拼进了 book）。
   const plan = plannedFor(book, no).map(
     (p) => `- ${p.line ?? UNFILED_NAME}：${p.event.type}${p.event.foreshadowing ? `〈${p.event.foreshadowing}〉` : ''}——${p.event.what}`
   );
@@ -791,10 +775,7 @@ export async function recordThreads(project: NovelProject, chapter: Chapter, opt
   }
   finds = completeFinds(finds, no);
 
-  await writeFinds(project, finds, no, text, out);
-  // 认出来的落了盘，这一章就算判过（四期）：推水位。放在当前进度之前——那一次没成、被取消，认出来的也已经在线里了。
-  await noteThreadsJudged(project, no);
-  await updateProgress(project, chapter, out, step);
+  await writeFinds(project, chapter, finds, before, out);
 
   log.info(
     `第 ${no} 章的叙事线已处理`,
@@ -808,33 +789,27 @@ export async function recordThreads(project: NovelProject, chapter: Chapter, opt
   return out;
 }
 
-/**
- * 第 `no` 章的叙事线判过了（认事件 a 成了，b、c 没成也算）：推 `project.json` 里的水位（四期，`Workspace.markThreadsJudged`）。
- * 单章定稿、立即同步、写完即定稿（都经 finalizeSteps.ts）与从已写正文补记判完一章都调它。**不抛**：水位写不进去只记一笔日志
- * ——事件已经落在线里了，下次判这一章（重新定稿、补记）会再推一次。
- */
-export async function noteThreadsJudged(project: NovelProject, no: number): Promise<void> {
-  try {
-    const mark = await new Workspace(project).markThreadsJudged(no);
-    log.info(`第 ${no} 章的叙事线判过了`, `水位：第 ${mark.through} 章${mark.judged.length > 0 ? `｜水位之后另外判过：${mark.judged.join('、')}` : ''}`);
-  } catch (err) {
-    log.warn(`第 ${no} 章的叙事线判过了，水位却没记上（${describeError(err)}）`, err);
-  }
-}
-
 /** 落在哪条线上的键（缺席是「未归属的伏笔」，键是空串）。 */
 const lineKey = (line: string | undefined): string => (line ? threadKey(line) : '');
 
-/**
- * 写盘：清掉这一章证据已经不在正文里的机器事件（⚑7）→ 新线一条一个新文件 → 已有的线与「未归属的伏笔」追加新伏笔与
- * 事件。都在写之前那一刻重读（`updateThread`）：这几十秒里作者删了哪条线，就记不上它、说出来。
- */
-async function writeFinds(project: NovelProject, finds: ThreadFinds, no: number, text: string, out: ThreadsOutcome): Promise<void> {
-  const ws = new Workspace(project);
-  const events = new Map<string, FoundEvent[]>();
-  for (const e of finds.events) {
-    events.set(lineKey(e.line), [...(events.get(lineKey(e.line)) ?? []), e]);
+/** 两行说的是不是同一件事：同类型、同一条伏笔（伏笔的）或同一条线（线上的）。 */
+function sameKind(a: PlotThreadLine, b: PlotThreadLine): boolean {
+  if (a.type !== b.type) {
+    return false;
   }
+  return isForeshadowEvent(a.type)
+    ? threadKey(a.foreshadowing ?? '') === threadKey(b.foreshadowing ?? '')
+    : lineKey(a.line) === lineKey(b.line);
+}
+
+/**
+ * 写盘：新线一条一个新文件（带它的伏笔定义）→ 已有的线与「未归属的伏笔」追加新伏笔的定义、把要挪的伏笔从未归属剪过去 →
+ * 这一章细纲的「叙事线」一节换成：作者手写的行 + 认出来的事件 + 计划了却没发生的（标〔未发生〕）。线文件都在写之前那一刻重读
+ * （`updateThread`）：这几十秒里作者删了哪条线，落在它上面的事件就记不上、说出来。
+ */
+async function writeFinds(project: NovelProject, chapter: Chapter, finds: ThreadFinds, before: ThreadsBefore, out: ThreadsOutcome): Promise<void> {
+  const ws = new Workspace(project);
+  const no = chapter.order;
   const fores = new Map<string, FoundForeshadow[]>();
   for (const f of finds.newForeshadowing) {
     fores.set(lineKey(f.line), [...(fores.get(lineKey(f.line)) ?? []), f]);
@@ -845,7 +820,6 @@ async function writeFinds(project: NovelProject, finds: ThreadFinds, no: number,
   for (const t of finds.newThreads) {
     const key = lineKey(t.name);
     done.add(key);
-    const mine = events.get(key) ?? [];
     const myFores = fores.get(key) ?? [];
     const rel = await ws.createThread({
       name: t.name,
@@ -853,27 +827,27 @@ async function writeFinds(project: NovelProject, finds: ThreadFinds, no: number,
       origin: '正文',
       intent: t.intent,
       foreshadowing: asForeshadowing(myFores),
-      events: mine.map((e) => e.event),
     });
     if (!rel) {
       out.dropped.push({ what: `新线 ${t.name}`, why: '同名的文件已经有了' });
+      done.delete(key);
       continue;
     }
     out.newThreads.push({ name: t.name, kind: t.kind });
     out.newForeshadowing.push(...myFores.map((f) => ({ name: f.name, line: t.name })));
-    out.recorded.push(...mine);
   }
+  const created = new Set(done);
 
   const now = await project.readThreads();
   const files: { rel: string; line?: string }[] = [
     ...now.threads.map((t) => ({ rel: t.relPath, line: t.name })),
     { rel: now.unfiled.relPath },
   ];
-  // 从「未归属的伏笔」挪到线上的（2026-10-24）：先照它现在的样子（清过这一章证据已经不在的旧事件）剪出要贴的行；线那边贴上了，
-  // 未归属那边（最后写）才剪掉——线的文件这几十秒里没了，就不剪，这条伏笔照旧留在未归属里。
+  // 从「未归属的伏笔」挪到线上的（2026-10-24）：先剪下定义；线那边贴上了，未归属那边（最后写）才剪掉——线的文件这几十秒里没了，
+  // 就不剪，这条伏笔照旧留在未归属里。各章细纲里它的事件跟着定义走，不用搬。
   const moves = new Map<string, { name: string; cut: CutForeshadowing }[]>();
   if (finds.rehomed?.length) {
-    let rest = pruneChapterEvents((await readTextIfExists(project.pathOf(now.unfiled.relPath))) ?? '', no, text).text;
+    let rest = (await readTextIfExists(project.pathOf(now.unfiled.relPath))) ?? '';
     for (const m of finds.rehomed) {
       const c = cutForeshadowing(rest, m.name);
       if (c) {
@@ -883,46 +857,41 @@ async function writeFinds(project: NovelProject, finds: ThreadFinds, no: number,
     }
   }
   const pasted: { name: string; line: string }[] = [];
+  const alive = new Set<string>();
   for (const f of files) {
     const key = lineKey(f.line);
     if (done.has(key)) {
       continue;
     }
     done.add(key);
-    const mine = events.get(key) ?? [];
     const myFores = fores.get(key) ?? [];
-    let added: ThreadEvent[] = [];
-    let addedFore: Foreshadowing[] = [];
-    let removed = 0;
     const incoming = moves.get(key) ?? [];
     const leaving = f.line ? [] : pasted.map((p) => p.name);
-    let moved = false;
+    let addedFore: Foreshadowing[] = [];
+    let written = false;
     await ws.updateThread(f.rel, (raw) => {
       const exists = !!raw.trim();
-      if (!exists && (f.line || (mine.length === 0 && myFores.length === 0))) {
+      if (!exists && (f.line || (myFores.length === 0 && incoming.length === 0 && leaving.length === 0))) {
         // 线的文件这几十秒里没了；「未归属的伏笔」没有、也没有要写的，就不建。
         return undefined;
       }
-      const pruned = pruneChapterEvents(exists ? raw : UNFILED_TEMPLATE, no, text);
-      removed = pruned.removed.length;
-      let base = pruned.text;
+      written = true;
+      let base = exists ? raw : UNFILED_TEMPLATE;
       for (const m of incoming) {
         base = pasteForeshadowing(base, m.cut);
       }
       for (const name of leaving) {
         base = cutForeshadowing(base, name)?.text ?? base;
       }
-      moved = true;
       const withFore = appendForeshadowing(base, asForeshadowing(myFores));
       addedFore = withFore.added;
-      const withEvents = appendEvents(withFore.text, mine.map((e) => e.event));
-      added = withEvents.added;
-      return withEvents.text;
+      return withFore.text;
     });
-    out.pruned += removed;
+    if (f.line && (written || (await readTextIfExists(project.pathOf(f.rel))) !== undefined)) {
+      alive.add(key);
+    }
     out.newForeshadowing.push(...addedFore.map((x) => ({ name: x.name, ...(f.line ? { line: f.line } : {}) })));
-    out.recorded.push(...mine.filter((e) => added.includes(e.event)));
-    if (moved && f.line) {
+    if (written && f.line) {
       pasted.push(...incoming.map((m) => ({ name: m.name, line: f.line! })));
     }
   }
@@ -930,146 +899,38 @@ async function writeFinds(project: NovelProject, finds: ThreadFinds, no: number,
     out.rehomed = pasted;
     log.info(`第 ${no} 章：${pasted.length} 条未归属的伏笔挪到了线上`, pasted.map((p) => `〈${p.name}〉→〈${p.line}〉`).join('\n'));
   }
-  // 落在一条已经找不到的线上的（这几十秒里作者删了、改了名）：记不上，说出来。
-  for (const [key, mine] of events) {
-    if (!done.has(key)) {
-      out.dropped.push(...mine.map((e) => ({ what: e.line ?? UNFILED_NAME, why: '这条线的文件找不到了（改了名或删了）' })));
-    }
-  }
-  if (out.pruned > 0) {
-    log.info(`第 ${no} 章重新同步：清掉 ${out.pruned} 条证据已经不在正文里的旧事件（旧版存进了历史版本）`);
-  }
-}
 
-/** 当前进度那一次最多列几个人。 */
-const PROGRESS_PEOPLE_MAX = 12;
-
-/**
- * 当前进度那一次的【人物】：写了性别的角色卡里，标着「主角」的，与名字或别名在送去的那几条线里出现过的（两个字以上才认），
- * 一人一行「- 林昭（女；又称 小昭）」，主角在前、最多 {@link PROGRESS_PEOPLE_MAX} 个。原来的进度里只剩「他」、一个名字都没有时，
- * 主角也在。
- */
-export function progressPeople(cards: readonly CharacterCard[], text: string): string[] {
-  const named = (c: CharacterCard): boolean => [c.name, ...c.aliases].some((n) => n.trim().length >= 2 && text.includes(n.trim()));
-  const lead = (c: CharacterCard): boolean => c.tags.includes('主角');
-  return cards
-    .filter((c) => !!c.gender && (lead(c) || named(c)))
-    .sort((a, b) => Number(lead(b)) - Number(lead(a)))
-    .slice(0, PROGRESS_PEOPLE_MAX)
-    .map((c) => `- ${c.name}${cardNote(c)}`);
-}
-
-/**
- * b. 当前进度：本章有实际事件的那几条线，一次写完。照角色卡「当前状态」的做法（第 19 条的例外）：空的或指纹对得上才写，
- * 作者改过的不送去、挂黄 ❗ 在那条线上；已经写到更晚那一章的不回退（重新定稿早前的章时）。写之前那一刻再认一遍归属。
- */
-async function updateProgress(project: NovelProject, chapter: Chapter, out: ThreadsOutcome, opts: StepOpts): Promise<void> {
-  const no = chapter.order;
-  const touched = new Set(out.recorded.filter((e) => e.line).map((e) => lineKey(e.line)));
-  if (touched.size === 0) {
-    return;
-  }
-  const book = await project.readThreads();
-  const ws = new Workspace(project);
-  const send: LineThread[] = [];
-  for (const t of book.threads) {
-    if (!touched.has(lineKey(t.name)) || (t.progressThrough !== undefined && t.progressThrough > no)) {
+  // 这一章细纲的「叙事线」一节。线上的事件落在一条已经找不到的线上的（这几十秒里作者删了、改了名）：记不上，说出来。
+  const actual: PlotThreadLine[] = [];
+  for (const e of finds.events) {
+    const fore = isForeshadowEvent(e.event.type);
+    if (!fore && e.line && !alive.has(lineKey(e.line)) && !created.has(lineKey(e.line))) {
+      out.dropped.push({ what: e.line, why: '这条线的文件找不到了（改了名或删了）' });
       continue;
     }
-    if (!progressOwnedByMachine(t)) {
-      out.guarded.push(t.name);
-      await recordFailure(project, {
-        scope: '叙事线',
-        targetKind: 'threads',
-        targetKey: t.relPath,
-        severity: 'warn',
-        op: PROGRESS_OP,
-        message: `第 ${no} 章同步时给这条线记了新进展，「当前进度」你改过，没有覆盖`,
-        detail: '这一节你改过，就归你写了，机器不再覆盖。想让同步接着维护，把这一节清空，下次同步就会写。',
-      });
-      continue;
-    }
-    send.push(t);
-  }
-  if (send.length === 0) {
-    return;
-  }
-  const mine = (t: LineThread): string =>
-    out.recorded
-      .filter((e) => lineKey(e.line) === lineKey(t.name))
-      .map((e) => `${e.event.type}${e.event.foreshadowing ? `〈${e.event.foreshadowing}〉` : ''}：${e.event.what}`)
-      .join('；');
-  // 线名单独一行（试跑：写成「名字（种类）」，模型照抄回来、对不上，22 条只落盘 1 条），种类另起一行。
-  const body = send
-    .map((t) =>
-      [`【线】${t.name}`, `种类：${t.kind}`, `意图：${t.intent || '（没写）'}`, `原来的当前进度：${t.progress || '（空）'}`, `这一章：${mine(t)}`].join('\n')
-    )
-    .join('\n\n');
-  // 谁是男是女（2026-10-24）：这一次不带正文，只有名字的模型默认写「他」，原来的进度错一次就一直错下去。
-  const people = progressPeople(await project.listCharacters().catch(() => []), body);
-  const user =
-    `【第${no}章 ${chapter.title}】\n\n` +
-    (people.length > 0 ? `【人物】\n${people.join('\n')}\n\n` : '') +
-    body +
-    '\n\n请按上面的格式写。';
-  try {
-    const asked = await askTranscribed(opts, {
-      label: `第 ${no} 章 · 叙事线当前进度`,
-      system: THREAD_PROGRESS_SYSTEM,
-      user,
-      temperature: 0.3,
-      what: '当前进度',
-      spec: progressSpec(no),
-      tally: (n) => {
-        out.calls += n;
-      },
+    actual.push({
+      ...(!fore && e.line ? { line: e.line } : {}),
+      type: e.event.type,
+      ...(e.event.foreshadowing ? { foreshadowing: e.event.foreshadowing } : {}),
+      what: e.event.what,
+      ...(e.event.evidence ? { evidence: e.event.evidence } : {}),
     });
-    // 转写没成照原来解析不出来的走法：记 progressError，认出来的照样算数。
-    if (!asked.ok) {
-      throw new Error(asked.error);
-    }
-    const answer = asked.value;
-    const list = Array.isArray(answer.progress) ? answer.progress : [];
-    const items = verifyProgress(list, send.map((t) => t.name));
-    // 送去了却没写上的：说出来（第 2 条），日志里带上模型回的线名，看得出是没回还是名字对不上。
-    out.unwritten = send.filter((t) => !items.some((i) => i.line === t.name)).map((t) => t.name);
-    if (out.unwritten.length > 0) {
-      const named = list.map((x) => (x && typeof x === 'object' ? String((x as Record<string, unknown>).line ?? '') : '')).filter(Boolean);
-      log.warn(
-        `第 ${no} 章：${out.unwritten.length} 条线的当前进度没写上（模型没回，或回的线名认不出）`,
-        `没写上的：${out.unwritten.join('、')}\n模型回的线名：${named.join('、') || '（没有）'}`
-      );
-    }
-    for (const item of items) {
-      const t = send.find((x) => x.name === item.line)!;
-      let mineNow = true;
-      await ws.updateThread(t.relPath, (raw) => {
-        // 这几十秒里作者改了这一节：照样不覆盖。
-        if (!raw.trim() || !progressOwnedByMachine(parseThreadFile(raw, t.relPath))) {
-          mineNow = false;
-          return undefined;
-        }
-        return patchProgress(raw, item.text, no);
-      });
-      if (mineNow) {
-        await clearFailures(project, 'threads', t.relPath, PROGRESS_OP);
-        out.progressed.push(t.name);
-      } else {
-        out.guarded.push(t.name);
-      }
-    }
-  } catch (err) {
-    if (err instanceof CancelledError || opts.signal?.aborted) {
-      throw err;
-    }
-    out.progressError = describeError(err);
-    log.warn(`第 ${no} 章的叙事线当前进度没更新成：${out.progressError}`, err);
+    out.recorded.push(e);
   }
+  const missed = before.plan
+    .filter((p) => !actual.some((a) => sameKind(a, p)))
+    .map(({ evidence: _evidence, ...p }) => ({ ...p, missed: true }));
+  out.missed = missed.length;
+  const plot = await project.plotOfChapter(chapter);
+  if (!plot) {
+    throw new Error(`第 ${no} 章的细纲找不到了，叙事线没处记`);
+  }
+  await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...actual, ...missed], before.kept));
 }
 
 /**
  * 完成提示里叙事线那一句（设计稿：一定说叙事线）：「叙事线：林昭与沈青推进、关系；埋〈玉佩的来历〉；新认出 1 条线〈沈家旧案〉
- * （支线）」；什么都没认出就说「叙事线没有新进展」。当前进度、没记的、清掉的旧记录、没成的那一步跟在后面（第 2 条）。
+ * （支线）」；什么都没认出就说「叙事线没有新进展」。没发生的计划、没记的、没成的那一步跟在后面（第 2 条）。
  */
 export function describeThreads(o: ThreadsOutcome): string {
   const fresh = new Set(o.newThreads.map((t) => lineKey(t.name)));
@@ -1098,12 +959,8 @@ export function describeThreads(o: ThreadsOutcome): string {
   ].filter(Boolean);
   const whys = [...new Set(o.dropped.map((d) => d.why))];
   const extra = [
-    o.progressed.length > 0 ? `${o.progressed.join('、')}的当前进度更新到这一章` : '',
-    o.guarded.length > 0 ? `${o.guarded.join('、')}的当前进度你改过，没有覆盖（线上挂了黄 ❗）` : '',
-    o.unwritten.length > 0 ? `${o.unwritten.length} 条线的当前进度没写上（${o.unwritten.join('、')}：模型没回，或回的线名认不出）` : '',
+    o.missed > 0 ? `本章计划的 ${o.missed} 件事正文里没写到（细纲里标了〔未发生〕）` : '',
     o.dropped.length > 0 ? `另有 ${o.dropped.length} 条叙事线的记录没有收（${whys.join('；')}）` : '',
-    o.pruned > 0 ? `清掉 ${o.pruned} 条证据已经不在正文里的旧记录` : '',
-    o.progressError ? `叙事线的当前进度没更新成（${o.progressError}）` : '',
     o.mergeError ? `叙事线的归并没判成（${o.mergeError}），新认出的照新的建了` : '',
   ].filter(Boolean);
   return [news.length > 0 ? `叙事线：${news.join('；')}` : '叙事线没有新进展', ...extra].join('；');
@@ -1116,9 +973,9 @@ export type ThreadEnding = '收束' | '放弃';
 
 /**
  * 工程页叙事线一行右键「标为收束」「标为放弃」（2026-10-24 作者定的）：同步漏报了收束，这条线就一直「进行中」、挂着「断了 N 章」——
- * 认事件只列本章有动静的线，后面几十章都不会再补报。零调用，先问一句；在这条线最近一次实际事件那一章**追加**一条作者事件
- * （不带证据：重新同步那一章不会清掉它，见 `pruneChapterEvents`；同章写在最后，状态取它）。还没有实际事件的线只能放弃，记在
- * 叙事线判到的那一章。挂在它下面还没收的伏笔不动（照样提醒，要收要弃在文件里记）。
+ * 认事件只列本章有动静的线，后面几十章都不会再补报。零调用，先问一句；在这条线最近一次实际事件那一章的细纲「叙事线」一节**追加**
+ * 一条作者事件（不带证据：重新同步那一章照样留着它，见 {@link ThreadsBefore}；同章写在最后，状态取它）。还没有实际事件的线只能放弃，
+ * 记在叙事线判到的那一章。挂在它下面还没收的伏笔不动（照样提醒，要收要弃在细纲里记）。
  */
 export async function markThreadEnded(project: NovelProject, relPath: string, type: ThreadEnding): Promise<void> {
   const host = getHost();
@@ -1146,7 +1003,7 @@ export async function markThreadEnded(project: NovelProject, relPath: string, ty
       `在第 ${chapter} 章${last !== undefined ? '（它最近一次有动静的那一章）' : '（叙事线判到的那一章）'}记一条「${type}」，不调模型。`,
       '之后它不再算断了、不再送去同步认事件，写正文与拆细纲也不再带它。',
       open > 0 ? `挂在它下面还有 ${open} 条伏笔没收，这里不动，要收要弃在文件里记。` : '',
-      '想撤销，打开这条线的文件删掉那一行。',
+      `想撤销，打开第 ${chapter} 章的细纲，删掉「叙事线」一节里那一行。`,
     ]
       .filter(Boolean)
       .join('\n'),
@@ -1154,20 +1011,17 @@ export async function markThreadEnded(project: NovelProject, relPath: string, ty
   if (picked !== verb) {
     return;
   }
-  const event: ThreadEvent = { chapter, planned: false, type, what: `作者${verb}` };
-  let added = false;
-  await new Workspace(project).updateThread(relPath, (raw) => {
-    if (!raw.trim()) {
-      return undefined;
-    }
-    const r = appendEvents(raw, [event]);
-    added = r.added.length > 0;
-    return r.text;
-  });
+  const plot = await project.getPlot(chapter);
+  const lines = plot?.threads ?? [];
+  const mark: PlotThreadLine = { line: t.name, type, what: `作者${verb}` };
+  const added =
+    !!plot &&
+    !lines.some((l) => sameKind(l, mark) && l.what === mark.what) &&
+    !!(await new Workspace(project).updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...lines, mark])));
   if (added) {
     log.info(`〈${t.name}〉作者${verb}`, `记在第 ${chapter} 章`);
     host.toast(`〈${t.name}〉已${verb}（记在第 ${chapter} 章）。`);
   } else {
-    host.toast(`〈${t.name}〉没记上：这条线的文件没了，或那一章已经有一样的一条。`, 'error');
+    host.toast(`〈${t.name}〉没记上：第 ${chapter} 章没有细纲，或那一章已经有一样的一条。`, 'error');
   }
 }

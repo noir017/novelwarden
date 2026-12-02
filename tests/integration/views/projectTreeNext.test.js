@@ -1,7 +1,7 @@
 /**
  * 工程页快照里的「全书下一步」（W12）与对话页主按钮在全书那一档给的，是同一步、同一句话。
  *
- * 两处从前各算各的会怎样：工程页的空状态写「下一步：生成故事前提」，对话页的主按钮却是
+ * 两处从前各算各的会怎样：工程页的空状态写「下一步：生成全书走向」，对话页的主按钮却是
  * 「生成情节大纲」——作者不知道该信哪个，而那种分叉没有任何别的测试拦得住（第 20 条）。
  * 所以这里沿着一本书从空工程走到「在写」，每一档都拿 `buildProjectTree` 的 `next` 与
  * `bookNextStep` 逐字比。
@@ -52,17 +52,17 @@ describe('工程页的全书下一步与对话页主按钮逐字一致', () => {
     assert.deepEqual(tree.next, chat);
   });
 
-  test('配置写好了：生成故事前提', async () => {
-    t.write('.novelwarden/config.md', '---\ntotalChapters: 40\n---\n\n# 小说配置\n\n## 核心梗概\n\n少年入宗。\n');
+  test('配置写好了：生成全书走向', async () => {
+    t.write('.novelwarden/config.md', '---\ntotalChapters: 40\n---\n\n# 小说配置\n\n## 核心卖点\n\n少年入宗。\n');
     const { tree, chat } = await both();
-    assert.equal(tree.next?.label, '生成故事前提', JSON.stringify(tree.next));
+    assert.equal(tree.next?.label, '生成全书走向', JSON.stringify(tree.next));
     assert.deepEqual(tree.next.target, { kind: 'setting', doc: 'premise' });
     assert.deepEqual(tree.next, chat);
   });
 
   // 设定名录：世界观之后是设定清单。一条条目都没有时，工程页「设定」组的空状态说的也是这一步。
   test('前四件齐了：生成设定清单，带调用次数', async () => {
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n宗门要他死。\n');
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n宗门要他死。\n');
     t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n少年。\n');
     t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n灵根定命。\n');
     const { tree, chat } = await both();

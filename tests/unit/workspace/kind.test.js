@@ -93,8 +93,8 @@ describe('kindOfPath · 固定单文件', () => {
     assert.equal(kindOf('.novelwarden/lore/sensitive.txt').kind, 'other');
   });
 
-  // 架构三件与大纲同级：各自是一份固定文件，带着「是哪一件」。
-  for (const doc of ['config', 'premise', 'world']) {
+  // 架构两件与大纲同级：各自是一份固定文件，带着「是哪一件」。
+  for (const doc of ['config', 'premise']) {
     test(`${doc}.md 是架构文档，带上 doc 与创作目标`, () => {
       const k = kindOf(`.novelwarden/${doc}.md`);
       assert.equal(k.kind, 'setting');
@@ -317,7 +317,6 @@ describe('pathOfTarget · 与 kindOfPath 往返', () => {
   const targets = [
     { kind: 'setting', doc: 'config' },
     { kind: 'setting', doc: 'premise' },
-    { kind: 'setting', doc: 'world' },
     { kind: 'outline' },
     { kind: 'plot', plotRelPath: '.novelwarden/summaries/012-入宗.md' },
     { kind: 'lore', relPath: '.novelwarden/lore/宗门/天机阁.md' },

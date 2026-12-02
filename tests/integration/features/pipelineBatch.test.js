@@ -54,9 +54,9 @@ const OUTLINE = outlineOf(20, { title: '大纲', text: { 1: '林昭进入青云�
 /** 一条叙事线（有了它批量拆细纲就不先排线）。 */
 const THREAD = '.novelwarden/threads/青云旧案.md';
 /** 排线的系统提示里认得出的那一句。 */
-const PLAN_MARK = '只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线';
+const PLAN_MARK = '只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线';
 /** 总章数 3：缺省的那一批收在第 3 章，下面批量写正文那几组只面对这三章。 */
-const CONFIG = '---\ntotalChapters: 3\n---\n\n# 小说配置\n\n## 核心梗概\n\n少年入宗。\n';
+const CONFIG = '---\ntotalChapters: 3\n---\n\n# 小说配置\n\n## 核心卖点\n\n少年入宗。\n';
 
 let bundle;
 let h;

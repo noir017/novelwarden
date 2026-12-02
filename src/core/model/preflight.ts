@@ -10,13 +10,12 @@
  *
  * ## 与上游不同的地方（五期计划 §8 ⚑）
  *
- * - **读角色卡的「当前状态」**（总计划 §1 #19），四期起这一节由定稿维护，写着「截至第 K 章」这个人
- *   在哪、怎么样。**卡上判不出来再读定稿事实**（{@link factTerminal}）：百章实验里 13 张卡有 8 张是写完
- *   才建的，钱执事第 10 章的摘要已记下「尸骨无存」，第 26 章的细纲照样排他出场，预检没拦——他没有卡。
- * - **只信写到本章之前的状态**：`stateThrough ≥ N`（状态已经更新到本章或更晚，重写早前的章时
- *   常见）不判——那个「已死亡」说的可能正是本章或之后发生的事。没记过 `stateThrough` 的手写卡照判。
- * - **判定按分句、看句首**：上游只认「名字紧挨着死亡 / 身亡 / 牺牲 / 去世」四个词，可卡上的
- *   状态写的是这个人自己，通常不带名字，照搬一条都认不出。这里一句以终态说法开头（可带主语与
+ * - **读这个人的处境**：本章之前各章细纲「状态变更」里她那一行（model/castState.ts 现算，卡上不存），
+ *   写着「第 K 章之后」这个人在哪、怎么样。**判不出来再读定稿事实**（{@link factTerminal}）：百章实验里
+ *   钱执事第 10 章的摘要已记下「尸骨无存」，第 26 章的细纲照样排他出场，预检没拦——他没有卡。
+ * - **只信本章之前的处境**：`stateChapter ≥ N` 不判——那个「已死亡」说的可能正是本章或之后发生的事。
+ * - **判定按分句、看句首**：上游只认「名字紧挨着死亡 / 身亡 / 牺牲 / 去世」四个词，可处境那一行
+ *   写的是这个人自己，通常不带名字，照搬一条都认不出。这里一句以终态说法开头（可带主语与
  *   「已 / 已经 / 于第 k 章 / 被……」前缀）才算——「险些丧命」「假死脱身」「为已死的师父报仇」
  *   开头都不是终态，自然不算。宁可误报一条让作者点一下「仅本次忽略」，也别漏报。
  */
@@ -25,17 +24,17 @@
 export interface PreflightCard {
   name: string;
   aliases: readonly string[];
-  /** 「当前状态」一节的原文。 */
+  /** 此刻处境：本章之前最近一章细纲「状态变更」里她那一行（model/castState.ts）。没提到过是空串。 */
   state: string;
-  /** 这一节写到第几章（0 = 开篇状态）。手写的卡没有。 */
-  stateThrough?: number;
+  /** 处境取自第几章的细纲。 */
+  stateChapter?: number;
   relPath?: string;
 }
 
 /** 一处风险：谁、卡上那一节（或哪一章的定稿事实）怎么写的、写到第几章、是哪一句判出来的。 */
 export interface PreflightRisk {
   name: string;
-  /** 判出来的那段原文：卡上「当前状态」一节，或那一条连续性事实。 */
+  /** 判出来的那段原文：处境那一行，或那一条连续性事实。 */
   state: string;
   through?: number;
   clause: string;
@@ -91,7 +90,7 @@ export function terminalClause(state: string, names: readonly string[] = []): st
 }
 
 /**
- * 本章细纲 `characters[]` 里的人已经死了 → 一条风险。先看卡上的「当前状态」（按名字与别名认卡）；
+ * 本章细纲 `characters[]` 里的人已经死了 → 一条风险。先看她的处境（按名字与别名认卡）；
  * 卡上没判出来、或者这个人根本没有卡，再看前面各章定稿留下的连续性事实（{@link factTerminal}）。
  * 一个人只报一条。
  */
@@ -116,13 +115,13 @@ export function findPreflightRisks(input: {
     }
     seen.add(who);
     const names = card ? [card.name, ...card.aliases] : [name];
-    if (card && (card.stateThrough === undefined || card.stateThrough < input.no)) {
+    if (card && (card.stateChapter === undefined || card.stateChapter < input.no)) {
       const clause = terminalClause(card.state, names);
       if (clause) {
         out.push({
           name: card.name,
           state: card.state.trim(),
-          ...(card.stateThrough !== undefined ? { through: card.stateThrough } : {}),
+          ...(card.stateChapter !== undefined ? { through: card.stateChapter } : {}),
           clause,
           ...(card.relPath ? { relPath: card.relPath } : {}),
           source: 'card',
@@ -192,13 +191,13 @@ function subjectStart(statement: string, names: readonly string[]): number | und
   return undefined;
 }
 
-/** 「沈秋的当前状态（截至第 5 章）写着『已死亡』，本章细纲仍安排他出场。」卡片与日志共用。 */
+/** 「沈秋的处境（第 5 章之后）写着『已死亡』，本章细纲仍安排他出场。」卡片与日志共用。 */
 export function describeRisk(r: PreflightRisk): string {
   if (r.source === 'fact') {
     return `${r.name}在第 ${r.chapter} 章同步下来的事实里写着「${r.clause}」，本章细纲仍安排这个人出场`;
   }
-  const when = r.through === undefined ? '' : r.through <= 0 ? '（开篇状态）' : `（截至第 ${r.through} 章）`;
-  return `${r.name}的当前状态${when}写着「${r.clause}」，本章细纲仍安排这个人出场`;
+  const when = r.through === undefined ? '' : `（第 ${r.through} 章之后）`;
+  return `${r.name}的处境${when}写着「${r.clause}」，本章细纲仍安排这个人出场`;
 }
 
 /**

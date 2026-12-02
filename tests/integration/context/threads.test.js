@@ -38,7 +38,7 @@ const pad3 = (n) => String(n).padStart(3, '0');
 const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-第${no}章.md`;
 
 /** 一份还没定稿的细纲（计划）。 */
-function plotText(no, events) {
+function plotText(no, events, threads = []) {
   return [
     '---',
     `no: ${no}`,
@@ -64,16 +64,36 @@ function plotText(no, events) {
     '',
     '- 井底有人。',
     '',
+    ...(threads.length > 0 ? ['## 叙事线', '', ...threads, ''] : []),
+  ].join('\n');
+}
+
+/** 一份已定稿的细纲。 */
+function finalizedPlotText(no, { threads = [], storyTime = '' } = {}) {
+  return [
+    '---',
+    `no: ${no}`,
+    `title: 第${no}章`,
+    'sourceHash: hash',
+    '---',
+    '',
+    `# 第${no}章 第${no}章`,
+    '',
+    '## 梗概',
+    '',
+    '第' + no + '章。',
+    '',
+    ...(threads.length > 0 ? ['## 叙事线', '', ...threads, ''] : []),
+    ...(storyTime ? ['## 故事时间', '', storyTime, ''] : []),
   ].join('\n');
 }
 
 /** 叙事线：一条线一个文件。 */
 const DIR = '.novelwarden/threads';
-const thread = (kind, plan, { intent = '', fore = [], events = [] } = {}) =>
+const thread = (kind, { intent = '', fore = [] } = {}) =>
   [
     '---',
     `kind: ${kind}`,
-    `plan: ${plan}`,
     '---',
     '',
     '## 意图',
@@ -82,41 +102,78 @@ const thread = (kind, plan, { intent = '', fore = [], events = [] } = {}) =>
     '## 伏笔',
     ...fore.map((f) => `- ${f}`),
     '',
-    '## 进展',
-    ...events.map((e) => `- ${e}`),
-    '',
   ].join('\n');
 
 let bundle;
 let t;
 
-/** 林昭与沈青：当前进度是机器写到第 4 章的；第 5 章计划推进；两条伏笔，一条第 5 章该收、一条第 18 章才收。 */
-function pairFile() {
-  return bundle.threadFile.patchProgress(
-    thread('感情线', '2-30', {
-      intent: '从互相猜忌到并肩。',
-      fore: ['玉佩的来历：沈家旧物（计划第 2 章埋、第 18 章前收）', '沈青的旧伤（第 5 章前收）'],
-      events: [
-        '第 3 章 · 推进：初遇 〔证据：「她的剑停在他喉前三寸」〕',
-        '第 3 章 · 埋〈玉佩的来历〉：玉佩露面 〔证据：「他摸了摸怀里的玉佩」〕',
-        '第 5 章 · 计划 · 推进：沈青第一次替林昭挡刀',
-      ],
-    }),
-    '两人已结盟，沈青仍瞒着身份。',
-    4
-  );
-}
-
 const THREADS = () => ({
-  林昭与沈青: pairFile(),
-  远方的来信: thread('支线', '10-12', { intent: '信是谁寄的。' }),
-  青崖镇的大火: thread('主线', '1-40', { intent: '大火是谁放的。', events: ['第 1 章 · 推进：起火 〔证据：「火光冲天」〕'] }),
-  后面才开的线: thread('支线', '9-20', { intent: '林昭的师父另有身份。' }),
-  已经收了: thread('支线', '1-9', { events: ['第 2 章 · 收束：收了 〔证据：「x」〕'] }),
-  断了的线: thread('人物线', '1-30', { intent: '林昭学会放下。', events: ['第 2 章 · 推进：林昭第一次犹豫 〔证据：「他犹豫了」〕'] }),
-  快收束的线: thread('支线', '1-7', { intent: '镇上的怪事。', events: ['第 1 章 · 推进：怪事开头 〔证据：「井里有声音」〕'] }),
+  林昭与沈青: thread('感情线', {
+    intent: '从互相猜忌到并肩。',
+    fore: ['玉佩的来历：沈家旧物', '沈青的旧伤'],
+  }),
+  远方的来信: thread('支线', { intent: '信是谁寄的。' }),
+  青崖镇的大火: thread('主线', { intent: '大火是谁放的。' }),
+  后面才开的线: thread('支线', { intent: '林昭的师父另有身份。' }),
+  已经收了: thread('支线', {}),
+  断了的线: thread('人物线', { intent: '林昭学会放下。' }),
+  快收束的线: thread('支线', { intent: '镇上的怪事。' }),
 });
-const UNFILED = '# 未归属的伏笔\n\n## 伏笔\n- 提灯人：院外提灯的人（第 4 章前收）\n- 断剑（计划第 9 章埋）\n\n## 进展\n- 第 2 章 · 埋〈提灯人〉：有人提灯走过 〔证据：「提着灯」〕\n';
+const UNFILED = '# 未归属的伏笔\n\n## 伏笔\n- 提灯人：院外提灯的人\n- 断剑\n';
+
+/** 写回基础几章细纲（事件放在各章细纲的「叙事线」一节）。 */
+function writeBasePlots(extra = 0) {
+  t.remove('.novelwarden/summaries');
+  t.write(
+    PLOT(1),
+    finalizedPlotText(1, {
+      threads: [
+        '- 青崖镇的大火 · 推进：起火 〔证据：「火光冲天」〕',
+        '- 快收束的线 · 推进：怪事开头 〔证据：「井里有声音」〕',
+      ],
+    })
+  );
+  t.write(
+    PLOT(2),
+    finalizedPlotText(2, {
+      threads: [
+        '- 已经收了 · 收束：收了 〔证据：「x」〕',
+        '- 断了的线 · 推进：林昭第一次犹豫 〔证据：「他犹豫了」〕',
+        '- 埋〈提灯人〉：有人提灯走过 〔证据：「提着灯」〕',
+        '- 林昭与沈青 · 推进：初遇 〔未发生〕',
+      ],
+    })
+  );
+  t.write(
+    PLOT(3),
+    finalizedPlotText(3, {
+      threads: [
+        '- 林昭与沈青 · 推进：初遇 〔证据：「她的剑停在他喉前三寸」〕',
+        '- 埋〈玉佩的来历〉：玉佩露面 〔证据：「他摸了摸怀里的玉佩」〕',
+      ],
+    })
+  );
+  const ch4Threads = ['- 收〈提灯人〉：揭开 〔未发生〕'];
+  for (let i = 0; i < extra; i++) {
+    ch4Threads.push(`- 区间内${i} · 推进：第${i}条 〔证据：「x」〕`);
+  }
+  t.write(PLOT(4), finalizedPlotText(4, { threads: ch4Threads }));
+  t.write(
+    PLOT(5),
+    plotText(5, '林昭收到了远方的来信，信上没有落款。', [
+      '- 林昭与沈青 · 推进：沈青第一次替林昭挡刀',
+      '- 收〈沈青的旧伤〉：旧伤揭开',
+    ])
+  );
+  t.write(PLOT(7), plotText(7, '收尾。', ['- 快收束的线 · 收束：怪事收尾']));
+  t.write(PLOT(9), plotText(9, '后来。', ['- 埋〈断剑〉：埋断剑']));
+  t.write(PLOT(11), plotText(11, '师父。', ['- 后面才开的线 · 推进：师父露面']));
+  t.write(PLOT(10), plotText(10, '来信。', ['- 远方的来信 · 推进：寄信']));
+  t.write(PLOT(12), plotText(12, '来信后。', ['- 远方的来信 · 推进：查明']));
+  t.write(PLOT(18), plotText(18, '玉佩。', ['- 收〈玉佩的来历〉：揭开']));
+  t.write(PLOT(30), plotText(30, '远期。', ['- 林昭与沈青 · 收束：并肩', '- 断了的线 · 收束：放下']));
+  t.write(PLOT(40), plotText(40, '大结局。', ['- 青崖镇的大火 · 收束：真相大白']));
+}
 
 /** 把叙事线目录换成这几条（再加 `extra` 条进行中的支线）。 */
 function writeThreads(extra = 0) {
@@ -126,8 +183,9 @@ function writeThreads(extra = 0) {
   }
   t.write(`${DIR}/未归属的伏笔.md`, UNFILED);
   for (let i = 0; i < extra; i++) {
-    t.write(`${DIR}/区间内${i}.md`, thread('支线', '1-30', { events: [`第 4 章 · 推进：第${i}条 〔证据：「x」〕`] }));
+    t.write(`${DIR}/区间内${i}.md`, thread('支线', {}));
   }
+  writeBasePlots(extra);
   t.project.invalidate();
 }
 
@@ -145,8 +203,6 @@ before(async () => {
     t.write(`chapters/${pad3(no)}-第${no}章.md`, `# 第${no}章\n\n第${no}章的正文。\n`);
   }
   // 第 5 章的细纲提到了「远方的来信」：它没到区间，但细纲提了就带，而且排在最前那一档。
-  t.write(PLOT(5), plotText(5, '林昭收到了远方的来信，信上没有落款。'));
-  t.write(PLOT(1), plotText(1, '林昭在雪夜里出逃。'));
   writeThreads();
 });
 
@@ -201,10 +257,10 @@ describe('threads 层 · 第 5 章', () => {
     const [pair, letter, fire] = threadItems(b);
     assert.equal(
       pair.text,
-      '- 林昭与沈青（感情线 · 进行中）现在：两人已结盟，沈青仍瞒着身份；本章计划：推进——沈青第一次替林昭挡刀；没收的伏笔：沈青的旧伤（本章计划收）、玉佩的来历（第 18 章前不要揭开）'
+      '- 林昭与沈青（感情线 · 进行中）现在：第 3 章：玉佩露面；本章计划：推进——沈青第一次替林昭挡刀；收〈沈青的旧伤〉——旧伤揭开；没收的伏笔：沈青的旧伤（本章计划收）、玉佩的来历（第 18 章前不要揭开）'
     );
     assert.equal(letter.text, '- 远方的来信（支线 · 计划中）意图：信是谁寄的');
-    assert.equal(fire.text, '- 青崖镇的大火（主线 · 进行中）最近：第 1 章推进：起火');
+    assert.equal(fire.text, '- 青崖镇的大火（主线 · 进行中）现在：第 1 章：起火');
   });
 
   test('「未归属的伏笔」一行：逾期的提（带上它是什么与埋下时的原句，2026-11-27），还没到埋的时候的不提', () => {
@@ -227,30 +283,43 @@ describe('threads 层 · 第 5 章', () => {
 // 复跑报告问题 5：主线这 4 个位置一直是同样 4 条，当章细纲里提到的「旧铜牌与铜钱的共鸣」「照骨镜的残片」没列出来，正文当章
 // 就把它们揭开了。细纲或本章计划提到的伏笔一律列出、不占 4 条的名额；「最近」不取「埋」；没有回收章的不硬写「不要提前揭开」。
 describe('threads 层 · 本章细纲提到的伏笔一律列出', () => {
-  const MAIN = thread('主线', '1-40', {
+  const MAIN = thread('主线', {
     intent: '大火是谁放的。',
     fore: [
-      '铜铃的来历：铃是沈家的（第 20 章前收）',
-      '旧账本：账上少了一笔（第 21 章前收）',
-      '井底的秘密：井底藏着东西（第 22 章前收）',
+      '铜铃的来历：铃是沈家的',
+      '旧账本：账上少了一笔',
+      '井底的秘密：井底藏着东西',
       '老井的回声：井里有回声',
-      '师父的信：信里有名单（第 24 章前收）',
-      '照骨镜的残片：残片能照出死人（第 25 章前收）',
-      '无面鬼火的本质：鬼火是全镇的怨念（计划第 9 章埋、第 20 章前收）',
-    ],
-    events: [
-      '第 1 章 · 推进：起火 〔证据：「火光冲天」〕',
-      ...['铜铃的来历', '旧账本', '井底的秘密', '老井的回声', '师父的信', '照骨镜的残片'].map((n) => `第 1 章 · 埋〈${n}〉：露面 〔证据：「x」〕`),
+      '师父的信：信里有名单',
+      '照骨镜的残片：残片能照出死人',
+      '无面鬼火的本质：鬼火是全镇的怨念',
     ],
   });
-  const CLOSED = thread('支线', '1-9', {
-    fore: ['沉船的秘密：船是被凿沉的（第 30 章前收）', '没提到的：不列（第 30 章前收）'],
-    events: ['第 1 章 · 埋〈沉船的秘密〉：露面 〔证据：「x」〕', '第 1 章 · 埋〈没提到的〉：露面 〔证据：「x」〕', '第 2 章 · 收束：收了 〔证据：「x」〕'],
+  const CLOSED = thread('支线', {
+    fore: ['沉船的秘密：船是被凿沉的', '没提到的：不列'],
   });
   const setUp = () => {
     t.remove(DIR);
+    t.remove('.novelwarden/summaries');
     t.write(`${DIR}/青崖镇的大火.md`, MAIN);
     t.write(`${DIR}/已经收了.md`, CLOSED);
+    t.write(
+      PLOT(1),
+      finalizedPlotText(1, {
+        threads: [
+          '- 青崖镇的大火 · 推进：起火 〔证据：「火光冲天」〕',
+          ...['铜铃的来历', '旧账本', '井底的秘密', '老井的回声', '师父的信', '照骨镜的残片', '沉船的秘密', '没提到的'].map((n) => `- 埋〈${n}〉：露面 〔证据：「x」〕`),
+        ],
+      })
+    );
+    t.write(PLOT(2), finalizedPlotText(2, { threads: ['- 已经收了 · 收束：收了 〔证据：「x」〕'] }));
+    t.write(PLOT(9), plotText(9, '鬼火。', ['- 埋〈无面鬼火的本质〉：鬼火现身']));
+    t.write(PLOT(20), plotText(20, '20。', ['- 收〈铜铃的来历〉：收', '- 收〈无面鬼火的本质〉：收']));
+    t.write(PLOT(21), plotText(21, '21。', ['- 收〈旧账本〉：收']));
+    t.write(PLOT(22), plotText(22, '22。', ['- 收〈井底的秘密〉：收']));
+    t.write(PLOT(24), plotText(24, '24。', ['- 收〈师父的信〉：收']));
+    t.write(PLOT(25), plotText(25, '25。', ['- 收〈照骨镜的残片〉：收']));
+    t.write(PLOT(30), plotText(30, '30。', ['- 收〈沉船的秘密〉：收', '- 收〈没提到的〉：收']));
     t.write(PLOT(6), plotText(6, '- 林昭在祠堂捡到照骨镜残片，想起师父的信\n- 远处的无面鬼火又浮了起来\n- 沉船的秘密有了眉目'));
     t.project.invalidate();
   };
@@ -265,7 +334,7 @@ describe('threads 层 · 本章细纲提到的伏笔一律列出', () => {
     const fire = items.find((i) => i.label === '叙事线 · 青崖镇的大火');
     assert.equal(
       fire.text,
-      '- 青崖镇的大火（主线 · 进行中）最近：第 1 章推进：起火；没收的伏笔：无面鬼火的本质（第 20 章前不要揭开）、师父的信（第 24 章前不要揭开）、' +
+      '- 青崖镇的大火（主线 · 进行中）现在：第 1 章：露面；没收的伏笔：无面鬼火的本质（第 20 章前不要揭开）、师父的信（第 24 章前不要揭开）、' +
         '照骨镜的残片（第 25 章前不要揭开）、铜铃的来历（第 20 章前不要揭开）、旧账本（第 21 章前不要揭开）、井底的秘密（第 22 章前不要揭开）、' +
         '老井的回声（还没定哪一章收，细纲没安排就别揭开）'
     );
@@ -316,28 +385,35 @@ describe('threads 层 · 名额与排除', () => {
 });
 
 describe('threads 层 · 写到第 N 章时按那时算', () => {
-  // 重写第 1 章：后面几章才发生的事、写到第 4 章的当前进度都不算；林昭与沈青第 2 章才开、第 1 章没计划，不带。
+  // 重写第 1 章：后面几章才发生的事都不算；林昭与沈青第 2 章才开、第 1 章没计划，不带。
   test('第 1 章：只带那时已经开了的线，没有「最近」与「现在」', async () => {
+    t.write(PLOT(1), plotText(1, '林昭在雪夜里出逃。', ['- 青崖镇的大火 · 推进：起火', '- 快收束的线 · 推进：怪事开头']));
+    t.project.invalidate();
     const items = threadItems(await build(1));
     assert.deepEqual(items.map((i) => i.label), [
-      '叙事线 · 青崖镇的大火',
-      '叙事线 · 断了的线',
       '叙事线 · 快收束的线',
-      '叙事线 · 已经收了',
+      '叙事线 · 青崖镇的大火',
     ]);
-    assert.equal(items[0].text, '- 青崖镇的大火（主线 · 计划中）意图：大火是谁放的');
+    assert.equal(items[1].text, '- 青崖镇的大火（主线 · 计划中）意图：大火是谁放的；本章计划：推进——起火');
     assert.ok(items.every((i) => !i.text.includes('最近') && !i.text.includes('现在')), JSON.stringify(items.map((i) => i.text)));
+    writeBasePlots();
+    t.project.invalidate();
   });
 });
 
 describe('threads 层 · 什么时候不带、审稿带什么', () => {
   test('没有叙事线：一条都不出', async () => {
     t.remove(DIR);
+    t.remove('.novelwarden/summaries');
+    t.write(PLOT(5), plotText(5, '林昭收到了远方的来信，信上没有落款。'));
     t.project.invalidate();
-    const b = await build(5);
-    assert.deepEqual(threadItems(b), []);
-    assert.ok(!userOf(b).includes('# 进行中的叙事线'));
-    writeThreads();
+    try {
+      const b = await build(5);
+      assert.deepEqual(threadItems(b), []);
+      assert.ok(!userOf(b).includes('# 进行中的叙事线'));
+    } finally {
+      writeThreads();
+    }
   });
 
   test('续写那几轮不带', async () => {
@@ -387,19 +463,19 @@ describe('threads 层 · 拆细纲（按区间挑）', () => {
     const b = await buildPlot({ from: 5, to: 9 });
     const lines = threadItems(b).filter((i) => i.label.startsWith('叙事线 · '));
     assert.deepEqual(lines.map((i) => [i.label, i.note]), [
+      ['叙事线 · 快收束的线', '进行中 · 本批原来有计划'],
       ['叙事线 · 林昭与沈青', '进行中 · 本批原来有计划'],
       ['叙事线 · 青崖镇的大火', '进行中 · 主线'],
       ['叙事线 · 断了的线', '进行中 · 最近第 2 章动过'],
-      ['叙事线 · 快收束的线', '进行中 · 最近第 1 章动过'],
-      ['叙事线 · 后面才开的线', '计划中 · 本批在它的计划区间里'],
       ['叙事线 · 远方的来信', '计划中 · 计划第 10 章起，本批还不到'],
+      ['叙事线 · 后面才开的线', '计划中 · 计划第 11 章起，本批还不到'],
     ]);
     assert.equal(
-      lines[0].text,
-      '- 林昭与沈青（感情线 · 进行中 · 计划第 2–30 章）意图：从互相猜忌到并肩；现在：两人已结盟，沈青仍瞒着身份；最近：第 3 章推进：初遇；第 3 章埋〈玉佩的来历〉：玉佩露面；本批原来的计划：第 5 章推进——沈青第一次替林昭挡刀'
+      lines[1].text,
+      '- 林昭与沈青（感情线 · 进行中 · 计划第 2–30 章）意图：从互相猜忌到并肩；现在：第 3 章：玉佩露面；最近：第 3 章推进：初遇；第 3 章埋〈玉佩的来历〉：玉佩露面；本批原来的计划：第 5 章推进——沈青第一次替林昭挡刀'
     );
-    assert.equal(lines[3].text, '- 快收束的线（支线 · 进行中 · 计划在第 7 章收束）意图：镇上的怪事；最近：第 1 章推进：怪事开头');
-    assert.equal(lines[5].text, '- 远方的来信（支线 · 计划中 · 计划第 10–12 章）意图：信是谁寄的；本批还不到它开始的那一章，不要提前开');
+    assert.equal(lines[0].text, '- 快收束的线（支线 · 进行中 · 计划在第 7 章收束）意图：镇上的怪事；现在：第 1 章：怪事开头；最近：第 1 章推进：怪事开头；本批原来的计划：第 7 章收束——怪事收尾');
+    assert.equal(lines[4].text, '- 远方的来信（支线 · 计划中 · 计划第 10–12 章）意图：信是谁寄的；本批还不到它开始的那一章，不要提前开');
     assert.ok(lines.every((i) => i.priority === 1 && i.source.startsWith('.novelwarden/threads/')));
   });
 
@@ -407,8 +483,8 @@ describe('threads 层 · 拆细纲（按区间挑）', () => {
     const fores = threadItems(await buildPlot({ from: 5, to: 9 })).filter((i) => i.label.startsWith('伏笔 · '));
     assert.deepEqual(fores.map((i) => i.text), [
       '- 提灯人（挂在「未归属的伏笔」· 已埋 · 已过第 4 章，还没收）是什么：院外提灯的人；正文里：第 2 章埋下：「提着灯」',
-      '- 沈青的旧伤（挂在「林昭与沈青」· 计划 · 本批要收，最晚第 5 章，还没埋，先埋再收）',
-      '- 断剑（挂在「未归属的伏笔」· 计划 · 本批要埋，计划第 9 章）',
+      '- 沈青的旧伤（挂在「林昭与沈青」· 计划 · 还没定哪一章收）本批原来的计划：第 5 章收',
+      '- 断剑（挂在「未归属的伏笔」· 计划 · 还没定哪一章收）本批原来的计划：第 9 章埋',
       '- 玉佩的来历（挂在「林昭与沈青」· 已埋 · 第 18 章前收，之前不要揭开）是什么：沈家旧物',
     ]);
     assert.equal(fores[0].id, 'thread:.novelwarden/threads/未归属的伏笔.md#提灯人');
@@ -417,10 +493,10 @@ describe('threads 层 · 拆细纲（按区间挑）', () => {
   test('单章第 5 章：说「本章」，第 9 章才埋的不带，第 7 章收束的线不算落在这一章', async () => {
     const items = threadItems(await buildPlot({ from: 5, to: 5 }));
     const texts = items.map((i) => i.text).join('\n');
-    assert.ok(texts.includes('沈青的旧伤（挂在「林昭与沈青」· 计划 · 本章要收，还没埋，先埋再收）'), texts);
+    assert.ok(texts.includes('沈青的旧伤（挂在「林昭与沈青」· 计划 · 还没定哪一章收）本章原来的计划：第 5 章收'), texts);
     assert.ok(texts.includes('本章原来的计划：第 5 章推进'), texts);
     assert.ok(!texts.includes('断剑'), texts);
-    assert.ok(texts.includes('- 快收束的线（支线 · 进行中 · 计划第 1–7 章）'), texts);
+    assert.ok(texts.includes('- 快收束的线（支线 · 进行中 · 计划第 7–7 章）'), texts);
   });
 
   test('消息里一节：线在前、没收的伏笔另起一段，排在连续性事实之后、前序细纲一览与本章细纲之前', async () => {
@@ -475,42 +551,56 @@ describe('threads 层 · 拆细纲（按区间挑）', () => {
     );
     assert.ok(threadItems(discuss).some((i) => i.label === '叙事线 · 林昭与沈青'));
     t.remove(DIR);
+    t.remove('.novelwarden/summaries');
+    t.write(PLOT(5), plotText(5, '林昭收到了远方的来信，信上没有落款。'));
     t.project.invalidate();
-    const b = await buildPlot({ from: 5, to: 9 });
-    assert.deepEqual(threadItems(b), []);
-    assert.ok(!userOf(b).includes('# 叙事线（'));
-    writeThreads();
+    try {
+      const b = await buildPlot({ from: 5, to: 9 });
+      assert.deepEqual(threadItems(b), []);
+      assert.ok(!userOf(b).includes('# 叙事线（'));
+    } finally {
+      writeThreads();
+    }
   });
 });
 
 describe('threads 层 · 故事时间（2026-10-24）', () => {
-  const TIMELINE = `${DIR}/时间线.md`;
+  const CONFIG = '.novelwarden/config.md';
   const PLAN = { stage: 'plot', capability: 'generate' };
   const storyTime = (b) => threadItems(b).filter((i) => i.label === '故事时间');
+  let prevConfig;
 
   before(() => {
+    prevConfig = t.read(CONFIG);
+    t.write(CONFIG, '---\ncalendar: 简单历\nstart: 大衍三年三月初七\n---\n');
     t.write(
-      TIMELINE,
-      [
-        '---',
-        'calendar: 简单历',
-        'start: 大衍三年三月初七',
-        '---',
-        '',
-        '# 时间线',
-        '',
-        '- 第 1 章：+0 天，傍晚〔依据：「第1章的正文」〕',
-        '- 第 2 章：+2 天〔推测：赶路〕',
-        '- 第 3 章：回忆，约二十年前',
-        '- 第 4 章：+1 天，历时 2 天〔依据：「第4章的正文」〕',
-        '',
-      ].join('\n')
+      PLOT(1),
+      finalizedPlotText(1, {
+        threads: ['- 青崖镇的大火 · 推进：起火 〔证据：「火光冲天」〕', '- 快收束的线 · 推进：怪事开头 〔证据：「井里有声音」〕'],
+        storyTime: '+0 天，傍晚 〔依据：「第1章的正文」〕',
+      })
     );
+    t.write(
+      PLOT(2),
+      finalizedPlotText(2, {
+        threads: ['- 已经收了 · 收束：收了 〔证据：「x」〕', '- 断了的线 · 推进：林昭第一次犹豫 〔证据：「他犹豫了」〕', '- 埋〈提灯人〉：有人提灯走过 〔证据：「提着灯」〕'],
+        storyTime: '+2 天 〔推测：赶路〕',
+      })
+    );
+    t.write(
+      PLOT(3),
+      finalizedPlotText(3, {
+        threads: ['- 林昭与沈青 · 推进：初遇 〔证据：「她的剑停在他喉前三寸」〕', '- 埋〈玉佩的来历〉：玉佩露面 〔证据：「他摸了摸怀里的玉佩」〕'],
+        storyTime: '回忆，约二十年前',
+      })
+    );
+    t.write(PLOT(4), finalizedPlotText(4, { threads: ['- 收〈提灯人〉：揭开 〔未发生〕'], storyTime: '+1 天，历时 2 天 〔依据：「第4章的正文」〕' }));
     t.project.invalidate();
   });
 
   after(() => {
-    t.remove(TIMELINE);
+    t.write(CONFIG, prevConfig);
+    writeBasePlots();
     t.project.invalidate();
   });
 
@@ -518,7 +608,7 @@ describe('threads 层 · 故事时间（2026-10-24）', () => {
     const b = await build(5);
     const [item] = storyTime(b);
     assert.equal(item.status, 'included');
-    assert.equal(item.source, TIMELINE);
+    assert.equal(item.source, CONFIG);
     assert.equal(item.priority, 1);
     assert.equal(
       item.text,

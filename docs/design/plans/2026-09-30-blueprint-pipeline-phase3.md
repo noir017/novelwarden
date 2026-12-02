@@ -96,7 +96,7 @@
 | `chapterSoFar` ★ | P0 | `continue` 写法与续写轮次：本章已写正文的最后 1600 字 |
 | `revision` | P0 | `rewrite` 写法：上一版正文 + 修改意见 |
 | `characters` | P1 | 本章出场（细纲 `characters[]`）+ 主角，不变 |
-| `premiseWorld` ★ | P1 | 小说配置（除全局要求）、故事前提、世界观，一件一条 |
+| `settingForProse` ★ | P1 | 小说配置（除全局要求）、故事前提、世界观，一件一条 |
 | `outlineSlice` | P1 | 大纲里本章所在那一节 |
 | `history` | P1 | 不变 |
 | `globalSummary` / `lore` | P2 | 不变（`evidence` 是四期的事） |
@@ -168,11 +168,11 @@
 ### Task 3：提示词与装配（commit 3）
 
 - `context/prompts.ts`：写作系统提示（第 1 章 / 后续章）、D8 禁令、黄金第一章 / 连载更新法则、篇幅合同、执行卡、接着写与恢复的契约，各注明出处。
-- `context/types.ts`：`BuildRequest.writeMode`、`ChainStep` 加 `continuation { tail, remaining?, recovery }`；新层 `guidance`、`premiseWorld`、`plotAhead`、`chapterSoFar`，新条目种类 `guidance`、`boundary`、`chapterSoFar`。
+- `context/types.ts`：`BuildRequest.writeMode`、`ChainStep` 加 `continuation { tail, remaining?, recovery }`；新层 `guidance`、`settingForProse`、`plotAhead`、`chapterSoFar`，新条目种类 `guidance`、`boundary`、`chapterSoFar`。
 - `context/layers/`：四个新层；`prevTail` 的说法。
 - `context/recipes.ts`：正文配方按 §5；续写配方。
 - `context/builder.ts`：新条目的小节标题与顺序；删「目标字数 ±15%」；上一章结尾的两种说法都带「不许重演」。
-- 测试：配方层与优先级；第 1 章与第 N 章的提示词各有各的法则；执行卡在最后、带章末钩子与作者指导；后 5 章边界只带排过的、最多 5 章；全局要求单独成段且不在 premiseWorld 里重复；续写配方不带摘要与全文。
+- 测试：配方层与优先级；第 1 章与第 N 章的提示词各有各的法则；执行卡在最后、带章末钩子与作者指导；后 5 章边界只带排过的、最多 5 章；全局要求单独成段且不在 settingForProse 里重复；续写配方不带摘要与全文。
 
 ### Task 4：续写链与落盘（commit 4）
 

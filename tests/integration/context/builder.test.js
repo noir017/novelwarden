@@ -6,7 +6,7 @@
  * 轴是**章**，而且只有一条：细纲号 = 章号。`summaries/NNN-标题.md` 是那一章的细纲
  * （梗概 / 出场人物 / 时间地点 / 关键事件 / 看点 / 状态变更 / 连续性事实；
  * 写正文之前是计划，定稿时照正文反向更新成正文写成的样子），`chapters/NNN-标题.md` 是
- * 那一章的正文（装配器读它），架构三件是 `config.md` / `premise.md` / `world.md`。从前的
+ * 那一章的正文（装配器读它），架构两件是 `config.md` / `premise.md` / `world.md`。从前的
  * 卷、剧情段、中转站 `manuscripts/`、拆章与单独一份的单章摘要都删掉了。
  *
  * 示例工程（sample-novel）：config 30 章 × 400 字，大纲三段区间，第 1–3 章细纲与
@@ -217,8 +217,8 @@ describe('NovelProject 读取示例工程', () => {
   });
 
   // 设定清单：示例工程已经写了正文，这一件算填过（在写的书不被推回架构）。
-  test('架构五件都填过', () => {
-    assert.deepEqual(filled, { config: true, premise: true, characters: true, world: true, lore: true });
+  test('架构四件都填过', () => {
+    assert.deepEqual(filled, { config: true, premise: true, characters: true, lore: true });
   });
 
   test('读到 4 张角色卡', () => {
@@ -233,12 +233,12 @@ describe('NovelProject 读取示例工程', () => {
     assert.ok(lin && lin.tags.includes('主角'));
   });
 
-  test('林昭卡「当前状态」非空', () => {
-    assert.ok(lin && lin.sections.当前状态.includes('停舟'));
+  test('林昭卡没有「当前状态」：处境写在各章细纲里', () => {
+    assert.ok(lin && !('当前状态' in lin.sections), JSON.stringify(Object.keys(lin.sections)));
   });
 
-  test('读到 2 条设定', () => {
-    assert.equal(lore.length, 2);
+  test('读到 4 条设定（世界规则也是设定条目）', () => {
+    assert.equal(lore.length, 4);
   });
 
   test('设定有 keywords', () => {
@@ -1180,7 +1180,7 @@ describe('装配：discuss 模式', () => {
  * - **架构层**带 `settingDocs`（P0 force）：四件一件吃一件，前提要照着配置写、世界观
  *   要照着前提与角色写，少了上一件，这一件就是凭空编的。它**不看正文**——这一层在
  *   第一章之前，也不该被已经写出来的东西带着走。
- * - **大纲层**看全局：架构三件 + 大纲全文 + 全文大纲 + 各章细纲，不读正文原文。
+ * - **大纲层**看全局：架构两件 + 大纲全文 + 全文大纲 + 各章细纲，不读正文原文。
  * - **细纲层**看这一章在大纲里的位置、前几章排到哪（上文）、下一章要接到哪（下文），
  *   不读正文原文——排细纲要的是走向，不是措辞。更早几章不再另带一份（`plotSummary`）：
  *   细纲与定稿是同一份文件，上文与前序细纲一览已经带了。
@@ -1207,7 +1207,7 @@ describe('装配：四阶段配方', () => {
   let mIds;
   let squeezed;
   let qIds;
-  const SETTING_IDS = ['setting:config', 'setting:premise', 'setting:world'];
+  const SETTING_IDS = ['setting:config', 'setting:premise'];
   const tiny = { ...baseConfig, contextWindow: 3000, maxOutputTokens: 2000 };
   const alive = (m, id) => m.has(id) && m.get(id).status !== 'dropped' && m.get(id).status !== 'excluded';
   const fullTokens = (b) => b.items.filter((i) => i.kind === 'manuscriptFull').reduce((s, i) => s + i.tokens, 0);
@@ -1290,18 +1290,18 @@ describe('装配：四阶段配方', () => {
 
   // ★ 这一层的全部依据。正在生成的那一件（前提）也照带：目标已有内容时，
   //   那一版就是修改的底稿。
-  test('★ 架构三件都带上了', () => {
+  test('★ 架构两件都带上了', () => {
     assert.ok(SETTING_IDS.every((id) => alive(sIds, id)), keysOf(sIds, 'setting:').join(','));
   });
 
-  test('架构三件是 P0', () => {
+  test('架构两件是 P0', () => {
     assert.ok(SETTING_IDS.every((id) => sIds.get(id).priority === 0));
   });
 
-  test('架构三件进了「# 故事架构」段', () => {
+  test('架构两件进了「# 故事架构」段', () => {
     const user = lastOf(sc);
-    assert.ok(user.includes('# 故事架构') && user.includes('【故事前提】'), user.slice(0, 200));
-    assert.ok(user.includes('林昭带着一块残缺'), '配置的核心梗概应在里面');
+    assert.ok(user.includes('# 故事架构') && user.includes('【全书走向】'), user.slice(0, 200));
+    assert.ok(user.includes('林昭带着一块残缺'), '全书走向的核心冲突应在里面');
   });
 
   test('架构阶段带上已有的角色', () => {
@@ -1320,7 +1320,7 @@ describe('装配：四阶段配方', () => {
   });
 
   // ★ 预算紧到只剩强制项时它们必须仍然在：少了上一件，这一件就是凭空编的。
-  test('★ 预算极小时架构三件仍强制注入', () => {
+  test('★ 预算极小时架构两件仍强制注入', () => {
     assert.ok(
       SETTING_IDS.every((id) => sqIds.get(id).status === 'included'),
       JSON.stringify(SETTING_IDS.map((id) => sqIds.get(id)?.status))
@@ -1335,12 +1335,12 @@ describe('装配：四阶段配方', () => {
   // 一件一条：重写前提时作者可能不想让旧前提带偏模型。
   test('架构文档一件一条，可以单独取消', () => {
     assert.equal(sxIds.get('setting:premise').status, 'excluded');
-    assert.ok(!lastOf(sx).includes('【故事前提】') && lastOf(sx).includes('【小说配置】'));
+    assert.ok(!lastOf(sx).includes('【全书走向】') && lastOf(sx).includes('【小说配置】'));
   });
 
   test('输出契约按这一件的小节来', () => {
     const user = lastOf(sc);
-    assert.ok(user.includes('「故事前提」') && user.includes('## 核心冲突链') && user.includes('## 悬念骨架'), user.slice(-500));
+    assert.ok(user.includes('「全书走向」') && user.includes('## 核心冲突') && user.includes('## 分卷走向'), user.slice(-500));
   });
 
   // 角色图谱分两步（上游 AI-Novel-Writer 的两段式）：第一步只出一张身份清单。
@@ -1385,7 +1385,7 @@ describe('装配：四阶段配方', () => {
     assert.ok(user.includes('# 情节大纲') && user.includes('## 第1章：楔子\n林昭带着残缺的令牌进青崖镇'), user.slice(0, 400));
   });
 
-  test('大纲阶段带架构三件（P0）', () => {
+  test('大纲阶段带架构两件（P0）', () => {
     assert.ok(SETTING_IDS.every((id) => alive(oIds, id) && oIds.get(id).priority === 0), keysOf(oIds, 'setting:').join(','));
   });
 
@@ -1480,7 +1480,7 @@ describe('装配：四阶段配方', () => {
   });
 
   // 细纲是从架构与大纲里拆出来的：设定四件在这一层也是 P0（总计划 §2.3）。
-  test('细纲阶段带架构三件（P0）', () => {
+  test('细纲阶段带架构两件（P0）', () => {
     assert.ok(SETTING_IDS.every((id) => alive(pIds, id) && pIds.get(id).priority === 0), keysOf(pIds, 'setting:').join(','));
   });
 
@@ -1612,7 +1612,7 @@ describe('装配：四阶段配方', () => {
 // ---------------------------------------------------------------------------
 
 /**
- * 架构三件「填过的才带」：模板里的占位（`（待补充）`）不是内容，送进 prompt 等于
+ * 架构两件「填过的才带」：模板里的占位（`（待补充）`）不是内容，送进 prompt 等于
  * 告诉模型「世界观：（待补充）」。文件整个不在也只是少一条，**绝不抛**（第 1 条）。
  */
 describe('装配：架构文档填过的才带', () => {
@@ -1623,14 +1623,15 @@ describe('装配：架构文档填过的才带', () => {
   before(async () => {
     fixture = copyFixture('builder-setting');
     fixture.write(
-      '.novelwarden/world.md',
-      '---\ngeneratedBy: novelwarden\n---\n\n# 世界观\n\n## 规则与漏洞\n\n（待补充）\n\n## 阶层与资源\n\n（待补充）\n\n## 深层危机\n\n（待补充）\n'
+      '.novelwarden/premise.md',
+      '---\ngeneratedBy: novelwarden\n---\n\n# 全书走向\n\n## 核心冲突\n\n（待补充）\n\n## 分卷走向\n\n（待补充）\n'
     );
-    fixture.remove('.novelwarden/premise.md');
+    // 旧工程留下的 world.md：不是架构文档，不读。
+    fixture.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n灵脉决定修为。\n');
     const p = projectMod.NovelProject.open(fixture.dir);
     b = await builderMod.buildContext(
       p,
-      { action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'world' }, ask: '' },
+      { action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'characters' }, ask: '' },
       baseConfig
     );
     bIds = ids(b);
@@ -1638,12 +1639,13 @@ describe('装配：架构文档填过的才带', () => {
 
   after(() => cleanup(fixture.dir));
 
-  test('只有占位的世界观不带', () => {
-    assert.ok(!bIds.has('setting:world'), [...bIds.keys()].join(','));
+  test('只有占位的全书走向不带', () => {
+    assert.ok(!bIds.has('setting:premise'), [...bIds.keys()].join(','));
   });
 
-  test('文件不在的前提不带，也不抛', () => {
-    assert.ok(!bIds.has('setting:premise'), [...bIds.keys()].join(','));
+  test('world.md 不再是架构文档：不带，也不抛', () => {
+    assert.ok(!bIds.has('setting:world'), [...bIds.keys()].join(','));
+    assert.ok(!b.messages[b.messages.length - 1].content.includes('灵脉决定修为'));
   });
 
   test('填过的配置照带', () => {
@@ -1940,12 +1942,12 @@ describe('工程页数据', () => {
     assert.equal(tree.nextChapterNo, 4);
   });
 
-  // 「故事架构」组：五件文档 + 情节大纲，顺序即生成顺序。
-  test('故事架构组六行，顺序是 配置 → 前提 → 角色图谱 → 世界观 → 设定清单 → 大纲', () => {
-    assert.deepEqual(tree.architecture.map((r) => r.key), ['config', 'premise', 'characters', 'world', 'lore', 'outline']);
+  // 「故事架构」组：四件文档 + 情节大纲，顺序即生成顺序。
+  test('故事架构组五行，顺序是 配置 → 全书走向 → 角色图谱 → 设定清单 → 大纲', () => {
+    assert.deepEqual(tree.architecture.map((r) => r.key), ['config', 'premise', 'characters', 'lore', 'outline']);
   });
 
-  test('示例工程的故事架构 6/6 都填过', () => {
+  test('示例工程的故事架构 5/5 都填过', () => {
     assert.ok(tree.architecture.every((r) => r.filled), JSON.stringify(tree.architecture));
   });
 
@@ -1975,7 +1977,7 @@ describe('工程页数据', () => {
   });
 
   test('设定数与磁盘一致', () => {
-    assert.equal(lore.length, 2);
+    assert.equal(lore.length, 4);
   });
 
   // 几百条的名录里要一眼看出它是什么：副标题是一句话简介，没写 brief 就取正文第一句。
@@ -2290,7 +2292,7 @@ describe('装配：二期的新层与移植的契约', () => {
   let details;
   let compact;
   let config;
-  let world;
+  let loreList;
 
   before(async () => {
     outline21 = await build({ action: GEN('outline'), target: { kind: 'outline' }, ask: '', range: { from: 11, to: 25 } });
@@ -2331,7 +2333,7 @@ describe('装配：二期的新层与移植的契约', () => {
       ask: '一个从火里活下来的人回到起火的地方。',
       setup: { totalChapters: 100, wordsPerChapter: 3000 },
     });
-    world = await build({ action: GEN('setting'), target: { kind: 'setting', doc: 'world' }, ask: '' });
+    loreList = await build({ action: GEN('setting'), target: { kind: 'setting', doc: 'lore' }, ask: '' });
   });
 
   // ------------------------------------------------------------ 结构指导
@@ -2370,16 +2372,17 @@ describe('装配：二期的新层与移植的契约', () => {
 
   // ------------------------------------------------------------ 角色图谱一览
 
-  test('世界观那一件带角色图谱一览：一人一段，写明截短', () => {
-    const roster = ids(world).get('roster');
+  test('设定清单那一件带角色图谱一览：一人一段，写明截短；处境从细纲现算', () => {
+    const roster = ids(loreList).get('roster');
     assert.ok(roster && roster.status === 'included' && roster.priority === 0, JSON.stringify(roster));
     assert.ok(roster.text.startsWith('【角色图谱】') && roster.text.includes('- 林昭') && roster.note, roster.text);
-    assert.ok(lastOf(world).includes('# 故事架构'));
+    assert.match(roster.text, /此刻处境：第 \d+ 章之后：/);
+    assert.ok(lastOf(loreList).includes('# 故事架构'));
   });
 
-  test('世界观契约：三节对上 world.md，自带冲突点', () => {
-    const user = lastOf(world);
-    assert.ok(['## 规则与漏洞', '## 阶层与资源', '## 深层危机', '自带冲突点'].every((k) => user.includes(k)), user.slice(-1400));
+  test('设定清单契约：世界规则、能力体系也在这里一条一条立，人不是设定', () => {
+    const user = lastOf(loreList);
+    assert.ok(['世界规则、能力体系（含金手指）', '一条只立一样具体的东西', '人不是设定'].every((k) => user.includes(k)), user.slice(-1400));
   });
 
   // ------------------------------------------------------------ 细纲批次

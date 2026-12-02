@@ -22,12 +22,11 @@ const { views, tf } = loadBundle({ views: './src/core/views/threads.ts', tf: './
 
 const DIR = '.novelwarden/threads';
 
-/** 一条线：frontmatter + 伏笔 + 进展，经真解析器读出来（与 `readThreads` 同一条路）。 */
-function line(name, { kind = '支线', plan, intent = '', fores = [], events = [] } = {}, index = 0) {
+/** 一条线：定义经 `parseThreadFile` 读出来，事件直接拼上（与 `readThreads` 同口径）。 */
+function line(name, { kind = '支线', intent = '', fores = [], events = [] } = {}, index = 0) {
   const raw = [
     '---',
     `kind: ${kind}`,
-    ...(plan ? [`plan: ${plan}`] : []),
     '---',
     '',
     `# ${name}`,
@@ -40,17 +39,15 @@ function line(name, { kind = '支线', plan, intent = '', fores = [], events = [
     '',
     ...fores.map((f) => `- ${f}`),
     '',
-    '## 进展',
-    '',
-    ...events.map((e) => `- ${e}`),
-    '',
   ].join('\n');
-  return tf.parseThreadFile(raw, `${DIR}/${name}.md`, index);
+  const parsed = events.map((e) => tf.parseEventLine(e)).filter(Boolean);
+  const last = [...parsed].reverse().find((e) => !e.planned);
+  return { ...tf.parseThreadFile(raw, `${DIR}/${name}.md`, index), events: parsed, progress: last ? `第 ${last.chapter} 章：${last.what}` : '' };
 }
 
 function unfiled(fores = [], events = []) {
-  const raw = ['# 未归属的伏笔', '', '## 伏笔', '', ...fores.map((f) => `- ${f}`), '', '## 进展', '', ...events.map((e) => `- ${e}`), ''].join('\n');
-  return tf.parseUnfiledFile(raw, `${DIR}/未归属的伏笔.md`);
+  const raw = ['# 未归属的伏笔', '', '## 伏笔', '', ...fores.map((f) => `- ${f}`), ''].join('\n');
+  return { ...tf.parseUnfiledFile(raw, `${DIR}/未归属的伏笔.md`), events: events.map((e) => tf.parseEventLine(e)).filter(Boolean) };
 }
 
 /** 实际事件（带证据）与计划事件。 */
@@ -76,9 +73,8 @@ function book() {
       '林昭与沈青',
       {
         kind: '感情线',
-        plan: '2-12',
         intent: '从互相猜忌到并肩',
-        fores: ['玉佩的来历：林昭的玉佩是沈家旧物（计划第 2 章埋、第 4 章前收）', '沈青的旧伤：左臂的刀疤（计划第 3 章埋、第 9 章前收）', '旧信（计划第 7 章埋、第 10 章前收）'],
+        fores: ['玉佩的来历：林昭的玉佩是沈家旧物', '沈青的旧伤：左臂的刀疤', '旧信'],
         events: [
           plan(2, '推进', '初遇'),
           ev(2, '推进', '镇口初遇'),
@@ -91,19 +87,21 @@ function book() {
           ev(4, '收', '认出云纹', '玉佩的来历'),
           plan(5, '推进', '同行'),
           plan(6, '推进', '北上'),
-          // 推迟了：伏笔那一行写第 9 章前收，排细纲时推到第 10 章（二期 ⚑6：那一行不跟着改）。
+          plan(7, '埋', '旧信露面', '旧信'),
+          plan(10, '收', '旧信揭秘', '旧信'),
           plan(10, '收', '揭开旧伤', '沈青的旧伤'),
+          plan(12, '收束', '并肩同行'),
         ],
       },
       0
     ),
-    line('青崖旧案', { kind: '主线', plan: '1-', events: [ev(1, '推进', '回到青崖'), plan(3, '推进', '找到令牌'), ev(3, '推进', '找到令牌'), ev(3, '埋', '令牌背面的字', '令牌')] }, 1),
+    line('青崖旧案', { kind: '主线', events: [ev(1, '推进', '回到青崖'), plan(3, '推进', '找到令牌'), ev(3, '推进', '找到令牌'), ev(3, '埋', '令牌背面的字', '令牌')] }, 1),
     line('守卫的选择', { kind: '人物线', events: [ev(1, '推进', '放走林昭'), ev(2, '收束', '交出令牌')] }, 2),
-    line('黑市', { kind: '支线', plan: '7-9' }, 3),
+    line('黑市', { kind: '支线', events: [plan(7, '推进', '开市'), plan(9, '收束', '收摊')] }, 3),
   ];
   return {
     threads,
-    unfiled: unfiled(['断剑：剑上刻着青崖二字（第 3 章前收）', '火折子'], [ev(1, '埋', '断剑出土', '断剑'), ev(2, '弃', '扔进河里', '火折子')]),
+    unfiled: unfiled(['断剑：剑上刻着青崖二字', '火折子'], [ev(1, '埋', '断剑出土', '断剑'), plan(3, '收', '断剑揭秘', '断剑'), ev(2, '弃', '扔进河里', '火折子')]),
   };
 }
 
@@ -136,7 +134,7 @@ describe('叙事线总览 · 列', () => {
   });
 
   test('计划里提得太远（手误）：截在上限、说原本到第几章；有文件的章照样画全', () => {
-    const b = { threads: [line('黑市', { plan: '2-30000' })], unfiled: unfiled() };
+    const b = { threads: [line('黑市', { events: [plan(2, '推进', '开'), plan(30000, '收束', '收')] })], unfiled: unfiled() };
     const m = views.buildThreadsMatrix(b, chapters(), 4, { limit: 50 });
     assert.equal(m.chapters.length, 50);
     assert.equal(m.clippedFrom, 30000);
@@ -162,7 +160,7 @@ describe('叙事线总览 · 行', () => {
     }
     assert.equal(lineOf(m, '林昭与沈青').from, 2);
     assert.equal(lineOf(m, '林昭与沈青').to, 12);
-    assert.equal(lineOf(m, '青崖旧案').to, undefined);
+    assert.equal(lineOf(m, '青崖旧案').to, 3);
   });
 
   test('每条线下面是它的伏笔：「伏笔」一节写了的在前，只在事件里出现过的跟在后面', () => {
@@ -185,7 +183,7 @@ describe('叙事线总览 · 行', () => {
 describe('叙事线总览 · 线的格子', () => {
   test('只给有事件的章；计划与实际分开；伏笔的事件不在线这一行', () => {
     const pair = lineOf(views.buildThreadsMatrix(book(), chapters(), 4), '林昭与沈青');
-    assert.deepEqual(pair.cells.map((c) => c.chapter), [2, 3, 4, 5, 6]);
+    assert.deepEqual(pair.cells.map((c) => c.chapter), [2, 3, 4, 5, 6, 12]);
     const two = cellAt(pair, 2);
     assert.deepEqual(two.planned, [{ type: '推进', what: '初遇' }]);
     assert.deepEqual(two.actual, [{ type: '推进', what: '镇口初遇', evidence: '原文2' }]);
@@ -285,9 +283,9 @@ describe('叙事线总览 · 伏笔的格子与连线', () => {
     assert.deepEqual(cellAt(fire, 2).actual.map((e) => e.type), ['弃']);
   });
 
-  test('只写了计划（伏笔那一行），一条事件都没有：没有格子，有淡虚线', () => {
+  test('计划埋与收都在细纲里，还没有实际事件：有淡虚线', () => {
     const letter = foreOf(lineOf(views.buildThreadsMatrix(book(), chapters(), 4), '林昭与沈青'), '旧信');
-    assert.deepEqual(letter.cells, []);
+    assert.deepEqual(letter.cells.map((c) => c.chapter), [7, 10]);
     assert.deepEqual(letter.span, { from: 7, to: 10, kind: 'planned' });
   });
 
@@ -311,8 +309,8 @@ describe('叙事线总览 · 伏笔的格子与连线', () => {
     const b = {
       threads: [
         line('支线甲', {
-          fores: ['密信：信里写着师父的名字（第 9 章前收）'],
-          events: [ev(1, '埋', '密信露面', '密信'), ev(2, '强化', '信角露出一个字', '密信'), plan(3, '强化', '再提密信', '密信'), plan(4, '强化', '又提', '密信'), ev(4, '强化', '信被人动过', '密信')],
+          fores: ['密信：信里写着师父的名字'],
+          events: [ev(1, '埋', '密信露面', '密信'), ev(2, '强化', '信角露出一个字', '密信'), plan(3, '强化', '再提密信', '密信'), plan(4, '强化', '又提', '密信'), ev(4, '强化', '信被人动过', '密信'), plan(9, '收', '揭开', '密信')],
         }),
       ],
       unfiled: unfiled(),
@@ -332,7 +330,13 @@ describe('叙事线总览 · 伏笔的格子与连线', () => {
 describe('总览 · 故事时间', () => {
   const tl = loadBundle({ tl: './src/core/model/timelineFile.ts' }).tl;
   const timeline = (lines, start = '三月初七') =>
-    tl.parseTimelineFile(['---', 'calendar: 简单历', `start: ${start}`, '---', '', '# 时间线', '', ...lines, ''].join('\n'), `${DIR}/时间线.md`);
+    tl.assembleTimeline(
+      { relPath: '.novelwarden/config.md', calendar: '简单历', start },
+      lines.map((l) => {
+        const m = /^\s*(?:[-*]\s+)?第\s*(\d+)\s*章\s*[:：]\s*(.*)$/u.exec(l);
+        return { no: Number(m[1]), storyTime: m[2] };
+      })
+    );
   const LINES = [
     '- 第 1 章：+0 天，傍晚〔依据：「起」〕',
     '- 第 2 章：+2 天〔推测：赶路〕',

@@ -15,12 +15,11 @@ chapters/                    正文，NNN-标题.md。**唯一真相**：定稿�
 └── 003-夜访.md
 .novelwarden/
 ├── project.json             章节索引（version: 1）+ 全文大纲汇总到第几章
-├── config.md                小说配置：类型 / 结构 / 视角 / 总章数 / 每章字数 + 七节
-├── premise.md               故事前提（一句话前提 / 核心冲突链 / 金手指定位 / 悬念骨架）
-├── world.md                 世界观（规则与漏洞 / 阶层与资源 / 深层危机）
+├── config.md                小说配置：类型 / 结构 / 视角 / 总章数 / 每章字数 + 一句话 / 核心卖点 / 全局要求 / 参考作品
+├── premise.md               全书走向（核心冲突 / 分卷走向）
 ├── style.md                 文风指南（写正文时必注入）
-├── characters/              角色卡（frontmatter + 固定小节）——也就是角色图谱
-├── lore/                    世界观设定条目（含 keywords，命中即注入）
+├── characters/              角色卡（frontmatter + 固定小节，只放不随章节变的事）——也就是角色图谱
+├── lore/                    设定条目：世界规则、物品、地点……（含 keywords，命中即注入）
 └── summaries/               细纲，一章一份，与 chapters/ 里的正文相对路径相同（扩展名 .md），细纲号 = 章号；外加全文大纲 global.md（原全书摘要，只有「主线进展」一节）
     ├── 001-楔子.md              001–003 定稿过（sourceHash 对得上正文）
     ├── 002-客栈里的女人.md
@@ -33,7 +32,7 @@ chapters/                    正文，NNN-标题.md。**唯一真相**：定稿�
 链路是一条轴：
 
 ```
-config / premise / characters / world → 情节大纲（没有文件：各章细纲「梗概」的汇总）→ summaries/…/NNN.md（细纲）→ chapters/…/NNN.md（与细纲相对路径相同）→ 定稿反向更新同一份细纲
+config / premise / characters / lore → 情节大纲（没有文件：各章细纲「梗概」的汇总）→ summaries/…/NNN.md（细纲）→ chapters/…/NNN.md（与细纲相对路径相同）→ 定稿反向更新同一份细纲
 ```
 
 格式细节（细纲的八个小节——示例里的「连续性事实」是占位、角色卡固定小节、frontmatter 字段）见根目录 [README.md](../README.md) 与 [../src/core/model/README.md](../src/core/model/README.md)。

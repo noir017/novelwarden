@@ -21,17 +21,16 @@ import { scoped } from '../runtime/logger';
 import { NovelProject } from '../model/project';
 import { CreationTarget, plotOfTarget } from '../model/pipeline';
 import { parsePlotFileName } from '../model/plotFile';
+import { PLOT_THREADS_KEY, PlotThreadLine, renderPlotThreadLines } from '../model/plotThreads';
 import {
   Foreshadowing,
   PlanEntry,
   PlannedChapter,
-  ThreadEvent,
   UNFILED_NAME,
   UNFILED_TEMPLATE,
   appendForeshadowing,
   describeUnplannedDue,
   isForeshadowEvent,
-  replacePlannedEvents,
   resolvePlanEvents,
   threadKey,
   unplannedDue,
@@ -86,41 +85,46 @@ export async function writePlannedThreads(
     ];
     for (const f of files) {
       const key = lineKey(f.line);
-      const mine = (c: PlannedChapter): ThreadEvent[] => c.events.filter((e) => lineKey(e.line) === key).map((e) => e.event);
       const fores: Foreshadowing[] = planned.flatMap((c) =>
         c.newForeshadowing.filter((x) => lineKey(x.line) === key).map((x) => x.foreshadowing)
       );
-      const fresh = planned.reduce((n, c) => n + mine(c).length, 0);
+      if (fores.length === 0) {
+        continue;
+      }
       let gone = false;
-      let written = 0;
-      let removed = 0;
       let added: Foreshadowing[] = [];
       await ws.updateThread(f.rel, (raw) => {
         const exists = !!raw.trim();
-        if (!exists && (f.line || (fresh === 0 && fores.length === 0))) {
-          // 线的文件这几秒里没了；「未归属的伏笔」没有、也没有要写的，就不建。
-          gone = !!f.line && fresh + fores.length > 0;
+        if (!exists && f.line) {
+          gone = true;
           return undefined;
         }
-        // 先登记伏笔再写事件：事件里出现过的名字会被当成已经有了（appendForeshadowing 的去重口径）。
         const withFore = appendForeshadowing(exists ? raw : UNFILED_TEMPLATE, fores);
         added = withFore.added;
-        let text = withFore.text;
-        for (const c of planned) {
-          const events = mine(c).map(({ type, foreshadowing, what }) => ({ type, ...(foreshadowing ? { foreshadowing } : {}), what }));
-          const r = replacePlannedEvents(text, c.no, events);
-          text = r.text;
-          removed += r.removed;
-          written += events.length;
-        }
-        return text;
+        return withFore.text;
       });
       if (gone) {
-        out.dropped.push(`${f.line} 上的 ${fresh + fores.length} 条（这条线的文件找不到了，改了名或删了）`);
+        out.dropped.push(`${f.line} 上的 ${fores.length} 条新伏笔（这条线的文件找不到了，改了名或删了）`);
       }
-      out.written += written;
-      out.removed += removed;
       out.newForeshadowing.push(...added.map((x) => x.name));
+    }
+    for (const c of planned) {
+      const lines: PlotThreadLine[] = c.events.map(({ line, event }) => ({
+        ...(!isForeshadowEvent(event.type) && line ? { line } : {}),
+        type: event.type,
+        ...(event.foreshadowing ? { foreshadowing: event.foreshadowing } : {}),
+        what: event.what,
+      }));
+      const plot = await project.getPlot(c.no);
+      if (!plot) {
+        if (lines.length > 0) {
+          out.dropped.push(`第 ${c.no} 章的 ${lines.length} 条计划（细纲找不到了）`);
+        }
+        continue;
+      }
+      await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, lines.length > 0 ? renderPlotThreadLines(lines) : undefined);
+      out.written += lines.length;
+      out.removed += c.replaced;
     }
   }
   const where = chapters.length === 1 ? `第 ${chapters[0].no} 章` : `${chapters.length} 章`;
@@ -134,7 +138,7 @@ export async function writePlannedThreads(
     log.warn(`${where}的叙事线计划有 ${out.dropped.length} 条没写进去`, out.dropped.join('\n'));
   }
   if (out.unplanned.length > 0) {
-    log.warn(`${where}里到期的伏笔有 ${out.unplanned.length} 条没安排（既没埋 / 收，也没写推迟）`, out.unplanned.join('\n'));
+    log.warn(`${where}里到期的伏笔有 ${out.unplanned.length} 条没安排`, out.unplanned.join('\n'));
   }
   return out;
 }
@@ -211,7 +215,7 @@ export async function describeThreadPlan(project: NovelProject, target: Creation
     ...(rows.length > 0 ? [single ? `叙事线计划：${rows[0]}` : `叙事线计划：\n${rows.join('\n')}`] : []),
     ...(dropped.length > 0 ? [`没写进叙事线的：${dropped.join('；')}`] : []),
     ...(unplanned.length > 0
-      ? [`到期却没安排的伏笔：${unplanned.join('、')}——${single ? '本章' : '这一批'}既没安排、也没写推迟（照写不拦，写前检查还会提醒）`]
+      ? [`到期却没安排的伏笔：${unplanned.join('、')}——${single ? '本章' : '这一批'}没有安排（照写不拦，写前检查还会提醒）`]
       : []),
   ];
 }

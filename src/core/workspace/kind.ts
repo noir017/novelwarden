@@ -110,7 +110,6 @@ interface Dirs {
   lore: string;
   config: string;
   premise: string;
-  world: string;
   outline: string;
   style: string;
   globalSummary: string;
@@ -130,7 +129,6 @@ function dirsOf(project: NovelProject): Dirs {
     lore: project.relPath(project.loreDir),
     config: project.relPath(project.configPath),
     premise: project.relPath(project.premisePath),
-    world: project.relPath(project.worldPath),
     outline: project.relPath(project.outlinePath),
     style: project.relPath(project.stylePath),
     globalSummary: project.relPath(project.globalSummaryPath),
@@ -163,7 +161,7 @@ function isMd(rel: string): boolean {
 /**
  * 路径 → 种类。**绝不抛。**
  *
- * 判定顺序有讲究：固定单文件（架构三件 / outline / style / global.md）排在各自所属
+ * 判定顺序有讲究：固定单文件（架构两件 / outline / style / global.md）排在各自所属
  * 目录之前——`summaries/global.md` 是全文大纲，不是一份细纲。
  */
 export function kindOfPath(project: NovelProject, relPath: string): PathKind {
@@ -174,7 +172,7 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   const d = dirsOf(project);
 
   // ---- 固定单文件。必须排在目录判定之前。
-  for (const doc of ['config', 'premise', 'world'] as const) {
+  for (const doc of ['config', 'premise'] as const) {
     if (rel === d[doc]) {
       return { kind: 'setting', rel, doc, stage: 'setting', target: { kind: 'setting', doc } };
     }

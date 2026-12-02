@@ -42,7 +42,7 @@ const asked = [];
 function reply(messages) {
   const system = messages[0]?.content ?? '';
   const user = messages[messages.length - 1].content;
-  if (system.includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线')) {
+  if (system.includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线')) {
     return JSON.stringify({ threads: [{ title: '青崖旧案', kind: '主线', from: 1, to: 30, intent: '查清七年前那场火。' }] });
   }
   const no = Number(/【第(\d+)章/.exec(user)?.[1] ?? 0);
@@ -121,7 +121,8 @@ const failuresOf = async (rel) => (await bundle.errorLog.listActiveFailures(proj
 describe('要判哪几章（零调用）', () => {
   test('水位之后、定稿到之前：定稿过、正文没改过的判；改过的、没定稿的列出来；一条线都没有、有大纲就先排线', async () => {
     // 第 2 章判过了（单章定稿时）；第 5 章定稿之后正文又改了；第 7 章写了没定稿（在定稿到之后，不归补记管）。
-    await project.writeManifest({ ...(await project.readManifest()), threadsJudged: [2] });
+    const prev2 = t.read(PLOT(2));
+    t.write(PLOT(2), `${prev2.trimEnd()}\n\n## 叙事线\n\n无\n`);
     t.write(CH(5), `${text(5)}\n又加了一段。\n`);
     t.write(CH(7), text(7));
     project.invalidate();
@@ -130,10 +131,10 @@ describe('要判哪几章（零调用）', () => {
     assert.deepEqual(plan.skipped, [{ no: 5, why: '同步之后正文又改过' }]);
     assert.equal(plan.planFirst, true);
     assert.equal(plan.current, 6);
-    // 每章写 1–3 次、各转写 1 次（重转最多再 1 次）：2–6、最多 9；先排线：排 1 次、转写 1 次，最多 3 次。
-    assert.deepEqual(plan.calls, { low: 8 + 2, high: 24 + 2, max: 36 + 3 });
+    // 每章写 1–2 次、各转写 1 次（重转最多再 1 次）：2–4、最多 6；先排线：排 1 次、转写 1 次，最多 3 次。
+    assert.deepEqual(plan.calls, { low: 8 + 2, high: 16 + 2, max: 24 + 3 });
     // 收回去：后面的用例从干净的第 1–6 章起。
-    await project.writeManifest({ ...(await project.readManifest()), threadsJudged: undefined });
+    t.write(PLOT(2), prev2);
     t.write(CH(5), text(5));
     t.remove(CH(7));
     project.invalidate();
@@ -152,7 +153,7 @@ describe('要判哪几章（零调用）', () => {
     const plan = await bundle.backfill.planThreadsBackfill(project);
     assert.equal(plan.planFirst, false);
     assert.deepEqual(plan.skipped, [{ no: 3, why: '还没同步' }]);
-    assert.deepEqual(plan.calls, { low: 10, high: 30, max: 45 });
+    assert.deepEqual(plan.calls, { low: 10, high: 20, max: 30 });
     for (const [rel, text] of saved) {
       t.write(rel, text);
     }
@@ -177,7 +178,7 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
     const c = h.confirms.at(-1);
     assert.match(c.message, /^从已写正文补记叙事线：第 1–6 章同步过、叙事线还没判/);
     assert.ok(c.message.includes('先从情节大纲排一次（排 1 次、转写 1 次）'), c.message);
-    assert.ok(c.message.includes('（每章 2–6 次）') && c.message.includes('预计 14–38 次调用，最多 57 次'), c.message);
+    assert.ok(c.message.includes('（每章 2–4 次）') && c.message.includes('预计 14–26 次调用，最多 39 次'), c.message);
     assert.deepEqual(c.actions, ['开始补记']);
     assert.ok(c.detail.includes('共 6 章，按章号一章一章往后判'), c.detail);
     assert.equal(c.call.tiers.length, 2);
@@ -192,13 +193,14 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
     assert.equal(asked[1].knowsGrown, true);
     assert.ok(t.has(`${THREADS}/青崖旧案.md`));
     assert.ok(t.has(`${THREADS}/沈氏的来意.md`));
-    // 排线 1 + 第 1 章（认事件、归并、当前进度）3 + 第 2、3 章（认事件、当前进度）各 2 + 第 4 章认事件 1。
-    assert.equal(fake.calls.length, 1 + 3 + 2 + 2 + 1);
+    // 排线 1 + 第 1 章（认事件、归并）2 + 第 2、3 章各 1 + 第 4 章认事件 1。
+    assert.equal(fake.calls.length, 1 + 2 + 1 + 1 + 1);
     assert.equal(n, fake.calls.length);
   });
 
   test('已判的留着、水位停在第 4 章前面；失败挂在第 4 章上（黄 ❗，op threads）', async () => {
-    const main = bundle.threadFile.parseThreadFile(t.read(`${THREADS}/青崖旧案.md`), `${THREADS}/青崖旧案.md`);
+    project.invalidate();
+    const main = (await project.readThreads()).threads.find((x) => x.name === '青崖旧案');
     assert.deepEqual(main.events.filter((e) => !e.planned).map((e) => e.chapter), [1, 2, 3]);
     assert.deepEqual(await project.readThreadsMark(), { through: 3, judged: [] });
     const [f] = await failuresOf(CH(4));

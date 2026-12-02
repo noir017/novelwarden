@@ -355,7 +355,7 @@ spec 一期的全部内容，外加：
 
 ### 三期 · 正文生成（L）→ **真实模型验收关卡**
 
-- 正文层配方按 §2.3 加五层：执行卡、`plotNext5`（边界）、`outlineSlice`、`premiseWorld`，以及 D8 的禁令。
+- 正文层配方按 §2.3 加五层：执行卡、`plotNext5`（边界）、`outlineSlice`、`settingForProse`，以及 D8 的禁令。
 - 第 1 章和后续章各一套提示词，从 PT:720-855 移植。
 - `generation/generate.ts` 按 §2.4 实现续写循环。`context/` 下新增纯函数 `replay.ts` 做重演检测。
 - 正文直接落 `chapters/NNN-标题.md`，已有内容时走覆盖审阅。

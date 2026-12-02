@@ -26,7 +26,6 @@ import { normalizeName, resolveRoleLabelName, sanitizeAliases } from '../model/n
 import { keepGender, normalizeGender } from '../model/gender';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
-import { stampState } from '../model/characterState';
 import { CHARACTER_JSON_CONTRACT, CHARACTER_SYSTEM } from './charactersPrompt';
 import { extractJsonArray, stringArray, stripCodeFence, unique } from './parse';
 import { pickPlotsByInput } from './pickPlots';
@@ -210,26 +209,20 @@ async function mergeCharacters(
     }
     // 新角色：直接创建，没有可覆盖的人工内容。
     const slug = await uniqueSlug(project.charactersDir, slugify(item.name));
-    // 「当前状态」是从这几章里提取的：盖章归机器（D15），写到这一批的最后一章。
-    const relPath = await new Workspace(project).writeCharacter(
-      stampState(
-        {
-          slug,
-          name: item.name,
-          aliases: item.aliases,
-          tags: item.tags,
-          gender: item.gender,
-          firstAppear: range.firstNo,
-          lastSeen: range.lastNo,
-          // 这一批章节就是目前已知的出场记录。出场索引（定稿过的细纲）之后会给出更完整的清单，
-          // 这里先落一份，免得新卡在角色页上显示「未在定稿中出现」。
-          appearsIn: range.nos,
-          updatedThrough: range.lastNo,
-          sections: item.sections,
-        },
-        range.lastNo
-      )
-    );
+    const relPath = await new Workspace(project).writeCharacter({
+      slug,
+      name: item.name,
+      aliases: item.aliases,
+      tags: item.tags,
+      gender: item.gender,
+      firstAppear: range.firstNo,
+      lastSeen: range.lastNo,
+      // 这一批章节就是目前已知的出场记录。出场索引（定稿过的细纲）之后会给出更完整的清单，
+      // 这里先落一份，免得新卡在角色页上显示「未在定稿中出现」。
+      appearsIn: range.nos,
+      updatedThrough: range.lastNo,
+      sections: item.sections,
+    });
     log.info(`新建角色卡「${item.name}」`, relPath);
     created.push(item.name);
   }
@@ -297,11 +290,7 @@ async function reviewCharacterUpdate(
     updatedThrough: Math.max(existing.updatedThrough ?? 0, range.lastNo),
     sections: merged,
   };
-  // 模型给了新的「当前状态」才盖章（D15）；没给就沿用旧卡那一节，连同旧卡的章。
-  const nextState = proposed.sections.当前状态?.trim();
-  const mergedCard = nextState && nextState !== '无' && nextState !== '（待补充）' ? stampState(baseCard, range.lastNo) : baseCard;
-
-  const proposedText = renderCharacterCard(mergedCard);
+  const proposedText = renderCharacterCard(baseCard);
   const currentAbs = project.pathOf(existing.relPath);
   const currentText = await readText(currentAbs);
 
@@ -407,7 +396,7 @@ const CHARACTERS_SPEC: TranscribeSpec<ParsedCharacter[]> = {
     return list.length > 0 ? { ok: true, value: list } : { ok: false, message: '一个人物都整理不出来：要一个数组，每项带 name' };
   },
   mapped: ['性别', 'gender'],
-  looksLike: (source) => /身份|性格|语言习惯|当前状态/.test(source),
+  looksLike: (source) => /身份|性格|语言习惯/.test(source),
 };
 
 /**

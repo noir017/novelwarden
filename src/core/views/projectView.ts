@@ -11,12 +11,13 @@ import { BookFacts, BookStage, SETTING_DOCS, SETTING_DOC_LABEL, SettingDoc, chap
 import { NovelProject } from '../model/project';
 import { PLOT_SECTION_KEYS, parsePlotFileName } from '../model/plotFile';
 import { isOutlineFilled, outlineCoverage } from '../model/outlineFile';
-import { describeStateThrough } from '../model/characterState';
+import { stateOf } from '../model/castState';
 import { buildBookFacts, buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo } from './pipeline';
 import { chapterIndexEntryOf } from './chapterIndex';
 import { volumeOf } from './quickOpen';
 import { buildThreadsView, rhythmOf } from './threads';
-import { threadsMarkOf } from '../model/threadFile';
+import { markOfJudged } from '../model/threadFile';
+import { judgedThreadChapters } from '../model/plotThreads';
 import {
   ArchitectureRow,
   CastConflictView,
@@ -50,7 +51,7 @@ const lastConflictSignature = new Map<string, string>();
  *
  * ## 「故事架构」与「章节」两组
  *
- * - **故事架构**：小说配置 / 故事前提 / 角色图谱 / 世界观 / 设定清单 / 情节大纲六行，各带
+ * - **故事架构**：小说配置 / 全书走向 / 角色图谱 / 设定清单 / 情节大纲五行，各带
  *   「填过没有」。它们是后面一切的上游，排在最前面。
  * - **章节**：一个章号一行（细纲号 = 章号）。一行同时报细纲与正文两面：排过没有、
  *   写了多少、定稿没有、上游变没变。
@@ -162,17 +163,21 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     },
   ];
 
-  // 「状态截至第 3 章」（四期，D15）：当前状态写到哪一章了，写下一章前一眼看得出跟没跟上。
-  const characterLeaves = characters.map<ProjectFileNode>((card) => ({
-    kind: 'file',
-    label: card.name,
-    relPath: card.relPath,
-    detail: [
-      ...card.tags,
-      ...(card.aliases.length > 0 ? [`别名 ${card.aliases.join('/')}`] : []),
-      ...(describeStateThrough(card.stateThrough) ? [describeStateThrough(card.stateThrough)] : []),
-    ].join(' · '),
-  }));
+  // 「处境截至第 3 章」：从同步过的细纲「状态变更」现算（model/castState.ts），卡上不存。
+  const synced = plots.filter((p) => !!p.sourceHash);
+  const characterLeaves = characters.map<ProjectFileNode>((card) => {
+    const state = stateOf([card.name, ...card.aliases], synced, Infinity);
+    return {
+      kind: 'file',
+      label: card.name,
+      relPath: card.relPath,
+      detail: [
+        ...card.tags,
+        ...(card.aliases.length > 0 ? [`别名 ${card.aliases.join('/')}`] : []),
+        ...(state ? [`处境截至第 ${state.chapter} 章`] : []),
+      ].join(' · '),
+    };
+  });
 
   // 设定行的副标题是一句话简介（没写就是正文第一句，再没有才是关键词）：几百条的名录里，
   // 一眼要看出它是什么，关键词帮不上这个忙。
@@ -294,7 +299,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     // 「叙事线」页签：一条线一行。线上的实际事件都是定稿写进来的：状态按叙事线判到的那一章算（四期的水位，不超过定稿到），
     // 定稿了还没判的章另说「⚠ 第 a–b 章还没判」。
     threads: buildThreadsView(threadBook, finalizedThrough(rows), {
-      mark: threadsMarkOf(manifest),
+      mark: markOfJudged(judgedThreadChapters(plots)),
       finalized: finalizedNos(rows),
       // 「时间线」组一章一行要章名、正文与卷（2026-10-24 重做）。
       chapters: plotRows.map((p) => ({ no: p.no, title: p.title, chapterPath: p.chapterPath, volume: p.volume })),

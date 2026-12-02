@@ -1,5 +1,5 @@
 /**
- * 新工程的空模板（架构三件、文风、情节大纲、全文大纲）经网关写（AGENTS 第 7 条）。
+ * 新工程的空模板（架构两件、文风、情节大纲、全文大纲）经网关写（AGENTS 第 7 条）。
  *
  * 从前 `model/project.ts` 的 `initialize` 自己 `writeIfAbsent`，绕过了网关。现在分了层：`model/` 只建固定目录、写
  * manifest（`scaffold` / `createManifest`），模板的内容也在那里定义（`newProjectTemplates`，纯数据）；写盘由
@@ -54,7 +54,6 @@ after(() => {
 const TEMPLATE_RELS = [
   '.novelwarden/config.md',
   '.novelwarden/premise.md',
-  '.novelwarden/world.md',
   '.novelwarden/style.md',
   '.novelwarden/summaries/global.md',
 ];
@@ -82,11 +81,11 @@ describe('新建一个空工程', () => {
     logs = bundle.logger.recentLogs().slice(mark).filter((e) => e.level !== 'debug');
   });
 
-  test('模板清单就是这五份', () => {
+  test('模板清单就是这四份', () => {
     assert.deepEqual(templates.map((x) => x.rel).sort(), [...TEMPLATE_RELS].sort());
   });
 
-  test('五份空模板都在，字一个不差', () => {
+  test('四份空模板都在，字一个不差', () => {
     for (const { rel, text } of templates) {
       assert.equal(t.read(rel), text, rel);
     }
@@ -118,7 +117,7 @@ describe('新建一个空工程', () => {
     const filled = await project.settingFilled();
     assert.equal(filled.config, false);
     assert.equal(filled.premise, false);
-    assert.equal(filled.world, false);
+    assert.equal('world' in filled, false);
   });
 
   test('不弹审阅、不弹确认', () => {
@@ -183,7 +182,7 @@ describe('在已有东西的目录里初始化：已存在的一个字节不动'
   });
 
   test('缺的那几份照样补上', () => {
-    assert.deepEqual([...created].sort(), ['.novelwarden/premise.md', '.novelwarden/summaries/global.md', '.novelwarden/world.md'].sort());
+    assert.deepEqual([...created].sort(), ['.novelwarden/premise.md', '.novelwarden/summaries/global.md'].sort());
   });
 
   test('落点被目录占着的那一份跳过，不抛', () => {
@@ -251,7 +250,7 @@ describe('初始化流程（插件命令、网页按钮、CLI 共用的 initProj
     assert.equal(ok, true);
   });
 
-  test('五份模板都在，manifest 记的是作者给的书名', () => {
+  test('四份模板都在，manifest 记的是作者给的书名', () => {
     for (const rel of TEMPLATE_RELS) {
       assert.ok(t.has(rel), rel);
     }

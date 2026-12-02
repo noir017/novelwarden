@@ -218,8 +218,8 @@ export function rewriteFrontmatter(
 /**
  * 只换掉某一节（`## 小节名` 到下一个同级或更高级标题之前）的内容，其余一个字不动。
  *
- * 与 {@link rewriteFrontmatter} 同一个理由：机器定稿时要改角色卡的「当前状态」（D15），
- * 整卡重渲染会抹掉作者自加的小节与排版。小节名按 `pickSections` 同一套宽松规则认
+ * 与 {@link rewriteFrontmatter} 同一个理由：机器只改一节时，
+ * 整份重渲染会抹掉作者自加的小节与排版。小节名按 `pickSections` 同一套宽松规则认
  * （忽略空白与常见标点）；没有这一节就追加在末尾。
  */
 export function replaceSection(text: string, key: string, value: string): string {
@@ -248,6 +248,35 @@ export function replaceSection(text: string, key: string, value: string): string
   const out = [...lines.slice(0, start), ...replaced, ...lines.slice(end)];
   const joined = out.join(eol);
   return end < lines.length ? joined : `${joined.replace(/\s+$/, '')}${eol}`;
+}
+
+/** 删掉某一节（标题行到下一个同级或更高级标题之前），其余一个字不动。没有这一节原样返回。 */
+export function removeSection(text: string, key: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const want = normalizeKey(key);
+  const start = lines.findIndex((line) => {
+    const m = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
+    return !!m && normalizeKey(m[2].replace(/[:：]\s*$/, '')) === want;
+  });
+  if (start === -1) {
+    return text;
+  }
+  const level = /^(#{2,3})/.exec(lines[start])![1].length;
+  let end = start + 1;
+  while (end < lines.length) {
+    const h = /^(#{1,3})\s+/.exec(lines[end]);
+    if (h && h[1].length <= level) {
+      break;
+    }
+    end++;
+  }
+  let from = start;
+  while (from > 0 && !lines[from - 1].trim()) {
+    from--;
+  }
+  const out = [...lines.slice(0, from), ...(end < lines.length ? ['', ...lines.slice(end)] : [''])];
+  return out.join(eol);
 }
 
 // ---------------------------------------------------------------- frontmatter 取值

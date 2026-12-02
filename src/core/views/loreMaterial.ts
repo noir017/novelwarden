@@ -91,7 +91,7 @@ export function loreOwnedByMachine(entry: Pick<LoreEntry, 'body' | 'bodyHash'>):
 /**
  * 批量展开（完善设定三期）会不会写这一条：还只有一句话（`loreThin`），而且没有作者的字。第 19 条批量那一面——
  * 没有卡片、不问，只写吞不掉东西的：明面空的、新建设定的占位（都没有暗设），以及机器写的（`bodyHash` 对得上，
- * 设定清单起步时留下的三节「（未交代）」就是这种）。三节全是「（未交代）」却没盖过章的、明面空着但写过暗设的，
+ * 设定清单起步时留下的两节「（未交代）」就是这种）。两节全是「（未交代）」却没盖过章的、明面空着但写过暗设的，
  * 都可能是作者手写的，批量跳过——要展开就单条展开，先对比。
  */
 export function loreBatchExpandable(entry: Pick<LoreEntry, 'body' | 'bodyHash'>): boolean {

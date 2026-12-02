@@ -63,7 +63,7 @@ function stepButton(step: NextStepView, tree: ProjectTree): HintButton {
   return { label: '去生成', title: '进入这一层：对话页的主按钮就是这一步', run: () => setTarget(step.target) };
 }
 
-/** 「下一步：生成故事前提」+ 一颗按钮。 */
+/** 「下一步：生成全书走向」+ 一颗按钮。 */
 export function nextStepRow(step: NextStepView, tree: ProjectTree): HTMLElement {
   const row = hintRow(`下一步：${step.label}`, [stepButton(step, tree)]);
   row.classList.add('row-next-step');

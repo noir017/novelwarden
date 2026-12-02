@@ -1,29 +1,34 @@
 /**
- * 叙事线里的故事时间（2026-10-24，docs/design/plans/2026-10-24-story-timeline.md）：`threads/时间线.md` 一章一行，日期现算。
+ * 故事时间（`config.md` 历法/起点 + 各章细纲「故事时间」一节，由 `assembleTimeline` 拼出，日期现算）。
  *
  * | 断言 | 为什么 |
  * |---|---|
  * | 汉字数字两种写法都认、读法写得对 | 「大衍三年三月十四」「二〇二六年」「廿一」「初七」 |
  * | 起点几种写法都认，输出照起点的样子写；简单历每月 30 天，公历按真实月份 | 作者定的历法 |
  * | 几种值都认（+N 天 / 个月 / 年、同日、次日、+?、回忆、第 N 天、日期），认不出的行不崩、当「没推」 | 第 1 条 |
+ * | 写回的一行再读得出同样的东西 | `renderTimelineLine` / `parseTimelineLine` 往返 |
  * | 推算：没推、推不出按紧接上一章；锚点之后的章跟着顺延；回忆不推进；第一章的差值不算 | 设计稿「推算」 |
- * | 只填空：没有才写、按章号插；作者的行、依据还在的行不动；`+?`〔推不出〕与依据没了的才换 | 第 28 条：作者写的字机器不动 |
- * | BOM、CRLF、项目符号原样 | 第 3 条 |
  * | 模型的输出：证据逐字校验、找不到改推测，days 为 null 记推不出，离谱的不收 | 设计稿「一、同步时推」 |
- * | 「时间线」是保留名，排线不许用它当线名 | 同「未归属的伏笔」 |
  */
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadModule } = require('../../helpers/load');
 
 const t = loadModule('src/core/model/timelineFile.ts');
-const th = loadModule('src/core/model/threadFile.ts');
 
-const REL = '.novelwarden/threads/时间线.md';
+const REL = '.novelwarden/config.md';
 
-function file(start, lines, calendar = '简单历') {
-  return ['---', `calendar: ${calendar}`, `start: ${start}`, 'generatedBy: novelwarden', '---', '', '# 时间线', '', ...lines, ''].join('\n');
+/** 把 `'- 第 N 章：内容'` 或 `{ no, storyTime }` 转成 `assembleTimeline` 的输入。 */
+function toPlots(lines) {
+  return lines.map((item) => {
+    if (typeof item !== 'string') {
+      return item;
+    }
+    const m = /^\s*(?:[-*]\s+)?第\s*(\d+)\s*章\s*[:：]\s*(.*)$/u.exec(item);
+    return { no: Number(m[1]), storyTime: m[2] };
+  });
 }
+const tlOf = (start, lines = [], calendar = '简单历') => t.assembleTimeline({ relPath: REL, calendar, start }, toPlots(lines));
 
 describe('数字', () => {
   test('汉字读法、逐位写法、农历日子都认', () => {
@@ -51,7 +56,7 @@ describe('数字', () => {
 });
 
 describe('历法', () => {
-  const simple = (start) => t.parseTimelineFile(file(start, []), REL);
+  const simple = (start) => tlOf(start);
 
   test('简单历：年号、汉字年月、农历日子，照起点的写法输出', () => {
     const tl = simple('大衍三年三月初七');
@@ -78,12 +83,12 @@ describe('历法', () => {
   });
 
   test('公历：真实的月份长短与闰年，照起点的写法', () => {
-    const iso = t.parseTimelineFile(file('2024-02-28', [], '公历'), REL);
+    const iso = tlOf('2024-02-28', [], '公历');
     assert.equal(iso.calendar, '公历');
     assert.equal(t.dayLabel(iso, 2).full, '2024-02-29');
     assert.equal(t.dayLabel(iso, 3).full, '2024-03-01');
     assert.equal(t.dayLabel(iso, 3).month, '2024-03');
-    const cn = t.parseTimelineFile(file('2026年3月7日', [], '公历'), REL);
+    const cn = tlOf('2026年3月7日', [], '公历');
     assert.equal(t.dayLabel(cn, 26).full, '2026年4月1日');
   });
 
@@ -100,23 +105,20 @@ describe('历法', () => {
 
 describe('解析', () => {
   test('几种值都认，时段、历时、依据各归各的', () => {
-    const tl = t.parseTimelineFile(
-      file('三月初七', [
-        '- 第 1 章：+0 天，傍晚〔依据：「连日大雨的第三天傍晚」〕',
-        '- 第 2 章：同日，夜里',
-        '- 第 3 章：次日',
-        '- 第 4 章：+1 天，清晨，历时 2 天 [依据：「次日清晨，雨停了」]',
-        '* 第 5 章：+3 个月',
-        '- 第 6 章：+半年',
-        '- 第 7 章：回忆，约二十年前〔依据：「那是二十年前的冬天」〕',
-        '- 第 8 章：+?〔推不出：正文没交代过了多久〕',
-        '- 第 9 章：+0 天，上午〔推测：紧接上一章的审讯〕',
-        '- 第 10 章：八月十五，傍晚',
-        '- 第 11 章：第 200 天',
-        '- 第 12 章：-2 天',
-      ]),
-      REL
-    );
+    const tl = tlOf('三月初七', [
+      { no: 1, storyTime: '+0 天，傍晚〔依据：「连日大雨的第三天傍晚」〕' },
+      { no: 2, storyTime: '同日，夜里' },
+      { no: 3, storyTime: '次日' },
+      { no: 4, storyTime: '+1 天，清晨，历时 2 天 [依据：「次日清晨，雨停了」]' },
+      { no: 5, storyTime: '+3 个月' },
+      { no: 6, storyTime: '+半年' },
+      { no: 7, storyTime: '回忆，约二十年前〔依据：「那是二十年前的冬天」〕' },
+      { no: 8, storyTime: '+?〔推不出：正文没交代过了多久〕' },
+      { no: 9, storyTime: '+0 天，上午〔推测：紧接上一章的审讯〕' },
+      { no: 10, storyTime: '八月十五，傍晚' },
+      { no: 11, storyTime: '第 200 天' },
+      { no: 12, storyTime: '-2 天' },
+    ]);
     const by = new Map(tl.entries.map((e) => [e.chapter, e]));
     assert.deepEqual(by.get(1), {
       chapter: 1,
@@ -142,36 +144,30 @@ describe('解析', () => {
     assert.deepEqual(tl.bad, []);
   });
 
-  test('认不出的行不崩：值认不出的记一笔，不是「第 N 章」开头的跳过；同一章两行认第一行', () => {
-    const tl = t.parseTimelineFile(
-      file('', ['> 说明文字', '- 第 1 章：+0 天', '- 第 2 章：过了好一阵子', '- 随手记一句', '- 第 1 章：+5 天', '## 别的小节']),
-      REL
-    );
+  test('认不出的值不崩：记进 bad，空的跳过，同章重复认第一条', () => {
+    const tl = tlOf('', [
+      { no: 1, storyTime: '+0 天' },
+      { no: 2, storyTime: '过了好一阵子' },
+      { no: 3, storyTime: '' },
+      { no: 1, storyTime: '+5 天' },
+    ]);
     assert.deepEqual(tl.entries.map((e) => e.chapter), [1]);
     assert.deepEqual(tl.entries[0].value, { kind: 'delta', days: 0 });
     assert.deepEqual(tl.bad, [2]);
   });
 
-  test('没有文件：exists 为 false、简单历、没有起点', () => {
-    const tl = t.parseTimelineFile('', REL);
-    assert.equal(tl.exists, false);
-    assert.equal(tl.calendar, '简单历');
-    assert.deepEqual(tl.entries, []);
-  });
-
-  test('「时间线」是保留名：排线排出来叫这个名字的线不收', () => {
-    assert.equal(th.isReservedThreadName('时间线'), true);
-    assert.equal(th.isReservedThreadName('未归属的伏笔'), true);
-    assert.equal(th.isReservedThreadName('林昭与沈青'), false);
-    const v = th.verifyThreadPlans([{ title: '时间线', kind: '支线', intent: '…' }], { threads: [], foreshadowing: [] });
-    assert.equal(v.plans.length, 0);
-    assert.match(v.dropped[0].why, /保留名/);
+  test('写回的一行再读得出同样的东西', () => {
+    const e = { chapter: 4, value: { kind: 'flashback', ago: '约二十年前' }, span: 1, basis: { kind: '依据', text: '那年冬天' } };
+    assert.equal(t.renderTimelineLine(e), '第 4 章：回忆，约二十年前〔依据：「那年冬天」〕');
+    assert.deepEqual(t.parseTimelineLine(t.renderTimelineLine(e)).entry, e);
+    const d = { chapter: 2, value: { kind: 'delta', days: -3 }, part: '清晨', span: 2, basis: { kind: '推测', text: '倒回去写' } };
+    assert.deepEqual(t.parseTimelineLine(t.renderTimelineLine(d)).entry, d);
   });
 });
 
 describe('推算', () => {
   const calc = (lines, start = '三月初七', upTo) => {
-    const tl = t.parseTimelineFile(file(start, lines), REL);
+    const tl = tlOf(start, lines);
     return { tl, r: t.computeTimeline(tl, upTo) };
   };
 
@@ -246,76 +242,6 @@ describe('推算', () => {
     assert.equal(r.days[1].state, 'anchor');
     assert.equal(r.days[2].state, 'anchor');
     assert.equal(r.days[2].start, 1 + 90 + 4);
-  });
-});
-
-describe('写入：只填空', () => {
-  const entry = (chapter, days, basis) => ({ chapter, value: { kind: 'delta', days }, span: 1, ...(basis ? { basis } : {}) });
-
-  test('还没有文件：按模板新建，写下第一行', () => {
-    const { text, action } = t.upsertTimelineEntry('', entry(1, 0, { kind: '依据', text: '那天傍晚' }), '那天傍晚，雨停了。');
-    assert.equal(action, 'added');
-    assert.match(text, /^---\ncalendar: 简单历\nstart: \n/);
-    assert.match(text, /\n- 第 1 章：\+0 天〔依据：「那天傍晚」〕\n$/);
-    const tl = t.parseTimelineFile(text, REL);
-    assert.deepEqual(tl.entries.map((e) => e.chapter), [1]);
-  });
-
-  test('按章号插到对的位置，项目符号沿用已有的写法', () => {
-    const raw = file('', ['* 第 1 章：+0 天', '* 第 5 章：+1 天']);
-    const { text, action } = t.upsertTimelineEntry(raw, entry(3, 2, { kind: '推测', text: '赶路' }), '');
-    assert.equal(action, 'added');
-    assert.match(text, /\* 第 1 章：\+0 天\n\* 第 3 章：\+2 天〔推测：赶路〕\n\* 第 5 章/);
-    const before = t.upsertTimelineEntry(raw, entry(9, 1), '').text;
-    assert.match(before, /\* 第 5 章：\+1 天\n\* 第 9 章：\+1 天\n$/);
-  });
-
-  test('作者写的、依据还在正文里的、推测的行不动', () => {
-    const raw = file('', [
-      '- 第 1 章：八月十五',
-      '- 第 2 章：+2 天〔依据：「两日后的清晨」〕',
-      '- 第 3 章：+0 天〔推测：紧接上一章〕',
-      '- 第 4 章：过了好一阵子',
-    ]);
-    for (const [no, text] of [
-      [1, ''],
-      [2, '两日后的清晨，他们到了渡口。'],
-      [3, ''],
-      [4, ''],
-    ]) {
-      const r = t.upsertTimelineEntry(raw, entry(no, 9), text);
-      assert.equal(r.action, 'kept', `第 ${no} 章`);
-      assert.equal(r.text, raw);
-    }
-  });
-
-  test('`+?`〔推不出〕与依据已经不在正文里的行换掉，只换那一行', () => {
-    const raw = file('', ['- 第 1 章：+?〔推不出：没交代〕', '- 第 2 章：+2 天〔依据：「两日后的清晨」〕']);
-    const a = t.upsertTimelineEntry(raw, entry(1, 0, { kind: '依据', text: '当晚' }), '');
-    assert.equal(a.action, 'replaced');
-    assert.match(a.text, /- 第 1 章：\+0 天〔依据：「当晚」〕\n- 第 2 章：\+2 天/);
-    const b = t.upsertTimelineEntry(raw, entry(2, 5, { kind: '依据', text: '五日后' }), '五日后，他们到了渡口。');
-    assert.equal(b.action, 'replaced');
-    assert.match(b.text, /- 第 2 章：\+5 天〔依据：「五日后」〕/);
-    // 作者把 +? 填成了别的值、却留着〔推不出〕：算作者的，不换。
-    const filled = file('', ['- 第 1 章：+3 天〔推不出：没交代〕']);
-    assert.equal(t.upsertTimelineEntry(filled, entry(1, 0), '').action, 'kept');
-  });
-
-  test('BOM、CRLF 原样', () => {
-    const raw = `﻿${file('', ['- 第 1 章：+0 天']).replace(/\n/g, '\r\n')}`;
-    const { text } = t.upsertTimelineEntry(raw, entry(2, 1), '');
-    assert.ok(text.startsWith('﻿---\r\n'));
-    assert.ok(!/[^\r]\n/.test(text));
-    assert.match(text, /- 第 1 章：\+0 天\r\n- 第 2 章：\+1 天\r\n/);
-  });
-
-  test('写回的一行再读得出同样的东西', () => {
-    const e = { chapter: 4, value: { kind: 'flashback', ago: '约二十年前' }, span: 1, basis: { kind: '依据', text: '那年冬天' } };
-    assert.equal(t.renderTimelineLine(e), '第 4 章：回忆，约二十年前〔依据：「那年冬天」〕');
-    assert.deepEqual(t.parseTimelineLine(t.renderTimelineLine(e)).entry, e);
-    const d = { chapter: 2, value: { kind: 'delta', days: -3 }, part: '清晨', span: 2, basis: { kind: '推测', text: '倒回去写' } };
-    assert.deepEqual(t.parseTimelineLine(t.renderTimelineLine(d)).entry, d);
   });
 });
 
