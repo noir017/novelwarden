@@ -167,6 +167,12 @@ export interface BookConfig {
    * **会重写 `config.md` 的路径都要把它带过去**，不许静默丢掉。
    */
   breakOnPeriod?: boolean;
+  /**
+   * 故事时间的历法（「简单历」/「公历」）与第 1 章那一天（2026-12-02 起从时间线文件挪到这里：时间线不再是一份文件，每一章的
+   * 那一行在细纲「故事时间」一节）。原文照存，认法在 model/timelineFile.ts。**会重写 `config.md` 的路径都要把它们带过去**。
+   */
+  calendar?: string;
+  storyStart?: string;
   sections: Record<ConfigSectionKey, string>;
   /** frontmatter 之外的正文全文。作者可能加了自定义小节，读回来时保留。 */
   body: string;
@@ -222,6 +228,8 @@ export function parseBookConfig(text: string, relPath: string): BookConfig {
     wordsPerChapter: positiveInt(frontmatter.wordsPerChapter),
     paragraphStyle: pickEnum(asString(frontmatter.paragraphStyle), PARAGRAPH_STYLES, PARAGRAPH_STYLE_LABEL),
     breakOnPeriod: parseBool(asString(frontmatter.breakOnPeriod)),
+    ...(asString(frontmatter.calendar).trim() ? { calendar: asString(frontmatter.calendar).trim() } : {}),
+    ...(asString(frontmatter.start).trim() ? { storyStart: asString(frontmatter.start).trim() } : {}),
     sections: pickFilled<ConfigSectionKey>(body, CONFIG_SECTION_KEYS),
     body,
   };
@@ -244,6 +252,8 @@ export function renderBookConfig(config: WritableBookConfig): string {
     wordsPerChapter: config.wordsPerChapter,
     paragraphStyle: config.paragraphStyle,
     breakOnPeriod: config.breakOnPeriod,
+    calendar: config.calendar,
+    start: config.storyStart,
     generatedBy: 'novelwarden',
   });
   const body = stringifySections(config.sections, CONFIG_SECTION_KEYS, { keepEmpty: true });
@@ -280,6 +290,18 @@ function setConfigFrontmatterField(text: string, key: string, value: string): st
   }
   const bodyEnd = bodyStart + body.length;
   return bom + rest.slice(0, bodyEnd) + eol + line + rest.slice(bodyEnd);
+}
+
+/** 只改 `config.md` frontmatter 里故事时间的历法（`calendar`）与起点（`start`）那两行，别的字节一个不动。 */
+export function setConfigStoryTime(text: string, head: { calendar?: string; start?: string }): string {
+  let out = text;
+  if (head.calendar !== undefined) {
+    out = setConfigFrontmatterField(out, 'calendar', head.calendar);
+  }
+  if (head.start !== undefined) {
+    out = setConfigFrontmatterField(out, 'start', head.start);
+  }
+  return out;
 }
 
 export function setConfigParagraphStyle(text: string, style: ParagraphStyle): string {

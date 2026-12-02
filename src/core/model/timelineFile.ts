@@ -925,7 +925,50 @@ export function parseTimelineFile(raw: string, relPath: string): Timeline {
   };
 }
 
-/** 没有这份文件时的时间线（`readThreads` 给不出来时用）。 */
+/**
+ * 拼时间线（2026-12-02 起时间线不是一份文件）：历法与起点在 `config.md` 的 frontmatter（`calendar` / `start`），每一章的那一行在
+ * 那一章细纲的「故事时间」一节（不带「第 N 章：」）。`relPath` 给的是 `config.md`——改历法与起点在那里改；一行都没有时 `exists`
+ * 为 false。认法与一份文件时一样（同一个 {@link parseTimelineLine}）。
+ */
+export function assembleTimeline(
+  head: { relPath: string; calendar?: string; start?: string },
+  plots: readonly { no: number; storyTime?: string }[]
+): Timeline {
+  const calendar = calendarOf(head.calendar ?? '');
+  const startText = (head.start ?? '').trim();
+  const start = startText ? parseDate(startText) : undefined;
+  const entries: TimelineEntry[] = [];
+  const bad: number[] = [];
+  const seen = new Set<number>();
+  for (const plot of [...plots].sort((a, b) => a.no - b.no)) {
+    if (plot.storyTime === undefined || seen.has(plot.no)) {
+      continue;
+    }
+    seen.add(plot.no);
+    const got = plot.storyTime.trim() ? parseTimelineLine(`第 ${plot.no} 章：${plot.storyTime.trim()}`, calendar) : undefined;
+    if (got && 'entry' in got) {
+      entries.push(got.entry);
+    } else if (plot.storyTime.trim()) {
+      bad.push(plot.no);
+    }
+  }
+  return {
+    relPath: head.relPath,
+    exists: entries.length > 0 || bad.length > 0,
+    calendar,
+    startText,
+    ...(start && startOrdinal(calendar, start) !== undefined ? { start } : {}),
+    entries,
+    bad,
+  };
+}
+
+/** 一行（{@link renderTimelineLine}）去掉「第 N 章：」那一截：细纲「故事时间」一节里写的就是它。 */
+export function plotTimeText(e: TimelineEntry): string {
+  return renderTimelineLine(e).replace(/^\s*[-*•]?\s*第\s*\d+\s*章\s*[:：]\s*/u, '');
+}
+
+/** 没有一章推过时间时的时间线（`readThreads` 给不出来时用）。 */
 export function emptyTimeline(relPath: string): Timeline {
   return { relPath, exists: false, calendar: '简单历', startText: '', entries: [], bad: [] };
 }
