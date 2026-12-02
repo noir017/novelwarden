@@ -89,7 +89,7 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
 ## 限制与待实机验证
 
 - 只支持 arm64 手机，Android 8 起。APK 估计 40 MB 上下（node 与 ICU 数据占大头，解压后 90 MB）。
-- 页面按触屏适配过（2026-10-24，Android 13 的 redroid 里实机走过一遍，做法见 [media/README.md「触屏与窄屏」](../../../media/README.md#触屏与窄屏手机android-壳)）：
+- 页面按触屏适配过（2026-10-24，Android 13 的 redroid 里实机走过一遍，做法见 [media/src/mobile-and-touch.md](../../../media/src/mobile-and-touch.md)）：
   长按出右键菜单（WebView 长按会发 `contextmenu`，已实机确认）、菜单整个落在屏幕里、长按不选中界面上的字、软键盘弹出时
   输入框与光标那一行露得出来、名词 / 细纲 / 失败原因 / 叙事线总览的浮窗手指点或长按看得到。仍然看不到的：几处原生
   `title=` 提示（行上的小圆点、时间线卡片上的完整日期）。「在外部打开」（`xdg-open`）在手机上什么都不做，触屏上不显示这一项。
