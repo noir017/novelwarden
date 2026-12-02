@@ -250,6 +250,35 @@ export function replaceSection(text: string, key: string, value: string): string
   return end < lines.length ? joined : `${joined.replace(/\s+$/, '')}${eol}`;
 }
 
+/** 删掉某一节（标题行到下一个同级或更高级标题之前），其余一个字不动。没有这一节原样返回。 */
+export function removeSection(text: string, key: string): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const want = normalizeKey(key);
+  const start = lines.findIndex((line) => {
+    const m = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
+    return !!m && normalizeKey(m[2].replace(/[:：]\s*$/, '')) === want;
+  });
+  if (start === -1) {
+    return text;
+  }
+  const level = /^(#{2,3})/.exec(lines[start])![1].length;
+  let end = start + 1;
+  while (end < lines.length) {
+    const h = /^(#{1,3})\s+/.exec(lines[end]);
+    if (h && h[1].length <= level) {
+      break;
+    }
+    end++;
+  }
+  let from = start;
+  while (from > 0 && !lines[from - 1].trim()) {
+    from--;
+  }
+  const out = [...lines.slice(0, from), ...(end < lines.length ? ['', ...lines.slice(end)] : [''])];
+  return out.join(eol);
+}
+
 // ---------------------------------------------------------------- frontmatter 取值
 //
 // 解析器只产出 `string | string[]`（见 parseFrontmatter），而调用方要的是

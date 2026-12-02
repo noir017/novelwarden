@@ -118,6 +118,7 @@ export async function finalizeChapter(
   }
   const rest = await updateThreadsAndTime(project, chapter, {
     threads: opts.threads ?? summaryRunner,
+    before: summary.threadsBefore,
     signal: opts.signal,
     onStep: opts.onStep,
     transcribe,

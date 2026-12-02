@@ -38,7 +38,7 @@ import { sanitizeAliases } from '../model/naming';
 import { LoreLine, PLOT_LORE_KEY, loreLinesFromJson, parseLoreLines, renderLoreLines } from '../model/loreFile';
 import { checkLore, loreHint } from './loreRecord';
 import { ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
-import { THREADS_OP } from './threads';
+import { THREADS_OP, ThreadsBefore } from './threads';
 import { checkpointBefore } from './checkpoint';
 import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context/tokenizer';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
@@ -77,6 +77,11 @@ export interface SummaryOutcome extends SummaryData {
   dropped: string[];
   /** 这一步实际调了几次模型：写 1 次，转写 0–2 次（2026-10-25 起改成转写）。 */
   calls: number;
+  /**
+   * 重写细纲时从「叙事线」一节拿出来的东西（那一节随后由认事件重写，见 features/threads.ts 的 `ThreadsBefore`）：没定稿过的细纲，
+   * 那几行全是这一章的计划；定稿过的，计划是标了〔未发生〕的，作者手写的（不带证据的）原样留着。
+   */
+  threadsBefore: ThreadsBefore;
 }
 
 /**
@@ -283,6 +288,11 @@ export async function summarizeChapter(
   }
   // 「设定」一节：名字要逐字出现在正文里、说明要找得到依据、人名不算（不调模型）。
   const lore = await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
+  const current = await project.plotOfChapter(chapter);
+  const was = current?.threads ?? [];
+  const threadsBefore: ThreadsBefore = current?.sourceHash
+    ? { plan: was.filter((l) => l.missed), kept: was.filter((l) => !l.missed && !l.evidence) }
+    : { plan: was, kept: [] };
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
   await clearFailures(project, 'chapter', chapter.relPath, 'summarize');
@@ -302,7 +312,7 @@ export async function summarizeChapter(
       `${read.calls > 0 ? `｜转写 ${read.calls} 次` : ''}` +
       `${usageNote ? `｜${usageNote}` : ''}`
   );
-  return { relPath, trashed, sections, cast, lore, facts, dropped, calls };
+  return { relPath, trashed, sections, cast, lore, facts, dropped, calls, threadsBefore };
 }
 
 /**
@@ -421,17 +431,18 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
         const partial: number[] = [];
         const results: ThreadsAndTimeOutcome[] = [];
         for (let i = 0; i < updated.length; i++) {
-          const { chapter } = updated[i];
+          const { chapter, summary } = updated[i];
           report({ message: `叙事线与故事时间 · 第 ${chapter.order} 章《${chapter.title}》`, current: i, total: updated.length });
           try {
             const rest = await updateThreadsAndTime(project, chapter, {
               threads: pool,
+              before: summary.threadsBefore,
               signal,
               transcribe,
             });
             used += rest.calls;
             results.push(rest);
-            if (rest.threadsError || rest.timeError || rest.threads?.progressError || rest.threads?.mergeError) {
+            if (rest.threadsError || rest.timeError || rest.threads?.mergeError) {
               partial.push(chapter.order);
             }
           } catch (err) {
@@ -469,7 +480,7 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
 /**
  * 「立即同步」完成提示里叙事线与故事时间那半句，按实际结果说（从前一律说「跟到了这几章」，一条线都没有时也这么说）：
  * 「叙事线：记下 5 个事件，新认出 1 条线、2 条伏笔」，什么都没有就说
- * 「叙事线没有新进展」。没收的记录、没写上的当前进度跟在后面（第 2 条；试跑：单章定稿说了，同步没说）。
+ * 「叙事线没有新进展」。没收的记录跟在后面（第 2 条；试跑：单章定稿说了，同步没说）。
  */
 export function describeSynced(results: readonly ThreadsAndTimeOutcome[]): string {
   const sum = (f: (r: ThreadsAndTimeOutcome) => number): number => results.reduce((n, r) => n + f(r), 0);
@@ -477,7 +488,7 @@ export function describeSynced(results: readonly ThreadsAndTimeOutcome[]): strin
   const lines = sum((r) => r.threads?.newThreads.length ?? 0);
   const fores = sum((r) => r.threads?.newForeshadowing.length ?? 0);
   const dropped = sum((r) => r.threads?.dropped.length ?? 0);
-  const unwritten = sum((r) => r.threads?.unwritten.length ?? 0);
+  const missed = sum((r) => r.threads?.missed ?? 0);
   const found = [lines > 0 ? `${lines} 条线` : '', fores > 0 ? `${fores} 条伏笔` : ''].filter(Boolean).join('、');
   // 故事时间（2026-10-24 重做）：写进时间线的（推不出记了 +? 的也算）、其中正文写明了日子的、推不出的、你定的没改的。
   const timed = results.filter((r) => r.time?.entry && !r.time.authored && r.time.action !== 'kept');
@@ -490,8 +501,8 @@ export function describeSynced(results: readonly ThreadsAndTimeOutcome[]): strin
   return [
     events > 0 ? `叙事线：记下 ${events} 个事件${found ? `，新认出 ${found}` : ''}` : '叙事线没有新进展',
     timeText,
+    missed > 0 ? `计划的 ${missed} 件事正文里没写到（细纲里标了〔未发生〕）` : '',
     dropped > 0 ? `另有 ${dropped} 条叙事线的记录没有收（见日志）` : '',
-    unwritten > 0 ? `${unwritten} 条线的当前进度没写上（见日志）` : '',
   ]
     .filter(Boolean)
     .join('；');

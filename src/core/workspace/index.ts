@@ -42,17 +42,9 @@ import {
   sanitizeFileName,
 } from '../model/fs';
 import { Chapter, SummaryCast } from '../model/types';
-import { parseMarkdown, replaceSection, rewriteFrontmatter, stringifyFrontmatter } from '../model/markdown';
+import { parseMarkdown, removeSection, replaceSection, rewriteFrontmatter, stringifyFrontmatter } from '../model/markdown';
 import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
-import {
-  NewThread,
-  ThreadsMark,
-  advanceThreadsMark,
-  renderThreadFile,
-  replacePlannedEvents,
-  threadFileName,
-  threadsMarkOf,
-} from '../model/threadFile';
+import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
 import { setConfigBreakOnPeriod, setConfigParagraphStyle } from '../model/settingFile';
 import type { ParagraphStyle } from '../model/paragraphFormat';
 import { isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
@@ -847,10 +839,7 @@ export class Workspace {
    * 落点与 `remove`、`finalizePlot` 同一套（`trashPathFor`：保留原相对路径，同名加序号）——定稿时
    * 复制进回收站的那一版旧计划，不能被这一次删除盖掉。
    *
-   * **它写进叙事线里的计划事件一起删**（复跑之后，第 28 条「计划事件随细纲走」）：各条线与「未归属的伏笔」里这一章的
-   * 计划事件整组删掉（{@link dropPlannedThreadEvents}，写之前存一版历史），实际事件、别的章、作者写的行不动。从前只删细纲，
-   * 那一章的计划一直留在线里，重拆时被当成「原来的计划」交给模型，写前提醒也把它算成「安排过」。同一章还有另一份细纲
-   * （作者手里两份同号的）时不删——计划还算那一份的。
+   * 这一章在叙事线上的计划写在细纲自己的「叙事线」一节里（2026-12-02），跟着细纲一起进回收站，不用另删。
    */
   async deletePlot(plotRelPath: string): Promise<boolean> {
     const plot = await this.project.readPlot(plotRelPath);
@@ -860,33 +849,7 @@ export class Workspace {
     const dest = await trashPathFor(this.project, plotRelPath);
     await renameOnDisk(this.project, this.project.pathOf(plotRelPath), dest);
     this.project.invalidate();
-    if (!(await this.project.getPlot(plot.no))) {
-      await this.dropPlannedThreadEvents(plot.no);
-    }
     return true;
-  }
-
-  /**
-   * 删掉各条线与「未归属的伏笔」里第 `no` 章的计划事件（删一章细纲时，见 {@link deletePlot}）：外科式（`replacePlannedEvents`），
-   * 只动那几行，每份改了的先存一版历史。返回删掉了几条。
-   */
-  async dropPlannedThreadEvents(no: number): Promise<number> {
-    const book = await this.project.readThreads();
-    let removed = 0;
-    for (const rel of [...book.threads.map((t) => t.relPath), book.unfiled.relPath]) {
-      await this.updateThread(rel, (raw) => {
-        if (!raw.trim()) {
-          return undefined;
-        }
-        const r = replacePlannedEvents(raw, no, []);
-        removed += r.removed;
-        return r.removed > 0 ? r.text : undefined;
-      });
-    }
-    if (removed > 0) {
-      log.info(`第 ${no} 章的细纲删了：叙事线里那一章的 ${removed} 条计划一起删掉（旧版存进了历史版本）`);
-    }
-    return removed;
   }
 
   /**
@@ -1282,45 +1245,17 @@ export class Workspace {
   }
 
   /**
-   * 第 `no` 章的叙事线判过了（定稿第三步的认事件成了）：推 `project.json` 里的水位（叙事线重做四期，`advanceThreadsMark`）——
-   * 正好是水位 + 1 就往后推、顺着后面已经判过的接着推；更靠后的记进 `threadsJudged`；水位以内的不动、不写盘。
-   * 单章定稿、立即同步、写完即定稿与从已写正文补记都在判完一章之后调它（features/threads.ts 的 `noteThreadsJudged`）。
-   * 同全文大纲的水位：manifest 是链外的索引，没有上游指纹。返回推过之后的样子。
-   */
-  async markThreadsJudged(no: number): Promise<ThreadsMark> {
-    const manifest = await this.project.readManifest();
-    const before = threadsMarkOf(manifest);
-    const after = advanceThreadsMark(before, no);
-    if (after === before) {
-      return before;
-    }
-    await noteMarks(this.project);
-    manifest.threadsThrough = after.through;
-    if (after.judged.length > 0) {
-      manifest.threadsJudged = after.judged;
-    } else {
-      delete manifest.threadsJudged;
-    }
-    await this.project.writeManifest(manifest);
-    return after;
-  }
-
-  /**
-   * 撤销外部 agent 的一步时把 `project.json` 里的两个进度放回去（`features/agentUndo.ts`）：只换这两个值，章节索引照旧。
+   * 撤销外部 agent 的一步时把 `project.json` 里的进度放回去（`features/agentUndo.ts`）：只换这个值，章节索引照旧。
    * `expect` 是那一步结束时的值，现在已经不是它（之后又推过）就不动，返回 false。
    */
   async restoreMarks(marks: ProgressMarks, expect: ProgressMarks): Promise<boolean> {
     const manifest = await this.project.readManifest();
-    const now: ProgressMarks = {
-      globalSummaryThrough: manifest.globalSummaryThrough,
-      threadsThrough: manifest.threadsThrough,
-      threadsJudged: manifest.threadsJudged,
-    };
+    const now: ProgressMarks = { globalSummaryThrough: manifest.globalSummaryThrough };
     if (!sameMarks(now, expect)) {
       return false;
     }
     await noteMarks(this.project);
-    for (const key of ['globalSummaryThrough', 'threadsThrough', 'threadsJudged'] as const) {
+    for (const key of ['globalSummaryThrough'] as const) {
       if (marks[key] === undefined) {
         delete manifest[key];
       } else {
@@ -1372,6 +1307,28 @@ export class Workspace {
       return undefined;
     }
     await this.overwrite(normalized, next);
+    return normalized;
+  }
+
+  /**
+   * 换一章细纲里的一节（2026-12-02：这一章在叙事线上的事、这一章的故事时间只记在细纲里）：只换这一节，其余一个字不动；没有这一节
+   * 就接在文件末尾。`content` 是 undefined 就删掉这一节。经 `overwrite` 写（改之前存一版历史）。细纲不在、没有变化返回 undefined。
+   */
+  async updatePlotSection(plotRelPath: string, key: string, content: string | undefined): Promise<string | undefined> {
+    const normalized = normalizeRel(plotRelPath);
+    if (normalized === undefined || kindOfPath(this.project, normalized).kind !== 'plot') {
+      throw new WsError('protected', `「${plotRelPath}」不是一份细纲`);
+    }
+    const raw = await readTextIfExists(this.project.pathOf(normalized));
+    if (raw === undefined) {
+      return undefined;
+    }
+    const next = content === undefined ? removeSection(raw, key) : replaceSection(raw, key, content);
+    if (next === raw) {
+      return undefined;
+    }
+    await this.overwrite(normalized, next);
+    this.project.invalidate();
     return normalized;
   }
 

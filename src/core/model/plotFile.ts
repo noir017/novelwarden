@@ -16,8 +16,7 @@
  *
  * 从前计划（`plots/` 三节）与档案（单章摘要）各存一份。作者的原则是相似的东西不留两份，
  * 摘要那一套更完善，于是细纲换成了摘要的八节；`plots/` 不再读（老工程里那个目录判成
- * `other`，一个字节都不动）。叙事线重做二期又删了「新增伏笔」一节，剩七节：伏笔并进了叙事线
- * （计划写进线里，`model/threadFile.ts`），细纲里不再有任何关于线的小节。
+ * `other`，一个字节都不动）。叙事线重做二期又删了「新增伏笔」一节，剩七节。
  *
  * ## 它可以写具体场面
  *
@@ -72,6 +71,12 @@
  * - **有没有记过看标题在不在**：`lore` 为 undefined = 文件里没有这一节（老细纲、还没补记）；
  *   空数组 = 记过、这一章没有设定（落盘写「（无）」）。
  *
+ * ## 「叙事线」「故事时间」两节（一类信息一个写入处，2026-12-02）
+ *
+ * 这一章在各条线上发生了什么、这一章的故事时间，只记在这一章的细纲里（`Plot.threads`、`Plot.storyTime`）；线文件只放
+ * 定义，时间线页从这里现算。格式在 model/plotThreads.ts 与 model/timelineFile.ts。与「设定」一样不进内容指纹，标题在不在
+ * 就是记没记过。
+ *
  * ## 派生数据一律不写进这份文件
  *
  * 「这一章写了几个字」「写到几成」都是别处算得出来的东西，写进来就会漂移。
@@ -86,11 +91,13 @@ import {
   hasContent,
   parseMarkdown,
   pickSections,
+  SECTION_PLACEHOLDER,
   stringifyFrontmatter,
   stringifySections,
 } from './markdown';
 import { castFromText, parseCast, parseCastEntry, renderCastEntry } from './castParse';
 import { LoreLine, PLOT_LORE_KEY, parseLoreLines, renderLoreLines } from './loreFile';
+import { PLOT_THREADS_KEY, PlotThreadLine, parsePlotThreadLines, renderPlotThreadLines } from './plotThreads';
 import type { SummaryCast } from './types';
 
 /**
@@ -184,6 +191,10 @@ export interface Plot {
    * 空数组 = 记过、没有设定。
    */
   lore?: LoreLine[];
+  /** 「叙事线」一节：这一章在各条线上的事（见文件头）。undefined = 没有这一节（还没判）；空数组 = 判过、没有事。 */
+  threads?: PlotThreadLine[];
+  /** 「故事时间」一节那一行（不带「第 N 章：」，格式在 model/timelineFile.ts）。undefined = 没有这一节（还没推）。 */
+  storyTime?: string;
   /** frontmatter 之外的正文全文。作者可能加了自定义小节，读回来时保留。 */
   body: string;
 }
@@ -444,6 +455,11 @@ export function parsePlotFile(text: string, relPath: string): Plot {
   const lore = LORE_HEADING.test(body)
     ? parseLoreLines(pickSections(body, [PLOT_LORE_KEY])[PLOT_LORE_KEY])
     : undefined;
+  const threads = THREADS_HEADING.test(body)
+    ? parsePlotThreadLines(pickSections(body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY])
+    : undefined;
+  const timeText = TIME_HEADING.test(body) ? pickSections(body, [PLOT_TIME_KEY])[PLOT_TIME_KEY] : undefined;
+  const storyTime = timeText === undefined ? undefined : firstLine(timeText);
   return {
     relPath,
     no: fromName?.no ?? asNumber(frontmatter.no) ?? 0,
@@ -459,9 +475,27 @@ export function parsePlotFile(text: string, relPath: string): Plot {
     ...(asString(frontmatter.factCheckOk).toLowerCase() === 'true' ? { factCheckOk: true } : {}),
     sections,
     ...(lore ? { lore } : {}),
+    ...(threads ? { threads } : {}),
+    ...(storyTime !== undefined ? { storyTime } : {}),
     body,
   };
 }
+
+/** 一节里第一行有字的（去掉项目符号）；占位、空的是空串。 */
+function firstLine(text: string): string {
+  const line = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^\s*[-*•]\s+/u, '').trim())
+    .find((l) => l && hasContent(l));
+  return line ?? '';
+}
+
+/** 「故事时间」一节的小节名。 */
+export const PLOT_TIME_KEY = '故事时间';
+
+const heading = (key: string) => new RegExp(`^#{2,3}[ \\t]*${key}[ \\t]*$`, 'm');
+const THREADS_HEADING = heading(PLOT_THREADS_KEY);
+const TIME_HEADING = heading(PLOT_TIME_KEY);
 
 /** 「设定」一节的标题行（`##` 或 `###`，前后空白不计）。 */
 const LORE_HEADING = new RegExp(`^#{2,3}[ \\t]*${PLOT_LORE_KEY}[ \\t]*$`, 'm');
@@ -487,8 +521,10 @@ export function renderPlotFile(plot: WritablePlot): string {
     keepEmpty: true,
   });
   const lore = plot.lore ? `\n\n## ${PLOT_LORE_KEY}\n\n${renderLoreLines(plot.lore)}` : '';
-  const heading = `# 第${plot.no}章${plot.title ? ` ${plot.title}` : ''}`;
-  return `${fm}\n\n${heading}\n\n${body}${lore}\n`;
+  const threads = plot.threads ? `\n\n## ${PLOT_THREADS_KEY}\n\n${renderPlotThreadLines(plot.threads)}` : '';
+  const time = plot.storyTime !== undefined ? `\n\n## ${PLOT_TIME_KEY}\n\n${plot.storyTime.trim() || SECTION_PLACEHOLDER}` : '';
+  const title = `# 第${plot.no}章${plot.title ? ` ${plot.title}` : ''}`;
+  return `${fm}\n\n${title}\n\n${body}${lore}${threads}${time}\n`;
 }
 
 function positive(n: number | undefined): number | undefined {

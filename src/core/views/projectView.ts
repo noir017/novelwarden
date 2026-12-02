@@ -16,7 +16,8 @@ import { buildBookFacts, buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo 
 import { chapterIndexEntryOf } from './chapterIndex';
 import { volumeOf } from './quickOpen';
 import { buildThreadsView, rhythmOf } from './threads';
-import { threadsMarkOf } from '../model/threadFile';
+import { markOfJudged } from '../model/threadFile';
+import { judgedThreadChapters } from '../model/plotThreads';
 import {
   ArchitectureRow,
   CastConflictView,
@@ -298,7 +299,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     // 「叙事线」页签：一条线一行。线上的实际事件都是定稿写进来的：状态按叙事线判到的那一章算（四期的水位，不超过定稿到），
     // 定稿了还没判的章另说「⚠ 第 a–b 章还没判」。
     threads: buildThreadsView(threadBook, finalizedThrough(rows), {
-      mark: threadsMarkOf(manifest),
+      mark: markOfJudged(judgedThreadChapters(plots)),
       finalized: finalizedNos(rows),
       // 「时间线」组一章一行要章名、正文与卷（2026-10-24 重做）。
       chapters: plotRows.map((p) => ({ no: p.no, title: p.title, chapterPath: p.chapterPath, volume: p.volume })),

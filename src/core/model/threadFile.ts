@@ -1,54 +1,38 @@
 /**
- * 叙事线（2026-10-20 重做，设计见 docs/design/plans/2026-10-20-narrative-threads.md）：**一条线一个文件**
- * `.novelwarden/threads/<线名>.md`，挂不上线的伏笔单放 `threads/未归属的伏笔.md`。
+ * 叙事线（2026-10-20 重做，设计见 docs/design/plans/2026-10-20-narrative-threads.md；2026-12-02 起事件挪进细纲，见
+ * docs/design/specs/2026-12-02-single-source-design.md）：**一条线一个文件** `.novelwarden/threads/<线名>.md`，只放这条线
+ * 不随章节变的定义；挂不上线的伏笔单放 `threads/未归属的伏笔.md`。
  *
  * ```markdown
  * ---
  * kind: 感情线            # 主线 / 支线 / 感情线 / 人物线；认不出当支线
  * origin: 计划            # 计划 / 正文
  * plan: 3-40              # 计划第几章开、第几章收；可以只写开头（3-）或不写
- * progressThrough: 12     # 「当前进度」写到第几章
- * progressHash: …         # 机器最后一次写「当前进度」时的指纹
  * generatedBy: novelwarden
  * ---
  *
  * # 林昭与沈青
  *
  * ## 意图
- * ## 当前进度
  * ## 伏笔
  * - 玉佩的来历：林昭的玉佩是沈家旧物（计划第 3 章埋、第 18 章前收）
- * ## 进展
- * - 第 3 章 · 计划 · 埋〈玉佩的来历〉：打斗中玉佩露出来
- * - 第 3 章 · 推进：两人在镇口初遇 〔证据：「她的剑停在他喉前三寸」〕
  * ```
  *
- * 七期那一份单文件 `threads.md`（`threadsFile.ts`，已删）把伏笔、悬念、线索混在一起，状态只有一种算法，
- * 也看不出一条线现在走到哪。这一版只收**剧情线**（四种种类，主线全书一条），伏笔挂在线下，
- * 关系变动是线上的一个事件；「当前进度」一两句话说这条线现在走到哪，由机器维护、指纹守着。
+ * **每一章在线上发生了什么只记在那一章的细纲里**（「叙事线」一节，格式在 model/plotThreads.ts）：`readThreads` 把各章的行按线
+ * 分好、拼进 {@link Thread.events}，这里的状态函数照旧按事件现算。线文件里没有「进展」「当前进度」：当前进度就是最近一条
+ * 实际事件（现算）。
  *
- * ## 四条约定
+ * ## 三条约定
  *
  * - **文件名就是线名**（同名按 {@link threadKey} 归一判）。{@link UNFILED_NAME} 是保留名。
  * - **状态不落盘**（第 18 条同一个口径）：进行中 / 已收束、断了几章、伏笔逾期，都从事件现算
  *   （{@link threadStateAt}、{@link foreshadowingOf}）。写第 N 章时只看第 N 章之前的事件（{@link asOf}）。
- * - **外科式写入**（第 3 条）：追加伏笔、追加事件、按章换计划事件、按证据清掉一章的机器事件、换写
- *   「当前进度」，都只动插入或删掉的那几行，作者写的字、自加的小节、BOM 与换行符原样。
- * - **怎么手改都不崩**（第 1 条）：认不出的行原样留着，不当伏笔、也不当事件。
+ * - **怎么手改都不崩**（第 1 条）：认不出的行原样留着，不当伏笔。
  *
  * 纯函数，无 I/O。读目录在 `model/project.ts` 的 `readThreads`，写盘在网关（`workspace/index.ts`）。
  */
-import { hash, sanitizeFileName } from './fs';
-import {
-  SECTION_PLACEHOLDER,
-  asNumber,
-  asString,
-  hasContent,
-  parseMarkdown,
-  replaceSection,
-  rewriteFrontmatter,
-  stringifyFrontmatter,
-} from './markdown';
+import { sanitizeFileName } from './fs';
+import { SECTION_PLACEHOLDER, asString, hasContent, parseMarkdown, stringifyFrontmatter } from './markdown';
 import { indexText, normalizeQuote, quoteFound } from './review';
 import { nearestSentence } from './continuity';
 import type { ThreadWatch } from './pipeline';
@@ -75,8 +59,8 @@ export const LINE_EVENT_TYPES: readonly LineEventType[] = ['推进', '关系', '
 export const FORESHADOW_EVENT_TYPES: readonly ForeshadowEventType[] = ['埋', '强化', '收', '弃'];
 
 /**
- * 「进展」里的一行。`planned` 的是计划事件（拆细纲写进来的），其余是实际事件（定稿写进来的，
- * 必须带证据；作者手写的可以没有）。
+ * 线上的一件事（现算：来自各章细纲的「叙事线」一节，model/plotThreads.ts）。`planned` 的是计划事件（没定稿的细纲里的、
+ * 定稿时标了〔未发生〕的），其余是实际事件（定稿写进来的，带证据；作者手写的可以没有）。
  */
 export interface ThreadEvent {
   chapter: number;
@@ -114,12 +98,10 @@ export interface Thread extends ThreadFileBase {
   /** 计划第几章收。 */
   to?: number;
   intent: string;
-  /** 当前进度：一两句话说这条线现在走到哪了。 */
+  /** 当前进度（现算）：最近一条实际事件，「第 N 章：……」。一条都没有是空串。 */
   progress: string;
-  /** 「当前进度」写到第几章（机器写时记）。 */
+  /** 当前进度取自第几章。 */
   progressThrough?: number;
-  /** 机器最后一次写「当前进度」时的指纹。 */
-  progressHash?: string;
   /** 在目录里排第几（0 起，按文件名）。同档排序时按它。 */
   index: number;
 }
@@ -398,21 +380,15 @@ export function parseForeshadowLine(line: string): Foreshadowing | undefined {
 }
 
 /** 认得出的几节。小节名按 `normalizeSectionKey` 宽松认。 */
-type SectionId = 'intent' | 'progress' | 'foreshadowing' | 'events';
+type SectionId = 'intent' | 'foreshadowing';
 const SECTION_ALIASES: Record<string, SectionId> = {
   意图: 'intent',
   作者意图: 'intent',
-  当前进度: 'progress',
-  进度: 'progress',
   伏笔: 'foreshadowing',
-  进展: 'events',
-  事件: 'events',
 };
 const SECTION_TITLE: Record<SectionId, string> = {
   intent: '意图',
-  progress: '当前进度',
   foreshadowing: '伏笔',
-  events: '进展',
 };
 
 function normalizeSectionKey(s: string): string {
@@ -437,13 +413,11 @@ function stemOf(relPath: string): string {
 interface ParsedBody {
   h1?: string;
   intent: string;
-  progress: string;
   foreshadowing: Foreshadowing[];
-  events: ThreadEvent[];
 }
 
 function parseBody(body: string): ParsedBody {
-  const out: ParsedBody = { intent: '', progress: '', foreshadowing: [], events: [] };
+  const out: ParsedBody = { intent: '', foreshadowing: [] };
   const text: Partial<Record<SectionId, string[]>> = {};
   let cur: SectionId | null = null;
   const seen = new Set<string>();
@@ -462,7 +436,7 @@ function parseBody(body: string): ParsedBody {
     if (/^#{3,}\s/u.test(raw) || cur === null) {
       continue;
     }
-    if (cur === 'intent' || cur === 'progress') {
+    if (cur === 'intent') {
       (text[cur] ??= []).push(raw);
       continue;
     }
@@ -470,25 +444,14 @@ function parseBody(body: string): ParsedBody {
     if (!line || line.startsWith('>') || !hasContent(line)) {
       continue;
     }
-    if (cur === 'foreshadowing') {
-      const f = parseForeshadowLine(line);
-      if (f && !seen.has(threadKey(f.name))) {
-        seen.add(threadKey(f.name));
-        out.foreshadowing.push(f);
-      }
-    } else {
-      const e = parseEventLine(line);
-      if (e) {
-        out.events.push(e);
-      }
+    const f = parseForeshadowLine(line);
+    if (f && !seen.has(threadKey(f.name))) {
+      seen.add(threadKey(f.name));
+      out.foreshadowing.push(f);
     }
   }
-  const block = (id: 'intent' | 'progress'): string => {
-    const t = (text[id] ?? []).join('\n').trim();
-    return hasContent(t) ? t : '';
-  };
-  out.intent = block('intent');
-  out.progress = block('progress');
+  const t = (text.intent ?? []).join('\n').trim();
+  out.intent = hasContent(t) ? t : '';
   return out;
 }
 
@@ -503,13 +466,14 @@ function nameOf(stem: string, h1: string | undefined): string {
   return stem;
 }
 
-/** 读一条线（`threads/<线名>.md`）。怎么手改都不抛（第 1 条）：认不出的种类当支线，认不出的行跳过。 */
+/**
+ * 读一条线（`threads/<线名>.md`）的定义。怎么手改都不抛（第 1 条）：认不出的种类当支线，认不出的行跳过。事件与当前进度
+ * 不在这份文件里：`events` 是空的、`progress` 是空串，`readThreads` 从各章细纲拼进来（model/plotThreads.ts）。
+ */
 export function parseThreadFile(raw: string, relPath: string, index = 0): Thread {
   const { frontmatter, body } = parseMarkdown(raw ?? '');
   const parsed = parseBody(body);
   const { from, to } = parsePlan(asString(frontmatter.plan));
-  const progressThrough = asNumber(frontmatter.progressThrough);
-  const progressHash = asString(frontmatter.progressHash);
   return {
     name: nameOf(stemOf(relPath), parsed.h1),
     relPath,
@@ -518,19 +482,17 @@ export function parseThreadFile(raw: string, relPath: string, index = 0): Thread
     ...(from !== undefined ? { from } : {}),
     ...(to !== undefined ? { to } : {}),
     intent: parsed.intent,
-    progress: parsed.progress,
-    ...(progressThrough !== undefined && progressThrough >= 0 ? { progressThrough } : {}),
-    ...(progressHash ? { progressHash } : {}),
+    progress: '',
     foreshadowing: parsed.foreshadowing,
-    events: parsed.events,
+    events: [],
     index,
   };
 }
 
-/** 读「未归属的伏笔」。没有这份文件时传空串。 */
+/** 读「未归属的伏笔」的定义。没有这份文件时传空串。事件同 {@link parseThreadFile}。 */
 export function parseUnfiledFile(raw: string, relPath: string): UnfiledForeshadowing {
   const parsed = parseBody(parseMarkdown(raw ?? '').body);
-  return { name: UNFILED_NAME, relPath, foreshadowing: parsed.foreshadowing, events: parsed.events };
+  return { name: UNFILED_NAME, relPath, foreshadowing: parsed.foreshadowing, events: [] };
 }
 
 // ---------------------------------------------------------------- 状态（现算）
@@ -764,7 +726,7 @@ export function renderForeshadowLine(f: Foreshadowing): string {
   return `${f.name.trim()}${what ? `：${what}` : ''}${plan ? `（${plan}）` : ''}`;
 }
 
-/** 新建一条线要的东西（排线、定稿认出新线）。 */
+/** 新建一条线要的东西（排线、定稿认出新线）。事件不在线文件里，写在各章细纲。 */
 export interface NewThread {
   name: string;
   kind: ThreadKind;
@@ -773,8 +735,6 @@ export interface NewThread {
   to?: number;
   intent: string;
   foreshadowing: Foreshadowing[];
-  /** 建线时一起记下的事件（定稿从正文认出的新线：认出它的那一条实际事件）。 */
-  events?: ThreadEvent[];
 }
 
 /** 一条新线的整份文件。 */
@@ -794,17 +754,9 @@ export function renderThreadFile(t: NewThread): string {
     '',
     t.intent.trim() || SECTION_PLACEHOLDER,
     '',
-    '## 当前进度',
-    '',
-    SECTION_PLACEHOLDER,
-    '',
     '## 伏笔',
     '',
     ...t.foreshadowing.map((f) => `- ${renderForeshadowLine(f)}`),
-    ...(t.foreshadowing.length > 0 ? [''] : []),
-    '## 进展',
-    '',
-    ...(t.events ?? []).map((e) => `- ${renderEventLine(e)}`),
   ]
     .join('\n')
     .replace(/\n*$/, '\n');
@@ -814,11 +766,9 @@ export function renderThreadFile(t: NewThread): string {
 export const UNFILED_TEMPLATE = [
   `# ${UNFILED_NAME}`,
   '',
-  '> 挂不上哪一条线的伏笔。把一行伏笔连同它的事件剪到某条线的文件里，就是挂上了。',
+  '> 挂不上哪一条线的伏笔。把一行伏笔剪到某条线文件的「伏笔」一节里，就是挂上了（各章细纲里它的事件跟着算到那条线上）。',
   '',
   '## 伏笔',
-  '',
-  '## 进展',
   '',
 ].join('\n');
 
@@ -931,11 +881,6 @@ function finish(l: Lines): string {
   return joinLines(l);
 }
 
-/** 「进展」里一行事件的样子（项目符号沿用这一节里已有的写法，缺省 `- `）。 */
-function eventRow(l: Lines, sec: { head: number; end: number } | undefined, e: ThreadEvent): string {
-  return `${bulletOf(l, sec)}${renderEventLine(e)}`;
-}
-
 function bulletOf(l: Lines, sec: { head: number; end: number } | undefined): string {
   if (sec) {
     for (let i = sec.head + 1; i < sec.end; i++) {
@@ -948,46 +893,14 @@ function bulletOf(l: Lines, sec: { head: number; end: number } | undefined): str
   return '- ';
 }
 
-/** 「进展」里各行认出的事件（认不出的是 undefined），带行号。 */
-function eventRows(l: Lines, sec: { head: number; end: number }): { i: number; e: ThreadEvent }[] {
-  const out: { i: number; e: ThreadEvent }[] = [];
-  for (let i = sec.head + 1; i < sec.end; i++) {
-    const e = parseEventLine(l.lines[i].replace(BULLET, '').trim());
-    if (e) {
-      out.push({ i, e });
-    }
-  }
-  return out;
-}
-
 /**
- * 把几行事件插进「进展」：大体按章号排——插在第一条章号更大的事件前面（同一章里计划事件排在实际事件前面），
- * 没有就接在这一节最后一行有字的后面。只插、不挪作者已有的行。`e` 是定位用的那一条。
- */
-function insertEvents(l: Lines, sec: { head: number; end: number }, e: ThreadEvent, rows: readonly string[]): void {
-  const before = eventRows(l, sec).find(
-    (r) => r.e.chapter > e.chapter || (r.e.chapter === e.chapter && e.planned && !r.e.planned)
-  );
-  if (before) {
-    l.lines.splice(before.i, 0, ...rows);
-  } else {
-    insertAfter(l, lastFilled(l.lines, sec), sec, rows);
-  }
-}
-
-/**
- * 在「伏笔」一节末尾加几条伏笔（这份文件里已经有同名的跳过）。没有这一节就在「进展」前面建一节。
+ * 在「伏笔」一节末尾加几条伏笔（这份文件里已经有同名的跳过）。没有这一节就在文件末尾建一节。
  * 返回新原文与实际加了哪几条；一条都没加时原文原样返回。
  */
 export function appendForeshadowing(raw: string, items: readonly Foreshadowing[]): { text: string; added: Foreshadowing[] } {
   const base = raw ?? '';
   const parsed = parseBody(parseMarkdown(base).body);
   const known = new Set(parsed.foreshadowing.map((f) => threadKey(f.name)));
-  for (const e of parsed.events) {
-    if (e.foreshadowing) {
-      known.add(threadKey(e.foreshadowing));
-    }
-  }
   const added: Foreshadowing[] = [];
   for (const f of items) {
     const key = threadKey(f.name);
@@ -1001,7 +914,7 @@ export function appendForeshadowing(raw: string, items: readonly Foreshadowing[]
     return { text: base, added };
   }
   const l = splitLines(base);
-  const sec = ensureSection(l, 'foreshadowing', 'events');
+  const sec = ensureSection(l, 'foreshadowing');
   const bullet = bulletOf(l, sec);
   insertAfter(l, lastFilled(l.lines, sec), sec, added.map((f) => `${bullet}${renderForeshadowLine(f)}`));
   return { text: finish(l), added };
@@ -1020,151 +933,42 @@ function sameEvent(a: ThreadEvent, b: ThreadEvent): boolean {
   );
 }
 
-/**
- * 在「进展」里加几条事件（定稿记实际事件用）：按章号插（见 `insertEvents`），已经有的同一条跳过。
- * 没有「进展」就在文件末尾建一节。返回新原文与实际加了哪几条。
- */
-export function appendEvents(raw: string, events: readonly ThreadEvent[]): { text: string; added: ThreadEvent[] } {
-  const base = raw ?? '';
-  const existing = parseBody(parseMarkdown(base).body).events;
-  const added: ThreadEvent[] = [];
-  for (const e of events) {
-    if (existing.some((x) => sameEvent(x, e)) || added.some((x) => sameEvent(x, e))) {
-      continue;
-    }
-    added.push(e);
-  }
-  if (added.length === 0) {
-    return { text: base, added };
-  }
-  const l = splitLines(base);
-  for (const e of added) {
-    const sec = ensureSection(l, 'events');
-    insertEvents(l, sec, e, [eventRow(l, sec, e)]);
-  }
-  return { text: finish(l), added };
-}
-
-/**
- * 按章换计划事件（细纲随写随换，设计稿「随细纲走」）：删掉「进展」里第 `chapter` 章的全部计划事件，
- * 换成 `events`（都当计划事件写）。原来有的插回第一条原来的位置，没有的按章号插。别的章、实际事件、
- * 认不出的行一行不动。`events` 为空就是只删。返回新原文与删掉了几行。
- */
-export function replacePlannedEvents(
-  raw: string,
-  chapter: number,
-  events: readonly Omit<ThreadEvent, 'planned' | 'chapter' | 'evidence'>[]
-): { text: string; removed: number } {
-  const base = raw ?? '';
-  const l = splitLines(base);
-  const found = findSection(l.lines, 'events');
-  const rows = found ? eventRows(l, found).filter((r) => r.e.planned && r.e.chapter === chapter) : [];
-  const fresh: ThreadEvent[] = events.map((e) => ({ ...e, chapter, planned: true }));
-  if (rows.length === 0 && fresh.length === 0) {
-    return { text: base, removed: 0 };
-  }
-  const bullet = bulletOf(l, found);
-  const firstAt = rows[0]?.i;
-  for (const r of [...rows].reverse()) {
-    l.lines.splice(r.i, 1);
-  }
-  if (fresh.length > 0) {
-    const rendered = fresh.map((e) => `${bullet}${renderEventLine(e)}`);
-    if (firstAt !== undefined) {
-      // 插回第一条原来的那一行：原来怎么排版的（标题后面有没有空行）就还是怎么排。
-      l.lines.splice(firstAt, 0, ...rendered);
-    } else {
-      insertEvents(l, ensureSection(l, 'events'), fresh[0], rendered);
-    }
-  }
-  return { text: finish(l), removed: rows.length };
-}
-
-/**
- * 重新定稿第 `chapter` 章时清掉那一章机器记的、**证据已经不在正文里**的实际事件（设计稿 ⚑7）。带证据的
- * 实际事件当机器记的（作者手写的可以没有证据，那些不动）；计划事件不动。返回新原文与删掉的事件。
- * 旧版由网关先存一版历史（`Workspace.overwrite`）。
- */
-export function pruneChapterEvents(raw: string, chapter: number, text: string): { text: string; removed: ThreadEvent[] } {
-  const base = raw ?? '';
-  const l = splitLines(base);
-  const sec = findSection(l.lines, 'events');
-  if (!sec) {
-    return { text: base, removed: [] };
-  }
-  const index = indexText(text);
-  const gone = eventRows(l, sec).filter(
-    (r) => !r.e.planned && r.e.chapter === chapter && r.e.evidence && !quoteFound(index, r.e.evidence)
-  );
-  if (gone.length === 0) {
-    return { text: base, removed: [] };
-  }
-  for (const r of [...gone].reverse()) {
-    l.lines.splice(r.i, 1);
-  }
-  return { text: joinLines(l), removed: gone.map((r) => r.e) };
-}
-
-/** 从一份文件里剪下来的一条伏笔：「伏笔」里它那一行、「进展」里它的事件，都是原样的行（去掉了项目符号）。 */
+/** 从一份文件里剪下来的一条伏笔：「伏笔」里它那一行（去掉了项目符号）。它的事件在各章细纲里，跟着定义走，不用搬。 */
 export interface CutForeshadowing {
-  row?: string;
-  events: { line: string; e: ThreadEvent }[];
+  row: string;
 }
 
 /**
- * 把一条伏笔从这份文件里剪下来（2026-10-24：「未归属的伏笔」被收的时候，挂到模型说的那条线上）：「伏笔」里它那一行、「进展」里
- * 它的全部事件（计划的、实际的）。别的行一行不动。这份文件里没有它返回 undefined。
+ * 把一条伏笔的定义从这份文件里剪下来（2026-10-24：「未归属的伏笔」被收的时候，挂到模型说的那条线上）。别的行一行不动。
+ * 这份文件里没有它返回 undefined。
  */
 export function cutForeshadowing(raw: string, name: string): { text: string; cut: CutForeshadowing } | undefined {
   const base = raw ?? '';
   const key = threadKey(name);
   const l = splitLines(base);
-  const gone: number[] = [];
-  let row: string | undefined;
   const fore = findSection(l.lines, 'foreshadowing');
-  if (fore) {
-    for (let i = fore.head + 1; i < fore.end; i++) {
-      const line = l.lines[i].replace(BULLET, '').trim();
-      const f = line ? parseForeshadowLine(line) : undefined;
-      if (f && threadKey(f.name) === key) {
-        row = line;
-        gone.push(i);
-        break;
-      }
-    }
-  }
-  const sec = findSection(l.lines, 'events');
-  const events = sec
-    ? eventRows(l, sec)
-        .filter((r) => r.e.foreshadowing && threadKey(r.e.foreshadowing) === key)
-        .map((r) => ({ i: r.i, line: l.lines[r.i].replace(BULLET, '').trim(), e: r.e }))
-    : [];
-  if (row === undefined && events.length === 0) {
+  if (!fore) {
     return undefined;
   }
-  for (const i of [...gone, ...events.map((x) => x.i)].sort((a, b) => b - a)) {
-    l.lines.splice(i, 1);
-  }
-  return { text: joinLines(l), cut: { ...(row !== undefined ? { row } : {}), events: events.map(({ line, e }) => ({ line, e })) } };
-}
-
-/**
- * 把剪下来的那一条贴进另一份文件：伏笔那一行接在「伏笔」末尾（没有这一节就在「进展」前面建），事件按章号插进「进展」——行原样，
- * 只换成这份文件的项目符号。这份文件里已经有同名的伏笔就不贴那一行（事件照贴）。
- */
-export function pasteForeshadowing(raw: string, cut: CutForeshadowing): string {
-  const l = splitLines(raw ?? '');
-  if (cut.row !== undefined) {
-    const f = parseForeshadowLine(cut.row);
-    const known = parseBody(parseMarkdown(raw ?? '').body).foreshadowing.some((x) => f && threadKey(x.name) === threadKey(f.name));
-    if (!known) {
-      const sec = ensureSection(l, 'foreshadowing', 'events');
-      insertAfter(l, lastFilled(l.lines, sec), sec, [`${bulletOf(l, sec)}${cut.row}`]);
+  for (let i = fore.head + 1; i < fore.end; i++) {
+    const line = l.lines[i].replace(BULLET, '').trim();
+    const f = line ? parseForeshadowLine(line) : undefined;
+    if (f && threadKey(f.name) === key) {
+      l.lines.splice(i, 1);
+      return { text: joinLines(l), cut: { row: line } };
     }
   }
-  for (const { line, e } of cut.events) {
-    const sec = ensureSection(l, 'events');
-    insertEvents(l, sec, e, [`${bulletOf(l, sec)}${line}`]);
+  return undefined;
+}
+
+/** 把剪下来的那一条贴进另一份文件的「伏笔」末尾（没有这一节就建）。已经有同名的伏笔就不贴。 */
+export function pasteForeshadowing(raw: string, cut: CutForeshadowing): string {
+  const l = splitLines(raw ?? '');
+  const f = parseForeshadowLine(cut.row);
+  const known = parseBody(parseMarkdown(raw ?? '').body).foreshadowing.some((x) => f && threadKey(x.name) === threadKey(f.name));
+  if (!known) {
+    const sec = ensureSection(l, 'foreshadowing');
+    insertAfter(l, lastFilled(l.lines, sec), sec, [`${bulletOf(l, sec)}${cut.row}`]);
   }
   return finish(l);
 }
@@ -1964,31 +1768,6 @@ export function bareThreadName(raw: string): string {
   return s;
 }
 
-/**
- * 当前进度（b）的输出：哪条线、新的当前进度（截到 {@link PROGRESS_MAX} 字）。名字认不出、空的丢掉。
- *
- * 名字认得宽（试跑 22 条只落盘 1 条，第 2 条：不静默丢）：先按原样比，对不上再去掉装饰（{@link bareThreadName}）
- * 比，还对不上、末尾又正好是一个种类名（「名字 · 主线」归一之后是「名字主线」）就去掉种类再比。送去的线之间
- * 原样对得上的优先，所以一条线就叫「某某主线」也不会认错。认不出的由调用方对着送去的那几条说出来。
- */
-export function verifyProgress(raw: readonly unknown[], lines: readonly string[]): { line: string; text: string }[] {
-  const byKey = new Map(lines.map((n) => [threadKey(n), n]));
-  const lineOf = (name: string): string | undefined => {
-    const bare = threadKey(bareThreadName(name));
-    const kind = THREAD_KINDS.find((k) => bare.length > k.length && bare.endsWith(k));
-    return byKey.get(threadKey(name)) ?? byKey.get(bare) ?? (kind ? byKey.get(bare.slice(0, -kind.length)) : undefined);
-  };
-  const out: { line: string; text: string }[] = [];
-  for (const item of raw) {
-    const x = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
-    const line = lineOf(strOf(x.line ?? x.thread ?? x.name));
-    const text = cut(strOf(x.text ?? x.progress ?? x['当前进度']), PROGRESS_MAX);
-    if (line && text && !out.some((o) => o.line === line)) {
-      out.push({ line, text });
-    }
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------- 写正文、审稿：带哪几条
 
@@ -2921,35 +2700,6 @@ export function threadWatch(book: ThreadBook, no?: number): ThreadWatch {
   return { lines, foreshadowing, unplanted };
 }
 
-// ---------------------------------------------------------------- 当前进度（机器维护、指纹守着）
-
-/** 「当前进度」的指纹。只看内容：首尾空白不算，占位文字当空（同角色卡 `stateHashOf`）。 */
-export function progressHashOf(text: string): string {
-  return hash(hasContent(text) ? text.trim() : '');
-}
-
-/**
- * 「当前进度」现在归机器（可以直接写）还是归作者（不写，挂黄 ❗）。照角色卡「当前状态」的做法
- * （model/characterState.ts）：空的归机器；记过指纹、而且对得上的归机器；其余（改过、或者从没记过指纹却有
- * 内容）归作者。
- */
-export function progressOwnedByMachine(thread: Pick<Thread, 'progress' | 'progressHash'>): boolean {
-  if (!hasContent(thread.progress)) {
-    return true;
-  }
-  return !!thread.progressHash && thread.progressHash === progressHashOf(thread.progress);
-}
-
-/**
- * 在一条线的原文上换掉「当前进度」并盖章（`progressThrough` / `progressHash`），**其余一个字不动**。
- * 手写的线可能没有 frontmatter：那就在最前面补一段只有这两个字段的。
- */
-export function patchProgress(raw: string, progress: string, through: number): string {
-  const body = replaceSection(raw ?? '', '当前进度', progress);
-  const fm = { progressThrough: through, progressHash: progressHashOf(progress) };
-  return rewriteFrontmatter(body, fm) ?? `${stringifyFrontmatter(fm)}\n\n${body.replace(/^﻿/, '')}`;
-}
-
 // ---------------------------------------------------------------- 水位：叙事线判到第几章（四期）
 
 /**
@@ -2978,6 +2728,11 @@ export function threadsMarkOf(manifest: { threadsThrough?: unknown; threadsJudge
     through++;
   }
   return { through, judged: [...ahead].filter((no) => no > through).sort((a, b) => a - b) };
+}
+
+/** 判过的章号 → {@link ThreadsMark}（从第 1 章起连续的是水位，之后零散的另列）。 */
+export function markOfJudged(judged: Iterable<number>): ThreadsMark {
+  return threadsMarkOf({ threadsThrough: 0, threadsJudged: [...new Set(judged)] });
 }
 
 /**

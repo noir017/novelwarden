@@ -54,8 +54,9 @@ import {
   settingTemplate,
 } from './settingFile';
 import { SettingDoc, isFallbackChapterTitle, isLoreListFilled } from './pipeline';
-import { TIMELINE_NAME, ThreadBook, ThreadsMark, UNFILED_NAME, parseThreadFile, parseUnfiledFile, threadsMarkOf } from './threadFile';
-import { parseTimelineFile } from './timelineFile';
+import { ThreadBook, ThreadsMark, UNFILED_NAME, markOfJudged, parseThreadFile, parseUnfiledFile } from './threadFile';
+import { assembleThreadBook, judgedThreadChapters } from './plotThreads';
+import { assembleTimeline } from './timelineFile';
 import {
   countWords,
   exists,
@@ -241,11 +242,6 @@ export class NovelProject {
   /** 挂不上哪一条线的伏笔（`threads/未归属的伏笔.md`）。保留名：排线、定稿都不许用它当线名。 */
   get unfiledPath(): string {
     return path.join(this.threadsDir, `${UNFILED_NAME}.md`);
-  }
-
-  /** 故事时间（`threads/时间线.md`，2026-10-24，格式见 model/timelineFile.ts）。也是保留名。同步时第一次推出时间才建。 */
-  get timelinePath(): string {
-    return path.join(this.threadsDir, `${TIMELINE_NAME}.md`);
   }
 
   /**
@@ -799,9 +795,6 @@ export class NovelProject {
         // 所以哪怕整份索引丢了，也只是这一次刷新多读几个文件。
         chapters: parsed.chapters ?? [],
         globalSummaryThrough: parsed.globalSummaryThrough,
-        // 叙事线的水位（四期）：原样带着，`syncManifest` 重写索引时才不会把它冲掉；认法在 `threadsMarkOf`（手改坏了不崩）。
-        ...(parsed.threadsThrough !== undefined ? { threadsThrough: parsed.threadsThrough } : {}),
-        ...(parsed.threadsJudged !== undefined ? { threadsJudged: parsed.threadsJudged } : {}),
         ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
       };
     } catch {
@@ -1129,7 +1122,7 @@ export class NovelProject {
     } catch {
       return [];
     }
-    const special = [this.relPath(this.unfiledPath), this.relPath(this.timelinePath)];
+    const special = [this.relPath(this.unfiledPath)];
     const rels = names
       .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }))
       .map((name) => this.relPath(path.join(this.threadsDir, name)));
@@ -1137,34 +1130,37 @@ export class NovelProject {
   }
 
   /**
-   * 叙事线：一次把 `threads/` 读完——各条线（按文件名排，`index` 是这个顺序）、「未归属的伏笔」与故事时间（「时间线」）。没有目录、
-   * 没有那两份保留文件都当空的。解析失败退化为认不出的行跳过，绝不抛（第 1 条）。
+   * 叙事线：线文件（只有定义：各条线按文件名排，`index` 是这个顺序；「未归属的伏笔」）+ 各章细纲的「叙事线」一节（事件）+ 故事时间
+   * （`config.md` 的历法与起点 + 各章细纲的「故事时间」一节），拼成一份（model/plotThreads.ts、model/timelineFile.ts）。没有目录、
+   * 没有那份保留文件都当空的。解析失败退化为认不出的行跳过，绝不抛（第 1 条）。
    */
   async readThreads(): Promise<ThreadBook> {
     const unfiledRel = this.relPath(this.unfiledPath);
-    const timelineRel = this.relPath(this.timelinePath);
     const threads: ThreadBook['threads'] = [];
     let unfiledRaw = '';
-    let timelineRaw = '';
     for (const rel of await this.listThreadPaths()) {
       const raw = await readText(this.pathOf(rel));
       if (rel === unfiledRel) {
         unfiledRaw = raw;
-      } else if (rel === timelineRel) {
-        timelineRaw = raw;
       } else {
         threads.push(parseThreadFile(raw, rel, threads.length));
       }
     }
-    return { threads, unfiled: parseUnfiledFile(unfiledRaw, unfiledRel), timeline: parseTimelineFile(timelineRaw, timelineRel) };
+    const [plots, book] = await Promise.all([this.listPlots(), this.readBookConfig()]);
+    const assembled = assembleThreadBook({ threads, unfiled: parseUnfiledFile(unfiledRaw, unfiledRel) }, plots);
+    const timeline = assembleTimeline(
+      { relPath: this.relPath(this.configPath), calendar: book.calendar, start: book.storyStart },
+      plots
+    );
+    return { ...assembled, timeline };
   }
 
   /**
-   * 叙事线判到哪（四期）：`project.json` 的水位 `threadsThrough` 与水位之后另外判过的 `threadsJudged`。手改坏了的不认（第 1 条）；
-   * 没有这两项是一章都没判过。推水位在网关（`Workspace.markThreadsJudged`）。
+   * 叙事线判到哪：定稿过、细纲里有「叙事线」一节的章（「无」也算）。从第 1 章起连续判过的是水位，之后零散判过的另列。
+   * 不落盘：判没判过就看细纲里有没有这一节（model/plotThreads.ts）。
    */
   async readThreadsMark(): Promise<ThreadsMark> {
-    return threadsMarkOf(await this.readManifest());
+    return markOfJudged(judgedThreadChapters(await this.listPlots()));
   }
 
   // ---------------------------------------------------------------- 角色 / 设定 / 文风
