@@ -46,7 +46,7 @@ novelwarden mcp search --pattern "<值>"
 
 ## `generate`（写盘·调模型）
 
-调用创作模型，为某一份产物生成内容。target 是那份产物的工程内相对路径，层由路径决定：.novelwarden/config.md、premise.md、world.md 是架构层，角色图谱给角色目录 .novelwarden/characters 本身（一次排出一批角色卡），设定清单给设定目录 .novelwarden/lore 本身（一次排一批设定条目），展开一条设定给那一条条目的路径（.novelwarden/lore/ 下的 .md，如 .novelwarden/lore/宗门/天机阁.md：照已排的细纲把它往前想细，可能建议拆出几条空条目），.novelwarden/outline.md 是大纲层（各章细纲「梗概」的汇总，采纳时按章号写回各章细纲），.novelwarden/summaries/ 下的细纲是细纲层（一章一份，与正文同样的相对路径、扩展名 .md，如 .novelwarden/summaries/上部/003-夜访.md），正文层给那一章的章节路径（chapters/ 下，可以在子目录里；还没写过的章写成 chapters/<章号>.md 即可，按章号认到这一章的细纲）。**细纲路径永远是细纲层**，要写正文不要给细纲路径。这一章已经有正文时用 writeMode 说清是接着写（continue）还是整章重写（rewrite，缺省）。各层可用的 capability 不同：setting=discuss/generate；outline=discuss/generate；plot=discuss/settle/generate；manuscript=discuss/generate（审稿只能由作者在对话页发起，这个工具不做）。**返回的只有形状与 draftId，没有正文**——正文会直接流给作者看；你要看内容就等它落盘之后再 read。产出直接落盘（改之前那一版会存下，作者可以撤销），落到哪写在返回里；不必也不要再用 write 写同一份。这个工具会真的调模型花钱，每次调用都会记账，不要重复生成同一份东西。
+调用创作模型，为某一份产物生成内容。target 是那份产物的工程内相对路径，层由路径决定：.novelwarden/config.md、premise.md 是架构层，角色图谱给角色目录 .novelwarden/characters 本身（一次排出一批角色卡），设定清单给设定目录 .novelwarden/lore 本身（一次排一批设定条目），展开一条设定给那一条条目的路径（.novelwarden/lore/ 下的 .md，如 .novelwarden/lore/宗门/天机阁.md：照已排的细纲把它往前想细，可能建议拆出几条空条目），.novelwarden/outline.md 是大纲层（各章细纲「梗概」的汇总，采纳时按章号写回各章细纲），.novelwarden/summaries/ 下的细纲是细纲层（一章一份，与正文同样的相对路径、扩展名 .md，如 .novelwarden/summaries/上部/003-夜访.md），正文层给那一章的章节路径（chapters/ 下，可以在子目录里；还没写过的章写成 chapters/<章号>.md 即可，按章号认到这一章的细纲）。**细纲路径永远是细纲层**，要写正文不要给细纲路径。这一章已经有正文时用 writeMode 说清是接着写（continue）还是整章重写（rewrite，缺省）。各层可用的 capability 不同：setting=discuss/generate；outline=discuss/generate；plot=discuss/settle/generate；manuscript=discuss/generate（审稿只能由作者在对话页发起，这个工具不做）。**返回的只有形状与 draftId，没有正文**——正文会直接流给作者看；你要看内容就等它落盘之后再 read。产出直接落盘（改之前那一版会存下，作者可以撤销），落到哪写在返回里；不必也不要再用 write 写同一份。这个工具会真的调模型花钱，每次调用都会记账，不要重复生成同一份东西。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -99,7 +99,7 @@ novelwarden mcp edit --path .novelwarden/premise.md --old "<值>" --new "<值>"
 | `action` | `completeSettings` \| `batchPlots` \| `batchManuscripts` \| `newPlot` | 是 | 要执行哪个动作。 |
 | `from` | integer | 否 | 章号区间的起点。留空从下一个该写的章起。 |
 | `to` | integer | 否 | 章号区间的终点（含）。要给就同时给 from。 |
-| `mode` | `draft` \| `finalize` | 否 | 批量写章的模式：draft=只写正文（缺省），finalize=每写完一章就同步（照正文更新细纲 + 出场角色的当前状态 + 叙事线）。 |
+| `mode` | `draft` \| `finalize` | 否 | 批量写章的模式：draft=只写正文（缺省），finalize=每写完一章就同步（照正文更新细纲，含状态变更、叙事线与故事时间）。 |
 | `review` | boolean | 否 | 批量写章时每写完一章先审稿，报告放进一个新会话。缺省 false。 |
 
 ```sh
@@ -108,7 +108,7 @@ novelwarden mcp pipeline --action completeSettings
 
 ## `summary`（写盘·调模型）
 
-同步与全文大纲。同步 = 照正文反向更新那一章的细纲，没有正文的章同步不了。可用的 action：finalize=同步一章（照正文反向更新它的细纲（带人物处境与连续性事实），再认这一章在叙事线上发生了什么（带原文证据记下事件、更新各条线的当前进度，正文里新长出来的线也认出来）、推这一章的故事时间）（调模型，要 path）；sync=把所有没同步、或同步后正文又改过的章逐章同步（照正文更新细纲（带人物处境），再认每一章在叙事线上发生了什么、推每一章的故事时间）（调模型）；rebuildGlobal=从同步过的各章细纲重建全文大纲（调模型）。
+同步与全文大纲。同步 = 照正文反向更新那一章的细纲，没有正文的章同步不了。可用的 action：finalize=同步一章（照正文反向更新它的细纲（含状态变更、连续性事实与设定），再把这一章在叙事线上发生的事件记进细纲（带原文证据，正文里新长出来的线与伏笔也认出来）、把这一章的故事时间记进细纲）（调模型，要 path）；sync=把所有没同步、或同步后正文又改过的章逐章同步（照正文更新细纲，含状态变更、叙事线事件与故事时间）（调模型）；rebuildGlobal=从同步过的各章细纲重建全文大纲（调模型）。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -149,7 +149,7 @@ novelwarden mcp lore --action record
 
 ## `extract`（写盘·调模型）
 
-从已写的正文或情节大纲里提炼一份参考材料。可用的 action：style=从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）（调模型）；threads=从情节大纲排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）（调模型）；threadsFromText=从已写正文补记叙事线：同步过、叙事线还没判的章按章号逐章认这一章在叙事线上发生了什么（每章写 1–3 次、每次写完转写 1 次；一条线都没有时先从情节大纲排一次），只往 .novelwarden/threads/ 里追加（调模型）。
+从已写的正文或情节大纲里提炼一份参考材料。可用的 action：style=从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）（调模型）；threads=从情节大纲排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）（调模型）；threadsFromText=从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从情节大纲排一次）（调模型）。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
