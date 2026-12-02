@@ -477,10 +477,10 @@ export interface WorkbenchSection {
 
 export interface WorkbenchView {
   stage: CreationStage;
-  /** 浮窗标题（「正文 · 第 4 章《空匣》」「架构 · 故事前提」）。 */
+  /** 浮窗标题（「正文 · 第 4 章《空匣》」「架构 · 全书走向」）。 */
   title: string;
   /**
-   * 这一层叫什么（「正文」「细纲」「故事前提」「情节大纲」「设定条目」）。流水线条上的入口只写它——
+   * 这一层叫什么（「正文」「细纲」「全书走向」「情节大纲」「设定条目」）。流水线条上的入口只写它——
    * 章名、文档名已经在上面那行面包屑上，入口再写一遍就是同一句话说两次。
    */
   layer: string;
@@ -567,8 +567,7 @@ export interface FailureView {
   message: string;
   detail?: string;
   /**
-   * 哪个动作留下的（`summarize` / `cardState` …）。前端只拿它决定多给哪一项菜单：角色卡上挂着
-   * `cardState`（定稿时作者改过的当前状态没被覆盖，D15）就多一项「对比…」。
+   * 哪个动作留下的（`summarize` / `threads` …）。前端只拿它决定多给哪一项菜单。
    */
   op?: string;
 }

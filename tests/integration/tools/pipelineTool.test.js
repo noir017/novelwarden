@@ -126,7 +126,7 @@ before(async () => {
   // 全书两章：批量拆细纲的缺省区间（下一可写章起 5 章）收在第 2 章，一批就完。
   await ws.write(
     project.relPath(project.configPath),
-    { text: '---\ntotalChapters: 2\n---\n\n# 小说配置\n\n## 核心梗概\n\n少年入宗。\n' },
+    { text: '---\ntotalChapters: 2\n---\n\n# 小说配置\n\n## 核心卖点\n\n少年入宗。\n' },
     { mode: 'overwrite', review: false }
   );
   // 两章细纲都只起了个头（「关键事件」空着）：批量拆细纲有活可干。
@@ -403,10 +403,10 @@ describe('补齐故事架构：转发给工程页那个动作', () => {
     r = await run({ action: 'completeSettings' });
   });
 
-  // 小说配置写了核心梗概，算填过；缺的是另外三件。
+  // 小说配置写了核心卖点，算填过；缺的是全书走向与角色图谱（有正文的书设定清单算填过）。
   test('确认框写着缺哪几件、预计调用几次', () => {
     const message = h.confirms[h.confirms.length - 1].message;
-    assert.ok(message.startsWith('要补齐故事前提、角色图谱、世界观，预计'), message);
+    assert.ok(message.startsWith('要补齐全书走向、角色图谱，预计'), message);
   });
 
   test('作者取消：一次模型都不调，账上也不记', () => {

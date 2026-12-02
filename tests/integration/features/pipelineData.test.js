@@ -96,16 +96,16 @@ describe('数据层 · 目录与路径规则', () => {
     assert.ok(!t.has('.novelwarden/volumes') && !t.has('.novelwarden/manuscripts') && !t.has('.novelwarden/plots'));
   });
 
-  // 架构三件写空模板：结构完整、全是占位，状态机于是从「生成小说配置」开始。
-  test('初始化写入架构三件的空模板', () => {
-    for (const rel of ['.novelwarden/config.md', '.novelwarden/premise.md', '.novelwarden/world.md']) {
+  // 架构两件写空模板：结构完整、全是占位，状态机于是从「生成小说配置」开始。
+  test('初始化写入架构两件的空模板', () => {
+    for (const rel of ['.novelwarden/config.md', '.novelwarden/premise.md']) {
       assert.ok(t.has(rel), rel);
     }
   });
 
   test('空模板都不算填过', async () => {
     assert.deepEqual(await project.settingFilled(), {
-      config: false, premise: false, characters: false, world: false, lore: false,
+      config: false, premise: false, characters: false, lore: false,
     });
   });
 
@@ -795,15 +795,14 @@ describe('全书事实 · 从空工程一路推到在写', () => {
     empty = { facts: await facts(), stage: await stageOf() };
 
     // 架构前四件与大纲（第 1–20 章）。
-    p.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查火。\n');
-    p.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n回镇 → 被认出。\n');
-    p.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n过所制度。\n');
+    p.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查火。\n');
+    p.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n回镇 → 被认出。\n');
     p.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\n---\n\n# 林昭\n');
     writeOutline(p, outlineOf(20, { title: '大纲' }));
     pr.invalidate();
     beforeLore = { facts: await facts(), stage: await stageOf() };
 
-    // 第五件设定清单：一条条目就算填过（与角色图谱一张卡就算同理）。
+    // 第四件设定清单：一条条目就算填过（与角色图谱一张卡就算同理）。
     p.write('.novelwarden/lore/地域/青崖镇.md', '---\ntitle: 青崖镇\nkeywords: [青崖镇]\n---\n\n# 青崖镇\n');
     pr.invalidate();
     afterSettings = { facts: await facts(), stage: await stageOf() };
@@ -824,8 +823,8 @@ describe('全书事实 · 从空工程一路推到在写', () => {
     afterEmptyChapter = await facts();
   });
 
-  test('空工程：架构五件都没有，从「架构」开始', () => {
-    assert.deepEqual(empty.facts.settings, { config: false, premise: false, characters: false, world: false, lore: false });
+  test('空工程：架构四件都没有，从「架构」开始', () => {
+    assert.deepEqual(empty.facts.settings, { config: false, premise: false, characters: false, lore: false });
     assert.equal(empty.stage, 'setting');
   });
 
@@ -840,15 +839,15 @@ describe('全书事实 · 从空工程一路推到在写', () => {
     assert.equal(empty.facts.nextPlotFilled, false);
   });
 
-  // 设定名录：大纲写在前面也不跳过——五件按顺序，世界观之后是设定清单。
+  // 设定名录：大纲写在前面也不跳过——四件按顺序，角色图谱之后是设定清单。
   test('前四件齐了、还没有设定条目：架构那一档推设定清单', () => {
     assert.equal(beforeLore.facts.settings.lore, false);
     assert.equal(beforeLore.stage, 'setting');
     assert.deepEqual(bundle.model.deriveBookNextStep('setting', beforeLore.facts).target, { kind: 'setting', doc: 'lore' });
   });
 
-  test('架构齐了：五件都认', () => {
-    assert.deepEqual(afterSettings.facts.settings, { config: true, premise: true, characters: true, world: true, lore: true });
+  test('架构齐了：四件都认', () => {
+    assert.deepEqual(afterSettings.facts.settings, { config: true, premise: true, characters: true, lore: true });
   });
 
   test('大纲按章标题算覆盖到第几章', () => {

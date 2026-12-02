@@ -436,9 +436,9 @@ describe('工程页 · 叙事线页签', { skip: JSDOM_SKIP }, () => {
     });
   });
 
-  test('「故事架构」组标题仍是 x/6', () => {
+  test('「故事架构」组标题仍是 x/5', () => {
     ui.post({ type: 'project', tree: sampleTree() });
     const head = [...ui.doc.querySelectorAll('#projectBody .group')].find((g) => g.querySelector('.group-name')?.textContent === '故事架构');
-    assert.match(head.querySelector('.group-head').textContent, /5\/6/);
+    assert.match(head.querySelector('.group-head').textContent, /4\/5/);
   });
 });

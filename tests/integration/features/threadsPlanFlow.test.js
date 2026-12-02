@@ -84,7 +84,7 @@ function blueprint(no, threads) {
 function reply(messages) {
   const system = messages[0]?.content ?? '';
   const user = messages[messages.length - 1].content;
-  if (system.includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线')) {
+  if (system.includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线')) {
     return JSON.stringify({
       threads: [
         {
@@ -151,8 +151,8 @@ before(async () => {
 
   t = await makeTempProject(bundle.project, { prefix: 'threads-phase2', title: '青崖记' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
-  t.write('.novelwarden/premise.md', '# 故事前提\n\n## 一句话前提\n\n林昭回镇，必须找出放火的人。\n');
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
+  t.write('.novelwarden/premise.md', '# 全书走向\n\n## 一句话前提\n\n林昭回镇，必须找出放火的人。\n');
   writeOutline(t, outlineOf(20, { text: { 1: '林昭进镇，一路查名册。' } }));
   project.invalidate();
 

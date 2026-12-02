@@ -102,6 +102,7 @@ async function writePlot(ws, no, title, characters, extra = {}) {
       出场人物: characters.join('、'),
       关键事件: extra.events ?? `第 ${no} 章的关键事件`,
       看点: `- 第 ${no} 章的看点`,
+      状态变更: extra.state ?? '',
     },
   });
 }
@@ -134,19 +135,16 @@ before(async () => {
   project = t.project;
   const ws = new bundle.ws.Workspace(project);
   await writePlot(ws, 1, '夜入青云', ['林昭']);
-  await writePlot(ws, 2, '客栈', ['林昭', '沈氏'], { events: '林昭回到客栈；林昭当晚离开青崖镇' });
+  // 沈秋（别名阿秋）第 2 章死了：处境写在第 2 章细纲的「状态变更」里，第 3 章的细纲还排着他。
+  await writePlot(ws, 2, '客栈', ['林昭', '沈氏'], { events: '林昭回到客栈；林昭当晚离开青崖镇', state: '- 沈秋：已死亡（第 2 章被刺杀）' });
   await writePlot(ws, 3, '夜访', ['林昭', '阿秋']);
   await writePlot(ws, 4, '井', ['林昭']);
   await ws.createChapter(1, '夜入青云', filler(900, 1));
   await ws.createChapter(2, '客栈', CH2);
   await project.syncManifest();
-  // 沈秋（别名阿秋）在角色卡上已经死了，第 3 章的细纲还排着他。
   const dir = path.join(t.dir, '.novelwarden/characters');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(
-    path.join(dir, '沈秋.md'),
-    ['---', 'name: 沈秋', 'aliases: [阿秋]', 'stateThrough: 2', '---', '', '# 沈秋', '', '## 当前状态', '', '已死亡（第 2 章被刺杀）', ''].join('\n')
-  );
+  fs.writeFileSync(path.join(dir, '沈秋.md'), ['---', 'name: 沈秋', 'aliases: [阿秋]', '---', '', '# 沈秋', '', '## 身份', '', '渡口的船家', ''].join('\n'));
   project.invalidate();
 
   controller = new bundle.controller.ChatController(project);
@@ -282,7 +280,7 @@ describe('一致性预检', () => {
     assert.equal(gates[0].name, 'preflight');
     assert.equal(gates[0].proceed, '仅本次忽略，照写');
     assert.equal(gates[0].skip, '先不写');
-    assert.match(gates[0].danger, /沈秋的当前状态（截至第 2 章）写着「已死亡」/);
+    assert.match(gates[0].danger, /沈秋的处境（第 2 章之后）写着「已死亡」/);
     assert.match(lastAssistant().content, /一致性预检发现 1 处问题，这一次先不写——没有调用模型/);
   });
 

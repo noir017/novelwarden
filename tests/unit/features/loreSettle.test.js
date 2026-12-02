@@ -5,7 +5,7 @@
  *
  * | 用例组 | 钉的是什么 |
  * |---|---|
- * | 解码 | 一批条目各自截（明面合计 600、暗设 200、一句话 40），截了说是哪一条；没名字、重名、人名、明面一节都没有的丢掉并说出来；最多 12 条；不是 JSON 的解析不了（不做全文兜底）；裸数组也认 |
+ * | 解码 | 一批条目各自截（明面合计 450、暗设 200、一句话 40），截了说是哪一条；没名字、重名、人名、明面一节都没有的丢掉并说出来；最多 12 条；不是 JSON 的解析不了（不做全文兜底）；裸数组也认 |
  * | 认已有条目 | 路径 → 同名（同名不同分类的按分类挑）→ 关键词；认出来的换成那一条的标题、分类、路径；同一条被认两次只留第一次 |
  * | 关键词 | 不收人名、别的条目的标题（已有的、这一批里别的）、名录里另记着的；最多 8 个 |
  * | 往返 | 渲染进气泡的文本解析回来一字不差，改已有的带 `relPath`；一条都没定下来时是一段人话 |
@@ -44,15 +44,15 @@ const row = (title, over = {}) => ({
   category: '地域',
   keywords: [],
   brief: `${title}的一句话`,
-  body: { 概要: `${title}是什么。`, 规则与边界: '（未交代）', 现状: '（未交代）', 暗设: '' },
+  body: { 概要: `${title}是什么。`, 规则与边界: '（未交代）', 暗设: '' },
   ...over,
 });
 const settle = (entries, questions = []) => JSON.stringify({ entries, questions });
 
 describe('解码', () => {
-  test('一批条目：四节、一句话、关键词收下；问题收下', () => {
+  test('一批条目：三节、一句话、关键词收下；问题收下', () => {
     const d = S.decodeLoreSettle(
-      settle([row('鬼市', { keywords: ['夜市'], body: { 概要: '城下的夜市。', 规则与边界: '子时开张。', 现状: '（未交代）', 暗设: '鬼市主人是天机阁二当家。' } })], ['鬼市在哪座城下？']),
+      settle([row('鬼市', { keywords: ['夜市'], body: { 概要: '城下的夜市。', 规则与边界: '子时开张。', 暗设: '鬼市主人是天机阁二当家。' } })], ['鬼市在哪座城下？']),
       KNOWN
     );
     assert.ok(d.ok, d.message);
@@ -63,18 +63,18 @@ describe('解码', () => {
     assert.equal(e.relPath, undefined);
     assert.deepEqual(e.keywords, ['夜市']);
     assert.equal(e.brief, '鬼市的一句话');
-    assert.equal(e.body, '## 概要\n城下的夜市。\n\n## 规则与边界\n子时开张。\n\n## 现状\n（未交代）\n\n## 暗设\n鬼市主人是天机阁二当家。');
+    assert.equal(e.body, '## 概要\n城下的夜市。\n\n## 规则与边界\n子时开张。\n\n## 暗设\n鬼市主人是天机阁二当家。');
     assert.deepEqual(d.value.questions, ['鬼市在哪座城下？']);
   });
 
   test('截长：每一条按上限截，说清是哪一条', () => {
     const long = '长'.repeat(400);
-    const d = S.decodeLoreSettle(settle([row('鬼市', { brief: '短'.repeat(50), body: { 概要: long, 规则与边界: long, 现状: long, 暗设: '暗'.repeat(300) } })]), KNOWN);
+    const d = S.decodeLoreSettle(settle([row('鬼市', { brief: '短'.repeat(50), body: { 概要: long, 规则与边界: long, 暗设: '暗'.repeat(300) } })]), KNOWN);
     assert.ok(d.ok);
     const { body, brief } = d.value.entries[0];
     assert.equal(Array.from(brief).length, 40);
     const visible = body.split('## 暗设')[0].replace(/## \S+\n/g, '').replace(/\s/g, '');
-    assert.ok(Array.from(visible).length <= 600, String(Array.from(visible).length));
+    assert.ok(Array.from(visible).length <= 450, String(Array.from(visible).length));
     assert.equal(body.split('## 暗设\n')[1].length, 200);
     assert.ok(d.warnings.some((w) => w.startsWith('「鬼市」正文超长')), d.warnings.join('|'));
     assert.ok(d.warnings.some((w) => w.startsWith('「鬼市」暗设超过 200 字')), d.warnings.join('|'));
@@ -88,7 +88,7 @@ describe('解码', () => {
         row('鬼市'),
         row('鬼 市'),
         row('阿昭'),
-        row('黑水渡', { body: { 概要: '', 规则与边界: '', 现状: '', 暗设: '只有暗设。' } }),
+        row('黑水渡', { body: { 概要: '', 规则与边界: '', 暗设: '只有暗设。' } }),
       ]),
       KNOWN
     );
@@ -98,7 +98,7 @@ describe('解码', () => {
     assert.ok(w.includes('有一条没写名字'), w);
     assert.ok(w.includes('「鬼 市」在这一批里重复了'), w);
     assert.ok(w.includes('「阿昭」是角色卡上的人'), w);
-    assert.ok(w.includes('「黑水渡」正文三节一节内容都没有'), w);
+    assert.ok(w.includes('「黑水渡」正文两节一节内容都没有'), w);
   });
 
   test(`最多 12 条，多出来的说出来`, () => {
@@ -153,8 +153,8 @@ describe('认已有条目', () => {
 
   // 真跑：讨论只提到、没改的条目，模型照抄正文、顺手改了一句话或关键词——一次落定弹了三张没意思的对比。
   test('认出是已有条目、正文和原来一字不差：丢掉，说出来', () => {
-    const known = { ...KNOWN, entries: [{ ...TJG, body: '## 概要\n一座卖消息的楼。\n\n## 规则与边界\n（未交代）\n\n## 现状\n（未交代）' }, ...KNOWN.entries.slice(1)] };
-    const same = row('天机阁', { brief: '换了一句话', keywords: ['天机楼'], body: { 概要: '一座卖消息的楼。', 规则与边界: '（未交代）', 现状: '（未交代）', 暗设: '' } });
+    const known = { ...KNOWN, entries: [{ ...TJG, body: '## 概要\n一座卖消息的楼。\n\n## 规则与边界\n（未交代）' }, ...KNOWN.entries.slice(1)] };
+    const same = row('天机阁', { brief: '换了一句话', keywords: ['天机楼'], body: { 概要: '一座卖消息的楼。', 规则与边界: '（未交代）', 暗设: '' } });
     const d = S.decodeLoreSettle(settle([same, row('鬼市')]), known);
     assert.deepEqual(d.value.entries.map((e) => e.title), ['鬼市']);
     assert.ok(d.warnings.some((w) => w.includes('「天机阁」的正文和原来一样')), d.warnings.join('|'));
@@ -269,7 +269,7 @@ describe('提示词', () => {
     // 2026-10-25 起按小标题写，JSON 合同挪给转写那一步。
     assert.ok(c.includes('【落定格式】') && c.includes('## 还没定的问题') && !c.includes('{"entries"'), c);
     assert.ok(c.includes('最多 12 条'), c);
-    assert.ok(c.includes('三节合计 ≤ 600 字') && c.includes('暗设 ≤ 200 字'), c);
+    assert.ok(c.includes('两节合计 ≤ 450 字') && c.includes('暗设 ≤ 200 字'), c);
     assert.ok(c.includes('**人不是设定**'), c);
     assert.ok(c.includes('讨论没碰的部分照抄原文，一处都不许丢'), c);
     assert.ok(c.includes('「暗设（读者还不知道）」'), c);

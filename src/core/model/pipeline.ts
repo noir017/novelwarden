@@ -16,7 +16,7 @@
  * 展开的链（思路来自 AI-Novel-Writer，GPL-3.0，源自 AI_NovelGenerator）：
  *
  * ```
- * 一句话 ─▶ 架构：小说配置 → 故事前提 → 角色图谱 → 世界观 → 设定清单
+ * 一句话 ─▶ 架构：小说配置 → 全书走向 → 角色图谱 → 设定清单
  *        ─▶ 情节大纲（一章一条）
  *        ─▶ 细纲 summaries/…/NNN-标题.md（一章一份，每批 5 章；与正文相对路径相同）
  *        ─▶ 正文 chapters/…/NNN-标题.md（直接落盘，可以按卷分子目录）
@@ -78,26 +78,24 @@ export function isCreationStage(value: unknown): value is CreationStage {
   return typeof value === 'string' && (CREATION_STAGES as string[]).includes(value);
 }
 
-// ---------------------------------------------------------------- 架构的五件文档
+// ---------------------------------------------------------------- 架构的四件文档
 
 /**
- * 架构层的五件文档，顺序即生成顺序：每一件都吃前面几件的产出。
+ * 架构层的四件文档，顺序即生成顺序：每一件都吃前面几件的产出。
  *
  * `characters`（角色图谱）与 `lore`（设定清单）没有自己的文件——它们就是 `characters/`、`lore/`
- * 下那一组角色卡、设定条目。另外三件各是一份文件（见 model/settingFile.ts）。
+ * 下那一组角色卡、设定条目。另外两件各是一份文件（见 model/settingFile.ts）。
  *
- * 设定清单排在世界观之后（作者定案，设定名录）：世界观讲整体怎么运转，清单把里面点到的地点、势力、
- * 体系、物品一样一样排出来，各建一条条目。
+ * 世界规则、能力、势力、地点、物品一律是设定条目（一类信息一个写入处，2026-12-02）：没有单独的世界观文档。
  */
-export type SettingDoc = 'config' | 'premise' | 'characters' | 'world' | 'lore';
+export type SettingDoc = 'config' | 'premise' | 'characters' | 'lore';
 
-export const SETTING_DOCS: SettingDoc[] = ['config', 'premise', 'characters', 'world', 'lore'];
+export const SETTING_DOCS: SettingDoc[] = ['config', 'premise', 'characters', 'lore'];
 
 export const SETTING_DOC_LABEL: Record<SettingDoc, string> = {
   config: '小说配置',
-  premise: '故事前提',
+  premise: '全书走向',
   characters: '角色图谱',
-  world: '世界观',
   lore: '设定清单',
 };
 
@@ -168,7 +166,7 @@ const CAPABILITY_LABEL_IN: Partial<Record<CreationStage, Partial<Record<Capabili
 
 /**
  * 单条设定（展开，完善设定 2026-10-19）这个目标上的说法。它在架构那一层（阶段是 `setting`），做的事却不是
- * 「生成这份架构文档」——所以按目标分，不按阶段分；设定清单、世界观等几件的说法不动。
+ * 「生成这份架构文档」——所以按目标分，不按阶段分；设定清单等几件的说法不动。
  */
 const CAPABILITY_LABEL_ON_LORE: Partial<Record<Capability, string>> = { generate: '展开这条设定' };
 
@@ -218,7 +216,7 @@ function isLoreDir(target?: CreationTarget): boolean {
 
 /**
  * 这一层、这个目标上能用的能力：{@link STAGE_CAPABILITIES} 再按目标筛一道——架构那一层只有设定目录有 `settle`
- * （小说配置、前提、角色图谱、世界观、单条设定都不开）。不给目标就当不是设定目录。
+ * （小说配置、全书走向、角色图谱、单条设定都不开）。不给目标就当不是设定目录。
  */
 export function capabilitiesOn(stage: CreationStage, target?: CreationTarget): Capability[] {
   const all = STAGE_CAPABILITIES[stage] ?? [];
@@ -903,7 +901,7 @@ export function addCalls(a: CallEstimate, b: CallEstimate): CallEstimate {
   return { low: a.low + b.low, high: a.high + b.high, max: a.max + b.max };
 }
 
-/** 一次就完的那种：前提、世界观、大纲、定稿时更新细纲。 */
+/** 一次就完的那种：全书走向、大纲、定稿时更新细纲。 */
 export const ONE_CALL: CallEstimate = { low: 1, high: 1, max: 1 };
 
 /**
@@ -949,8 +947,8 @@ export const CONFIG_CALLS: CallEstimate = {
 };
 
 /**
- * 定稿一章（叙事线重做，设计稿「三」）：照正文反向更新细纲 1 次（连续性事实的证据用 bigram 找，不调模型），本章出场的人
- * 有角色卡时更新「当前状态」1 次（D15、D17），叙事线 1–3 次——认事件每次都跑（线是空的也跑：正文里长出来的线只能在这里
+ * 定稿一章（叙事线重做，设计稿「三」）：照正文反向更新细纲 1 次（连续性事实的证据用 bigram 找，不调模型；角色此刻的处境就是
+ * 细纲的「状态变更」，不另调一次），叙事线 1–3 次——认事件每次都跑（线是空的也跑：正文里长出来的线只能在这里
  * 认出来，设计稿 ⚑6），本章有线动过时更新当前进度 1 次，认出了新线或新伏笔、又有已有的可比时归并 1 次；故事时间 1 次
  * （2026-10-24 重做：从认事件里拆出来单独一次）。所以最少写 3 次。
  *
@@ -959,9 +957,9 @@ export const CONFIG_CALLS: CallEstimate = {
  */
 export const FINALIZE_CALLS: CallEstimate = {
   low: 6,
-  high: 12,
-  max: 18,
-  why: '照正文更新细纲 1 次；本章出场的人有角色卡时更新角色状态 1 次；叙事线认事件 1 次，有线动过时更新当前进度 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–6 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–6 次），转写不合格各重转 1 次',
+  high: 10,
+  max: 15,
+  why: '照正文更新细纲 1 次；叙事线认事件 1 次，有线动过时更新当前进度 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–5 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–5 次），转写不合格各重转 1 次',
 };
 
 /**
@@ -1334,7 +1332,7 @@ export function loreListCalls(): CallEstimate {
 export const LORE_LIST_CALLS_MAX = 24;
 
 /**
- * 架构里写完要由转写模型照抄成 JSON 的那几件（2026-10-25 起）：配置、角色图谱、设定清单。前提、世界观本来就是小节，
+ * 架构里写完要由转写模型照抄成 JSON 的那几件（2026-10-25 起）：配置、角色图谱、设定清单。全书走向本来就是小节，
  * 不转写。确认框据此单列「转写」那一行（`askCall` 的 `tasks`）。
  */
 export const TRANSCRIBED_SETTINGS: readonly SettingDoc[] = ['config', 'characters', 'lore'];
@@ -1628,7 +1626,7 @@ export function deriveNextStep(stage: PlotStage, f: NextStepFacts): NextStepPlan
         projectAction: 'finalizeChapter',
         label: `同步第 ${f.no} 章`,
         hint:
-          '正文写够了。同步会照正文更新这一章的细纲与连续性事实，把本章出场角色的当前状态更新到这一章，' +
+          '正文写够了。同步会照正文更新这一章的细纲（连同人物处境与连续性事实），' +
           '再认这一章在叙事线上发生了什么——' +
           '后面几百章靠它们记住这里发生过什么。',
         calls: FINALIZE_CALLS,
@@ -1658,7 +1656,7 @@ export type BookStage = 'setting' | 'outline' | 'plots' | 'writing' | 'complete'
 
 export interface BookFacts {
   /**
-   * 架构五件各自填过没有（角色图谱 = 至少有一张角色卡；设定清单 = 至少有一条设定条目，或者已经有正文，
+   * 架构四件各自填过没有（角色图谱 = 至少有一张角色卡；设定清单 = 至少有一条设定条目，或者已经有正文，
    * 见 {@link isLoreListFilled}）。
    */
   settings: Record<SettingDoc, boolean>;
@@ -1707,13 +1705,13 @@ export interface ChapterGap {
 /**
  * 判据自上而下取第一个不满足的：
  *
- * 1. 架构五件缺哪件 → 按顺序生成（每一件都吃前面几件）；
+ * 1. 架构四件缺哪件 → 按顺序生成（每一件都吃前面几件）；
  * 2. 写满了总章数 → 完成；
  * 3. 大纲缺失，或下一章已经超出大纲的覆盖 → 生成 / 续写大纲；
  * 4. 下一章没有细纲 → 拆细纲；
  * 5. 否则 → 去写那一章。
  *
- * 老工程（有几十章正文、从没有过架构）会被推回第 1 条：新链路写正文要读前提、角色与世界观，
+ * 老工程（有几十章正文、从没有过架构）会被推回第 1 条：新链路写正文要读全书走向、角色与设定，
  * 没有它们上下文就是空的。**下一步换成「从已写正文补齐」**（拆书 A，`deriveBookNextStep`）——
  * 从前（D11）推的是「生成小说配置」，那会凭一句话编出一套与已写正文无关的设定。
  */
@@ -1733,13 +1731,12 @@ export function deriveBookStage(f: BookFacts): BookStage {
   return 'writing';
 }
 
-/** 架构五件各自那句「为什么是这一步」。 */
+/** 架构四件各自那句「为什么是这一步」。 */
 const SETTING_HINT: Record<SettingDoc, string> = {
-  config: '先把这个脑洞展开成一份小说配置：类型、卖点、主角、金手指，以及全书写多少章、每章多少字。',
-  premise: '从配置里提炼故事前提：一句话前提、核心冲突链、爽点循环、悬念骨架。',
-  characters: '按前提排出角色图谱：主角、盟友、对手，以及他们之间的关系。',
-  world: '把世界观立起来：规则与它的漏洞、阶层与资源、深层危机。',
-  lore: '把世界观里点到的地点、势力、能力体系、关键物品排成一份设定清单，每样建一条设定条目。',
+  config: '先把这个脑洞展开成一份小说配置：类型、卖点、跨章的全局要求，以及全书写多少章、每章多少字。',
+  premise: '排出全书走向：核心冲突，以及每一卷从哪开始、在哪转折、卷末停在哪，最后一卷写到结局。',
+  characters: '按全书走向排出角色图谱：主角、盟友、对手，以及她们之间的关系。',
+  lore: '把世界规则、能力体系、势力、地点、关键物品排成一份设定清单，每样建一条设定条目。',
 };
 
 /** 「第 3 章」或「第 3–7 章」。 */

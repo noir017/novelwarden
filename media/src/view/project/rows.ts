@@ -294,10 +294,10 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
     // 重写、定稿、草稿都只对有正文的章成立——读的都是正文。
     if (written) {
       items.push({ label: '重写正文', run: () => rewriteManuscript(p.plotPath) });
-      // 定稿 = 照正文更新细纲（带连续性事实）+ 出场角色的当前状态（四期，D17）+ 这一章在叙事线上发生了什么
+      // 定稿 = 照正文更新细纲（带人物处境与连续性事实）+ 这一章在叙事线上发生了什么
       // （叙事线重做：认事件、当前进度、归并）。调用次数与主按钮同源。后端先弹确认框挑这一次的模型。
       items.push({
-        label: p.stale ? `同步（细纲 + 角色状态 + 叙事线 + 故事时间，${describeCalls(FINALIZE_CALLS).replace(/（.*）$/, '')}）` : '重新同步',
+        label: p.stale ? `同步（细纲 + 叙事线 + 故事时间，${describeCalls(FINALIZE_CALLS).replace(/（.*）$/, '')}）` : '重新同步',
         run: () => projectAction('askFinalizeChapter', p.chapterPath),
       });
       // 单独记设定（设定名录，作者定案）：只对定稿过、正文没再改过的章——没定稿的「设定」一节是计划，
@@ -409,7 +409,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
 }
 
 /**
- * 「故事架构」组的一行：小说配置 / 故事前提 / 角色图谱 / 世界观 / 设定清单 / 情节大纲。
+ * 「故事架构」组的一行：小说配置 / 全书走向 / 角色图谱 / 设定清单 / 情节大纲。
  *
  * 点名字打开那份文件；角色图谱、设定清单没有自己的文件：已有卡 / 条目时点它切到「角色」/「设定」
  * 页签，还没有时进入那一层（对话页的主按钮是「生成角色图谱 / 设定清单」）。已填的右键「讨论」
@@ -644,15 +644,6 @@ function buildCharacterRow(f: ProjectFile, depth: number, tree?: ProjectTree): H
       );
     } else {
       items.push({ label: '未在同步过的章里出现，无法自动更新', disabled: true });
-    }
-    // 定稿时这张卡的当前状态你改过、没被覆盖（D15）：拿机器给的那一版对比，决定用不用。
-    const guarded = lastTree?.failures?.[f.relPath]?.find((x) => x.op === 'cardState');
-    if (guarded) {
-      const no = /第 (\d+) 章/.exec(guarded.message)?.[1];
-      items.push(
-        { sep: true },
-        { label: `对比第 ${no ?? '?'} 章给出的状态…`, run: () => characterAction('reviewState', f.label, f.relPath) }
-      );
     }
     items.push({ sep: true }, ...entryItems(f.relPath));
     return items;

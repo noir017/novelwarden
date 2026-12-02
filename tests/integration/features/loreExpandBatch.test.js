@@ -36,7 +36,7 @@ const JCL = `${LORE}/地域/九层楼.md`;
 const HS = `${LORE}/地域/后山.md`;
 const MY = `${LORE}/秘药.md`;
 const QYZ = `${LORE}/宗门/青云宗.md`;
-const UNTOLD = '## 概要\n（未交代）\n\n## 规则与边界\n（未交代）\n\n## 现状\n（未交代）';
+const UNTOLD = '## 概要\n（未交代）\n\n## 规则与边界\n（未交代）';
 
 function plotText(no, { hash, synopsis = '往下查。', events = '- 有事发生', lore = '' } = {}) {
   return [
@@ -167,7 +167,7 @@ before(() => {
 async function setupBook(prefix) {
   const t = await makeTempProject(bundle.project, { prefix, title: '天机录' });
   const project = t.project;
-  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
   t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿。\n');
   t.write(TJG, entry('天机阁', { keywords: ['天机阁', '阁里'], brief: '卖消息的楼' }));
   t.write(CJG, entry('藏经阁', { body: '（在这里写这条设定：它是什么、在哪、有什么规矩……）' }));
@@ -251,8 +251,8 @@ describe('全部展开', () => {
       藏经阁: [{ text: '我先想想藏经阁……', stop: 'end' }, { text: expansion({ body: { 概要: '藏书三万卷。' } }), stop: 'end' }],
       // 语法坏了 → 修一次（只改标点），不再重来。
       九层楼: [
-        { text: '{"brief":"藏书楼","keywords":[],"body":{"概要":"九层。" "现状":"封楼。"},"children":[],"questions":[]}', stop: 'end' },
-        { text: '{"brief":"藏书楼","keywords":[],"body":{"概要":"九层。", "现状":"封楼。"},"children":[],"questions":[]}', stop: 'end' },
+        { text: '{"brief":"藏书楼","keywords":[],"body":{"概要":"九层。" "规则与边界":"封楼。"},"children":[],"questions":[]}', stop: 'end' },
+        { text: '{"brief":"藏书楼","keywords":[],"body":{"概要":"九层。", "规则与边界":"封楼。"},"children":[],"questions":[]}', stop: 'end' },
       ],
       // 两次都解析不了：失败。
       断魂香: { text: '断魂香是一种毒……', stop: 'end' },
@@ -497,7 +497,7 @@ describe('拆完展开本批新设定', () => {
   before(async () => {
     t = await makeTempProject(bundle.project, { prefix: 'loreBatchPlots', title: '鬼市' });
     project = t.project;
-    t.write('.novelwarden/config.md', '---\ntotalChapters: 2\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+    t.write('.novelwarden/config.md', '---\ntotalChapters: 2\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
     writeOutline(t, OUTLINE);
     project.invalidate();
   });

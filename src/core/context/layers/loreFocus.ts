@@ -16,13 +16,13 @@ import { loreBodyFor } from './render';
  *   的地方（展开是为这些情节服务的），与定稿过的记录（同建条目、整合那一份，已经写进正文的不能推翻）。两样合计
  *   照整合的 `MATERIAL_TOKENS` 封顶：两边都放不下时各占一半，一边用不完让给另一边；没带上的在明细里说出来（第 2 条）。
  *
- * 相关条目、角色、配置 / 前提 / 世界观照设定阶段现有的层（`lore` 层在单条设定上挑相关的，见 background.ts）。
+ * 相关条目、角色、配置 / 全书走向照设定阶段现有的层（`lore` 层在单条设定上挑相关的，见 background.ts）。
  */
 
 const THIN_NOTE: Record<LoreThinKind, string> = {
   empty: '这一条还只有一句话：正文是空的',
   placeholder: '这一条还只有一句话：正文还是「新建设定」留下的占位',
-  untold: '这一条还只有一句话：三节都写着「（未交代）」',
+  untold: '这一条还只有一句话：两节都写着「（未交代）」',
 };
 
 export const loreSelf: LayerFn = async (a, spec) => {

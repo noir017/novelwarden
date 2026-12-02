@@ -216,12 +216,12 @@ function decoder<D extends { ok: boolean }>(
   };
 }
 
-/** 设定的正文三节：展开、落定、设定清单的详情都认它。 */
-const LORE_BODY_LOOK = /概要|规则与边界|现状/;
+/** 设定的正文两节：展开、落定、设定清单的详情都认它。 */
+const LORE_BODY_LOOK = /概要|规则与边界/;
 
 /**
- * 小说配置（2026-10-25 起改成转写）：故事结构、叙事视角是中文词对到英文枚举，规模是数字，不比原文。原文连「核心梗概」
- * 「金手指」这类小标题都没有就不转（多半是一段闲话）。
+ * 小说配置（2026-10-25 起改成转写）：故事结构、叙事视角是中文词对到英文枚举，规模是数字，不比原文。原文连「核心卖点」
+ * 「全局要求」这类小标题都没有就不转（多半是一段闲话）。
  */
 function configSpec(): TranscribeSpec<Decoded<ConfigDecode>> {
   return {
@@ -229,7 +229,7 @@ function configSpec(): TranscribeSpec<Decoded<ConfigDecode>> {
     contract: configJsonContract(),
     decode: decoder(decodeNovelConfig, (d) => d.reason),
     mapped: ['plotStructure', 'narrativePOV', 'totalChapters', 'wordsPerChapter'],
-    looksLike: (source) => /核心梗概|金手指|主角档案|全局要求/.test(source),
+    looksLike: (source) => /核心卖点|一句话卖点|全局要求/.test(source),
   };
 }
 
@@ -295,11 +295,7 @@ const CONFIG_FIELD_LABEL: Record<string, string> = {
   genre: '类型',
   targetAudience: '受众',
   subGenre: '细分类型',
-  coreOutline: '核心梗概',
   sellingPoints: '核心卖点',
-  worldSetting: '世界观要点',
-  goldenFinger: '金手指',
-  protagonistProfile: '主角档案',
   globalGuidance: '全局要求',
   writingStyle: '文风',
 };
@@ -308,8 +304,8 @@ const CONFIG_FIELD_LABEL: Record<string, string> = {
  * 小说配置：写（按小标题，2026-10-25 起）→ 截断整份重来 1 次 → 转写成 JSON（重转一次）→ 「全局要求」不合格只重写这一节
  * 1 次 → 与磁盘那份合并 → `config.md` 全文（外加一节文风）。
  *
- * 转写不成（转写调用失败、两次都不合格、原文连小标题都没有）不报错，原样交回去：解析那一层按小节读（「核心梗概」
- * 「金手指」……那八节与 `config.md` 同名），卡片上照样看得见——这件产物作者当场过目，宽松比作废划算（同从前模型没按
+ * 转写不成（转写调用失败、两次都不合格、原文连小标题都没有）不报错，原样交回去：解析那一层按小节读（「核心卖点」
+ * 「全局要求」……那四节与 `config.md` 同名），卡片上照样看得见——这件产物作者当场过目，宽松比作废划算（同从前模型没按
  * JSON 答时）。模型自己给了 JSON 就不转。
  */
 export async function completeConfig(first: CallOutcome, io: ChainIO, ctx: ConfigChainContext): Promise<ChainResult> {
@@ -345,10 +341,7 @@ export async function completeConfig(first: CallOutcome, io: ChainIO, ctx: Confi
         genre: value.genre,
         subGenre: value.subGenre,
         targetAudience: value.audience,
-        coreOutline: value.sections.核心梗概,
-        worldSetting: value.sections.世界观要点,
-        goldenFinger: value.sections.金手指,
-        protagonistProfile: value.sections.主角档案,
+        sellingPoints: value.sections.核心卖点,
       },
       null,
       2
@@ -430,7 +423,7 @@ export async function completeRoster(first: CallOutcome, io: ChainIO): Promise<C
       contract: rosterDetailJsonContract(),
       decode: decoder((json: string): DetailsDecode => decodeDetails(json, batch), (d) => d.message),
       mapped: ['slotId', 'role'],
-      looksLike: (source) => /身份|外貌|性格|当前状态/.test(source),
+      looksLike: (source) => /身份|外貌|性格/.test(source),
       retries: retranscribed ? 0 : 1,
     });
     retranscribed ||= tr.calls > 1;
@@ -936,7 +929,7 @@ function plotTranscriptProblem(out: CallOutcome, source: string): string | undef
 // ---------------------------------------------------------------- 单次产物的说明
 
 /**
- * 不走链的产物（前提、世界观、大纲）也要把看得见的问题说出来：
+ * 不走链的产物（全书走向、大纲）也要把看得见的问题说出来：
  * 输出被截断、续写的那一段大纲没覆盖到本批的最后一章。
  */
 export function singleShotNotes(
@@ -995,7 +988,7 @@ export type ChainKind =
   | 'review'
   | 'revision';
 
-/** 架构那几件里要接链的：配置、角色图谱、设定清单。前提、世界观一次就完。 */
+/** 架构那几件里要接链的：配置、角色图谱、设定清单。全书走向一次就完。 */
 const SETTING_CHAIN: Partial<Record<SettingDoc, ChainKind>> = { config: 'config', characters: 'roster', lore: 'loreList' };
 
 export function chainOf(request: Pick<BuildRequest, 'action' | 'target' | 'range' | 'writeMode'>): ChainKind | undefined {

@@ -44,7 +44,7 @@ export interface LoreListEntry {
   category: string;
   keywords: string[];
   brief: string;
-  /** 正文三节（`## 概要` / `## 规则与边界` / `## 现状`）。没生成出来是空串。 */
+  /** 正文两节（`## 概要` / `## 规则与边界`）。没生成出来是空串。 */
   body: string;
 }
 
@@ -219,7 +219,7 @@ export type LoreDetailsDecode =
  * 一批详情 `{"entries":[{title, body}]}`。
  *
  * 只认这一批该有的名字（归一后对上），清单外的丢掉并说明（清单是冻结的，详情那一步不许加条目）。
- * `body` 给成三节 Markdown 或 `{概要, 规则与边界, 现状}` 对象都收，规范成三节、超长截断
+ * `body` 给成两节 Markdown 或 `{概要, 规则与边界}` 对象都收，规范成两节、超长截断
  * （{@link normalizeLoreBody}）。整段解不出来才算失败——交给生成链拆半重试。
  */
 export function decodeLoreDetails(text: string, batch: readonly LoreListSlot[]): LoreDetailsDecode {
@@ -258,17 +258,17 @@ export function decodeLoreDetails(text: string, batch: readonly LoreListSlot[]):
   return { ok: true, items, warnings };
 }
 
-/** 模型没包一层 `body`、直接把三节写成字段时（`{title, 概要, 规则与边界, 现状}`）。 */
+/** 模型没包一层 `body`、直接把两节写成字段时（`{title, 概要, 规则与边界}`）。 */
 function pickBodyFields(o: Record<string, unknown>): Record<string, unknown> | undefined {
   return LORE_BODY_KEYS.some((k) => o[k] !== undefined) ? o : undefined;
 }
 
 /**
- * 正文规范成三节：`## 概要` / `## 规则与边界` / `## 现状`。给成对象按键取，给成 Markdown 按小节取，
- * 一个小节都认不出的整段当「概要」。每节不超过条目的上限（{@link LORE_ENTRY_LIMITS}），三节合计不超过
+ * 正文规范成两节：`## 概要` / `## 规则与边界`。给成对象按键取，给成 Markdown 按小节取，
+ * 一个小节都认不出的整段当「概要」。每节不超过条目的上限（{@link LORE_ENTRY_LIMITS}），两节合计不超过
  * `max` 字（缺省 {@link LORE_LIST_BODY_MAX}，设定清单起步时的数；展开一条设定给 `LORE_ENTRY_LIMITS.body`）——
  * 超了从超出的那一节起截掉。空着的节写「（未交代）」：起步时不必写满，节在，作者一眼看得出这里还没东西。
- * 三节全空就是空串。
+ * 两节全空就是空串。
  */
 export function normalizeLoreBody(value: unknown, max: number = LORE_LIST_BODY_MAX): { body: string; clipped: boolean } {
   const sections: Record<string, string> = {};

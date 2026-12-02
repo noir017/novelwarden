@@ -43,7 +43,7 @@ const CONFIG = [
   '# 小说配置',
   '## 一句话',
   '少年入宗查旧案',
-  '## 核心梗概',
+  '## 核心卖点',
   '林昭背着灭门旧案进青云宗。',
 ].join('\n');
 
@@ -145,10 +145,7 @@ const GOOD_CONFIG = {
   subGenre: '宗门 · 查案',
   plotStructure: 'heros_journey',
   narrativePOV: 'third_limited',
-  coreOutline: '少年背着灭门旧案入宗，查出宗门与旧案的关系，最后在师门与真相之间做出选择。',
-  worldSetting: '灵脉枯竭的九州。',
-  goldenFinger: '一块能回放死者最后一刻的残令，每用一次折寿一月。',
-  protagonistProfile: '林昭，隐忍，想替父洗冤。',
+  sellingPoints: '一块能回放死者最后一刻的残令，每用一次折寿一月：每次翻案都在众人面前。',
   globalGuidance: Array.from({ length: 10 }, (_, i) => `${i + 1}. 规则${i + 1}`).join('\n'),
   writingStyle: '冷峻克制，短句为主，少用比喻。',
 };
@@ -160,7 +157,7 @@ describe('小说配置 · 从一句话生成', () => {
 
   before(async () => {
     fake.reset([
-      { text: '{"genre":"玄幻","coreOutline":"少年背着', stop: 'maxTokens' },
+      { text: '{"genre":"玄幻","sellingPoints":"一块能回放', stop: 'maxTokens' },
       { text: JSON.stringify(GOOD_CONFIG), stop: 'end' },
       { text: GOOD_GUIDANCE, stop: 'end' },
     ]);
@@ -194,7 +191,7 @@ describe('小说配置 · 从一句话生成', () => {
     assert.equal(book.wordsPerChapter, 3000);
     assert.equal(book.structure, 'heros_journey');
     assert.equal(book.sections.全局要求, GOOD_GUIDANCE);
-    assert.equal(book.sections.金手指, GOOD_CONFIG.goldenFinger);
+    assert.equal(book.sections.核心卖点, GOOD_CONFIG.sellingPoints);
   });
 
   // D14：文风不进 config.md。style.md 还是初始化那份模板，替换它不吞掉作者的一个字。
@@ -236,7 +233,7 @@ describe('小说配置 · style.md 已经改过', () => {
   // 上游 mergeExpandedNovelConfig：作者写过的保留原文，生成的追加在后。
   test('保留原文，追加生成', async () => {
     const book = await project.readBookConfig();
-    assert.ok(book.sections.核心梗概.startsWith('林昭背着灭门旧案进青云宗。\n\n'), book.sections.核心梗概);
+    assert.ok(book.sections.核心卖点.startsWith('林昭背着灭门旧案进青云宗。\n\n'), book.sections.核心卖点);
     assert.equal(book.genre, '玄幻');
     assert.ok(r.gate.detail.includes('保留原文'), r.gate.detail);
   });
@@ -530,17 +527,9 @@ const CONFIG_PROSE = [
   '第三人称有限视角',
   '## 一句话卖点',
   '无',
-  '## 核心梗概',
-  '孤儿入宗复仇，一路查到宗主头上。',
   '## 核心卖点',
-  '- 残令回放死者最后一刻',
+  '- 残令回放死者最后一刻：每回放一次折寿一月。',
   '- 执法堂步步紧逼',
-  '## 世界观要点',
-  '灵脉枯竭，宗门垄断灵石。',
-  '## 金手指',
-  '残令：每回放一次折寿一月。',
-  '## 主角档案',
-  '沈默寡言，记仇。',
   '## 全局要求',
   '1. 不写上帝视角',
   '2. 每章留钩子',
@@ -558,11 +547,7 @@ const CONFIG_COPIED = {
   plotStructure: 'heros_journey',
   narrativePOV: 'third_limited',
   logline: '无',
-  coreOutline: '孤儿入宗复仇，一路查到宗主头上。',
-  sellingPoints: '- 残令回放死者最后一刻\n- 执法堂步步紧逼',
-  worldSetting: '灵脉枯竭，宗门垄断灵石。',
-  goldenFinger: '残令：每回放一次折寿一月。',
-  protagonistProfile: '沈默寡言，记仇。',
+  sellingPoints: '- 残令回放死者最后一刻：每回放一次折寿一月。\n- 执法堂步步紧逼',
   globalGuidance: '1. 不写上帝视角\n2. 每章留钩子\n3. 残令每次使用都有代价\n4. 对白分得出是谁在说',
   writingStyle: '冷峻克制，短句为主。',
   referenceWorks: '',
@@ -584,24 +569,26 @@ describe('小说配置 · 按格式写、转写成 JSON', () => {
 
   test('写一次、转一次；写配置的提示词不要 JSON', () => {
     assert.equal(fake.callCount(), 2);
-    assert.ok(userOf(0).includes('【小说配置格式】') && userOf(0).includes('不写 JSON') && !userOf(0).includes('"coreOutline"'), userOf(0).slice(-800));
+    assert.ok(userOf(0).includes('【小说配置格式】') && userOf(0).includes('不写 JSON') && !userOf(0).includes('"sellingPoints"'), userOf(0).slice(-800));
+    // 剧情、世界规则、金手指、主角都不在配置里。
+    assert.ok(!userOf(0).includes('## 核心梗概') && !userOf(0).includes('## 金手指') && !userOf(0).includes('## 世界观要点'), userOf(0).slice(-800));
   });
 
   // 转写只看原文：给多了它会顺手补内容。
   test('转写只带合同与原文，不带书的上下文', () => {
     assert.ok(!systemOf(0).includes(TRANSCRIBER) && systemOf(1).includes(TRANSCRIBER), systemOf(1));
-    assert.ok(userOf(1).includes('【小说配置 JSON 合同】') && userOf(1).includes('【原文】') && userOf(1).includes('残令：每回放一次折寿一月。'), userOf(1));
+    assert.ok(userOf(1).includes('【小说配置 JSON 合同】') && userOf(1).includes('【原文】') && userOf(1).includes('每回放一次折寿一月。'), userOf(1));
     assert.ok(!userOf(1).includes('林昭背着灭门旧案进青云宗'), userOf(1));
   });
 
-  test('照抄的落进 config.md：中文词对到故事结构，八节照原文', async () => {
+  test('照抄的落进 config.md：中文词对到故事结构，四节照原文', async () => {
     assert.ok(r.gate, JSON.stringify(r.errors));
     assert.ok(r.gate.detail.includes('一共调了 2 次模型'), r.gate.detail);
     project.invalidate();
     const book = await project.readBookConfig();
     assert.equal(book.structure, 'heros_journey');
     assert.equal(book.pov, 'third_limited');
-    assert.equal(book.sections.金手指, '残令：每回放一次折寿一月。');
+    assert.equal(book.sections.核心卖点, CONFIG_COPIED.sellingPoints);
     assert.equal(book.sections.全局要求, CONFIG_COPIED.globalGuidance);
   });
 });
@@ -612,7 +599,7 @@ describe('小说配置 · 转写两次都改了字：按小节读原文', () => 
   before(async () => {
     t.write('.novelwarden/config.md', CONFIG);
     project.invalidate();
-    const reworded = JSON.stringify({ ...CONFIG_COPIED, goldenFinger: '残令能回放死者临终一幕，代价是折寿。' });
+    const reworded = JSON.stringify({ ...CONFIG_COPIED, sellingPoints: '残令能回放死者临终一幕，代价是折寿。' });
     fake.reset([
       { text: CONFIG_PROSE, stop: 'end' },
       { text: reworded, stop: 'end' },
@@ -627,13 +614,13 @@ describe('小说配置 · 转写两次都改了字：按小节读原文', () => 
     assert.ok(userOf(2).includes('【上次转写不合格】这几处不是原文里的字：「残令能回放死者临终一幕，代价是折寿。」'), userOf(2).slice(0, 800));
   });
 
-  test('不报错：卡片上说清没转成、按小节读了原文；八节照原文落盘', async () => {
+  test('不报错：卡片上说清没转成、按小节读了原文；四节照原文落盘', async () => {
     assert.ok(r.gate, JSON.stringify(r.errors));
     assert.ok(r.gate.detail.includes('没能整理成 JSON') && r.gate.detail.includes('按小节读了原文'), r.gate.detail);
     project.invalidate();
     const book = await project.readBookConfig();
-    assert.equal(book.sections.金手指, '残令：每回放一次折寿一月。');
-    assert.ok(book.sections.核心梗概.includes('孤儿入宗复仇'), book.sections.核心梗概);
+    assert.equal(book.sections.核心卖点, CONFIG_COPIED.sellingPoints);
+    assert.ok(book.sections.全局要求.includes('不写上帝视角'), book.sections.全局要求);
   });
 });
 

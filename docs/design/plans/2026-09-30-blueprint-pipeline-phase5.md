@@ -48,7 +48,7 @@
 | `plotSelf` | P0 force | 本章细纲：目标清单从它冻结 |
 | `plotAhead` | P0 | 后 5 章细纲，小标题标「非既定历史」（上游 `planningMaterial`，只用来判断本章有没有提前写掉） |
 | `characters` | P1 | 本章出场角色卡（细纲 `characters[]` + 主角），带「状态截至第 K 章」 |
-| `premiseWorld` | P1 | 小说配置、故事前提、世界观 |
+| `settingForProse` | P1 | 小说配置、故事前提、世界观 |
 | `guidance` | P1 | 全局要求 |
 | `prevTail` | P1 | 上一章结尾（「前后章节串联」那一维要对照它） |
 | `recentFacts` ★ | P2 | 前几章定稿留下的连续性事实（新层，只带事实文字，不回原文取段落；最近 12 章、3000 字封顶，放不下的写原因） |

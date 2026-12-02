@@ -6,7 +6,7 @@
  * |---|---|
  * | 正文阶段（写、讨论、审稿）与续写：卡上不带暗设，真有暗设被去掉的在明细里注一句；空的、写着「无」的不注 | 写正文不需要知道真相，带上了正文模型就容易说漏；第 2 条 |
  * | 规划（细纲 / 大纲 / 架构）：整张带，暗设放在最后、标题写「暗设（读者还不知道）」 | 排细纲、排大纲要知道哪些没揭开 |
- * | 只带要点（「精简」）时：规划带身份 / 当前状态 / 暗设，写正文只带身份 / 当前状态，明细照实写 | 暗设是规划时守秘密最要紧的那一节 |
+ * | 只带要点（「精简」）时：规划带身份 / 此刻处境 / 暗设，写正文只带身份 / 此刻处境，明细照实写 | 暗设是规划时守秘密最要紧的那一节；处境从细纲现算，不在卡上 |
  * | 老卡里的「未收伏笔」不读 | 不兼容老工程：认不出的小节留在文件里，不进上下文 |
  * | 正文阶段 @ 引用的角色卡去掉暗设、明细注一句；规划时原样带 | 作者 @ 一张卡也不该把真相带进正文 |
  */
@@ -62,12 +62,17 @@ before(async () => {
   });
   bundle.host.initHost(makeFakeHost().host);
   t = await makeTempProject(bundle.project, { prefix: 'cardHidden', title: '角色暗设' });
-  t.write(LIN, card('林昭', { 身份: '火灾幸存者', 当前状态: '在客栈', 暗设: SECRET }, ['主角']));
+  t.write(LIN, card('林昭', { 身份: '火灾幸存者', 暗设: SECRET }, ['主角']));
   // 图谱让模型没有就写「无」：当没有。
-  t.write(SHEN, card('沈青', { 身份: '药材商', 当前状态: '在客栈', 暗设: '无' }));
+  t.write(SHEN, card('沈青', { 身份: '药材商', 暗设: '无' }));
   // 老卡：「未收伏笔」是认不出的小节。
-  t.write('.novelwarden/characters/李叔.md', card('李叔', { 身份: '镇口守卫', 当前状态: '在镇口', 未收伏笔: OLD }));
+  t.write('.novelwarden/characters/李叔.md', card('李叔', { 身份: '镇口守卫', 未收伏笔: OLD }));
   t.write('chapters/001-雨夜.md', '# 雨夜\n\n第一章的正文。\n');
+  // 处境不在卡上：写在第 1 章细纲的「状态变更」里。
+  t.write(
+    '.novelwarden/summaries/001-雨夜.md',
+    ['---', 'no: 1', 'title: 雨夜', '---', '', '# 第1章 雨夜', '', '## 梗概', '', '林昭进镇。', '', '## 状态变更', '', '- 林昭：在客栈', ''].join('\n')
+  );
   t.write(
     PLOT,
     ['---', 'no: 2', 'title: 夜探', '---', '', '# 第2章 夜探', '', '## 梗概', '', '林昭夜探分舵。', '', '## 出场人物', '', '林昭、沈青、李叔', ''].join('\n')
@@ -96,7 +101,7 @@ describe('正文阶段与续写：角色卡的暗设不带', () => {
     const item = cardOf(b, '林昭');
     assert.equal(item.status, 'included');
     assert.ok(!item.text.includes(SECRET) && !item.text.includes('暗设'), item.text);
-    assert.ok(item.text.includes('## 当前状态\n\n在客栈'), item.text);
+    assert.ok(item.text.includes('## 此刻处境\n\n第 1 章之后：在客栈'), item.text);
     assert.ok(item.note.endsWith(`；${DROPPED}`), item.note);
     assert.ok(!prompt(b).includes(SECRET), '真相进了写正文的提示词');
   });
@@ -119,11 +124,11 @@ describe('正文阶段与续写：角色卡的暗设不带', () => {
     });
   }
 
-  test('精简：写正文只带身份 / 当前状态，明细照实写', async () => {
+  test('精简：写正文只带身份 / 此刻处境，明细照实写', async () => {
     const b = await build(WRITE, ON_CHAPTER, {}, 1);
     const item = cardOf(b, '林昭');
     assert.equal(item.status, 'degraded');
-    assert.match(item.note, /上下文详细度「精简」只带身份\/当前状态；暗设没带/);
+    assert.match(item.note, /上下文详细度「精简」只带身份\/此刻处境；暗设没带/);
     assert.ok(!item.text.includes(SECRET), item.text);
   });
 });
@@ -132,21 +137,21 @@ describe('规划阶段：整张带，暗设标明读者还不知道', () => {
   test('细纲：暗设放在最后，标题写「暗设（读者还不知道）」', async () => {
     const b = await build(PLAN, ON_PLOT);
     const item = cardOf(b, '林昭');
-    assert.ok(item.text.endsWith(`在客栈\n\n${MARKED}`), item.text);
+    assert.ok(item.text.endsWith(`第 1 章之后：在客栈\n\n${MARKED}`), item.text);
     assert.ok(!item.note.includes('暗设没带'), item.note);
   });
 
   test('大纲、架构也带', async () => {
     const outline = await build({ stage: 'outline', capability: 'generate' }, { kind: 'outline' }, { ask: '林昭' });
     assert.ok(cardOf(outline, '林昭').text.endsWith(MARKED), cardOf(outline, '林昭').text);
-    const setting = await build({ stage: 'setting', capability: 'generate' }, { kind: 'setting', doc: 'world' }, { ask: '林昭' });
+    const setting = await build({ stage: 'setting', capability: 'generate' }, { kind: 'setting', doc: 'lore' }, { ask: '林昭' });
     assert.ok(cardOf(setting, '林昭').text.endsWith(MARKED), cardOf(setting, '林昭').text);
   });
 
-  test('精简：规划时带身份 / 当前状态 / 暗设', async () => {
+  test('精简：规划时带身份 / 此刻处境 / 暗设', async () => {
     const b = await build(PLAN, ON_PLOT, {}, 1);
     const item = cardOf(b, '林昭');
-    assert.match(item.note, /只带身份\/当前状态\/暗设$/);
+    assert.match(item.note, /只带身份\/此刻处境\/暗设$/);
     assert.ok(item.text.endsWith(MARKED), item.text);
   });
 

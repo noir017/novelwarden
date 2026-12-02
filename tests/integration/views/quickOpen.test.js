@@ -68,8 +68,8 @@ before(async () => {
   t.write('.novelwarden/threads/主线.md', '---\nkind: 主线\n---\n\n# 主线\n');
   // 七期的单文件不认：不列。
   t.write('.novelwarden/threads.md', '# 叙事线\n');
-  // 世界观删掉：没有文件的不列。
-  fs.rmSync(t.rel('.novelwarden/world.md'));
+  // world.md 不再是架构文档：磁盘上有也不列。
+  t.write('.novelwarden/world.md', '# 世界观\n');
   project.invalidate();
 });
 
@@ -149,12 +149,12 @@ describe('views/quickOpen › 索引', () => {
     assert.deepEqual(index.lore, [{ title: '青云宗', path: '.novelwarden/lore/门派/青云宗.md' }]);
   });
 
-  test('文档：有文件的才列（世界观删了不在），按架构 → 大纲 → 文风 → 叙事线 → 全文大纲；叙事线一条线一项（按文件名）、未归属的伏笔排最后', () => {
+  test('文档：有文件的才列（world.md 不是架构文档、不在），按架构 → 大纲 → 文风 → 叙事线 → 全文大纲；叙事线一条线一项（按文件名）、未归属的伏笔排最后', () => {
     assert.deepEqual(
       index.docs.map((d) => [d.key, d.label, d.path]),
       [
         ['config', '小说配置', '.novelwarden/config.md'],
-        ['premise', '故事前提', '.novelwarden/premise.md'],
+        ['premise', '全书走向', '.novelwarden/premise.md'],
         ['outline', '情节大纲', '.novelwarden/outline.md'],
         ['style', '文风指南', '.novelwarden/style.md'],
         ['threads', '林昭与沈青', '.novelwarden/threads/林昭与沈青.md'],

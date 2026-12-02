@@ -14,6 +14,7 @@ import {
   LoreEntry,
 } from '../../model/types';
 import { LORE_HIDDEN_MARK, PLOT_LORE_KEY, loreBrief, renderLoreLines, splitLoreHidden } from '../../model/loreFile';
+import { CastState, describeCastState } from '../../model/castState';
 import type { Focus } from './focus';
 
 /**
@@ -147,10 +148,10 @@ export function cardNote(card: Pick<CharacterCard, 'gender' | 'aliases'>): strin
 }
 
 /**
- * 角色图谱一览里的一个人：名字、性别与别名、定位，下面缩进三行身份 / 关系 / 当前状态的开头。
- * 完整角色卡由 `characters` 层按需带（正文层）。
+ * 角色图谱一览里的一个人：名字、性别与别名、定位，下面缩进三行身份 / 关系 / 此刻处境的开头。
+ * 完整角色卡由 `characters` 层按需带（正文层）。处境不在卡上，由调用方从细纲现算（model/castState.ts）。
  */
-export function renderRosterLine(card: CharacterCard): string {
+export function renderRosterLine(card: CharacterCard, state?: CastState): string {
   const tags = card.tags.length > 0 ? `［${card.tags.join('、')}］` : '';
   const parts = [`- ${card.name}${cardNote(card)}${tags}`];
   const add = (label: string, text: string, max: number) => {
@@ -160,7 +161,7 @@ export function renderRosterLine(card: CharacterCard): string {
   };
   add('身份', card.sections.身份, 120);
   add('人物关系', card.sections.人物关系, 160);
-  add('当前状态', card.sections.当前状态, 80);
+  add('此刻处境', describeCastState(state), 80);
   return parts.join('\n');
 }
 
@@ -184,7 +185,7 @@ export function hiddenTextIn(raw: string): string {
 
 /**
  * 只带要点时带哪几节（`essentialOnly`）：{@link CHARACTER_ESSENTIAL_KEYS}，写正文时去掉「暗设」。明细里那句
- * 「只带身份/当前状态/暗设」也照它写。
+ * 「只带身份/暗设」也照它写。此刻处境不是卡上的一节，整张、要点都带（{@link renderCharacter}）。
  */
 export function essentialCardKeys(withHidden: boolean): (keyof CharacterSections)[] {
   return CHARACTER_ESSENTIAL_KEYS.filter((k) => withHidden || k !== CHARACTER_HIDDEN_KEY);
@@ -197,15 +198,19 @@ export function essentialCardKeys(withHidden: boolean): (keyof CharacterSections
  * （第 27 条、{@link loreBodyFor}）：写正文（正文阶段的写、接着写、重写、讨论，审稿与修稿，续写）不带，揭开靠那一章的
  * 细纲；规划时（架构 / 大纲 / 细纲）整份带，放在最后、标题换成 {@link LORE_HIDDEN_MARK}，让模型知道这是读者还不知道的事。
  */
-export function renderCharacter(card: CharacterCard, essentialOnly: boolean, withHidden: boolean): string {
+export function renderCharacter(card: CharacterCard, essentialOnly: boolean, withHidden: boolean, state?: CastState): string {
   const keys = (essentialOnly ? essentialCardKeys(withHidden) : CHARACTER_SECTION_KEYS).filter((k) => k !== CHARACTER_HIDDEN_KEY);
-  // 性别跟着名字走，预算再紧只带三节时也在。
+  // 性别跟着名字走，预算再紧只带几节时也在。
   const header = `【${card.name}${cardNote(card)}】`;
   const visible = stringifySections(card.sections as unknown as Record<string, string>, keys as readonly string[]);
+  const now = state ? `## ${CAST_STATE_HEADING}\n\n${describeCastState(state)}` : '';
   const hidden = withHidden ? cardHidden(card) : '';
-  const body = [visible, hidden ? `## ${LORE_HIDDEN_MARK}\n\n${hidden}` : ''].filter(Boolean).join('\n\n');
+  const body = [visible, now, hidden ? `## ${LORE_HIDDEN_MARK}\n\n${hidden}` : ''].filter(Boolean).join('\n\n');
   return `${header}\n${body || '（暂无设定）'}`;
 }
+
+/** 角色卡带进上下文时，现算的处境那一节的标题。 */
+export const CAST_STATE_HEADING = '此刻处境';
 
 /** 按字符数取结尾，并对齐到段落边界。 */
 export function tailByChars(text: string, chars: number): string {

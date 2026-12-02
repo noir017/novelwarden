@@ -170,7 +170,7 @@ before(async () => {
   });
   t = await makeTempProject(bundle.project, { prefix: 'loreSettle', title: '天机录' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
   t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n江湖消息都从天机阁买。\n');
   t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿。\n');
   // 作者写过的：明面、暗设都有，整合到了第 1 章。
@@ -322,7 +322,7 @@ describe('放弃与重来', () => {
     h.setReviewVerdict('discard');
     await settle({
       entries: [
-        { ...SETTLED.entries[0], body: { ...SETTLED.entries[0].body, 现状: '天机阁被烧了。' } },
+        { ...SETTLED.entries[0], body: { ...SETTLED.entries[0].body, 规则与边界: '天机阁被烧了，不再卖消息。' } },
         { title: '黑水渡', category: '地域', keywords: [], brief: '鬼市的渡口', body: { 概要: '渡口。', 规则与边界: '', 现状: '', 暗设: '' } },
       ],
       questions: [],

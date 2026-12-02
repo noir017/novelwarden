@@ -88,7 +88,7 @@ function reply(messages) {
   if (system.includes('你是长篇小说的连续性编辑')) {
     return JSON.stringify({ conflicts: [] });
   }
-  if (system.includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线')) {
+  if (system.includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线')) {
     return JSON.stringify({
       threads: [
         {
@@ -172,8 +172,8 @@ before(async () => {
 
   t = await makeTempProject(bundle.project, { prefix: 'threads-phase1', title: '青崖记' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
-  t.write('.novelwarden/premise.md', '# 故事前提\n\n## 一句话前提\n\n林昭回镇，必须找出放火的人。\n\n## 悬念骨架\n\n玉佩与名册。\n');
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
+  t.write('.novelwarden/premise.md', '# 全书走向\n\n## 一句话前提\n\n林昭回镇，必须找出放火的人。\n\n## 悬念骨架\n\n玉佩与名册。\n');
   t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n名册决定谁算镇上的人。\n');
   writeOutline(t, outlineOf(20, { text: { 1: '林昭进镇，一路查名册。' } }));
   const ws = new bundle.ws.Workspace(project);
