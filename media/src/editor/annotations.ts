@@ -4,7 +4,8 @@
  * `annotationsCore.ts`，批注面板在 `annotationsPanel.ts`。**不调模型**（第 4 条）。
  *
  * - **加**：右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`）、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
- *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、`Enter` 加、`Shift+Enter` 换行、`Esc` 取消。
+ *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、桌面端 `Enter` 加 / `Shift+Enter` 换行、触屏端 `Enter` 直接换行、`Esc` 取消；
+ *   未提交的内容按操作上下文暂存，误关重开不丢失，点「复原」恢复初始状态。
  *   没选中就批光标所在那一段（`makeAnchor`）。原文与位置按编辑区里的字算——没保存的字也算。
  * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
  *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。**手指点在上面**弹同一张卡片（软键盘开着也弹），
@@ -15,7 +16,7 @@
  *   「原文已改动」，可以「圈选中的字」重新圈定（{@link reanchorToSelection}）。
  */
 import { el } from '../dom';
-import { toast } from '../globals';
+import { projectStorageKey, toast } from '../globals';
 import type { MenuItem } from '../globals';
 import {
   ANNOTATION_STATUS_LABEL,
@@ -24,7 +25,7 @@ import {
   modeSpec,
 } from '../protocol';
 import type { Annotation, AnnotationMode, AnnotationOp, InMessage, OutMessage } from '../protocol';
-import { lastPointerWasTouch, lastPressWasTouch } from '../touch';
+import { avoidSoftKeyboard, lastPointerWasTouch, lastPressWasTouch } from '../touch';
 import { onMessage } from '../vscodeApi';
 import { activeEditor, addAreaMenu, addKeyHandler, addSelectionAction, editorOf, onEditorChange } from './api';
 import type { OpenFile, Pane } from './api';
@@ -51,6 +52,10 @@ export const ANNOTATIONS_LAYER = 'annotations';
 const HOVER_DELAY_MS = 350;
 /** 偏好里记上一次挑的模式。 */
 const MODE_PREF = 'annotationMode';
+/** 批注弹窗未提交草稿的 localStorage 键（按工程分键）。 */
+const DRAFT_KEY = 'novelforge.annotations.drafts';
+/** 最多保留的未提交草稿条数。 */
+const MAX_DRAFTS = 20;
 
 // ---------------------------------------------------------------- 状态
 
@@ -340,6 +345,84 @@ let pendingReveal: { path: string; id: string; until: number } | null = null;
 
 // ---------------------------------------------------------------- 加批注
 
+interface FormDraft {
+  note: string;
+  mode?: AnnotationMode;
+}
+
+/** 内存兜底（隐私模式等 localStorage 不可写时仍保住同次会话里的草稿）。 */
+const memDrafts = new Map<string, FormDraft>();
+
+function isMode(v: unknown): v is AnnotationMode {
+  return MODE_CHOICES.some((c) => c.mode === v);
+}
+
+function readDraftStore(): Record<string, FormDraft> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(projectStorageKey(DRAFT_KEY)) || 'null');
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const out: Record<string, FormDraft> = {};
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (v && typeof v === 'object' && typeof (v as { note?: unknown }).note === 'string') {
+          const m = (v as { mode?: unknown }).mode;
+          out[k] = isMode(m) ? { note: (v as { note: string }).note, mode: m } : { note: (v as { note: string }).note };
+        }
+      }
+      return out;
+    }
+  } catch {
+    /* 坏值或隐私模式当没有 */
+  }
+  return {};
+}
+
+function writeDraftStore(store: Record<string, FormDraft>): void {
+  try {
+    const keys = Object.keys(store);
+    if (keys.length === 0) {
+      localStorage.removeItem(projectStorageKey(DRAFT_KEY));
+      return;
+    }
+    while (keys.length > MAX_DRAFTS) {
+      const oldest = keys.shift();
+      if (oldest) {
+        delete store[oldest];
+      }
+    }
+    localStorage.setItem(projectStorageKey(DRAFT_KEY), JSON.stringify(store));
+  } catch {
+    /* 写不进去时只在内存里保住 */
+  }
+}
+
+function loadFormDraft(key: string | undefined): FormDraft | undefined {
+  if (!key) {
+    return undefined;
+  }
+  const stored = readDraftStore()[key];
+  if (stored) {
+    memDrafts.set(key, stored);
+    return stored;
+  }
+  return memDrafts.get(key);
+}
+
+function saveFormDraft(key: string | undefined, draft: FormDraft | undefined): void {
+  if (!key) {
+    return;
+  }
+  const store = readDraftStore();
+  if (!draft) {
+    memDrafts.delete(key);
+    delete store[key];
+  } else {
+    memDrafts.set(key, draft);
+    delete store[key];
+    store[key] = draft;
+  }
+  writeDraftStore(store);
+}
+
 /** 小框：挑模式、写一句说明。回作者填的，取消回 undefined。`reply` 是回复 / 改说明用的变体（不挑模式）。 */
 export function annotationForm(spec: {
   title: string;
@@ -349,6 +432,7 @@ export function annotationForm(spec: {
   note?: string;
   placeholder: string;
   submit: string;
+  draftKey?: string;
 }): Promise<{ mode: AnnotationMode; note: string } | undefined> {
   return new Promise((resolve) => {
     const previous = document.activeElement as HTMLElement | null;
@@ -363,14 +447,31 @@ export function annotationForm(spec: {
     if (spec.quote) {
       body.appendChild(el('blockquote', 'ann-form-quote', clipQuoteText(spec.quote, 120)));
     }
-    let mode: AnnotationMode = spec.mode ?? 'modify';
+    const initialMode: AnnotationMode = spec.mode ?? 'modify';
+    const initialNote = spec.note ?? '';
+    const saved = loadFormDraft(spec.draftKey);
+    let mode: AnnotationMode = spec.pickMode && saved?.mode ? saved.mode : initialMode;
     const chips: HTMLButtonElement[] = [];
     const hint = el('p', 'ann-form-hint hint');
     const note = el('textarea', 'ann-form-note');
     note.rows = 3;
-    note.value = spec.note ?? '';
+    note.value = saved ? saved.note : initialNote;
+    if (avoidSoftKeyboard()) {
+      note.enterKeyHint = 'enter';
+    }
+    const reset = el('button', 'secondary ann-form-reset', '复原');
+    reset.type = 'button';
+    reset.title = initialNote ? '丢弃暂存内容，恢复成原来的批注' : '清空已暂存的输入';
     const ok = el('button', 'primary', spec.submit);
     ok.type = 'button';
+    const isDirty = () => note.value !== initialNote || (spec.pickMode && mode !== initialMode);
+    const persistDraft = () => {
+      if (!spec.draftKey) {
+        return;
+      }
+      const keep = initialNote ? isDirty() : note.value !== '';
+      saveFormDraft(spec.draftKey, keep ? { note: note.value, ...(spec.pickMode ? { mode } : {}) } : undefined);
+    };
     const sync = () => {
       for (const chip of chips) {
         const on = chip.dataset.mode === mode;
@@ -381,6 +482,7 @@ export function annotationForm(spec: {
       hint.textContent = spec.pickMode ? `${m.brief}${m.needsNote ? '（要写一句说明）' : '说明可以不写。'}` : '';
       note.placeholder = spec.pickMode && m.needsNote ? '写清楚要怎么做（必填）' : spec.placeholder;
       ok.disabled = spec.pickMode && m.needsNote && !note.value.trim();
+      reset.disabled = !isDirty();
     };
     if (spec.pickMode) {
       const row = el('div', 'ann-form-modes');
@@ -393,6 +495,7 @@ export function annotationForm(spec: {
         chip.title = `${choice.brief}（Alt+${choice.key}）`;
         chip.addEventListener('click', () => {
           mode = choice.mode;
+          persistDraft();
           sync();
           note.focus();
         });
@@ -405,7 +508,7 @@ export function annotationForm(spec: {
     const foot = el('div', 'modal-foot');
     const cancel = el('button', 'secondary', '取消');
     cancel.type = 'button';
-    foot.append(cancel, ok);
+    foot.append(reset, cancel, ok);
     body.appendChild(foot);
     box.append(head, body);
     overlay.appendChild(box);
@@ -421,16 +524,27 @@ export function annotationForm(spec: {
       if (ok.disabled) {
         return;
       }
+      saveFormDraft(spec.draftKey, undefined);
       finish({ mode, note: note.value.trim() });
     };
     ok.addEventListener('click', submit);
+    reset.addEventListener('click', () => {
+      mode = initialMode;
+      note.value = initialNote;
+      saveFormDraft(spec.draftKey, undefined);
+      sync();
+      note.focus();
+    });
     cancel.addEventListener('click', () => finish(undefined));
     overlay.addEventListener('mousedown', (e) => {
       if (e.target === overlay) {
         finish(undefined);
       }
     });
-    note.addEventListener('input', sync);
+    note.addEventListener('input', () => {
+      persistDraft();
+      sync();
+    });
     box.addEventListener('keydown', (e) => {
       // 不往下传：别让编辑器、页面上的快捷键（Ctrl+S 之类）在作者写说明时抢了先。
       e.stopPropagation();
@@ -441,14 +555,18 @@ export function annotationForm(spec: {
         e.preventDefault();
         finish(undefined);
       } else if (e.key === 'Enter' && !e.shiftKey && !e.altKey) {
-        e.preventDefault();
-        submit();
+        // 触屏 / 手机端回车直接换行（软键盘没有 Shift+Enter）；Ctrl/Cmd+Enter 照样提交，桌面端 Enter 仍直接提交。
+        if (e.ctrlKey || e.metaKey || !avoidSoftKeyboard()) {
+          e.preventDefault();
+          submit();
+        }
       } else if (spec.pickMode && e.altKey) {
         // 按键位认（Mac 上 ⌥1 打出来的是「¡」）。
         const choice = MODE_CHOICES.find((c) => matchesKey(e, `Alt+${c.key}`));
         if (choice) {
           e.preventDefault();
           mode = choice.mode;
+          persistDraft();
           sync();
         }
       }
@@ -492,6 +610,7 @@ export async function addAnnotationAt(pane: Pane | undefined): Promise<void> {
     pickMode: true,
     placeholder: '说明（可以不写）：要怎么改、为什么',
     submit: '加批注',
+    draftKey: `add:${file.path}`,
   });
   if (!answer) {
     return;
@@ -514,6 +633,7 @@ export async function replyAnnotation(path: string, item: Annotation): Promise<v
     pickMode: false,
     placeholder: '还要怎么改；发出去之后这一条回到「待处理」，轮到 agent',
     submit: '回复',
+    draftKey: `reply:${path}:${item.id}`,
   });
   if (answer?.note) {
     await sendAnnotationOp(path, { kind: 'reply', id: item.id, text: answer.note });
@@ -530,6 +650,7 @@ export async function editAnnotationNote(path: string, item: Annotation): Promis
     note: item.note,
     placeholder: '说明（可以不写）',
     submit: '保存',
+    draftKey: `edit:${path}:${item.id}`,
   });
   if (answer) {
     await sendAnnotationOp(path, { kind: 'edit', id: item.id, mode: answer.mode, note: answer.note });
@@ -956,6 +1077,7 @@ export function installAnnotations(send: (msg: InMessage) => void): void {
     states.clear();
     asking.clear();
     current = null;
+    memDrafts.clear();
     notify();
   });
 

@@ -263,10 +263,84 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     assert.ok(h.ui.doc.querySelector('.ann-chip-modify.active'));
     note.value = '换成他攥紧拳头。';
     note.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
-    h.key({ key: 'Enter' }, note);
+    // 触屏端回车直接换行，不提交；点主按钮保存才提交。
+    assert.equal(note.enterKeyHint, 'enter');
+    const enterEv = h.key({ key: 'Enter' }, note);
+    assert.equal(enterEv.defaultPrevented, false);
+    assert.ok(h.ui.doc.querySelector('.ann-form-overlay'), '触屏端回车不该关闭或提交批注框');
+    h.ui.doc.querySelector('.ann-form-overlay .modal-foot .primary').click();
     await flush();
     const op = h.ops().at(-1);
     assert.deepEqual(JSON.parse(JSON.stringify(op.op)), { kind: 'edit', id: 'a1', mode: 'modify', note: '换成他攥紧拳头。' });
+  });
+
+  test('误关批注窗口保留暂存内容，重开不丢；「复原」恢复初值并清掉暂存', async () => {
+    // 1. 新建批注：写了一段话并切了模式，点遮罩误关后再打开，内容与模式都在。
+    const a = h.area();
+    const start = a.value.indexOf('门开了');
+    a.focus();
+    a.setSelectionRange(start, start + 4);
+    h.key({ ctrlKey: true, altKey: true, key: 'm', code: 'KeyM' });
+    let note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    let reset = h.ui.doc.querySelector('.ann-form-overlay .ann-form-reset');
+    assert.equal(reset.disabled, true);
+    h.ui.doc.querySelector('.ann-form-overlay .ann-chip-discuss').click();
+    note.value = '第一行\n第二行未写完';
+    note.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
+    assert.equal(reset.disabled, false);
+    // 误点遮罩关闭
+    const overlay = h.ui.doc.querySelector('.ann-form-overlay');
+    overlay.dispatchEvent(new h.ui.window.MouseEvent('mousedown', { bubbles: true }));
+    await flush();
+    assert.equal(h.ui.doc.querySelector('.ann-form-overlay'), null);
+
+    // 重新打开：暂存内容与模式自动恢复
+    h.key({ ctrlKey: true, altKey: true, key: 'm', code: 'KeyM' });
+    note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    reset = h.ui.doc.querySelector('.ann-form-overlay .ann-form-reset');
+    assert.equal(note.value, '第一行\n第二行未写完');
+    assert.ok(h.ui.doc.querySelector('.ann-form-overlay .ann-chip-discuss.active'));
+    assert.equal(reset.disabled, false);
+
+    // 点「复原」：清空输入、恢复初值并清掉暂存
+    reset.click();
+    assert.equal(note.value, '');
+    assert.equal(reset.disabled, true);
+    h.key({ key: 'Escape' }, note);
+    await flush();
+
+    // 再开一次应是空的
+    h.key({ ctrlKey: true, altKey: true, key: 'm', code: 'KeyM' });
+    note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    assert.equal(note.value, '');
+    h.key({ key: 'Escape' }, note);
+    await flush();
+
+    // 2. 编辑批注：改了一半误关再开，保留修改；点「复原」回到原批注说明与模式
+    tap(2);
+    [...touchTip().querySelectorAll('.ann-tip-actions button')].find((b) => b.textContent === '修改').click();
+    await flush();
+    note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    h.ui.doc.querySelector('.ann-form-overlay .ann-chip-add').click();
+    note.value = '改了一半的长说明';
+    note.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
+    h.key({ key: 'Escape' }, note);
+    await flush();
+
+    tap(2);
+    [...touchTip().querySelectorAll('.ann-tip-actions button')].find((b) => b.textContent === '修改').click();
+    await flush();
+    note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
+    reset = h.ui.doc.querySelector('.ann-form-overlay .ann-form-reset');
+    assert.equal(note.value, '改了一半的长说明');
+    assert.ok(h.ui.doc.querySelector('.ann-form-overlay .ann-chip-add.active'));
+    assert.equal(reset.disabled, false);
+    reset.click();
+    assert.equal(note.value, ITEM.note);
+    assert.ok(h.ui.doc.querySelector('.ann-form-overlay .ann-chip-modify.active'));
+    assert.equal(reset.disabled, true);
+    h.key({ key: 'Escape' }, note);
+    await flush();
   });
 
   test('鼠标点批过的字：不弹手指那张卡片', () => {

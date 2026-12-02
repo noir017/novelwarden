@@ -249,6 +249,10 @@
   resize: vertical;
 }
 
+.ann-form-reset {
+  margin-right: auto;
+}
+
 /* ---- 批注面板：压在侧栏上（同全书查找替换，bookfind.css），开着时侧栏挂 .an-open、原来那几页先藏起来 */
 
 .wb-side.an-open > .pane {
