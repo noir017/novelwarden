@@ -179,9 +179,15 @@ describe('叙事线页签 · 未归属的伏笔', () => {
 // 故事时间（2026-10-24；同日重做：从叙事线组里的一行改成单独一组）。
 describe('叙事线页签 · 时间线一组', () => {
   const tl = loadBundle({ tl: './src/core/model/timelineFile.ts' }).tl;
-  const REL = '.novelwarden/threads/时间线.md';
+  const REL = '.novelwarden/config.md';
   const timeline = (lines, start = '三月初七') =>
-    tl.parseTimelineFile(['---', 'calendar: 简单历', `start: ${start}`, '---', '', '# 时间线', '', ...lines, ''].join('\n'), REL);
+    tl.assembleTimeline(
+      { relPath: REL, calendar: '简单历', start },
+      lines.map((l) => {
+        const m = /^\s*(?:[-*]\s+)?第\s*(\d+)\s*章\s*[:：]\s*(.*)$/u.exec(l);
+        return { no: Number(m[1]), storyTime: m[2] };
+      })
+    );
   const chapters = (n) => Array.from({ length: n }, (_, i) => ({ no: i + 1, title: `第${i + 1}章`, chapterPath: `chapters/00${i + 1}.md`, volume: '' }));
   const progress = (through, finalized, n = 0) => ({ mark: { through, judged: [] }, finalized, ...(n ? { chapters: chapters(n) } : {}) });
   const unfiled = { name: '未归属的伏笔', relPath: '', foreshadowing: [], events: [] };

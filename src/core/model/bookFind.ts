@@ -9,9 +9,9 @@
  * 所以压在它们上面的匹配一律不列、不换（单份文件的查找条照旧找得到，那是作者自己一处一处看着改）：
  *
  * 1. **frontmatter 里除了「人写的值」以外的一切**：`---` 两条围栏、每一行的键名，以及机器记的账——指纹
- *    （`upstreamHash` / `writtenFrom` / `sourceHash` / `stateHash` / `bodyHash`，第 18 条的指纹链就记在这里）、
+ *    （`upstreamHash` / `writtenFrom` / `sourceHash` / `bodyHash`，第 18 条的指纹链就记在这里）、
  *    章号与字数（`no` / `targetWords` / `totalChapters` / `wordsPerChapter`）、水位与出场（`through` /
- *    `updatedThrough` / `stateThrough` / `firstAppear` / `lastSeen` / `appearsIn`）、状态位（`status` /
+ *    `updatedThrough` / `firstAppear` / `lastSeen` / `appearsIn`）、状态位（`status` /
  *    `factCheckOk` / `paragraphStyle` / `generatedBy`）。搜一个「3」换成「三」，不该顺手把 `sourceHash` 里的 3
  *    也换掉、让几百章悄悄退回待定稿。**名字、别名、标题、出场（`cast`）、关键词、一句话这些人写的值照常搜、照常换**——
  *    「把林晚全书改成林婉」要连角色卡的 `name`、细纲的 `cast` 一起改才改得干净。
@@ -38,7 +38,6 @@ export const MACHINE_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'upstreamHash',
   'writtenFrom',
   'sourceHash',
-  'stateHash',
   'bodyHash',
   // 章号、字数、水位、出场
   'no',
@@ -47,7 +46,6 @@ export const MACHINE_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'wordsPerChapter',
   'through',
   'updatedThrough',
-  'stateThrough',
   'firstAppear',
   'lastSeen',
   'appearsIn',

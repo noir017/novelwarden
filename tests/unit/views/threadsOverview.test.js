@@ -330,7 +330,13 @@ describe('叙事线总览 · 伏笔的格子与连线', () => {
 describe('总览 · 故事时间', () => {
   const tl = loadBundle({ tl: './src/core/model/timelineFile.ts' }).tl;
   const timeline = (lines, start = '三月初七') =>
-    tl.parseTimelineFile(['---', 'calendar: 简单历', `start: ${start}`, '---', '', '# 时间线', '', ...lines, ''].join('\n'), `${DIR}/时间线.md`);
+    tl.assembleTimeline(
+      { relPath: '.novelwarden/config.md', calendar: '简单历', start },
+      lines.map((l) => {
+        const m = /^\s*(?:[-*]\s+)?第\s*(\d+)\s*章\s*[:：]\s*(.*)$/u.exec(l);
+        return { no: Number(m[1]), storyTime: m[2] };
+      })
+    );
   const LINES = [
     '- 第 1 章：+0 天，傍晚〔依据：「起」〕',
     '- 第 2 章：+2 天〔推测：赶路〕',

@@ -91,7 +91,7 @@ describe('护住的字：frontmatter', () => {
   });
 
   test('CRLF 的 frontmatter 一样认；值里不含行尾的 \\r', () => {
-    const crlf = '---\r\nname: 林晚\r\nstateHash: 3\r\n---\r\n\r\n# 林晚\r\n';
+    const crlf = '---\r\nname: 林晚\r\nsourceHash: 3\r\n---\r\n\r\n# 林晚\r\n';
     assert.deepEqual(found(crlf, 'character', '林晚'), ['林晚', '林晚']);
     assert.deepEqual(found(crlf, 'character', '3'), []);
     assert.deepEqual(found('---\r\nname: 林晚\r\n---\r\n\r\n正文', 'character', '晚\\r', { regex: true }), []);
@@ -108,8 +108,8 @@ describe('护住的字：frontmatter', () => {
     assert.equal(found(chapter, 'draft', '3').length, 2);
   });
 
-  test('机器记的账覆盖第 18 条的五个指纹与水位、状态位', () => {
-    for (const key of ['upstreamHash', 'writtenFrom', 'sourceHash', 'stateHash', 'bodyHash', 'no', 'targetWords', 'updatedThrough', 'stateThrough', 'appearsIn', 'through', 'status', 'generatedBy', 'paragraphStyle']) {
+  test('机器记的账覆盖第 18 条的四个指纹与水位、状态位', () => {
+    for (const key of ['upstreamHash', 'writtenFrom', 'sourceHash', 'bodyHash', 'no', 'targetWords', 'updatedThrough', 'appearsIn', 'through', 'status', 'generatedBy', 'paragraphStyle']) {
       assert.ok(bf.MACHINE_FRONTMATTER_KEYS.has(key), key);
     }
     for (const key of ['name', 'aliases', 'title', 'cast', 'keywords', 'brief', 'tags']) {
