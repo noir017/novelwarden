@@ -37,7 +37,7 @@ const CH = (no) => `chapters/${pad3(no)}-第${no}章.md`;
 const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-第${no}章.md`;
 
 const TRANSCRIBER = '格式转写员';
-const PLAN_MARK = '只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线';
+const PLAN_MARK = '只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线';
 const FIND_MARK = '你是小说定稿事实审查员';
 const MERGE_MARK = '判断它们是不是已有的某一条换了个说法';
 const PROGRESS_MARK = '给每一条写一两句「当前进度」';

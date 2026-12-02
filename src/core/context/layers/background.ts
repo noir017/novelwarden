@@ -1,5 +1,5 @@
 import { isLoreSettle, loreOfTarget, plotLabel } from '../../model/pipeline';
-import { describeStateThrough } from '../../model/characterState';
+import { stateOf } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
 import { ContextThread, ThreadBook, fitThreads, manuscriptThreads, plotThreads, reviewForeshadowing } from '../../model/threadFile';
@@ -20,6 +20,7 @@ import {
   focusText,
   isPlaceholder,
   loreBodyFor,
+  CAST_STATE_HEADING,
   renderCharacter,
   renderLoreFull,
   renderLoreLine,
@@ -74,10 +75,12 @@ export const globalSummary: LayerFn = async (a, spec) => {
  * `renderCharacter`）。
  */
 export const characters: LayerFn = async (a, spec) => {
-  const all = await a.project.listCharacters();
+  const [all, plots] = await Promise.all([a.project.listCharacters(), a.project.listPlots()]);
   const relevant = selectCharacters(all, a.request.ask, a.focus, a.limits.castSummaries);
   const writing = a.request.action.stage === 'manuscript' || a.request.step?.kind === 'continuation';
-  const essentialLabel = essentialCardKeys(!writing).join('/');
+  // 处境不是卡上的一节，只带要点时也带（render.ts 的 renderCharacter）：说法里照实写上。
+  const essentialKeys: string[] = essentialCardKeys(!writing);
+  const essentialLabel = [essentialKeys[0], CAST_STATE_HEADING, ...essentialKeys.slice(1)].join('/');
   for (const { card, reason } of relevant) {
     const id = `character:${card.slug}`;
     const base = {
@@ -91,21 +94,21 @@ export const characters: LayerFn = async (a, spec) => {
       a.admit({ ...base, text: '' });
       continue;
     }
-    // 「当前状态」写到第几章（D23）：上一章没定稿时，这里说的是更早那一章结束时的样子。
-    const through = describeStateThrough(card.stateThrough);
-    const why = through ? `${reason}；${through}` : reason;
+    // 此刻处境不在卡上：从本章之前各章细纲的「状态变更」现算（model/castState.ts）。
+    const state = stateOf([card.name, ...card.aliases], plots, a.focus.no);
+    const why = state ? `${reason}；处境取自第 ${state.chapter} 章细纲` : reason;
     // 写正文时这张卡真有暗设被去掉：注一句（没有暗设的卡注了只是噪音）。
     const hidden = writing && cardHidden(card) ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
     // 上下文详细度「精简」：一律只带要点，不先试整张卡。
     if (!a.limits.essentialCards) {
-      const fullText = renderCharacter(card, false, !writing);
+      const fullText = renderCharacter(card, false, !writing, state);
       const fullTokens = estimateTokens(fullText);
       if (fullTokens <= a.remaining) {
         a.admit({ ...base, text: fullText, note: `${why}${hidden}` });
         continue;
       }
     }
-    const essential = renderCharacter(card, true, !writing);
+    const essential = renderCharacter(card, true, !writing, state);
     const essentialTokens = estimateTokens(essential);
     if (essentialTokens <= a.remaining) {
       a.accept(
@@ -145,9 +148,8 @@ export const characters: LayerFn = async (a, spec) => {
  * 「暗设」（完善设定，2026-10-19）：整条带时，正文阶段与续写只带明面、明细里注一句（第 2 条）；规划时整份带，
  * 暗设那一节换成「暗设（读者还不知道）」的标题（`render.ts` 的 `loreBodyFor`）。一行带的一句话本来就跳过暗设。
  *
- * 架构那一层只有两件用得上它：**设定清单**当规划看（分类表 + 已有条目一行一条，清单要照用目录、照抄
- * 名字）；世界观不当规划看，只带作者点名的（已经写了正文的书再加近几章定稿里出现过的一句话）。其余几件
- * （配置、前提、角色图谱）一条都不带——它们在设定之前。
+ * 架构那一层只有**设定清单**用得上它：当规划看（分类表 + 已有条目一行一条，清单要照用目录、照抄
+ * 名字）。其余几件（配置、全书走向、角色图谱）一条都不带——它们在设定之前。
  *
  * **单条设定（展开，完善设定 2026-10-19）**：这一条自己是焦点（`loreSelf` 层），这里去掉它、只挑相关的——
  * 关键词命中（来源在作者的话之外，再加上这一条的标题、关键词、一句话与正文，以及已排细纲里用到它的那几句）
@@ -162,7 +164,7 @@ export const lore: LayerFn = async (a, spec) => {
   const { stage } = a.request.action;
   const doc = a.request.target.kind === 'setting' ? a.request.target.doc : undefined;
   const selfPath = loreOfTarget(a.request.target);
-  if (stage === 'setting' && doc !== 'lore' && doc !== 'world' && !selfPath) {
+  if (stage === 'setting' && doc !== 'lore' && !selfPath) {
     return;
   }
   const listing = stage === 'setting' && doc === 'lore';
@@ -416,8 +418,7 @@ function loreTail(record: LoreRecord | undefined, beforeNo: number, max: number)
 }
 
 /**
- * 条目整合到的章不早于本章（回头重写前面的章时）：条目里可能写着之后才发生的事。同角色卡的
- * 「当前状态写到第几章」。架构、大纲阶段（`no` 是无穷大）不提。
+ * 条目整合到的章不早于本章（回头重写前面的章时）：条目里可能写着之后才发生的事。架构、大纲阶段（`no` 是无穷大）不提。
  */
 function spoilerNote(entry: LoreEntry, no: number): string {
   if (entry.updatedThrough === undefined || !Number.isFinite(no) || entry.updatedThrough < no) {
@@ -657,13 +658,14 @@ export const evidence: LayerFn = async (a, spec) => {
     const base = { id: `evidence:${ref.no}`, kind: 'evidence' as const, priority: spec.priority, label, source: ref.chapter.relPath };
     const finalized = isFinalized(ref);
     if (ref === prev && !finalized) {
-      const through = latestState(cards, names);
       a.reject(
         { ...base, text: '' },
         'dropped',
         ref.plot?.sourceHash
-          ? `第 ${ref.no} 章同步之后正文又改过：连续性事实不作数${through !== undefined ? `，角色状态截至第 ${through} 章` : ''}`
-          : `第 ${ref.no} 章还没同步：没有连续性事实${through !== undefined ? `，角色状态截至第 ${through} 章` : ''}`
+          ? `第 ${ref.no} 章同步之后正文又改过：连续性事实不作数，人物处境按这一章的细纲算`
+          : ref.plot
+            ? `第 ${ref.no} 章还没同步：没有连续性事实，人物处境按这一章细纲里的计划算`
+            : `第 ${ref.no} 章还没同步：没有连续性事实，这一章也没有细纲，人物处境取自更早的章`
       );
       continue;
     }
@@ -883,15 +885,6 @@ function namesOf(cards: CharacterCard[], planned: readonly string[]): string[] {
     }
   }
   return [...out].filter((n) => n.trim().length >= 2);
-}
-
-/** 本章角色里最晚的「当前状态写到第几章」。一个都没记过时 undefined。 */
-function latestState(cards: CharacterCard[], names: readonly string[]): number | undefined {
-  const nos = cards
-    .filter((c) => names.includes(c.name))
-    .map((c) => c.stateThrough)
-    .filter((n): n is number => n !== undefined);
-  return nos.length > 0 ? Math.max(...nos) : undefined;
 }
 
 /**

@@ -16,13 +16,13 @@
  *    也换掉、让几百章悄悄退回待定稿。**名字、别名、标题、出场（`cast`）、关键词、一句话这些人写的值照常搜、照常换**——
  *    「把林晚全书改成林婉」要连角色卡的 `name`、细纲的 `cast` 一起改才改得干净。
  * 2. **解析器认的小节标题**：细纲的七节与「设定」一节、角色卡的七节、设定条目的三节与「暗设」（以它开头的标题都算）、
- *    架构三件的各节、文风指南的「禁用词表」——`## 关键事件` 被换成 `## 关键事情`，这一节就读不出来了，
+ *    架构两件的各节、文风指南的「禁用词表」——`## 关键事件` 被换成 `## 关键事情`，这一节就读不出来了，
  *    那一章从「排过细纲」退回「待写细纲」。
  *    标题行整行不搜。（情节大纲没有文件，是各章细纲梗概的汇总，搜细纲就搜到了。）
  *
  * 正文、草稿是作者的文件，一个字都不护。
  */
-import { CONFIG_SECTION_KEYS, PREMISE_SECTION_KEYS, WORLD_SECTION_KEYS } from './settingFile';
+import { CONFIG_SECTION_KEYS, PREMISE_SECTION_KEYS } from './settingFile';
 import { CHARACTER_SECTION_KEYS } from './types';
 import { LORE_BODY_KEYS, LORE_HIDDEN_KEY, PLOT_LORE_KEY } from './loreFile';
 import { PLOT_SECTION_KEYS } from './plotFile';
@@ -64,7 +64,7 @@ const STRUCTURAL_HEADINGS: Record<string, readonly string[]> = {
   plot: [...PLOT_SECTION_KEYS, PLOT_LORE_KEY],
   character: CHARACTER_SECTION_KEYS,
   lore: LORE_BODY_KEYS,
-  setting: [...CONFIG_SECTION_KEYS, ...PREMISE_SECTION_KEYS, ...WORLD_SECTION_KEYS],
+  setting: [...CONFIG_SECTION_KEYS, ...PREMISE_SECTION_KEYS],
   style: ['禁用词表'],
 };
 

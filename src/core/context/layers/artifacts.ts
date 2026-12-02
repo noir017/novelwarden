@@ -19,6 +19,7 @@ import {
 import { structureGuideText } from '../../model/structureGuide';
 import { hasContent, stringifySections } from '../../model/markdown';
 import { CharacterCard } from '../../model/types';
+import { stateOf } from '../../model/castState';
 import { estimateTokens } from '../tokenizer';
 import type { LayerSpec } from '../types';
 import type { Assembly, LayerFn } from './assembly';
@@ -201,9 +202,9 @@ function spansOf(nos: number[]): string {
 }
 
 /**
- * 架构层的三份文档（小说配置 / 故事前提 / 世界观），填过的才带。
+ * 架构层的两份文档（小说配置 / 全书走向），填过的才带。
  *
- * 一件一条：作者在明细里能单独取消某一件（比如重写前提时不想让旧前提带偏模型）。
+ * 一件一条：作者在明细里能单独取消某一件（比如重写全书走向时不想让旧的那一版带偏模型）。
  * 正在生成的那一件也照带——目标已有内容时再生成，那一版就是修改的底稿。
  */
 export const settingDocs: LayerFn = async (a, spec) => {
@@ -211,13 +212,13 @@ export const settingDocs: LayerFn = async (a, spec) => {
 };
 
 /**
- * 写正文用的架构：小说配置（**除全局要求**）、故事前提、世界观，一件一条。
+ * 写正文用的架构：小说配置（**除全局要求**）、全书走向，一件一条。世界规则与能力是设定条目，走 `lore` 层。
  *
  * 与 `settingDocs` 同一份取数，只少一节：「全局要求」由 `guidance` 层单独强制带（P0），
  * 这里再带一遍就是同一段规则出现两次。整层是 P1——写一章正文时，本章细纲、上一章结尾
  * 与文风比架构的全文要紧，放不下时让它先让。
  */
-export const premiseWorld: LayerFn = async (a, spec) => {
+export const settingForProse: LayerFn = async (a, spec) => {
   await admitSettingDocs(a, spec, { config: [GUIDANCE_KEY] });
 };
 
@@ -273,20 +274,21 @@ export const guidance: LayerFn = async (a, spec) => {
 };
 
 /**
- * 角色图谱一览：角色卡压成一人一段（名字、定位、身份、人物关系、当前状态）。
+ * 角色图谱一览：角色卡压成一人一段（名字、定位、身份、人物关系、此刻处境——处境从细纲现算，model/castState.ts）。
  *
  * 架构的后几件、大纲、细纲批次都要知道「这本书里有谁、彼此什么关系」，但用不着每个人的
  * 外貌与语言习惯——那是写正文时的事（正文层带的是完整角色卡）。每段截短写在明细里。
  *
- * 架构阶段全员一人一段：几件一件吃一件，世界观、设定清单要照着所有人写。规划时（大纲、细纲，2026-10-24）
+ * 架构阶段全员一人一段：几件一件吃一件，设定清单要照着所有人写。规划时（大纲、细纲，2026-10-24）
  * 只给近期活跃的一段，其余只列名字（{@link splitPlanningRoster}）——写到八十章、四十几张卡时，全员一人一段就上万
  * token，大半是早就退场的人，而上下文详细度调到哪一级都不少一个字。
  */
 export const rosterDoc: LayerFn = async (a, spec) => {
-  const cards = await a.project.listCharacters();
+  const [cards, plots] = await Promise.all([a.project.listCharacters(), a.project.listPlots()]);
   if (cards.length === 0) {
     return;
   }
+  const line = (card: CharacterCard) => renderRosterLine(card, stateOf([card.name, ...card.aliases], plots, a.focus.no));
   const { stage } = a.request.action;
   const split = stage === 'outline' || stage === 'plot' ? await splitPlanningRoster(a, cards) : undefined;
   const base = {
@@ -300,8 +302,8 @@ export const rosterDoc: LayerFn = async (a, spec) => {
     a.admit(
       {
         ...base,
-        text: `【角色图谱】\n${cards.map(renderRosterLine).join('\n')}`,
-        note: '每人只取身份、人物关系、当前状态的开头；完整角色卡在正文层才带',
+        text: `【角色图谱】\n${cards.map(line).join('\n')}`,
+        note: '每人只取身份、人物关系、此刻处境的开头；完整角色卡在正文层才带',
       },
       { force: spec.force }
     );
@@ -311,7 +313,7 @@ export const rosterDoc: LayerFn = async (a, spec) => {
   const recent = a.limits.rosterRecent;
   const text = [
     '【角色图谱】',
-    ...full.map(renderRosterLine),
+    ...full.map(line),
     carded.length > 0 ? `整张卡在下面「相关角色设定」里：${carded.map((c) => c.name).join('、')}。` : '',
     named.length > 0
       ? `其余角色（近 ${recent} 章没出场，只列名字；再出场时照用这些名字）：${named.map((c) => `${c.name}${cardNote(c)}`).join('、')}。`
@@ -320,7 +322,7 @@ export const rosterDoc: LayerFn = async (a, spec) => {
     .filter(Boolean)
     .join('\n');
   const note = [
-    full.length > 0 ? `${full.length} 人（主角、近 ${recent} 章出场的、这一次提到的）取身份、人物关系、当前状态的开头` : '',
+    full.length > 0 ? `${full.length} 人（主角、近 ${recent} 章出场的、这一次提到的）取身份、人物关系、此刻处境的开头` : '',
     carded.length > 0 ? `整张卡在「相关角色设定」的 ${carded.length} 人只点名` : '',
     named.length > 0 ? `其余 ${named.length} 人只列名字` : '',
   ]
@@ -332,7 +334,7 @@ export const rosterDoc: LayerFn = async (a, spec) => {
 /**
  * 规划时角色图谱怎么分三拨：
  *
- * - **一段**（身份、关系、当前状态的开头）：主角，近 `rosterRecent` 章的细纲里出场或在梗概里提到的（往前数这么多章，
+ * - **一段**（身份、关系、此刻处境的开头）：主角，近 `rosterRecent` 章的细纲里出场或在梗概里提到的（往前数这么多章，
  *   连同这一次要排的那几章——拆细纲的空壳、重写大纲的旧版），以及作者这一次的话里提到的。
  * - **只点名**：角色卡层（`characters`，同一份 `selectCharacters`）整张带的那几个人，一段再带一遍就重复了。「精简」那一级
  *   角色卡只带要点、没有人物关系，不点名、照给一段；作者在明细里取消了的那张卡也照给一段。

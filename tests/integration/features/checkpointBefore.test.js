@@ -123,7 +123,7 @@ const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-${TITLES[no - 1]}.md`;
 /** 排好前 3 章细纲（计划）的工程，还没有正文。 */
 async function plotted(prefix) {
   const t = await fresh(prefix);
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
   t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 当前状态\n\n（待补充）\n');
   const ws = new bundle.ws.Workspace(t.project);
   for (let no = 1; no <= TITLES.length; no++) {

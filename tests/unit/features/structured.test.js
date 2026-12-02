@@ -521,7 +521,7 @@ describe('loreList.ts · 设定清单两段式', () => {
     assert.equal(L.decodeLoreManifest('{"slots":[{"name":"甲"}]}', none).ok, false);
   });
 
-  test('详情：以冻结清单为准，清单外的丢掉；三节规范化，超过 300 字截断并说明', () => {
+  test('详情：以冻结清单为准，清单外的丢掉；两节规范化，超过 300 字截断并说明', () => {
     const { slots } = L.decodeLoreManifest(
       JSON.stringify({ categories: ['地域', '宗门', '法宝'], entries: [row('青崖镇', '地域'), row('青云宗', '宗门'), row('崖字令', '法宝')] }),
       none
@@ -530,7 +530,7 @@ describe('loreList.ts · 设定清单两段式', () => {
       JSON.stringify({
         entries: [
           { title: '青崖镇', body: '## 概要\n偏僻小镇。\n\n## 规则与边界\n镇口设卡查过所。' },
-          { title: '青云宗', body: { 概要: '正道大宗。', 规则与边界: '门规森严。'.repeat(60), 现状: '封山。' } },
+          { title: '青云宗', body: { 概要: '正道大宗。', 规则与边界: '门规森严。'.repeat(60) } },
           { title: '路人甲', body: '## 概要\n随便' },
         ],
       }),
@@ -538,8 +538,8 @@ describe('loreList.ts · 设定清单两段式', () => {
     );
     assert.equal(r.ok, true);
     assert.deepEqual(r.items.map((d) => d.title), ['青崖镇', '青云宗']);
-    // 没写的那一节写「（未交代）」：节在，作者一眼看得出这里还没东西。
-    assert.equal(r.items[0].body, '## 概要\n偏僻小镇。\n\n## 规则与边界\n镇口设卡查过所。\n\n## 现状\n（未交代）');
+    // 条目只有两节明面：它此刻的样子在各章细纲里，不在条目上。
+    assert.equal(r.items[0].body, '## 概要\n偏僻小镇。\n\n## 规则与边界\n镇口设卡查过所。');
     const qy = r.items[1].body;
     assert.match(qy, /^## 概要\n正道大宗。\n\n## 规则与边界\n/);
     // 规则与边界单节上限 250 字。
@@ -550,13 +550,13 @@ describe('loreList.ts · 设定清单两段式', () => {
     assert.equal(L.decodeLoreDetails('{"items":[]}', slots).ok, false);
   });
 
-  test('正文：三节合计不超过 300 字，从超出的那一节起截掉；一节都认不出的整段当概要', () => {
-    const long = L.normalizeLoreBody({ 概要: '甲'.repeat(150), 规则与边界: '乙'.repeat(200), 现状: '丙'.repeat(100) });
+  test('正文：两节合计不超过 300 字，从超出的那一节起截掉；一节都认不出的整段当概要', () => {
+    const long = L.normalizeLoreBody({ 概要: '甲'.repeat(150), 规则与边界: '乙'.repeat(200) });
     assert.equal(long.clipped, true);
     const chars = long.body.replace(/## \S+\n/g, '').replace(/（未交代）/g, '').replace(/\n/g, '');
     assert.equal(Array.from(chars).length, 300);
-    assert.match(long.body, /## 现状\n（未交代）/);
-    assert.deepEqual(L.normalizeLoreBody('一座塔，镇着妖。'), { body: '## 概要\n一座塔，镇着妖。\n\n## 规则与边界\n（未交代）\n\n## 现状\n（未交代）', clipped: false });
+    assert.ok(!/## 现状/.test(long.body));
+    assert.deepEqual(L.normalizeLoreBody('一座塔，镇着妖。'), { body: '## 概要\n一座塔，镇着妖。\n\n## 规则与边界\n（未交代）', clipped: false });
     assert.deepEqual(L.normalizeLoreBody(''), { body: '', clipped: false });
   });
 
@@ -597,20 +597,16 @@ describe('novelConfig.ts · 小说配置', () => {
     subGenre: '东方玄幻 · 宗门',
     plotStructure: 'three_act',
     narrativePOV: 'third_limited',
-    coreOutline: '少年背着旧案入宗，查出宗门与灭门案的关系。',
     sellingPoints: '残令回放死者最后一刻：每次都在众人面前翻案。',
-    worldSetting: '灵脉枯竭的九州。',
-    goldenFinger: '一块能回放死者最后一刻的残令。',
-    protagonistProfile: '林昭，隐忍，想替父洗冤。',
     globalGuidance: '1. 不写上帝视角\n2. 每章留钩子\n3. 金手指每次使用都有代价\n4. 对白要分得出是谁在说',
     writingStyle: '冷峻克制，短句为主。',
   };
 
-  test('英文键映射到八节，文风单独拿出来', () => {
-    const r = C.decodeNovelConfig(JSON.stringify(generated));
+  test('英文键映射到四节，文风单独拿出来；剧情、世界、金手指、主角的键不再收', () => {
+    const r = C.decodeNovelConfig(JSON.stringify({ ...generated, coreOutline: '旧合同的梗概', goldenFinger: '旧合同的金手指' }));
     assert.equal(r.ok, true);
     assert.deepEqual(r.missing, []);
-    assert.equal(r.value.sections.金手指, generated.goldenFinger);
+    assert.deepEqual(Object.keys(r.value.sections).sort(), ['全局要求', '核心卖点'].sort());
     assert.equal(r.value.structure, 'three_act');
     assert.equal(r.value.writingStyle, '冷峻克制，短句为主。');
     assert.equal(r.value.sections.核心卖点, generated.sellingPoints);
@@ -628,9 +624,9 @@ describe('novelConfig.ts · 小说配置', () => {
   });
 
   test('缺字段、枚举写错：照收并说明，不作废', () => {
-    const r = C.decodeNovelConfig(JSON.stringify({ ...generated, goldenFinger: undefined, plotStructure: '三段式' }));
+    const r = C.decodeNovelConfig(JSON.stringify({ ...generated, sellingPoints: undefined, plotStructure: '三段式' }));
     assert.equal(r.ok, true);
-    assert.deepEqual(r.missing, ['goldenFinger']);
+    assert.deepEqual(r.missing, ['sellingPoints']);
     assert.equal(r.value.structure, undefined);
     assert.match(r.warnings[0], /三段式/);
     assert.equal(C.decodeNovelConfig('我觉得这个脑洞可以这样写').ok, false);
@@ -645,7 +641,7 @@ describe('novelConfig.ts · 小说配置', () => {
 
   test('保留作者原文：长文本原文在前、生成的追加在后；作者选过的类型不改', () => {
     const existing = S.parseBookConfig(
-      ['---', 'genre: 仙侠', 'totalChapters: 60', '---', '# 小说配置', '## 一句话', '少年入宗', '## 金手指', '残令能看见死者最后一眼'].join('\n'),
+      ['---', 'genre: 仙侠', 'totalChapters: 60', '---', '# 小说配置', '## 一句话', '少年入宗', '## 核心卖点', '残令能看见死者最后一眼'].join('\n'),
       '.novelwarden/config.md'
     );
     const { value } = C.decodeNovelConfig(JSON.stringify(generated));
@@ -657,16 +653,16 @@ describe('novelConfig.ts · 小说配置', () => {
     assert.equal(merged.genre, '仙侠');
     assert.equal(merged.subGenre, '东方玄幻 · 宗门');
     assert.equal(merged.totalChapters, 100);
-    assert.equal(merged.sections.金手指, `残令能看见死者最后一眼\n\n${generated.goldenFinger}`);
+    assert.equal(merged.sections.核心卖点, `残令能看见死者最后一眼\n\n${generated.sellingPoints}`);
     // 新的一句话包含了旧的，就用新的，不叠两遍。
     assert.equal(merged.sections.一句话, '少年入宗查旧案');
   });
 
   test('不保留原文时（对话里的修改意见）生成的那一份就是新版，漏掉的节沿用旧的', () => {
-    const existing = S.parseBookConfig('# 小说配置\n## 参考作品\n《雪中》\n## 金手指\n旧金手指', '');
+    const existing = S.parseBookConfig('# 小说配置\n## 参考作品\n《雪中》\n## 核心卖点\n旧卖点', '');
     const { value } = C.decodeNovelConfig(JSON.stringify(generated));
     const merged = C.mergeWithAuthor(existing, value, { preserve: false });
-    assert.equal(merged.sections.金手指, generated.goldenFinger);
+    assert.equal(merged.sections.核心卖点, generated.sellingPoints);
     assert.equal(merged.sections.参考作品, '《雪中》');
   });
 
@@ -677,7 +673,7 @@ describe('novelConfig.ts · 小说配置', () => {
     const art = A.parseArtifact({ stage: 'setting', capability: 'generate' }, draft, { kind: 'setting', doc: 'config' });
     assert.equal(art.kind, 'settingDoc');
     assert.equal(art.sections.一句话, '少年入宗');
-    assert.equal(art.sections.金手指, generated.goldenFinger);
+    assert.equal(art.sections.核心卖点, generated.sellingPoints);
     assert.equal(art.config.totalChapters, 100);
     assert.equal(art.config.structure, 'three_act');
     assert.equal(art.style, '冷峻克制，短句为主。');
@@ -698,7 +694,7 @@ describe('novelConfig.ts · 小说配置', () => {
 
   test('模型第一次调用的原样输出（英文键 JSON）也认得', () => {
     const art = A.parseArtifact({ stage: 'setting', capability: 'generate' }, JSON.stringify(generated), { kind: 'setting', doc: 'config' });
-    assert.equal(art.sections.核心梗概, generated.coreOutline);
+    assert.equal(art.sections.核心卖点, generated.sellingPoints);
     assert.equal(art.config.pov, 'third_limited');
   });
 });

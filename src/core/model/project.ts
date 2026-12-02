@@ -105,7 +105,7 @@ const MAX_TREE_DEPTH = 8;
  * `plots/` 也不读了。老工程磁盘上的 `volumes/`、`manuscripts/`、`plots/` 一个字节都不动，
  * 这里只是不再读它们。
  *
- * 架构层的三份文档（`config.md` / `premise.md` / `world.md`）与大纲、文风同级，
+ * 架构层的两份文档（`config.md` / `premise.md`）与大纲、文风同级，
  * 格式定义在 model/settingFile.ts。
  *
  * 章节 / 角色 / 设定三个目录都是**递归扫描**的：作者可以按卷、按阵营
@@ -296,14 +296,9 @@ export class NovelProject {
     return path.join(this.novelDir, 'config.md');
   }
 
-  /** 故事前提（`.novelwarden/premise.md`）。 */
+  /** 全书走向（`.novelwarden/premise.md`）。 */
   get premisePath(): string {
     return path.join(this.novelDir, 'premise.md');
-  }
-
-  /** 世界观（`.novelwarden/world.md`）。 */
-  get worldPath(): string {
-    return path.join(this.novelDir, 'world.md');
   }
 
   /** 架构文档的绝对路径。角色图谱、设定清单没有自己的文件，给的是角色目录、设定目录。 */
@@ -313,8 +308,6 @@ export class NovelProject {
         return this.configPath;
       case 'premise':
         return this.premisePath;
-      case 'world':
-        return this.worldPath;
       case 'characters':
         return this.charactersDir;
       case 'lore':
@@ -1070,7 +1063,7 @@ export class NovelProject {
     return parseBookConfig(raw, this.relPath(this.configPath));
   }
 
-  /** 读前提 / 世界观（配置也能读，只取小节）。文件不在就是全空的小节。 */
+  /** 读全书走向（配置也能读，只取小节）。文件不在就是全空的小节。 */
   async readSettingDoc(doc: SettingFileDoc): Promise<SettingDocFile> {
     const abs = this.settingPath(doc);
     const raw = (await readTextIfExists(abs).catch(() => undefined)) ?? '';
@@ -1093,10 +1086,9 @@ export class NovelProject {
     lore?: readonly LoreEntry[];
     chapters?: readonly Chapter[];
   }): Promise<Record<SettingDoc, boolean>> {
-    const [config, premise, world, characters, chapters] = await Promise.all([
+    const [config, premise, characters, chapters] = await Promise.all([
       known?.config ? { sections: known.config.sections as Record<string, string> } : this.readSettingDoc('config'),
       this.readSettingDoc('premise'),
-      this.readSettingDoc('world'),
       known?.characters ?? this.listCharacters(),
       known?.chapters ?? this.listChapters(),
     ]);
@@ -1106,7 +1098,6 @@ export class NovelProject {
     return {
       config: isSettingFilled('config', config.sections),
       premise: isSettingFilled('premise', premise.sections),
-      world: isSettingFilled('world', world.sections),
       characters: characters.length > 0,
       lore: isLoreListFilled(entries, hasProse),
     };
@@ -1196,8 +1187,6 @@ export class NovelProject {
         lastSeen: asNumber(frontmatter.lastSeen),
         appearsIn: asNumberArray(frontmatter.appearsIn),
         updatedThrough: asNumber(frontmatter.updatedThrough),
-        stateThrough: asNumber(frontmatter.stateThrough),
-        stateHash: asString(frontmatter.stateHash) || undefined,
         body: stripH1(body),
         sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
       });
@@ -1384,10 +1373,6 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
     // 也方便作者/日后的检索功能按人物找章节。
     appearsIn: card.appearsIn?.length ? card.appearsIn.map(String) : undefined,
     updatedThrough: card.updatedThrough,
-    // 「当前状态」归谁（D15，model/characterState.ts）：原样带着走。维护类动作重写整张卡时
-    // 不重新盖章——作者改过的那一节，换个别名不该让它变成「机器写的」。
-    stateThrough: card.stateThrough,
-    stateHash: card.stateHash,
   });
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
@@ -1414,7 +1399,6 @@ export function emptyCharacterSections(): CharacterSections {
     性格: '',
     语言习惯: '',
     人物关系: '',
-    当前状态: '',
     暗设: '',
   };
 }

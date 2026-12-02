@@ -165,7 +165,7 @@ async function draftEntry(
 
 /**
  * 建条目与整合转写那一步：合同是 lorePrompt.ts 的 `loreEntryJsonContract`，解码就是 {@link parseEntryDraft}。
- * 原文连「概要」「规则与边界」「现状」都没有的不转。
+ * 原文连「概要」「规则与边界」都没有的不转。
  */
 function entrySpec(label: string): TranscribeSpec<EntryDraft> {
   return {
@@ -175,7 +175,7 @@ function entrySpec(label: string): TranscribeSpec<EntryDraft> {
       const draft = parseEntryDraft(json);
       return draft ? { ok: true, value: draft } : { ok: false, message: 'body 是空的，或者不是 {brief, keywords, body} 那样的一个对象' };
     },
-    looksLike: (source) => /概要|规则与边界|现状/.test(source),
+    looksLike: (source) => /概要|规则与边界/.test(source),
   };
 }
 

@@ -6,7 +6,7 @@
  *
  * 移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`narrative-thread-candidate-generator.ts`
  * 的 `generatePlanCandidates`。七期从细纲排；重做之后**从情节大纲排**：线是在大纲这一层排的，细纲反过来
- * 照着线排（二期拆细纲带上叙事线）。输入是小说配置（规模、一句话）、故事前提、角色图谱（身份、关系、
+ * 照着线排（二期拆细纲带上叙事线）。输入是小说配置（规模、一句话）、全书走向、角色图谱（身份、关系、
  * 暗设——读者还不知道的事）、情节大纲（截到 `threadPlanOutlineChars`）与已有的线和伏笔（叫它别重复）。
  *
  * - **只新建线**（一条线一个文件 `threads/<线名>.md`，伏笔写在线下），同名的跳过，已有的一个字不动——没有东西
@@ -183,7 +183,7 @@ export async function planThreadsFromOutline(
     .map((k) => `## ${k}\n${premise.sections[k].trim()}`)
     .join('\n\n');
   if (premiseText) {
-    parts.push(`【故事前提】\n${premiseText}`);
+    parts.push(`【全书走向】\n${premiseText}`);
   }
   // 角色图谱：身份与关系，加上各人的「暗设」（读者还不知道的事）——排伏笔最好的原料：伏笔管什么时候、怎么揭开，
   // 暗设管真相是什么。排线是规划，暗设整份带（与装配器在架构 / 大纲 / 细纲时同一个口径，上限就是那一节的 120 字）。

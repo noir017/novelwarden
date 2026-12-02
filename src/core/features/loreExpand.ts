@@ -5,12 +5,12 @@
  *
  * ```json
  * { "brief": "…", "keywords": ["…"],
- *   "body": { "概要": "…", "规则与边界": "…", "现状": "…", "暗设": "…" },
+ *   "body": { "概要": "…", "规则与边界": "…", "暗设": "…" },
  *   "children": [{ "name": "…", "category": "…", "brief": "…" }],
  *   "questions": ["…"] }
  * ```
  *
- * 程序这一侧的校验不加调用（设计稿 §1「合同」）：一句话截 {@link LORE_ENTRY_LIMITS}.brief 字；明面三节按上限截
+ * 程序这一侧的校验不加调用（设计稿 §1「合同」）：一句话截 {@link LORE_ENTRY_LIMITS}.brief 字；明面两节按上限截
  * （合计 {@link LORE_ENTRY_LIMITS}.body，做法同设定清单的 `normalizeLoreBody`），暗设另截
  * {@link LORE_ENTRY_LIMITS}.暗设；新关键词过 `cleanLoreKeywords`；`children` 丢掉名字已有条目的、是人名的、
  * 重名的，最多 {@link LORE_EXPAND_LIMITS}.children 条；`questions` 最多 {@link LORE_EXPAND_LIMITS}.questions 条、
@@ -54,7 +54,7 @@ export interface LoreDraft {
   category: string;
   keywords: string[];
   brief: string;
-  /** 正文：明面三节，有暗设时最后一节是 `## 暗设`。子条目是空串。 */
+  /** 正文：明面两节，有暗设时最后一节是 `## 暗设`。子条目是空串。 */
   body: string;
 }
 
@@ -70,7 +70,7 @@ export interface LoreExpansion {
   brief: string;
   /** 模型这一次给的关键词（已过滤），落盘时并进已有的（只增不减）。 */
   keywords: string[];
-  /** 正文：明面三节 + 可选的 `## 暗设`。 */
+  /** 正文：明面两节 + 可选的 `## 暗设`。 */
   body: string;
   children: LoreChild[];
   questions: string[];
@@ -167,7 +167,7 @@ const NO_HIDDEN = /^[（(]?\s*(?:未交代|无|暂无|没有|空)\s*[)）]?$/u;
 
 /**
  * 解码一份展开。`known` 给了就按磁盘上的东西过滤（生成链里那一次）；不给只做形状上的校验与截断
- * （采纳时拿气泡文本重新解析）。明面三节一节内容都没有算解析不了。
+ * （采纳时拿气泡文本重新解析）。明面两节一节内容都没有算解析不了。
  */
 export function decodeLoreExpansion(text: string, known?: LoreExpandKnown): LoreExpandDecode {
   const o = loreJsonObject(text);
@@ -177,7 +177,7 @@ export function decodeLoreExpansion(text: string, known?: LoreExpandKnown): Lore
   const warnings: string[] = [];
   const body = decodeLoreBody(o, warnings);
   if (!body) {
-    return { ok: false, message: '正文三节（概要 / 规则与边界 / 现状）一节内容都没有' };
+    return { ok: false, message: '正文两节（概要 / 规则与边界）一节内容都没有' };
   }
 
   const rawBrief = str(o.brief ?? o.一句话 ?? o.简介);
@@ -193,7 +193,7 @@ export function decodeLoreExpansion(text: string, known?: LoreExpandKnown): Lore
 }
 
 /**
- * 一条的正文：明面三节按上限截（合计 {@link LORE_ENTRY_LIMITS}.body，做法同设定清单的 `normalizeLoreBody`），
+ * 一条的正文：明面两节按上限截（合计 {@link LORE_ENTRY_LIMITS}.body，做法同设定清单的 `normalizeLoreBody`），
  * 暗设另截 {@link LORE_ENTRY_LIMITS}.暗设，有就接在最后一节 `## 暗设`。明面一节内容都没有返回空串。截了什么写进
  * `warnings`，`who` 是前缀（落定设定一次好几条，说清是哪一条）。展开与落定设定（features/loreSettle.ts）共用。
  */

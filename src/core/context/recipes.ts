@@ -52,15 +52,15 @@ const SETTLE_HISTORY_CAP = 0.6;
  */
 export const STAGE_RECIPES: Record<CreationStage, LayerSpec[]> = {
   // ---------------------------------------------------------------- 架构
-  // 策划要看的是已经定下的那几件：配置、前提、世界观、已有的角色。**不看正文**
+  // 策划要看的是已经定下的那几件：配置、全书走向、已有的角色与设定。**不看正文**
   // ——这一层在第一章之前，也不该被已经写出来的东西带着走。（从已写正文整理时例外：
   // 那时正文就是要整理的东西，经 `written` 带。）
   //
-  // ★ `settingDocs` 与 `rosterDoc` 是 P0：架构几件一件吃一件，前提要照着配置写，
-  //   世界观要照着前提与角色写，少了上一件，这一件就是凭空编的。角色图谱一览不强制
+  // ★ `settingDocs` 与 `rosterDoc` 是 P0：架构几件一件吃一件，全书走向要照着配置写，
+  //   设定清单要照着全书走向与角色写，少了上一件，这一件就是凭空编的。角色图谱一览不强制
   //   ——老工程可能有几十张卡，放不下时说一声，完整的卡在 P1 还有一次机会。
-  // `lore` P2（设定名录）：只有设定清单与世界观两件用得上——清单要本书的分类表与已有条目
-  //   （照用目录、照抄名字），世界观带作者点名的那几条；其余几件层里自己跳过（layers/background.ts）。
+  // `lore` P2（设定名录）：只有设定清单用得上——清单要本书的分类表与已有条目
+  //   （照用目录、照抄名字）；其余几件层里自己跳过（layers/background.ts）。
   // ★ 单条设定（展开，完善设定 2026-10-19）挂在这一张上：`loreSelf` P0 force 是焦点（这一条现有的全部
   //   内容，含暗设）；`loreMaterial` P1 是已排细纲里用到它的地方与定稿过的记录，合计封顶；`lore` 在这个目标上
   //   挑相关的条目（同目录的、关键词命中的），去掉它自己。目标不是单条设定时这两层什么都不带
@@ -184,7 +184,7 @@ export const STAGE_RECIPES: Record<CreationStage, LayerSpec[]> = {
     { layer: 'revision', priority: 0, force: true },
     { layer: 'skill', priority: 0 },
     { layer: 'characters', priority: 1 },
-    { layer: 'premiseWorld', priority: 1 },
+    { layer: 'settingForProse', priority: 1 },
     { layer: 'plotPrev', priority: 1 },
     { layer: 'threads', priority: 1 },
     { layer: 'history', priority: 1 },
@@ -244,7 +244,7 @@ const REVIEW_RECIPE: LayerSpec[] = [
   { layer: 'plotAhead', priority: 0 },
   { layer: 'skill', priority: 0 },
   { layer: 'characters', priority: 1 },
-  { layer: 'premiseWorld', priority: 1 },
+  { layer: 'settingForProse', priority: 1 },
   { layer: 'guidance', priority: 1 },
   { layer: 'prevTail', priority: 1 },
   { layer: 'threads', priority: 1 },

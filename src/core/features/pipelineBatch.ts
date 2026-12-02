@@ -3,10 +3,10 @@
  *
  * 三个动作都**严格串行**、**一件失败就停**，已经写好的留着：
  *
- * - 补齐架构：前提要照着配置写，世界观要照着前提与角色写。
+ * - 补齐架构：全书走向要照着配置写，设定清单要照着全书走向与角色写。
  * - 批量拆细纲：后一批要接着前一批往下排（前序细纲一览）。
  * - 批量写章（四期，D10）：后一章接着前一章的结尾写，写完即定稿时还要读前一章更新过的
- *   角色状态与证据原文。
+ *   人物处境与证据原文。
  *
  * 补齐架构与拆细纲走 generation/structured.ts 的生成链，写章走 generation/continuation.ts
  * 的续写链——与对话页同一份，截断拆半、转写、自动续写、重演检测一样不少。
@@ -255,7 +255,7 @@ async function runPlotBatches(
 }
 
 /**
- * 补齐故事架构：配置 → 前提 → 角色图谱 → 世界观 → 设定清单，**只补空白、严格串行**（D21）。
+ * 补齐故事架构：配置 → 全书走向 → 角色图谱 → 设定清单，**只补空白、严格串行**（D21）。
  *
  * - 小说配置要么照已写正文整理（第 1 章起有正文，装配器自动带 `derive`），要么展开「一句话」那一节——
  *   两样都没有，这一步就是凭空编；规模缺省按一句话弹窗的默认值（100 章 × 3000 字，已写得多就往上取整），
@@ -270,7 +270,7 @@ export async function completeSettings(project: NovelProject): Promise<number> {
   const facts = await buildBookFacts(project);
   const missing = SETTING_DOCS.filter((doc) => !facts.settings[doc]);
   if (missing.length === 0) {
-    getHost().toast('故事架构五件都已经有了。');
+    getHost().toast('故事架构四件都已经有了。');
     return 0;
   }
   if (!(await confirmDespiteGap(await project.listChapters(), '补齐架构'))) {
@@ -294,8 +294,8 @@ export async function completeSettings(project: NovelProject): Promise<number> {
     message: `要补齐${labels.join('、')}，${describeCalls(estimate)}。现在补？`,
     actions: ['开始补齐'],
     detail:
-      '按 配置 → 前提 → 角色图谱 → 世界观 → 设定清单 的顺序一件一件来，每件都吃前面几件的产出；已经有的不会被改动。一件失败就停。' +
-      (written > 0 ? `\n已经写了第 1–${written} 章：配置、前提与世界观照已写正文整理。` : '') +
+      '按 配置 → 全书走向 → 角色图谱 → 设定清单 的顺序一件一件来，每件都吃前面几件的产出；已经有的不会被改动。一件失败就停。' +
+      (written > 0 ? `\n已经写了第 1–${written} 章：配置与全书走向照已写正文整理。` : '') +
       (missing.includes('config') && (!book.totalChapters || !book.wordsPerChapter)
         ? `\n小说配置里没写总章数或每章字数，按 ${setup.totalChapters} 章 × ${setup.wordsPerChapter} 字展开。`
         : '') +
@@ -480,12 +480,12 @@ const MODE_LABEL: Record<WriteBatchMode, string> = {
  *   写（续写链，与对话页同一个 completeManuscript；一章之内续写那几轮钉住同一个模型）
  *   → 新建 chapters/NNN-标题.txt、记 writtenFrom
  *   → 写完即审稿：审一遍，报告进「批量审稿」那个会话（五期补遗 §4）
- *   → 写完即定稿：定稿（照正文更新细纲 + 角色状态，features/finalize.ts）
+ *   → 写完即定稿：定稿（照正文更新细纲，features/finalize.ts）
  *   → 作者点过「写完这一章就停」：停
  * ```
  *
  * - **为什么串行**：后一章要接前一章的结尾写（上一章结尾、重演检测），写完即定稿时还要读前一章
- *   更新过的角色状态与证据原文。并发写出来的几章彼此接不上。所以不看并发设置。
+ *   更新过的人物处境与证据原文。并发写出来的几章彼此接不上。所以不看并发设置。
  * - **只补空白**（第 19 条）：已有正文的章跳过；区间里第一章没有细纲的就在它前面收住
  *   （`planWriteBatch`，前端弹窗与这里的确认框同源）。
  * - **失败即停**：写不出来（调用失败、思考吃光、空正文）或定稿时细纲没更新成——停，红 ❗ 挂在
@@ -498,7 +498,7 @@ const MODE_LABEL: Record<WriteBatchMode, string> = {
  * - **停止**（中断）：正在写的那一章不落盘。**写完这一章就停**：这一章照常写完、落盘、（定稿），然后收。
  * - 模型走 `manuscript` 档（第 12 条：失败换同档其余），不带思考深度（第 26 条）；定稿两步各走
  *   `plotSummary` / `characterCard` 档。
- * - **写完即审稿**（五期补遗 §4 ⚑）：顺序是写 → 审 → 定稿——审稿对照的是「截至上一章」的角色状态与
+ * - **写完即审稿**（五期补遗 §4 ⚑）：顺序是写 → 审 → 定稿——审稿对照的是「截至上一章」的人物处境与
  *   连续性事实，先定稿的话本章刚写下的事会被当成前文拿来对照它自己。报告一章一轮放进新会话
  *   「批量审稿 · 第 a–b 章」，每审完一章落盘一次；作者打开它在报告卡上逐章勾选、修稿（走对话页那条路）。
  *   **审出问题不停**（要人勾了才修，批量停下也没人勾），**审稿失败也不停**（后面几章不靠这份报告往下写），
@@ -583,8 +583,8 @@ export async function writeManuscripts(
     }
   }
 
-  // 开写之前补建角色卡：已经在定稿里出场两章以上、还没有卡的人。没有卡就没有「当前状态」可维护，
-  // 定稿时不更新、预检也只能靠定稿事实认人（百章实验里 13 张卡有 8 张是写完才建的）。
+  // 开写之前补建角色卡：已经在定稿里出场两章以上、还没有卡的人。没有卡就认不出她在各章「状态变更」里的那一行，
+  // 预检也只能靠定稿事实认人（百章实验里 13 张卡有 8 张是写完才建的）。
   const castCards = await planCastCards(project, { minAppearances: CAST_CARD_MIN_APPEARANCES });
   const totalCalls = castCards.batches > 0 ? addCalls(plan.calls, castCards.calls) : plan.calls;
   // 写前提醒（完善设定三期，零调用、不拦）：要写的这几章细纲点名、却还只有一句话的设定。前端弹窗算的是同一份（「待完善」）。
@@ -611,7 +611,7 @@ export async function writeManuscripts(
         '每章写之前先比对一次细纲与前面同步下来的连续性事实（前面没同步过的章就不调）；对不上就停在那一章前面。',
         reviewing ? '每写完一章先审一遍，报告放进一个新会话「批量审稿」，在对话页逐章勾选修稿；审出问题不会停。' : '',
         mode === 'finalize'
-          ? '每写完一章就同步（照正文更新细纲 + 出场角色的当前状态 + 叙事线：认事件、更新当前进度、需要时归并 + 故事时间），再写下一章；同步的每一次写完都由转写模型照抄成 JSON（算在上面的数里）。'
+          ? '每写完一章就同步（照正文更新细纲（带人物处境）+ 叙事线：认事件、更新当前进度、需要时归并 + 故事时间），再写下一章；同步的每一次写完都由转写模型照抄成 JSON（算在上面的数里）。'
           : '只写正文，不同步；之后在主按钮上逐章同步。',
         plan.globalSummaryAt.length > 0
           ? `第 ${plan.globalSummaryAt.join('、')} 章同步之后各更新一次全文大纲（落后 ${GLOBAL_SUMMARY_EVERY} 章就更新，每次 1 次调用）。`
@@ -659,16 +659,14 @@ async function runWriteBatch(
     return 0;
   }
   let summaryPool: ModelPool | undefined;
-  let statePool: ModelPool | undefined;
   if (mode === 'finalize') {
     summaryPool = await createModelPool({ task: 'plotSummary', concurrent: false });
-    statePool = (await createModelPool({ task: 'characterCard', concurrent: false })) ?? summaryPool;
     if (!summaryPool) {
       log.error('没有可用的模型来同步，批量写章中止');
       return 0;
     }
   }
-  const cardPool = castCards.plans.length > 0 ? (statePool ?? (await createModelPool({ task: 'characterCard', concurrent: false }))) : undefined;
+  const cardPool = castCards.plans.length > 0 ? await createModelPool({ task: 'characterCard', concurrent: false }) : undefined;
   // 写前冲突检查与定稿同档：读两份短文字、按合同摘出东西。
   const checkPool = summaryPool ?? (await createModelPool({ task: 'plotSummary', concurrent: false }));
   const plotPool = plan.plotBatches.length > 0 ? await createModelPool({ task: 'plotOutline', concurrent: false }) : undefined;
@@ -890,7 +888,7 @@ async function runWriteBatch(
           try {
             // 叙事线那一步与更新细纲同档：读一章、按合同摘出东西，是同一种活。
             const outcome = chapter
-              ? await finalizeChapter(project, chapter, { signal, summary: summaryPool, state: statePool, threads: summaryPool })
+              ? await finalizeChapter(project, chapter, { signal, summary: summaryPool, threads: summaryPool })
               : undefined;
             if (!outcome) {
               halt = { no, why: '写好了，但没能同步', level: 'error' };

@@ -130,9 +130,9 @@ describe('护住的字：解析器认的小节标题', () => {
   });
 
   test('角色卡、设定条目、架构、文风各认各的', () => {
-    assert.deepEqual(found('## 当前状态\n状态良好', 'character', '状态'), ['状态']);
-    assert.deepEqual(found('## 现状\n现状如此', 'lore', '现状'), ['现状']);
-    assert.deepEqual(found('## 金手指\n他的金手指', 'setting', '金手指'), ['金手指']);
+    assert.deepEqual(found('## 语言习惯\n语言习惯很怪', 'character', '语言习惯'), ['语言习惯']);
+    assert.deepEqual(found('## 规则与边界\n规则与边界如此', 'lore', '规则与边界'), ['规则与边界']);
+    assert.deepEqual(found('## 核心卖点\n他的核心卖点', 'setting', '核心卖点'), ['核心卖点']);
     assert.deepEqual(found('## 禁用词表\n- 禁用「顿时」', 'style', '禁用'), ['禁用']);
     // 种类对不上就不护：正文里的「## 当前状态」是作者写的字。
     assert.deepEqual(found('## 当前状态\n', 'chapter', '状态'), ['状态']);

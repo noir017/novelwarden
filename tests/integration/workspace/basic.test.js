@@ -381,7 +381,7 @@ describe('内部文件 · 看不见、读不到、改不了', () => {
     t.write('.novelwarden/novelwarden.db-wal', '北境\0');
     t.write('.novelwarden/novelwarden.db-shm', '\0');
     t.write('.novelwarden/sessions/s1.json', '{"title":"北境"}');
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n北境的雪。\n');
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n北境的雪。\n');
     project.invalidate();
   });
 

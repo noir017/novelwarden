@@ -43,7 +43,7 @@
 | [lorePrompt.ts](lorePrompt.ts) | 「设定」字段说明（定稿与单独记设定共用）与建条目、整合、按目录整理的提示词及转写合同；字数上限是第 27 条的锚点。 |
 | [characterCard.ts](characterCard.ts) | ★ **单个角色**的档案更新编排；解析在 characterCardParse.ts，提示词在 characterCardPrompt.ts。 |
 | [characterCardParse.ts](characterCardParse.ts) | 角色卡更新的 JSON 解析（`parseCardResponse`）与转写那一步的说明（`cardTranscribeSpec`：合同、解码、性别按对应关系填）。 |
-| [characterCardPrompt.ts](characterCardPrompt.ts) | 更新角色卡与定稿时更新当前状态（`STATE_SYSTEM`）的系统提示，及各自的转写合同。 |
+| [characterCardPrompt.ts](characterCardPrompt.ts) | 更新角色卡的系统提示及其转写合同。 |
 | [characterMaintenance.ts](characterMaintenance.ts) | ★ 两条不调模型的整理动作：`cleanCharacterAliases` 删非专属别名、`mergeDuplicateCharacterCards` 合并重复卡；只改 frontmatter。 |
 | [style.ts](style.ts) | 从样章归纳文风指南写入 `.novelwarden/style.md`。 |
 | [stylePrompt.ts](stylePrompt.ts) | 文风提取与从参考书学写法的系统提示（只学技法，不复述情节、不抄原句）。 |

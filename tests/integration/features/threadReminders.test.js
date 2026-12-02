@@ -36,7 +36,7 @@ const CH = (no) => `chapters/${pad3(no)}-第${no}章.md`;
 const DIR = '.novelwarden/threads';
 
 /** 一份细纲：`sourceHash` 给了就是定稿过的。 */
-function plotText(no, { cast = '林昭', sourceHash } = {}) {
+function plotText(no, { cast = '林昭', sourceHash, state } = {}) {
   return [
     '---',
     `no: ${no}`,
@@ -59,6 +59,7 @@ function plotText(no, { cast = '林昭', sourceHash } = {}) {
     '',
     `- 第 ${no} 章的事`,
     '',
+    ...(state ? ['## 状态变更', '', state, ''] : []),
   ].join('\n');
 }
 
@@ -141,12 +142,17 @@ before(async () => {
   const chapters = await project.listChapters();
   for (let no = 1; no <= 8; no++) {
     const hash = no <= 4 ? chapters.find((c) => c.order === no).contentHash : undefined;
-    t.write(PLOT(no), plotText(no, { sourceHash: hash, ...(no === 7 ? { cast: '林昭、沈秋' } : {}) }));
+    t.write(
+      PLOT(no),
+      plotText(no, {
+        sourceHash: hash,
+        ...(no === 7 ? { cast: '林昭、沈秋' } : {}),
+        // 处境不在卡上：沈秋第 4 章死了，写在第 4 章细纲的「状态变更」里。
+        ...(no === 4 ? { state: '- 沈秋：已死亡（第 4 章被刺杀）' } : {}),
+      })
+    );
   }
-  t.write(
-    '.novelwarden/characters/沈秋.md',
-    ['---', 'name: 沈秋', 'stateThrough: 4', '---', '', '# 沈秋', '', '## 当前状态', '', '已死亡（第 4 章被刺杀）', ''].join('\n')
-  );
+  t.write('.novelwarden/characters/沈秋.md', ['---', 'name: 沈秋', '---', '', '# 沈秋', '', '## 身份', '', '渡口的船家', ''].join('\n'));
   t.write(`${DIR}/青崖旧案.md`, MAIN);
   t.write(`${DIR}/林昭与沈青.md`, PAIR);
   t.write(`${DIR}/未归属的伏笔.md`, UNFILED);

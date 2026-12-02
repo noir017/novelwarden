@@ -66,7 +66,7 @@ describe('pipeline.ts · Stage × Capability', () => {
     assert.deepEqual(withSettle, ['setting', 'plot']);
     const on = (target) => pipeline.capabilitiesOn('setting', target);
     assert.deepEqual(on({ kind: 'setting', doc: 'lore' }), ['discuss', 'generate', 'settle']);
-    for (const doc of ['config', 'premise', 'characters', 'world']) {
+    for (const doc of ['config', 'premise', 'characters']) {
       assert.deepEqual(on({ kind: 'setting', doc }), ['discuss', 'generate'], doc);
     }
     assert.deepEqual(on({ kind: 'lore', relPath: '.novelwarden/lore/a.md' }), ['discuss', 'generate']);
@@ -226,7 +226,7 @@ describe('pipeline.ts · Target', () => {
   const M = { kind: 'manuscript', plotRelPath: '.novelwarden/plots/012-夜访.md' };
 
   test('target 的阶段就是它的 kind', () => {
-    assert.equal(pipeline.stageOfTarget({ kind: 'setting', doc: 'world' }), 'setting');
+    assert.equal(pipeline.stageOfTarget({ kind: 'setting', doc: 'characters' }), 'setting');
     assert.equal(pipeline.stageOfTarget({ kind: 'outline' }), 'outline');
     assert.equal(pipeline.stageOfTarget(P), 'plot');
     assert.equal(pipeline.stageOfTarget(M), 'manuscript');
@@ -246,13 +246,13 @@ describe('pipeline.ts · Target', () => {
   test('key 稳定且各不相同', () => {
     const keys = [
       { kind: 'setting', doc: 'config' },
-      { kind: 'setting', doc: 'world' },
+      { kind: 'setting', doc: 'characters' },
       { kind: 'outline' },
       P,
       M,
     ].map(pipeline.targetKey);
     assert.equal(new Set(keys).size, keys.length, keys.join('|'));
-    assert.equal(pipeline.targetKey({ kind: 'setting', doc: 'world' }), 'setting:world');
+    assert.equal(pipeline.targetKey({ kind: 'setting', doc: 'characters' }), 'setting:characters');
   });
 
   test('描述', () => {
@@ -264,9 +264,10 @@ describe('pipeline.ts · Target', () => {
     assert.equal(pipeline.describeTarget(M), `${M.plotRelPath} · 正文`);
   });
 
-  // 设定名录（作者定案）：设定清单进架构主链，排在世界观之后、情节大纲之前。
-  test('五件架构文档各有中文名，设定清单排在世界观之后', () => {
-    assert.deepEqual(pipeline.SETTING_DOCS, ['config', 'premise', 'characters', 'world', 'lore']);
+  // 一类信息一个写入处（2026-12-02）：没有世界观文档，世界规则是设定条目；设定清单排在角色图谱之后、情节大纲之前。
+  test('四件架构文档各有中文名，设定清单排在角色图谱之后', () => {
+    assert.deepEqual(pipeline.SETTING_DOCS, ['config', 'premise', 'characters', 'lore']);
+    assert.equal(pipeline.SETTING_DOC_LABEL.premise, '全书走向');
     assert.ok(pipeline.SETTING_DOCS.every((d) => pipeline.SETTING_DOC_LABEL[d]));
     assert.equal(pipeline.SETTING_DOC_LABEL.lore, '设定清单');
     assert.equal(pipeline.isSettingDoc('lore'), true);
@@ -810,7 +811,7 @@ describe('pipeline.ts · 单章下一步', () => {
 // ---------------------------------------------------------------- 全书状态机
 
 describe('pipeline.ts · 全书状态推导', () => {
-  const all = { config: true, premise: true, characters: true, world: true, lore: true };
+  const all = { config: true, premise: true, characters: true, lore: true };
   const book = (over = {}) => ({
     settings: all,
     outlineFilled: true,
@@ -822,9 +823,9 @@ describe('pipeline.ts · 全书状态推导', () => {
     ...over,
   });
 
-  test('架构缺哪件推哪件，按 配置 → 前提 → 角色 → 世界观 → 设定清单 的顺序', () => {
+  test('架构缺哪件推哪件，按 配置 → 全书走向 → 角色 → 设定清单 的顺序', () => {
     const order = [];
-    let settings = { config: false, premise: false, characters: false, world: false, lore: false };
+    let settings = { config: false, premise: false, characters: false, lore: false };
     for (const doc of pipeline.SETTING_DOCS) {
       const f = book({ settings });
       assert.equal(pipeline.deriveBookStage(f), 'setting');
@@ -832,18 +833,18 @@ describe('pipeline.ts · 全书状态推导', () => {
       order.push(step.target.doc);
       settings = { ...settings, [doc]: true };
     }
-    assert.deepEqual(order, ['config', 'premise', 'characters', 'world', 'lore']);
-    // 五件齐了才轮到情节大纲。
+    assert.deepEqual(order, ['config', 'premise', 'characters', 'lore']);
+    // 四件齐了才轮到情节大纲。
     assert.equal(pipeline.deriveBookStage(book({ settings, outlineFilled: false, outlineCoverage: 0 })), 'outline');
   });
 
-  test('世界观之后、情节大纲之前是设定清单：按钮、提示与 target', () => {
+  test('角色图谱之后、情节大纲之前是设定清单：按钮、提示与 target', () => {
     const f = book({ settings: { ...all, lore: false }, outlineFilled: false, outlineCoverage: 0 });
     assert.equal(pipeline.deriveBookStage(f), 'setting');
     const s = pipeline.deriveBookNextStep('setting', f);
     assert.equal(s.label, '生成设定清单');
     assert.deepEqual(s.target, { kind: 'setting', doc: 'lore' });
-    assert.match(s.hint, /地点、势力、能力体系、关键物品/);
+    assert.match(s.hint, /世界规则、能力体系、势力、地点、关键物品/);
     assert.equal(s.form, undefined);
   });
 
@@ -863,7 +864,7 @@ describe('pipeline.ts · 全书状态推导', () => {
   test('架构那一档的按钮与 target', () => {
     const f = book({ settings: { ...all, premise: false } });
     const s = pipeline.deriveBookNextStep('setting', f);
-    assert.equal(s.label, '生成故事前提');
+    assert.equal(s.label, '生成全书走向');
     assert.deepEqual(s.target, { kind: 'setting', doc: 'premise' });
     assert.equal(s.stage, 'setting');
   });
@@ -908,9 +909,9 @@ describe('pipeline.ts · 全书状态推导', () => {
 
   test('正文断了一截 → 架构那一档也不推补齐', () => {
     const gap = { from: 1, to: 3, later: 10, last: 13 };
-    const s = pipeline.deriveBookNextStep('setting', book({ settings: { ...all, world: false }, gap }));
+    const s = pipeline.deriveBookNextStep('setting', book({ settings: { ...all, lore: false }, gap }));
     assert.equal(s.projectAction, 'chapterGap');
-    assert.deepEqual(s.target, { kind: 'setting', doc: 'world' });
+    assert.deepEqual(s.target, { kind: 'setting', doc: 'lore' });
   });
 
   test('断了一截但大纲已覆盖缺口：拆细纲、写正文照常（跳着写是作者的自由）', () => {
@@ -980,7 +981,7 @@ describe('pipeline.ts · 全书状态推导', () => {
   });
 
   test('每一档都写明要调几次模型', () => {
-    const none = { config: false, premise: false, characters: false, world: false, lore: false };
+    const none = { config: false, premise: false, characters: false, lore: false };
     const config = pipeline.deriveBookNextStep('setting', book({ settings: none }));
     assert.deepEqual(config.calls, pipeline.CONFIG_CALLS);
     // 2026-10-25 起写完转写一次：写 1 + 转写 1；截断重写、重转、全局要求重写各 1。
@@ -1032,10 +1033,10 @@ describe('pipeline.ts · 全书状态推导', () => {
     assert.notEqual(pipeline.deriveBookStage(book({ totalChapters: undefined, nextChapterNo: 500 })), 'complete');
   });
 
-  // D11：老工程（有正文、没有架构）被推回第一格——新链路写正文要读前提、角色与世界观。
+  // D11：老工程（有正文、没有架构）被推回第一格——新链路写正文要读全书走向、角色与设定。
   // 拆书 A 之后这一格的动作换成「从已写正文补齐」：照正文整理，不从一句话重新编。
   test('有正文但没有架构的老工程 → 先补架构，动作是从已写正文补齐', () => {
-    const f = book({ settings: { config: false, premise: false, characters: true, world: false, lore: true }, nextChapterNo: 100 });
+    const f = book({ settings: { config: false, premise: false, characters: true, lore: true }, nextChapterNo: 100 });
     assert.equal(pipeline.deriveBookStage(f), 'setting');
     const s = pipeline.deriveBookNextStep('setting', f);
     assert.equal(s.target.doc, 'config');
@@ -1122,16 +1123,16 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
     assert.deepEqual({ ...pipeline.PLOT_CALLS, why: '' }, { low: 2, high: 2, max: 3, why: '' });
   });
 
-  // D17：定稿 = 摘要 + 出场角色的当前状态；叙事线重做之后叙事线 1–3 次（认事件每次都跑，设计稿 ⚑6），故事时间 1 次，
+  // 定稿 = 细纲（人物处境就在细纲「状态变更」里，不另调一次）；叙事线 1–3 次（认事件每次都跑，设计稿 ⚑6），故事时间 1 次，
   // 所以最少写 3 次。2026-10-25 起每次写完都转写一次、不合格各重转一次。
-  test('定稿第 N 章报「预计 6–12 次调用，最多 18 次」，并说清各做什么、写几次转写几次', () => {
+  test('定稿第 N 章报「预计 6–10 次调用，最多 15 次」，并说清各做什么、写几次转写几次', () => {
     const step = pipeline.deriveNextStep('finalize', { no: 3, words: 900, ratio: 1, upstreamStale: false });
     assert.equal(step.label, '同步第 3 章');
     assert.equal(step.projectAction, 'finalizeChapter');
     assert.deepEqual(step.calls, pipeline.FINALIZE_CALLS);
     assert.equal(
       pipeline.describeCalls(step.calls),
-      '预计 6–12 次调用，最多 18 次（照正文更新细纲 1 次；本章出场的人有角色卡时更新角色状态 1 次；叙事线认事件 1 次，有线动过时更新当前进度 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–6 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–6 次），转写不合格各重转 1 次）'
+      '预计 6–10 次调用，最多 15 次（照正文更新细纲 1 次；叙事线认事件 1 次，有线动过时更新当前进度 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–5 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–5 次），转写不合格各重转 1 次）'
     );
   });
 
@@ -1191,9 +1192,9 @@ describe('pipeline.ts · 批量写章的切分', () => {
     assert.deepEqual(plan.calls, { low: 3, high: 12, max: 36 });
   });
 
-  test('写完即定稿：每章再加定稿的 6–12 次（最多 18 次）', () => {
+  test('写完即定稿：每章再加定稿的 6–10 次（最多 15 次）', () => {
     const plan = pipeline.planWriteBatch({ ...base, mode: 'finalize', from: 1, to: 3 });
-    assert.deepEqual(plan.calls, { low: 21, high: 48, max: 90 });
+    assert.deepEqual(plan.calls, { low: 21, high: 42, max: 81 });
     assert.equal(plan.mode, 'finalize');
     assert.equal(plan.review, false);
   });
@@ -1204,7 +1205,7 @@ describe('pipeline.ts · 批量写章的切分', () => {
     assert.equal(plan.review, true);
     assert.deepEqual(plan.calls, { low: 9, high: 18, max: 57 });
     const both = pipeline.planWriteBatch({ ...base, mode: 'finalize', review: true, from: 1, to: 3 });
-    assert.deepEqual(both.calls, { low: 27, high: 54, max: 111 });
+    assert.deepEqual(both.calls, { low: 27, high: 48, max: 102 });
   });
 
   // 第 19 条批量那一面：已有产物的一律跳过，不问、不覆盖。

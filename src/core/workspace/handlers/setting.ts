@@ -1,5 +1,5 @@
 /**
- * `setting` handler：架构层的三份文档（小说配置 / 故事前提 / 世界观）。
+ * `setting` handler：架构层的两份文档（小说配置 / 全书走向）。
  *
  * **渲染**：`Artifact{kind:'settingDoc'}` → 按那一件的小节表重排成文件。
  * 小节换新；配置的 frontmatter（类型、结构、总章数、每章字数、分段格式……）**产物给了就用

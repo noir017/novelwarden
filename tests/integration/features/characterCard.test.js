@@ -23,7 +23,6 @@ function cardJson(overrides) {
     性格: '沉默寡言',
     语言习惯: '答话极短',
     人物关系: '',
-    当前状态: '在客栈',
     暗设: '',
     ...overrides,
   });
@@ -240,7 +239,7 @@ describe('增量更新', () => {
     project.invalidate();
 
     expect('开始');
-    setReplies([cardJson({ 当前状态: '已渡河', 性别: '女' })]);
+    setReplies([cardJson({ 性格: '已渡河', 性别: '女' })]);
     await cardMod.updateCharacterCard(project, CARD, 'incremental');
 
     corpus = fake.calls.map((m) => m[1].content).join('\n');
@@ -586,7 +585,7 @@ describe('批量更新所有角色卡', () => {
     // ---- 增量：只挑有新出场的卡，动手前报总调用次数。
     project.invalidate();
     expect('逐张确认后开始');
-    setReplies([cardJson({ 当前状态: '批量测试中' })]);
+    setReplies([cardJson({ 性格: '批量测试中' })]);
     await cardMod.updateAllCharacterCards(project, 'incremental');
 
     ask = h.confirms.find((c) => c.message.includes('次调用'));
@@ -701,7 +700,7 @@ describe('批量更新：并发与审阅排队', () => {
       // 逐张确认 + 并发：分析可以重叠，但 diff 一次只能弹一张——
       // 同时弹三个 diff，用户根本不知道自己在看谁。
       expect('逐张确认后开始');
-      setReplies([cardJson({ 当前状态: '并发审阅' })]);
+      setReplies([cardJson({ 性格: '并发审阅' })]);
       await cardMod.updateAllCharacterCards(project, 'full');
 
       callsPeak = fake.peak();

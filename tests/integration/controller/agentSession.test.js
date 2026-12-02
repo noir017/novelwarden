@@ -347,7 +347,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
         handlers.onEvent({ kind: 'text', text: '后台开始写。' });
         const res = await env.backend.call(
           'write',
-          { path: '.novelwarden/premise.md', content: '# 故事前提\n\n少年入宗。', mode: 'overwrite' },
+          { path: '.novelwarden/premise.md', content: '# 全书走向\n\n少年入宗。', mode: 'overwrite' },
           new AbortController().signal,
           { sessionId: bgId }
         );
@@ -659,7 +659,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
         const sid = env.controller.agents.current.id;
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第一版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第二版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
-        await env.backend.call('write', { path: '.novelwarden/premise.md', content: '# 故事前提\n\n新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
+        await env.backend.call('write', { path: '.novelwarden/premise.md', content: '# 全书走向\n\n新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         // 原生工具不参与撤销
         handlers.onEvent({ kind: 'tool', id: 'nat-r', title: '读', toolKind: 'read', status: 'completed', ownMcp: false });
         return { stopReason: 'end_turn' };
@@ -672,16 +672,16 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.controller.handle(makeAgentSend('连改两份文件'));
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n第二版。');
-      assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 故事前提\n\n新建内容。');
+      assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 全书走向\n\n新建内容。');
 
       // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 world.md 倒序退回「原始版」
-      await env.ws.write('.novelwarden/premise.md', { text: '# 故事前提\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
+      await env.ws.write('.novelwarden/premise.md', { text: '# 全书走向\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
       const turn = env.controller.agents.current.turns[1];
       const beforeUndoCount = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id).length;
       await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id, sessionId: env.controller.agents.current.id });
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n原始版。');
-      assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 故事前提\n\n作者后来手改的。');
+      assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 全书走向\n\n作者后来手改的。');
       const mcpRows = turn.segments.filter((s) => s.kind === 'tool' && !s.call.native);
       assert.equal(mcpRows.length, 3);
       assert.ok(mcpRows.every((s) => Boolean(s.call.undone)));

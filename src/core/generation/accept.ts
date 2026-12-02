@@ -29,7 +29,6 @@ import {
 } from '../model/loreFile';
 import { hasOutlineContent, isOutlineFilled, mergeOutline, outlineOverlaps } from '../model/outlineFile';
 import { hasContent } from '../model/markdown';
-import { stampState } from '../model/characterState';
 import { keepGender } from '../model/gender';
 import { CHARACTER_SECTION_KEYS, CharacterCard, CharacterSections, LoreEntry } from '../model/types';
 import { CreationTarget, SETTING_DOC_LABEL, WriteMode, loreOfTarget, plotOfTarget } from '../model/pipeline';
@@ -186,7 +185,7 @@ export async function acceptArtifact(
 }
 
 /**
- * 小说配置 / 前提 / 世界观：整份替换，覆盖前审阅。配置的 frontmatter 由 handler 合并。
+ * 小说配置 / 全书走向：整份替换，覆盖前审阅。配置的 frontmatter 由 handler 合并。
  *
  * **磁盘上那份一节内容都没有时不审阅**：新工程里躺着的是初始化写的空模板（全是占位），
  * 拿它跟产物 diff 一遍只是让作者多点一次；而作者哪怕只填了一节，照旧先问。
@@ -275,9 +274,7 @@ async function acceptRoster(project: NovelProject, ws: Workspace, entries: Roste
         gender: keepGender(existing.gender, entry.gender),
         sections,
       };
-      // 新图谱给了「当前状态」就是机器写的开篇状态（D15）：盖章，定稿时才认得出它归机器。
-      // 没给就沿用旧卡那一节，连同旧卡的章。
-      const text = renderCharacterCard(hasContent(entry.sections.当前状态) ? stampState(merged, 0) : merged);
+      const text = renderCharacterCard(merged);
       const r = await ws.write(existing.relPath, { text }, { mode: 'overwrite', what: `角色卡「${existing.name}」` });
       (r.skipped ? kept : replaced).push(existing.name);
       continue;
@@ -288,20 +285,14 @@ async function acceptRoster(project: NovelProject, ws: Workspace, entries: Roste
     }
     taken.add(entry.name);
     taken.add(slug);
-    // 图谱写的「当前状态」是开篇状态（`stateThrough: 0`），盖章归机器（D15）。
-    await ws.writeCharacter(
-      stampState(
-        {
-          slug,
-          name: entry.name,
-          aliases: entry.aliases,
-          tags: entry.role ? [entry.role] : [],
-          gender: entry.gender,
-          sections: { ...emptyCharacterSections(), ...entry.sections },
-        },
-        0
-      )
-    );
+    await ws.writeCharacter({
+      slug,
+      name: entry.name,
+      aliases: entry.aliases,
+      tags: entry.role ? [entry.role] : [],
+      gender: entry.gender,
+      sections: { ...emptyCharacterSections(), ...entry.sections },
+    });
     created.push(entry.name);
   }
 

@@ -156,7 +156,7 @@ before(async () => {
   });
   t = await makeTempProject(bundle.project, { prefix: 'loreExpand', title: '天机录' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心梗概\n\n林昭查旧案。\n');
+  t.write('.novelwarden/config.md', '---\ngenre: 武侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
   t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n江湖消息都从天机阁买。\n');
   t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿。\n');
   // 只有一句话（细纲带出来的空条目）。
@@ -385,7 +385,7 @@ describe('只有一句话的：直接写', () => {
   test('卡片：形状、会新建的子条目（已有的、人名丢掉）、还没定的问题；不说会覆盖', () => {
     assert.ok(gate, JSON.stringify(posted.filter((m) => m.type === 'toast')));
     assert.ok(gate.title.includes('设定 · 天机阁') && gate.title.includes('写入'), gate.title);
-    assert.ok(gate.detail.includes('设定 · 天机阁 · 展开 3/3 节 + 暗设 · 拆出 1 条 · 还没定的 2 问'), gate.detail);
+    assert.ok(gate.detail.includes('设定 · 天机阁 · 展开 2/2 节 + 暗设 · 拆出 1 条 · 还没定的 2 问'), gate.detail);
     assert.ok(gate.detail.includes('会新建设定条目：阁规'), gate.detail);
     assert.ok(gate.detail.includes(`还没定的`) && gate.detail.includes(`2. ${QUESTION}`), gate.detail);
     assert.ok(gate.detail.includes('「青云宗」已经有条目了') && gate.detail.includes('「林昭」是角色卡上的人'), gate.detail);
@@ -578,8 +578,8 @@ describe('解析不了', () => {
 
   // 2026-10-25 起语法修复那一次换成转写：坏了语法的 JSON 一律交给转写理顺，照抄的收下。
   test('JSON 语法坏了交给转写理顺：一共 2 次', async () => {
-    const broken = '{"brief":"正道第一宗","keywords":[],"body":{"概要":"剑修。" "现状":"封山。"},"children":[],"questions":[]}';
-    const fixed = '{"brief":"正道第一宗","keywords":[],"body":{"概要":"剑修。", "现状":"封山。"},"children":[],"questions":[]}';
+    const broken = '{"brief":"正道第一宗","keywords":[],"body":{"概要":"剑修。" "规则与边界":"封山。"},"children":[],"questions":[]}';
+    const fixed = '{"brief":"正道第一宗","keywords":[],"body":{"概要":"剑修。", "规则与边界":"封山。"},"children":[],"questions":[]}';
     fake.reset([{ text: broken, stop: 'end' }, { text: fixed, stop: 'end' }]);
     h.setReviewVerdict('apply');
     const gate = await expand({ relPath: '.novelwarden/lore/宗门/青云宗.md' }, '');

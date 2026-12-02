@@ -3,7 +3,7 @@
  * 修稿太短报错 → 下一章的细纲排了死人，主按钮先亮预检卡。
  *
  * 工程：第 1–2 章写好且定稿（细纲的 sourceHash 对得上正文），第 3 章排好细纲（计划，「出场人物」
- * 排着角色卡上已经死了的沈秋）。一章只有一份细纲 `summaries/NNN-标题.md`。假模型按系统提示
+ * 排着第 2 章「状态变更」里已经死了的沈秋）。一章只有一份细纲 `summaries/NNN-标题.md`。假模型按系统提示
  * 认是哪一步：审稿 / 修稿 / 写正文。
  *
  * | 断言 | 为什么 |
@@ -113,7 +113,13 @@ async function press(step) {
  */
 const PLANS = {
   1: { title: '雨夜', cast: ['林昭'], events: '林昭回镇，把残令交给李叔', highlight: '- 李叔认出了残令' },
-  2: { title: '客栈', cast: ['林昭', '沈氏'], events: '林昭回到客栈；林昭当晚离开青崖镇；沈氏收下残令', highlight: '- 门外有人敲了三下' },
+  2: {
+    title: '客栈',
+    cast: ['林昭', '沈氏'],
+    events: '林昭回到客栈；林昭当晚离开青崖镇；沈氏收下残令',
+    highlight: '- 门外有人敲了三下',
+    state: '- 林昭：左臂受伤，住在客栈\n- 沈秋：已死亡（第 2 章夜里死在渡口）',
+  },
   3: { title: '渡口', cast: ['林昭', '沈秋'], events: '林昭在渡口等沈秋', highlight: '- 船上没有人' },
 };
 
@@ -135,6 +141,7 @@ async function writeOutline(no, finalized) {
       出场人物: p.cast.join('、'),
       关键事件: p.events,
       看点: p.highlight,
+      状态变更: p.state ?? '',
       连续性事实: finalized?.facts ?? '',
     },
     ...(finalized ? { sourceHash: finalized.sourceHash, cast: p.cast.map((name) => ({ name, aliases: [] })) } : {}),
@@ -166,11 +173,10 @@ before(async () => {
 
   t = await makeTempProject(bundle.project, { prefix: 'phase5', title: '青崖记' });
   project = t.project;
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 1000\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
-  // 架构三件借示例工程的：全书状态机要它们齐了，才会走到「写第 N 章」。情节大纲是各章细纲梗概的汇总，下面写细纲就有了。
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 1000\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
+  // 全书走向借示例工程的：全书状态机要架构齐了，才会走到「写第 N 章」。情节大纲是各章细纲梗概的汇总，下面写细纲就有了。
   const sample = (rel) => fs.readFileSync(path.join(__dirname, '../../../sample-novel/.novelwarden', rel), 'utf8');
   t.write('.novelwarden/premise.md', sample('premise.md'));
-  t.write('.novelwarden/world.md', sample('world.md'));
   ws = new bundle.ws.Workspace(project);
   for (const no of [1, 2, 3]) {
     await writeOutline(no);
@@ -183,8 +189,9 @@ before(async () => {
   const ch2 = await project.getChapter(2);
   await writeOutline(1, { sourceHash: ch1.contentHash, facts: '- 林昭把残令交给了李叔' });
   await writeOutline(2, { sourceHash: ch2.contentHash });
-  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\nstateThrough: 2\n---\n\n# 林昭\n\n## 当前状态\n\n左臂受伤，住在客栈\n');
-  t.write('.novelwarden/characters/沈秋.md', '---\nname: 沈秋\nstateThrough: 2\n---\n\n# 沈秋\n\n## 当前状态\n\n已死亡（第 2 章夜里死在渡口）\n');
+  // 处境不在卡上：写在第 2 章细纲的「状态变更」里（PLANS[2].state）。
+  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n回镇查案的人\n');
+  t.write('.novelwarden/characters/沈秋.md', '---\nname: 沈秋\n---\n\n# 沈秋\n\n## 身份\n\n渡口的船家\n');
   project.invalidate();
 
   controller = new bundle.controller.ChatController(project);
@@ -329,7 +336,7 @@ describe('五期验收', () => {
       assert.equal(fake.calls.length, 0);
       const [g] = gates();
       assert.equal(g.name, 'preflight');
-      assert.match(g.danger, /沈秋的当前状态（截至第 2 章）写着「已死亡」，本章细纲仍安排这个人出场/);
+      assert.match(g.danger, /沈秋的处境（第 2 章之后）写着「已死亡」，本章细纲仍安排这个人出场/);
       assert.match(lastAssistant().content, /这一次先不写——没有调用模型/);
       assert.ok(!t.has('chapters/003-渡口.txt'));
     });

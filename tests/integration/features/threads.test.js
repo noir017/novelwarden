@@ -63,7 +63,7 @@ function plot(no, title, events, highlight) {
 }
 
 /** 排线的系统提示里认得出的那一句。 */
-const PLAN_MARK = '只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线';
+const PLAN_MARK = '只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线';
 
 function reply(messages) {
   const system = messages[0]?.content ?? '';
@@ -156,7 +156,7 @@ describe('排叙事线', () => {
       '.novelwarden/config.md',
       '---\ngenre: 玄幻\ntotalChapters: 20\nwordsPerChapter: 3000\n---\n# 设定\n\n## 一句话\n\n少年背着旧案入宗。\n'
     );
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n## 悬念骨架\n\n谁放的那把火。\n');
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n## 核心冲突\n\n谁放的那把火。\n');
     writeOutline(t, OUTLINE);
     t.write(
       '.novelwarden/characters/沈青.md',
@@ -213,7 +213,7 @@ describe('排叙事线', () => {
     assert.equal(fake.callCount(), 1);
   });
 
-  test('提示里有配置、前提、角色图谱（含暗设，老卡的「未收伏笔」不读）、情节大纲、已有的线与伏笔；不读细纲', () => {
+  test('提示里有配置、全书走向、角色图谱（含暗设，老卡的「未收伏笔」不读）、情节大纲、已有的线与伏笔；不读细纲', () => {
     assert.ok(system.includes('1–20 之间的整数'), system);
     assert.ok(system.includes('已经有了，这一次不要再排主线'), system);
     for (const s of ['少年背着旧案入宗', '谁放的那把火', '与沈青从猜忌到并肩', '- 沈青（青云宗外门弟子）', '与林昭互相猜忌', '暗设（读者还不知道）：她是沈家遗孤']) {

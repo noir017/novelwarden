@@ -218,8 +218,8 @@ export function rewriteFrontmatter(
 /**
  * 只换掉某一节（`## 小节名` 到下一个同级或更高级标题之前）的内容，其余一个字不动。
  *
- * 与 {@link rewriteFrontmatter} 同一个理由：机器定稿时要改角色卡的「当前状态」（D15），
- * 整卡重渲染会抹掉作者自加的小节与排版。小节名按 `pickSections` 同一套宽松规则认
+ * 与 {@link rewriteFrontmatter} 同一个理由：机器只改一节时，
+ * 整份重渲染会抹掉作者自加的小节与排版。小节名按 `pickSections` 同一套宽松规则认
  * （忽略空白与常见标点）；没有这一节就追加在末尾。
  */
 export function replaceSection(text: string, key: string, value: string): string {

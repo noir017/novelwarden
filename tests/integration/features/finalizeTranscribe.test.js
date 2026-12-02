@@ -1,18 +1,17 @@
 /**
- * 同步一章里除叙事线以外的几步改成转写（2026-10-25）：照正文更新细纲、角色当前状态、故事时间，干活的模型按格式写自然语言，
+ * 同步一章里除叙事线以外的几步改成转写（2026-10-25）：照正文更新细纲（人物处境就在里面）、故事时间，干活的模型按格式写自然语言，
  * 「转写」那一档的模型照抄成原来那份 JSON（features/transcribe.ts）。叙事线那一步这里直接给 JSON（不转），它自己的断言在别处。
  *
  * 作者定的：所有要模型直接输出 JSON 的步骤都改成这种模式；转写用**固定的转写模型**（不跟对话页选的、也不跟确认框上为这一次挑的）。
  *
  * | 用例组 | 钉的是什么 |
  * |---|---|
- * | 同步一章 · 三步都照抄收下 | 写的是对话页那个模型、转写的是转写那一档；转写只带合同与原文；细纲（八节、出场人物别名、连续性事实证据、设定）、角色状态、时间线都落盘；次数 = 写 4 + 转写 3 |
+ * | 同步一章 · 两步都照抄收下 | 写的是对话页那个模型、转写的是转写那一档；转写只带合同与原文；细纲（八节、出场人物别名、状态变更一人一行、连续性事实证据、设定）、时间线都落盘，角色卡不动；次数 = 写 3 + 转写 2 |
  * | 转写改了字 | 不收，重转一次，说清哪几处不是原文里的字；第二次照抄的落盘 |
  * | 补推时间 · 一批两章 | 写一次、转一次；「看不出」转成推不出（+?）；确认框报「预计 2 次，最多 3 次」、单列转写那一档 |
- * | 转写模型调用失败 | 原来的失败走法：细纲按小节读原文照样落盘（出场人物从文字里认）；角色状态、故事时间挂黄 ❗，次数照算 |
- * | 角色状态没人变 | 「本章没有人的状态变了。」这种短短一句不转，算没人变 |
+ * | 转写模型调用失败 | 原来的失败走法：细纲按小节读原文照样落盘（出场人物从文字里认）；故事时间挂黄 ❗，次数照算 |
  * | 原文不像这一步的输出 | 「好的……」这种不花转写那一次，照原来报读不出来 |
- * | 提示词 | 三步都不再要 JSON；内容要求一条不少（字数、条数、照抄名字、证据用「」引原文） |
+ * | 提示词 | 两步都不再要 JSON；内容要求一条不少（字数、条数、照抄名字、证据用「」引原文） |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -45,7 +44,6 @@ const TEXT = [
 
 const TRANSCRIBER = '格式转写员';
 const SUMMARY_MARK = '建立可检索的章节档案';
-const STATE_MARK = '依据本章正文更新角色的「当前状态」';
 const TIME_MARK = '你是小说的时间校对员';
 const FIND_MARK = '你是小说定稿事实审查员';
 
@@ -71,7 +69,7 @@ const SUMMARY_PROSE = [
   '- 章末林昭北上，吊着他要去哪里。',
   '',
   '## 状态变更',
-  '林昭左臂受伤。',
+  '- 林昭：左臂带伤，离开青崖镇往北去了',
   '',
   '## 连续性事实',
   '- 林昭左臂被青鳞划伤',
@@ -80,8 +78,6 @@ const SUMMARY_PROSE = [
   '## 设定',
   '- 青崖镇〔地点〕',
 ].join('\n');
-
-const STATE_PROSE = '## 林昭\n左臂带伤，离开青崖镇往北去了。';
 
 /** 一章的时间：`days` 是「看不出」时不写依据、写理由。 */
 const timeProse = (no, days = '1') =>
@@ -110,11 +106,10 @@ const SUMMARY_COPY = {
   时间地点: '青崖镇客栈，次日清晨到两日后的夜里。',
   关键事件: ['青鳞从暗处偷袭林昭。', '沈氏收起残令。', '林昭离开青崖镇往北去。'],
   看点: ['章末林昭北上，吊着他要去哪里。'],
-  状态变更: '林昭左臂受伤。',
+  状态变更: '- 林昭：左臂带伤，离开青崖镇往北去了',
   连续性事实: ['林昭左臂被青鳞划伤', '沈氏把残令收进袖中'],
   设定: [{ name: '青崖镇', category: '地点', fact: '' }],
 };
-const STATE_COPY = { updates: [{ name: '林昭', 当前状态: '左臂带伤，离开青崖镇往北去了。' }] };
 const timeCopy = (no, days = 1) => ({
   chapter: no,
   days,
@@ -132,8 +127,6 @@ const timeCopy = (no, days = 1) => ({
 let summaryCopies = [];
 /** 写细纲那一次答什么（缺省按格式写）。 */
 let summaryProse = SUMMARY_PROSE;
-/** 写角色状态那一次答什么。 */
-let stateProse = STATE_PROSE;
 /** 补推那一批里，这些章「看不出」晚几天。 */
 let unknownDays = new Set();
 
@@ -144,9 +137,6 @@ function reply(messages) {
     if (user.includes('【章节档案 JSON 合同】')) {
       return JSON.stringify(summaryCopies.shift() ?? SUMMARY_COPY);
     }
-    if (user.includes('【角色状态 JSON 合同】')) {
-      return JSON.stringify(STATE_COPY);
-    }
     if (user.includes('【故事时间 JSON 合同】')) {
       const nos = [...user.matchAll(/## 第(\d+)章/g)].map((m) => Number(m[1]));
       return JSON.stringify({ times: nos.map((no) => (unknownDays.has(no) ? timeCopy(no, null) : timeCopy(no))) });
@@ -155,9 +145,6 @@ function reply(messages) {
   }
   if (system.includes(SUMMARY_MARK)) {
     return summaryProse;
-  }
-  if (system.includes(STATE_MARK)) {
-    return stateProse;
   }
   if (system.includes(FIND_MARK)) {
     return JSON.stringify({ events: [], newThreads: [], newForeshadowing: [] });
@@ -194,7 +181,6 @@ before(async () => {
     finalize: './src/core/features/finalize.ts',
     timeBackfill: './src/core/features/timelineBackfill.ts',
     timeline: './src/core/model/timelineFile.ts',
-    stateModel: './src/core/model/characterState.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     db: './src/core/runtime/db.ts',
   });
@@ -217,8 +203,7 @@ before(async () => {
   for (let no = 1; no <= 5; no++) {
     t.write(CH(no), `# 第${no}章\n\n${TEXT}\n`);
   }
-  const hash = bundle.stateModel.stateHashOf('在客栈');
-  t.write(CARD, `---\nname: 林昭\nstateThrough: 1\nstateHash: ${hash}\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n\n## 当前状态\n\n在客栈\n`);
+  t.write(CARD, `---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n`);
   project.invalidate();
 });
 
@@ -226,18 +211,18 @@ after(() => {
   if (t) cleanup(t.dir, bundle?.db);
 });
 
-describe('同步一章 · 细纲、角色状态、故事时间都按格式写，转写模型照抄', () => {
+describe('同步一章 · 细纲、故事时间都按格式写，转写模型照抄', () => {
   let outcome;
   before(async () => {
     fake.reset();
     outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
   });
 
-  test('写 4 次（细纲、角色状态、叙事线、故事时间）、转写 3 次（叙事线直接给了 JSON，不转）；账对得上', () => {
-    assert.equal(fake.callCount(), 7);
-    assert.equal(outcome.calls, 7);
-    assert.equal(callsWith(TRANSCRIBER).length, 3);
-    for (const contract of ['【章节档案 JSON 合同】', '【角色状态 JSON 合同】', '【故事时间 JSON 合同】']) {
+  test('写 3 次（细纲、叙事线、故事时间）、转写 2 次（叙事线直接给了 JSON，不转）；账对得上', () => {
+    assert.equal(fake.callCount(), 5);
+    assert.equal(outcome.calls, 5);
+    assert.equal(callsWith(TRANSCRIBER).length, 2);
+    for (const contract of ['【章节档案 JSON 合同】', '【故事时间 JSON 合同】']) {
       assert.equal(transcribesOf(contract).length, 1, contract);
     }
   });
@@ -246,7 +231,7 @@ describe('同步一章 · 细纲、角色状态、故事时间都按格式写，
     for (const i of callsWith(TRANSCRIBER)) {
       assert.equal(refOf(i), 'p/small');
     }
-    for (const mark of [SUMMARY_MARK, STATE_MARK, TIME_MARK]) {
+    for (const mark of [SUMMARY_MARK, TIME_MARK]) {
       assert.equal(refOf(callsWith(mark)[0]), 'p/big', mark);
     }
   });
@@ -255,18 +240,15 @@ describe('同步一章 · 细纲、角色状态、故事时间都按格式写，
     const [s] = transcribesOf('【章节档案 JSON 合同】');
     assert.ok(userOf(s).includes('【原文】') && userOf(s).includes('- 林昭（昭公子）'), userOf(s));
     assert.ok(!userOf(s).includes('血顺着左臂往下淌'), userOf(s));
-    const [st] = transcribesOf('【角色状态 JSON 合同】');
-    assert.ok(userOf(st).includes('## 林昭\n左臂带伤'), userOf(st));
     const [tm] = transcribesOf('【故事时间 JSON 合同】');
     assert.ok(userOf(tm).includes('- 开头的依据：「次日清晨，林昭推开客栈的门」'), userOf(tm));
   });
 
   test('写的那几次不要 JSON', () => {
-    for (const mark of [SUMMARY_MARK, STATE_MARK, TIME_MARK]) {
+    for (const mark of [SUMMARY_MARK, TIME_MARK]) {
       const i = callsWith(mark)[0];
       assert.ok(systemOf(i).includes('不写 JSON'), systemOf(i).slice(0, 400));
     }
-    assert.ok(userOf(callsWith(STATE_MARK)[0]).endsWith('请按要求写。'));
     assert.ok(userOf(callsWith(TIME_MARK)[0]).includes('请给第 2 章各判一次时间，按要求的格式写。'));
   });
 
@@ -278,14 +260,13 @@ describe('同步一章 · 细纲、角色状态、故事时间都按格式写，
     assert.ok(plot.includes('林昭左臂被青鳞划伤') && plot.includes('血顺着左臂往下淌'), plot);
     assert.ok(/## 设定\s+- 青崖镇〔地点〕/.test(plot), plot);
     // 原文写「无」的那一节换成空的，不落一个「无」字进去（这里没有「无」：状态变更有内容）。
-    assert.ok(plot.includes('林昭左臂受伤。'), plot);
+    assert.ok(plot.includes('## 状态变更\n\n- 林昭：左臂带伤，离开青崖镇往北去了'), plot);
     project.invalidate();
     assert.ok((await project.getPlot(2)).sourceHash);
   });
 
-  test('角色卡的当前状态换成转写出来的那一段', () => {
-    assert.match(t.read(CARD), /## 当前状态\s+左臂带伤，离开青崖镇往北去了。/);
-    assert.deepEqual(outcome.states.updated, ['林昭']);
+  test('角色卡一个字不动：处境只在细纲里', () => {
+    assert.equal(t.read(CARD), `---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n`);
   });
 
   test('时间线写上这一章：晚 1 天，依据是正文原句，章内跳了 2 天，「无」的理由不留', () => {
@@ -295,7 +276,7 @@ describe('同步一章 · 细纲、角色状态、故事时间都按格式写，
     assert.equal(e.span, 3);
     assert.equal(e.basis.kind, '依据');
     assert.ok(e.basis.text.includes('次日清晨'), JSON.stringify(e));
-    assert.ok(!outcome.timeError && !outcome.stateError, JSON.stringify(outcome));
+    assert.ok(!outcome.timeError, JSON.stringify(outcome));
   });
 });
 
@@ -315,8 +296,8 @@ describe('转写改了原文的字：不收，重转一次', () => {
   });
 
   test('多调的那一次记进账里', () => {
-    assert.equal(fake.callCount(), 8);
-    assert.equal(outcome.calls, 8);
+    assert.equal(fake.callCount(), 6);
+    assert.equal(outcome.calls, 6);
   });
 
   test('落盘的是第二次照抄的那一份', () => {
@@ -376,35 +357,17 @@ describe('转写模型调用失败：照这几步原来解析失败的走法', (
     assert.ok((await project.getPlot(5)).sourceHash);
   });
 
-  test('角色状态、故事时间没成：黄 ❗ 挂在章节上，说清是转写没成', async () => {
-    assert.match(outcome.stateError ?? '', /转写没成/);
+  test('故事时间没成：黄 ❗ 挂在章节上，说清是转写没成', async () => {
     assert.match(outcome.timeError ?? '', /转写没成/);
     const marks = await failuresOf(CH(5));
-    assert.deepEqual(marks.map((m) => m.op).sort(), ['cardState', 'timeline']);
+    assert.deepEqual(marks.map((m) => m.op).sort(), ['timeline']);
     assert.ok(marks.every((m) => m.severity === 'warn'), JSON.stringify(marks));
     assert.ok(!timelineOf().entries.some((e) => e.chapter === 5));
   });
 
-  test('发出去的转写也算钱：写 4 次 + 转写 3 次（都失败了）', () => {
-    assert.equal(fake.callCount(), 7);
-    assert.equal(outcome.calls, 7);
-  });
-});
-
-describe('角色状态：没人变就只写一句，不花转写那一次', () => {
-  let outcome;
-  before(async () => {
-    stateProse = '本章没有人的状态变了。';
-    fake.reset();
-    outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
-    stateProse = STATE_PROSE;
-  });
-
-  test('角色状态那一步只调了写的那一次，没有报错', () => {
-    assert.equal(transcribesOf('【角色状态 JSON 合同】').length, 0);
-    assert.equal(outcome.states.calls, 1);
-    assert.ok(!outcome.stateError, outcome.stateError);
-    assert.deepEqual(outcome.states.updated, []);
+  test('发出去的转写也算钱：写 3 次 + 转写 2 次（都失败了）', () => {
+    assert.equal(fake.callCount(), 5);
+    assert.equal(outcome.calls, 5);
   });
 });
 
@@ -431,7 +394,6 @@ describe('原文连这一步的样子都没有：不花转写那一次', () => {
 
 describe('提示词：不再要 JSON，内容要求一条不少', () => {
   const sp = loadModule('src/core/features/summarizePrompt.ts');
-  const cp = loadModule('src/core/features/characterCardPrompt.ts');
   const tp = loadModule('src/core/features/timePrompt.ts');
 
   test('细纲：八个小标题，字数、条数、照抄名字、别名只收专属称呼都还在', () => {
@@ -439,18 +401,10 @@ describe('提示词：不再要 JSON，内容要求一条不少', () => {
       assert.ok(sp.SUMMARY_SYSTEM.includes(head), head);
     }
     assert.ok(!/输出一个 JSON|JSON 对象|aliases|"name"/.test(sp.SUMMARY_SYSTEM), sp.SUMMARY_SYSTEM);
-    for (const rule of ['150 字以内', '40 字以内；最多 12 条', '已有角色卡」列表里有就照抄', '括号里只收专属称呼', '60 字以内', '1–3 条']) {
+    for (const rule of ['150 字以内', '40 字以内；最多 12 条', '已有角色卡」列表里有就照抄', '括号里只收专属称呼', '60 字以内', '1–3 条', '一人一行、行首写「- 姓名：」', '写结果，不是增量']) {
       assert.ok(sp.SUMMARY_SYSTEM.includes(rule), rule);
     }
     assert.ok(sp.SUMMARY_JSON_CONTRACT.includes('"出场人物":[{"name":"…","aliases":["…"]}]'));
-  });
-
-  test('角色状态：一人一节，100 字以内、只写变了的、名字与名单一致；没人变只写「无」', () => {
-    assert.ok(!/JSON 对象|"updates"/.test(cp.STATE_SYSTEM), cp.STATE_SYSTEM);
-    for (const rule of ['## 〈人物名〉', '100 字以内', '只写本章里状态确实变了的人', '只写一个字「无」', '与名单完全一致']) {
-      assert.ok(cp.STATE_SYSTEM.includes(rule), rule);
-    }
-    assert.ok(cp.STATE_JSON_CONTRACT.includes('{"updates":[{"name":"…","当前状态":"…"}]}'));
   });
 
   test('故事时间：一章一节，依据用「」逐字引正文，不许自己算日期', () => {

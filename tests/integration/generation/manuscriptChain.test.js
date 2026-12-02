@@ -44,19 +44,14 @@ const CONFIG_JSON = JSON.stringify({
   subGenre: '悬疑武侠',
   plotStructure: 'three_act',
   narrativePOV: 'third_limited',
-  coreOutline: '林昭携残令回到青崖镇，追查七年前那场火，发现镇上的人集体缄默，而放火的人就在其中。',
-  worldSetting: '江湖式微，镇与镇之间靠一份名册维系。',
-  goldenFinger: '残令能照见持令人最后看见的一幕，每用一次要付出一段记忆。',
-  protagonistProfile: '林昭，外冷内热，唯一的执念是找出放火的人。',
+  sellingPoints: '林昭携残令回到青崖镇，追查七年前那场火，发现镇上的人集体缄默，而放火的人就在其中。',
   globalGuidance: '1. 不写上帝视角\n2. 每章结尾留一个未决的问题\n3. 残令每次使用都有代价\n4. 对白要分得出是谁在说',
   writingStyle: '冷峻克制，短句为主，少用比喻，动作先于心理。',
 });
 
 const PREMISE = [
-  '## 一句话前提', '当孤儿林昭回到青崖镇，必须找出放火的人，否则幸存者一个个死去。',
-  '## 核心冲突链', '灭门之火 → 回镇 → 残令被认出 → 持令人接连出事 → 镇上集体缄默。',
-  '## 爽点循环', '残令照见最后一幕，代价是记忆。',
-  '## 悬念骨架', '显性：谁在杀持令人。隐藏：那场火是镇上的人一起放的。',
+  '## 核心冲突', '孤儿林昭回到青崖镇，必须找出放火的人，否则幸存者一个个死去。',
+  '## 分卷走向', '第一卷：灭门之火 → 回镇 → 残令被认出 → 持令人接连出事 → 镇上集体缄默。',
 ].join('\n\n');
 
 const MANIFEST = JSON.stringify({
@@ -66,12 +61,6 @@ const MANIFEST = JSON.stringify({
     { slotId: '3', name: '李叔', role: 'antagonist', narrativeDuty: '守卫，守着镇上的秘密', relations: [{ targetSlotId: '1', relation: '处处设防' }] },
   ],
 });
-
-const WORLD = [
-  '## 规则与漏洞', '名册决定谁算镇上的人；残令是名册的钥匙。',
-  '## 阶层与资源', '守卫垄断出入，客栈垄断消息。',
-  '## 深层危机', '名册上的人正在被一个个抹掉。',
-].join('\n\n');
 
 /** 一章一条，第 1–20 章（三幕 100 章的第一幕）。 */
 const OUTLINE = outlineOf(20, {
@@ -115,9 +104,6 @@ function reply(messages) {
     const no = Number(/【第(\d+)章 /.exec(user)?.[1] ?? 0);
     return SUMMARY_JSON(no);
   }
-  if (system.includes('依据本章正文更新角色的「当前状态」')) {
-    return JSON.stringify({ updates: [{ name: '林昭', 当前状态: '在青崖镇，离真相近了一步。' }] });
-  }
   // 叙事线认事件（每次定稿都跑）：还没排线，什么都认不出。
   if (system.includes('你是小说定稿事实审查员')) {
     return JSON.stringify({ events: [], newThreads: [], newForeshadowing: [] });
@@ -148,12 +134,11 @@ function reply(messages) {
   if (user.includes('【冻结身份与关系清单】')) {
     const names = /【本批要写详情的人】\n([^\n]+)/.exec(user)[1].split('、');
     return JSON.stringify({
-      entries: names.map((name) => ({ name, 身份: `${name}的身份`, 性格: '冷', 当前状态: '在青崖镇' })),
+      entries: names.map((name) => ({ name, 身份: `${name}的身份`, 性格: '冷' })),
     });
   }
   if (user.includes('【身份清单格式】')) return MANIFEST;
-  if (user.includes('「故事前提」')) return PREMISE;
-  if (user.includes('「世界观」')) return WORLD;
+  if (user.includes('「全书走向」')) return PREMISE;
   if (user.includes('整合为全书的情节大纲')) return OUTLINE;
   const m = /写第 (\d+)(?:–(\d+))? 章的细纲：/.exec(user);
   if (m) {
@@ -273,8 +258,8 @@ describe('三期验收：一句话 → 写完前 3 章', () => {
     controller = new bundle.controller.ChatController(project);
     attach();
 
-    // 二期那七步 + 写 / 定稿 / 写 / 定稿 / 写。
-    for (let i = 0; i < 12; i++) {
+    // 二期那六步（配置、全书走向、角色图谱、设定清单、大纲、细纲）+ 写 / 定稿 / 写 / 定稿 / 写。
+    for (let i = 0; i < 11; i++) {
       const step = await nextStep();
       assert.ok(step, `第 ${i + 1} 步没有下一步`);
       steps.push(step);
@@ -289,7 +274,7 @@ describe('三期验收：一句话 → 写完前 3 章', () => {
   });
 
   test('主按钮的顺序：拆完细纲之后，写一章、定稿一章', () => {
-    assert.deepEqual(steps.slice(7).map((s) => s.label), [
+    assert.deepEqual(steps.slice(6).map((s) => s.label), [
       '写第 1 章',
       '同步第 1 章',
       '写第 2 章',
@@ -309,11 +294,10 @@ describe('三期验收：一句话 → 写完前 3 章', () => {
     }
   });
 
-  // 第 4 条：二期 9 次 + 第 1 章 1 + 定稿 4 + 第 2 章 2（截断续写一轮）+ 定稿 4 + 第 3 章 1。
-  // 定稿四次：照正文更新细纲一次，林昭有角色卡、再更新一次角色状态（四期，D17），认一次叙事线（叙事线重做：
-  // 线是空的也认），推一次故事时间（2026-10-24 重做）。
-  test('一共调了 21 次模型', () => {
-    assert.equal(fake.callCount(), 21);
+  // 第 4 条：二期 8 次 + 第 1 章 1 + 定稿 3 + 第 2 章 2（截断续写一轮）+ 定稿 3 + 第 3 章 1。
+  // 定稿三次：照正文更新细纲一次（人物处境就写在细纲里），认一次叙事线（叙事线重做：线是空的也认），推一次故事时间（2026-10-24 重做）。
+  test('一共调了 18 次模型', () => {
+    assert.equal(fake.callCount(), 18);
   });
 
   test('三章都落在 chapters/，标题取细纲的，正文写了进去', async () => {
@@ -328,14 +312,14 @@ describe('三期验收：一句话 → 写完前 3 章', () => {
   test('第 2 章：截断后续写的那一轮拼在后面', () => {
     const text = t.read('chapters/002-令牌.txt');
     assert.ok(text.includes(`${filler(600, 201)}\n\n${filler(500, 202)}`), text.slice(0, 80));
-    assert.match(gates[9].detail, /1100 \/ 1000 字 · 已达标/);
-    assert.match(gates[9].detail, /这一轮一共调了 2 次模型（续写 1 轮）/);
+    assert.match(gates[8].detail, /1100 \/ 1000 字 · 已达标/);
+    assert.match(gates[8].detail, /这一轮一共调了 2 次模型（续写 1 轮）/);
   });
 
   test('第 3 章：开头重演了第 2 章结尾——卡片标红、写入要点两下', () => {
-    assert.match(gates[11].danger, /与上一章结尾大段重合/);
-    assert.equal(gates[11].confirm, '确定仍要写入');
-    assert.ok(gates[7].danger === undefined && gates[9].danger === undefined);
+    assert.match(gates[10].danger, /与上一章结尾大段重合/);
+    assert.equal(gates[10].confirm, '确定仍要写入');
+    assert.ok(gates[6].danger === undefined && gates[8].danger === undefined);
   });
 
   test('第 1 章用黄金第一章法则', () => {

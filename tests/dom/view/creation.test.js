@@ -149,13 +149,13 @@ describe('创作流水线条与下一步', { skip: JSDOM_SKIP }, () => {
 
   // ---- 架构那一层 ----
   // 阶段叫「架构」，避免和设定条目（lore，界面上叫「设定」）撞名。
-  test('架构层面包屑写「故事架构 · 故事前提」', () => {
+  test('架构层面包屑写「故事架构 · 全书走向」', () => {
     ui.post({
       type: 'session',
       session: emptySession({ target: { kind: 'setting', doc: 'premise' }, stage: 'setting', capability: 'discuss' }),
     });
     assert.ok(!crumbBox().classList.contains('hidden'));
-    assert.deepEqual(crumbs(), ['故事架构 · 故事前提']);
+    assert.deepEqual(crumbs(), ['故事架构 · 全书走向']);
   });
 
   test('架构层同样收起两格', () => {
@@ -168,7 +168,7 @@ describe('创作流水线条与下一步', { skip: JSDOM_SKIP }, () => {
 
   // 没有下一步、也不在某一章上：全书写完了。不造一个假的下一步。
   test('全书层没有下一步时收起主按钮并说明', () => {
-    ui.post({ type: 'pipeline', workbench: workbenchView({ stage: 'setting', title: '架构 · 故事前提' }) });
+    ui.post({ type: 'pipeline', workbench: workbenchView({ stage: 'setting', title: '架构 · 全书走向' }) });
     assert.ok(goBtn().classList.contains('hidden'));
     assert.ok(hint().includes('全书都写完了'), hint());
   });

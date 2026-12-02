@@ -42,7 +42,7 @@ let broken = new Set();
 function reply(messages) {
   const system = messages[0]?.content ?? '';
   const user = messages[messages.length - 1].content;
-  if (system.includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线')) {
+  if (system.includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线')) {
     return JSON.stringify({
       threads: [
         {

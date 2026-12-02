@@ -1,0 +1,93 @@
+/**
+ * 角色此刻的处境：**现算、不落盘**（一类信息一个写入处，docs/design/specs/2026-12-02-single-source-design.md）。
+ *
+ * 某一章之后谁变成什么样，只写在那一章细纲的「状态变更」里，一人一行：
+ *
+ * ```markdown
+ * ## 状态变更
+ * - 林昭：左臂骨折未愈，已与沈青结盟
+ * - 沈青：暴露了沈家旧部的身份
+ * ```
+ *
+ * 写的是这一章**之后**她处于什么样子（结果，不是增量），所以截至某一章的处境就是更早各章里提到她的最近那一行。
+ * 角色卡上没有这一节：卡只放不随章节变的事。
+ *
+ * 认人：行首写了「名字：」的按名字（或别名）认；没写的整行里出现了名字（或别名）就算她的。手改的、模型写成一段话的
+ * 都按这条认，认不出就不算（第 1 条，绝不抛）。纯函数、零 I/O。
+ */
+import { hasContent } from './markdown';
+
+/** 「状态变更」里的一行。`name` 是行首「名字：」里的名字，没写是 undefined。 */
+export interface StateLine {
+  name?: string;
+  text: string;
+}
+
+/** 某个人截至某章的处境：第几章之后、那一行写的什么（同一章提到她好几行时用「；」连起来）。 */
+export interface CastState {
+  chapter: number;
+  text: string;
+}
+
+/** 行首的名字最长几个字：再长就是一句话了，不当名字。 */
+const NAME_MAX = 12;
+const NAME_HEAD = /^([^：:，。,；;、\s][^：:，。,；;]{0,11})[：:]\s*(.+)$/u;
+
+/** 把「状态变更」一节拆成一行一条。空的、「无」不算。 */
+export function parseStateLines(section: string | undefined): StateLine[] {
+  if (!hasContent(section)) {
+    return [];
+  }
+  const out: StateLine[] = [];
+  for (const raw of (section ?? '').split(/\r?\n/)) {
+    const line = raw.replace(/^\s*(?:[-*+]|\d+[.、)])\s*/, '').trim();
+    if (!line || line === '无' || line === '（无）') {
+      continue;
+    }
+    const m = NAME_HEAD.exec(line);
+    if (m && m[1].trim().length <= NAME_MAX) {
+      out.push({ name: m[1].trim(), text: m[2].trim() });
+    } else {
+      out.push({ text: line });
+    }
+  }
+  return out;
+}
+
+/** 一行算不算这个人的：行首名字是她的名字或别名；没写名字的，整行里出现了（两个字以上的）名字或别名。 */
+export function stateLineIsFor(line: StateLine, names: readonly string[]): boolean {
+  const known = names.map((n) => n.trim()).filter(Boolean);
+  if (line.name !== undefined) {
+    return known.includes(line.name);
+  }
+  return known.some((n) => n.length >= 2 && line.text.includes(n));
+}
+
+/** 细纲里算处境要用的那一点：章号与「状态变更」一节。 */
+export interface StateSource {
+  no: number;
+  sections: { 状态变更: string };
+}
+
+/**
+ * 这个人在第 `before` 章开始时的处境：章号小于 `before` 的细纲里，最近一章提到她的那几行。
+ * `before` 给 `Infinity` 就是全书写到哪算到哪。一行都没提到过她是 undefined。
+ */
+export function stateOf(names: readonly string[], plots: readonly StateSource[], before: number): CastState | undefined {
+  let best: CastState | undefined;
+  for (const plot of plots) {
+    if (plot.no >= before || (best && plot.no <= best.chapter)) {
+      continue;
+    }
+    const lines = parseStateLines(plot.sections.状态变更).filter((l) => stateLineIsFor(l, names));
+    if (lines.length > 0) {
+      best = { chapter: plot.no, text: lines.map((l) => l.text).join('；') };
+    }
+  }
+  return best;
+}
+
+/** 「第 5 章之后：左臂骨折未愈」。界面与装配共用这一个说法。 */
+export function describeCastState(state: CastState | undefined): string {
+  return state ? `第 ${state.chapter} 章之后：${state.text}` : '';
+}

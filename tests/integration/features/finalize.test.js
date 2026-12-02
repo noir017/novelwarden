@@ -1,5 +1,5 @@
 /**
- * 定稿：照正文反向更新这一章的细纲（带连续性事实与证据），再用一次调用更新本章出场角色的当前状态；叙事线那一步
+ * 定稿：照正文反向更新这一章的细纲（带人物处境与连续性事实，证据另找）；叙事线那一步
  * （认事件每次都跑，叙事线重做）这里一条线都没有、什么都认不出，只算 1 次——它自己的断言在 features/threads.test.js；故事时间
  * 那一步（2026-10-24 重做：单独一次）也算 1 次——它自己的断言在 features/storyTimeline.test.js。
  *
@@ -12,11 +12,8 @@
  * | 定稿保留 targetWords / upstreamHash / title，记 sourceHash、cast，刷新 writtenFrom | 计划那一侧的账定稿不该动；不刷 writtenFrom 正文会立刻挂 ⟳ |
  * | 旧版细纲先复制进 `.trash/` | 七节整体替换，作者要能找回原来的计划 |
  * | 带着细纲也不多调：更新细纲仍是 1 次 | 调用次数和从前写摘要那一次一样（`FINALIZE_CALLS` 不变） |
- * | 机器的卡换上新状态、只动那一节 | D15；整卡重渲染会抹掉作者自加的小节 |
- * | 作者改过的卡不写、挂黄 ❗，对比后能采用或放弃 | 第 3 条：不静默覆盖 |
- * | 出场的人都没卡时只有细纲、认叙事线与故事时间那 3 次 | 第 4 条：预计 6–12 次（写 3–6 次、转写 3–6 次；假模型直接给 JSON 不转），不白调 |
- * | 不回退到更早的章 | 重新定稿早前的章不该把状态倒回去 |
- * | 角色状态失败时细纲照样在，黄 ❗ 挂在章节上 | 第 16 条：部分完成 |
+ * | 人物处境写在细纲「状态变更」里，角色卡一个字不动 | 一类信息一个写入处：卡只放不随章节变的事 |
+ * | 每章 3 次：细纲、认叙事线、故事时间 | 第 4 条：预计 6–10 次（写 3–5 次、转写 3–5 次；假模型直接给 JSON 不转），不白调 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -44,8 +41,6 @@ const CARD = (name) => `.novelwarden/characters/${name}.md`;
 /** 「更新细纲」那条规则只在 REFINE_SYSTEM 里有：拿它认出这一次是不是照着当前细纲改。 */
 const REFINE_RULE = '关于「当前细纲」';
 
-/** 模型这一次该答什么：细纲（定稿）一种、角色状态一种。`state` 可以换掉（失败那一节）。 */
-let stateReply;
 /** 给了就拿它当定稿那一次的回答（解析失败那一节）。 */
 let summaryReply;
 function reply(messages) {
@@ -60,12 +55,9 @@ function reply(messages) {
       出场人物: [{ name: '林昭', aliases: [] }, { name: '沈氏', aliases: [] }, { name: '李叔', aliases: [] }],
       时间地点: '青崖镇，夜。',
       关键事件: ['遇袭', '离镇'],
-      状态变更: '林昭受了伤。',
+      状态变更: '- 林昭：左臂带伤，离开青崖镇往北\n- 沈氏：收起了残令',
       连续性事实: ['林昭左臂被青鳞划伤，血流不止', '沈氏把残令收进袖中', '城主暗中投靠了魔教'],
     });
-  }
-  if (system.includes('依据本章正文更新角色的「当前状态」')) {
-    return stateReply(messages);
   }
   // 叙事线认事件：一条线都没有，什么都认不出。
   if (system.includes('你是小说定稿事实审查员')) {
@@ -79,11 +71,8 @@ function reply(messages) {
   return '（认不出这一步）';
 }
 
-function card(name, fm, 当前状态, extra = '') {
-  t.write(
-    CARD(name),
-    `---\nname: ${name}\n${fm}---\n\n# ${name}\n\n## 身份\n\n${name}的身份\n\n## 当前状态\n\n${当前状态}\n${extra}`
-  );
+function card(name, extra = '') {
+  t.write(CARD(name), `---\nname: ${name}\n---\n\n# ${name}\n\n## 身份\n\n${name}的身份\n${extra}`);
 }
 
 async function chapterNo(no) {
@@ -107,8 +96,7 @@ before(async () => {
     project: './src/core/model/project.ts',
     registry: './src/core/llm/registry.ts',
     finalize: './src/core/features/finalize.ts',
-    characterState: './src/core/features/characterState.ts',
-    stateModel: './src/core/model/characterState.ts',
+    castState: './src/core/model/castState.ts',
     plotFile: './src/core/model/plotFile.ts',
     pipeline: './src/core/model/pipeline.ts',
     db: './src/core/runtime/db.ts',
@@ -141,29 +129,19 @@ describe('定稿：没有细纲时照正文整理一份，带连续性事实', (
   let plotText;
 
   before(async () => {
-    const hash = bundle.stateModel.stateHashOf('在客栈');
-    card('林昭', `stateThrough: 1\nstateHash: ${hash}\n`, '在客栈', '\n## 我的笔记\n\n作者自己加的一节\n');
-    // 沈氏：有内容、从没盖过章——作者的。
-    card('沈氏', '', '守着客栈，不问来客');
-    stateReply = () =>
-      JSON.stringify({
-        updates: [
-          { name: '林昭', 当前状态: '左臂带伤，离开青崖镇往北' },
-          { name: '沈氏', 当前状态: '收起了残令' },
-          { name: '王五', 当前状态: '名单外的人' },
-        ],
-      });
+    card('林昭', '\n## 我的笔记\n\n作者自己加的一节\n');
+    card('沈氏');
     fake.reset();
     outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
     plotText = t.read('.novelwarden/summaries/002-第2章.md');
   });
 
-  test('一共 4 次：细纲一次、角色状态一次、认叙事线一次、故事时间一次', () => {
-    assert.equal(fake.callCount(), 4);
+  test('一共 3 次：细纲一次、认叙事线一次、故事时间一次（人物处境就在细纲里，不另调）', () => {
+    assert.equal(fake.callCount(), 3);
   });
 
   test('outcome 记的调用次数与实际一致', () => {
-    assert.equal(outcome.calls, 4);
+    assert.equal(outcome.calls, 3);
   });
 
   test('没有细纲：用 SUMMARY_SYSTEM，不带「当前细纲」那段规则', () => {
@@ -202,103 +180,24 @@ describe('定稿：没有细纲时照正文整理一份，带连续性事实', (
   });
 });
 
-describe('定稿：角色状态', () => {
-  test('机器的卡换上新状态、盖到第 2 章，作者自加的小节还在', () => {
+describe('定稿：人物处境只写在细纲里', () => {
+  test('细纲「状态变更」一人一行', () => {
+    assert.match(t.read('.novelwarden/summaries/002-第2章.md'), /## 状态变更\n\n- 林昭：左臂带伤，离开青崖镇往北\n- 沈氏：收起了残令\n/);
+  });
+
+  test('角色卡一个字不动：卡上没有「当前状态」，也没有状态的账', () => {
     const text = t.read(CARD('林昭'));
-    assert.match(text, /## 当前状态\n\n左臂带伤，离开青崖镇往北\n/);
-    assert.match(text, /stateThrough: 2/);
-    assert.match(text, /## 我的笔记\n\n作者自己加的一节/);
+    assert.equal(text, '---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n林昭的身份\n\n## 我的笔记\n\n作者自己加的一节\n');
   });
 
-  test('读回来归机器：下一次定稿照样能写', async () => {
+  test('此刻的处境从细纲现算', async () => {
     project.invalidate();
-    const lin = (await project.listCharacters()).find((c) => c.name === '林昭');
-    assert.equal(lin.stateThrough, 2);
-    assert.ok(bundle.stateModel.stateOwnedByMachine(lin));
-  });
-
-  test('作者的卡一个字没动，挂黄 ❗，说明里带着机器那一版', async () => {
-    assert.match(t.read(CARD('沈氏')), /守着客栈，不问来客/);
-    const [f] = await failuresOf(CARD('沈氏'));
-    assert.equal(f.severity, 'warn');
-    assert.match(f.message, /你改过/);
-    assert.deepEqual(bundle.characterState.proposalOf(f.detail), { no: 2, state: '收起了残令' });
-  });
-
-  test('对比后采用：换上那一版、盖章、清 ❗', async () => {
-    h.setReviewVerdict('apply');
-    await bundle.characterState.reviewCharacterState(project, CARD('沈氏'));
-    assert.match(t.read(CARD('沈氏')), /## 当前状态\n\n收起了残令\n/);
-    assert.deepEqual(await failuresOf(CARD('沈氏')), []);
-    project.invalidate();
-    const shen = (await project.listCharacters()).find((c) => c.name === '沈氏');
-    assert.ok(bundle.stateModel.stateOwnedByMachine(shen));
-  });
-
-  test('名单外的名字忽略', async () => {
-    assert.deepEqual((await project.listCharacters()).map((c) => c.name).sort(), ['林昭', '沈氏'].sort());
+    const plots = await project.listPlots();
+    assert.deepEqual(bundle.castState.stateOf(['林昭'], plots, Infinity), { chapter: 2, text: '左臂带伤，离开青崖镇往北' });
   });
 });
 
-describe('定稿：作者改过、对比后放弃', () => {
-  before(async () => {
-    card('沈氏', 'stateThrough: 2\nstateHash: stale\n', '其实她早就认出了林昭');
-    stateReply = () => JSON.stringify({ updates: [{ name: '沈氏', 当前状态: '收起了残令' }] });
-    await bundle.finalize.finalizeChapter(project, await chapterNo(3));
-    h.setReviewVerdict('discard');
-    await bundle.characterState.reviewCharacterState(project, CARD('沈氏'));
-  });
-
-  test('不写、清 ❗；这一节仍然归作者', async () => {
-    assert.match(t.read(CARD('沈氏')), /其实她早就认出了林昭/);
-    assert.deepEqual(await failuresOf(CARD('沈氏')), []);
-    project.invalidate();
-    const shen = (await project.listCharacters()).find((c) => c.name === '沈氏');
-    assert.ok(!bundle.stateModel.stateOwnedByMachine(shen));
-  });
-
-  test('出场了、状态没变的机器的卡：写到第几章推到这一章', () => {
-    assert.match(t.read(CARD('林昭')), /stateThrough: 3/);
-    assert.match(t.read(CARD('林昭')), /左臂带伤，离开青崖镇往北/);
-  });
-});
-
-describe('定稿：不回退、没卡、失败', () => {
-  test('卡上已经是更晚那一章的状态：重新定稿第 1 章不回退', async () => {
-    stateReply = () => JSON.stringify({ updates: [{ name: '林昭', 当前状态: '刚进青崖镇' }] });
-    const outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(1));
-    assert.deepEqual(outcome.states.newer, ['林昭']);
-    assert.match(t.read(CARD('林昭')), /左臂带伤/);
-  });
-
-  test('出场的人都没建卡：只有更新细纲、认叙事线与故事时间那三次', async () => {
-    t.remove('.novelwarden/characters');
-    fake.reset();
-    const outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(1));
-    assert.equal(outcome.calls, 3);
-    assert.equal(fake.callCount(), 3);
-    assert.match(bundle.finalize.describeFinalize(1, outcome), /出场的人都还没有角色卡/);
-  });
-
-  test('角色状态解析不出来：细纲照样在，黄 ❗ 挂在章节上，调用照样记账', async () => {
-    card('林昭', '', '');
-    stateReply = () => '模型答非所问';
-    t.remove('.novelwarden/summaries/003-第3章.md');
-    const outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(3));
-    assert.equal(outcome.calls, 4);
-    assert.ok(outcome.stateError);
-    assert.ok(t.has('.novelwarden/summaries/003-第3章.md'));
-    const [f] = await failuresOf(CH(3));
-    assert.equal(f.severity, 'warn');
-    assert.match(f.message, /细纲已照正文更新，但角色状态没更新成/);
-  });
-
-  test('再定稿成功，章节上那一条黄 ❗ 收掉', async () => {
-    stateReply = () => JSON.stringify({ updates: [] });
-    await bundle.finalize.finalizeChapter(project, await chapterNo(3));
-    assert.deepEqual(await failuresOf(CH(3)), []);
-  });
-
+describe('定稿：失败挂在出错的东西上', () => {
   // 试跑报告第 11 条：批量写章没写够八成停在这一章，挂在细纲上的黄 ❗ 只有批量把这一章写成才清，单章定稿之后一直挂着。
   test('批量停在这一章挂在细纲上的黄 ❗：单章定稿之后收掉', async () => {
     const plotRel = '.novelwarden/summaries/003-第3章.md';
@@ -369,9 +268,6 @@ describe('定稿：有细纲时照正文反向更新它', () => {
   before(async () => {
     t.write('chapters/004-夜雨.md', `# 夜雨\n\n${TEXT}\n`);
     t.write(PLAN_REL, PLAN);
-    // 林昭有卡：角色状态那一步照常调一次，好看出反向更新本身没有多调。
-    card('林昭', '', '');
-    stateReply = () => JSON.stringify({ updates: [] });
     fake.reset();
     chapter = await chapterNo(4);
     outcome = await bundle.finalize.finalizeChapter(project, chapter);
@@ -464,18 +360,18 @@ describe('定稿：有细纲时照正文反向更新它', () => {
     );
   });
 
-  test('带着细纲也不多调：更新细纲 1 次、角色状态 1 次、认叙事线 1 次、故事时间 1 次，一共 4 次', () => {
-    assert.equal(fake.callCount(), 4);
+  test('带着细纲也不多调：更新细纲 1 次、认叙事线 1 次、故事时间 1 次，一共 3 次', () => {
+    assert.equal(fake.callCount(), 3);
   });
 
   test('outcome 记的调用次数与实际一致', () => {
-    assert.equal(outcome.calls, 4);
+    assert.equal(outcome.calls, 3);
   });
 
   // 2026-10-25 起每一次写完都转写一次（low / high 翻倍），转写不合格各重转一次（max 再加一份）。
-  test('定稿的次数估算：写 3–6 次、转写 3–6 次，最多 18 次（叙事线重做：认事件每次都跑；故事时间单独一次）', () => {
+  test('定稿的次数估算：写 3–5 次、转写 3–5 次，最多 15 次（叙事线重做：认事件每次都跑；故事时间单独一次）', () => {
     const { low, high, max } = bundle.pipeline.FINALIZE_CALLS;
-    assert.deepEqual({ low, high, max }, { low: 6, high: 12, max: 18 });
+    assert.deepEqual({ low, high, max }, { low: 6, high: 10, max: 15 });
   });
 
   test('再定稿一次：回收站里同名的旧版不被覆盖，新的一份加 -2', async () => {
@@ -498,7 +394,6 @@ describe('定稿：细纲只起了个头（七节全空）时照正文从头整�
           .join('\n\n') +
         '\n'
     );
-    stateReply = () => JSON.stringify({ updates: [] });
     fake.reset();
     await bundle.finalize.finalizeChapter(project, await chapterNo(5));
   });
@@ -565,8 +460,9 @@ describe('工程页章节右键「定稿」「重新定稿」：先问这一次�
   /** 这一次的调用都交给了谁。 */
   const refsUsed = () => [...new Set(fake.calls.map((m) => m.ref))];
 
-  before(() => {
-    stateReply = () => JSON.stringify({ updates: [] });
+  // 先同步过一次：右键上写的是「重新同步」。
+  before(async () => {
+    await bundle.finalize.finalizeChapter(project, await chapterNo(1));
   });
 
   test('取消：不调模型，细纲一个字不动', async () => {
@@ -581,7 +477,7 @@ describe('工程页章节右键「定稿」「重新定稿」：先问这一次�
   test('确认框报次数、只有一颗「重新定稿」；模型缺省是对话页那个，带详细度下拉框', () => {
     const [c] = h.confirms;
     assert.deepEqual(c.actions, ['重新同步']);
-    assert.match(c.message, /^重新同步第 1 章《.+》：.*预计 6–12 次调用，最多 18 次。$/);
+    assert.match(c.message, /^重新同步第 1 章《.+》：.*预计 6–10 次调用，最多 15 次。$/);
     // 转写那一档单列一行（不跟这一次挑的模型）。
     assert.ok(c.call.fixed?.some((f) => f.startsWith('转写') && f.endsWith('（不跟这一次挑的模型）')), JSON.stringify(c.call));
     assert.equal(c.call.model, 'fake/m');

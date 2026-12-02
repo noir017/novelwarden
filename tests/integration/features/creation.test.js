@@ -245,11 +245,11 @@ describe('artifact.ts · 架构四件', () => {
       totalChapters: '30',
       wordsPerChapter: 3000,
       一句话: '一个从火里活下来的人回到起火的地方。',
-      核心梗概: '林昭回青崖镇查七年前那场火。',
+      核心卖点: '林昭回青崖镇查七年前那场火。',
     }), settingT('config'));
-    configMd = A.parseArtifact(act, '## 核心梗概\n\n回镇查火。\n\n## 金手指\n\n一块残缺的令牌。', settingT('config'));
+    configMd = A.parseArtifact(act, '## 核心卖点\n\n回镇查火。\n\n## 全局要求\n\n不写上帝视角。', settingT('config'));
     configPlain = A.parseArtifact(act, '一个回镇查火的故事。', settingT('config'));
-    premise = A.parseArtifact(act, '## 核心冲突链\n\n回镇 → 被认出 → 被盯上', settingT('premise'));
+    premise = A.parseArtifact(act, '## 核心冲突\n\n放火的人还在镇上。\n\n## 分卷走向\n\n回镇 → 被认出 → 被盯上', settingT('premise'));
     roster = A.parseArtifact(act, JSON.stringify({
       characters: [
         { name: '林昭', role: '主角', 身份: '火场里活下来的孤儿', aliases: '阿昭、小昭' },
@@ -268,7 +268,7 @@ describe('artifact.ts · 架构四件', () => {
   });
 
   test('配置的小节收下', () => {
-    assert.equal(config.sections.核心梗概, '林昭回青崖镇查七年前那场火。');
+    assert.equal(config.sections.核心卖点, '林昭回青崖镇查七年前那场火。');
   });
 
   // 总章数与每章字数是整条链的长度锚点：大纲按它算区间，正文按它判写够没有。
@@ -282,21 +282,22 @@ describe('artifact.ts · 架构四件', () => {
   });
 
   test('配置的 Markdown 小节也认', () => {
-    assert.equal(configMd.sections.金手指, '一块残缺的令牌。');
+    assert.equal(configMd.sections.全局要求, '不写上帝视角。');
   });
 
-  // 兜底进「核心梗概」：那是判配置「填过没有」看的那一节。
-  test('配置的全文兜底进核心梗概', () => {
-    assert.equal(configPlain.sections.核心梗概, '一个回镇查火的故事。');
+  // 兜底进「核心卖点」：那是判配置「填过没有」看的那一节。
+  test('配置的全文兜底进核心卖点', () => {
+    assert.equal(configPlain.sections.核心卖点, '一个回镇查火的故事。');
   });
 
-  test('前提按它自己的小节表解析', () => {
+  test('全书走向按它自己的小节表解析', () => {
     assert.equal(premise.doc, 'premise');
-    assert.equal(premise.sections.核心冲突链, '回镇 → 被认出 → 被盯上');
+    assert.equal(premise.sections.核心冲突, '放火的人还在镇上。');
+    assert.equal(premise.sections.分卷走向, '回镇 → 被认出 → 被盯上');
   });
 
   test('没给 target 时当作配置（架构的第一件）', () => {
-    assert.equal(A.parseArtifact(act, '## 核心梗概\n\nx').doc, 'config');
+    assert.equal(A.parseArtifact(act, '## 核心卖点\n\nx').doc, 'config');
   });
 
   test('角色图谱解析成一组人', () => {
@@ -372,8 +373,8 @@ describe('artifact.ts · 空产物与描述', () => {
 
   test('架构文档描述带填了几节', () => {
     assert.equal(
-      A.describeArtifact({ kind: 'settingDoc', doc: 'config', sections: { 核心梗概: 'x', 金手指: 'y' } }),
-      '小说配置 · 2/8 节'
+      A.describeArtifact({ kind: 'settingDoc', doc: 'config', sections: { 核心卖点: 'x', 全局要求: 'y' } }),
+      '小说配置 · 2/4 节'
     );
   });
 
@@ -399,7 +400,7 @@ describe('采纳 · 小说配置（覆盖要审阅，frontmatter 合并）', () 
       genre: '武侠',
       wordsPerChapter: 3000,
       一句话: '一个从火里活下来的人回到起火的地方。',
-      核心梗概: '新写的梗概：林昭回青崖镇查火。',
+      核心卖点: '新写的梗概：林昭回青崖镇查火。',
     }), settingT('config'));
   let kept;
   let afterKept;
@@ -408,7 +409,7 @@ describe('采纳 · 小说配置（覆盖要审阅，frontmatter 合并）', () 
 
   before(async () => {
     // 作者手写过一份：定了类型与总章数。
-    t.write(rel, '---\ngenre: 玄幻\ntotalChapters: 100\n---\n\n# 小说配置\n\n## 核心梗概\n\n作者自己写的梗概。\n');
+    t.write(rel, '---\ngenre: 玄幻\ntotalChapters: 100\n---\n\n# 小说配置\n\n## 核心卖点\n\n作者自己写的梗概。\n');
     project.invalidate();
 
     h.expect('保留原样');
@@ -430,7 +431,7 @@ describe('采纳 · 小说配置（覆盖要审阅，frontmatter 合并）', () 
   });
 
   test('小节换成新的', () => {
-    assert.equal(config.sections.核心梗概, '新写的梗概：林昭回青崖镇查火。');
+    assert.equal(config.sections.核心卖点, '新写的梗概：林昭回青崖镇查火。');
   });
 
   test('产物给了的字段用产物的', () => {
@@ -447,9 +448,8 @@ describe('采纳 · 小说配置（覆盖要审阅，frontmatter 合并）', () 
   });
 });
 
-describe('采纳 · 故事前提 / 世界观', () => {
+describe('采纳 · 全书走向', () => {
   let premise;
-  let world;
   let filled;
 
   let reviewsOnBlank;
@@ -458,10 +458,7 @@ describe('采纳 · 故事前提 / 世界观', () => {
     // 初始化写的是空模板（全是占位）：拿它跟产物 diff 一遍没有意义，不审阅。
     const before = h.confirms.length;
     premise = await accept(settingT('premise'), {
-      kind: 'settingDoc', doc: 'premise', sections: { 核心冲突链: '回镇 → 被认出 → 被盯上' },
-    });
-    world = await accept(settingT('world'), {
-      kind: 'settingDoc', doc: 'world', sections: { 规则与漏洞: '过所制度：没有过所不得进镇。' },
+      kind: 'settingDoc', doc: 'premise', sections: { 分卷走向: '回镇 → 被认出 → 被盯上' },
     });
     reviewsOnBlank = h.confirms.length - before;
     filled = await project.settingFilled();
@@ -475,29 +472,25 @@ describe('采纳 · 故事前提 / 世界观', () => {
   test('已有内容时再采纳要先问，拒绝就一字不改', async () => {
     h.expect('保留原样');
     const kept = await accept(settingT('premise'), {
-      kind: 'settingDoc', doc: 'premise', sections: { 核心冲突链: '另一条冲突链' },
+      kind: 'settingDoc', doc: 'premise', sections: { 分卷走向: '另一条走向' },
     });
     assert.equal(kept.skipped, true, kept.message);
     assert.ok(t.read('.novelwarden/premise.md').includes('回镇 → 被认出'), t.read('.novelwarden/premise.md'));
   });
 
-  test('前提写进 premise.md', () => {
+  test('写进 premise.md', () => {
     assert.equal(premise.relPath, '.novelwarden/premise.md', premise.message);
     assert.ok(t.read('.novelwarden/premise.md').includes('回镇 → 被认出'), t.read('.novelwarden/premise.md'));
   });
 
-  test('世界观写进 world.md', () => {
-    assert.equal(world.relPath, '.novelwarden/world.md', world.message);
-  });
-
   // 空小节保留占位：作者手改时知道该往哪填。
   test('没给的小节留着标题', () => {
-    assert.ok(t.read('.novelwarden/premise.md').includes('## 悬念骨架'), t.read('.novelwarden/premise.md'));
+    assert.ok(t.read('.novelwarden/premise.md').includes('## 核心冲突'), t.read('.novelwarden/premise.md'));
   });
 
-  test('两件都算填过了', () => {
+  test('算填过了；没有世界观这一件', () => {
     assert.equal(filled.premise, true);
-    assert.equal(filled.world, true);
+    assert.equal('world' in filled, false);
   });
 });
 

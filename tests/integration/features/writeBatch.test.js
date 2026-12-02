@@ -71,9 +71,6 @@ function plotOf(t, no) {
 function isSummary(messages) {
   return (messages[0]?.content ?? '').includes('建立可检索的章节档案');
 }
-function isState(messages) {
-  return (messages[0]?.content ?? '').includes('依据本章正文更新角色的「当前状态」');
-}
 function isReview(messages) {
   return (messages[0]?.content ?? '').includes('严谨的小说审稿编辑');
 }
@@ -87,7 +84,7 @@ function isTime(messages) {
   return (messages[0]?.content ?? '').includes(TIME_MARK);
 }
 
-/** 缺省的应答：正文一次写够，定稿（照正文更新细纲）与状态各给一份，叙事线什么都认不出。 */
+/** 缺省的应答：正文一次写够，定稿（照正文更新细纲，带人物处境）给一份，叙事线什么都认不出。 */
 function defaultReply(messages) {
   if (isFind(messages)) {
     return NOTHING_FOUND;
@@ -101,11 +98,9 @@ function defaultReply(messages) {
       梗概: `第 ${no} 章的事。`,
       出场人物: [{ name: '林昭', aliases: [] }],
       关键事件: [],
+      状态变更: '- 林昭：往北去了',
       连续性事实: [],
     });
-  }
-  if (isState(messages)) {
-    return JSON.stringify({ updates: [{ name: '林昭', 当前状态: '往北去了' }] });
   }
   const { no, continuation } = chapterOf(messages);
   if (continuation) {
@@ -146,7 +141,7 @@ async function fresh(prefix, { written = [], blank = [] } = {}) {
     concurrency: 4,
   };
   const t = await makeTempProject(bundle.project, { prefix, title: '批量写章' });
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心梗概\n\n回镇查案。\n');
+  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
   const ws = new bundle.ws.Workspace(t.project);
   for (let no = 1; no <= 5; no++) {
     await ws.writePlot({
@@ -161,7 +156,7 @@ async function fresh(prefix, { written = [], blank = [] } = {}) {
   for (const no of written) {
     t.write(CH(no), `# ${TITLES[no - 1]}\n\n作者自己写的第 ${no} 章。\n`);
   }
-  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 当前状态\n\n（待补充）\n');
+  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n');
   t.project.invalidate();
   fake.reset();
   h.toasts.length = 0;
@@ -245,10 +240,10 @@ describe('写完即定稿；已有正文的跳过；弹窗确认过的不再问'
     assert.equal(h.confirms.length, 0);
   });
 
-  test('写一章、定稿一章（更新细纲 + 角色状态 + 认叙事线 + 故事时间），再写下一章；第 2 章跳过', () => {
-    const order = fake.calls.map((m) => (isSummary(m) ? 'summary' : isState(m) ? 'state' : isFind(m) ? 'threads' : isTime(m) ? 'time' : `write:${chapterOf(m).no}`));
-    assert.deepEqual(order, ['write:1', 'summary', 'state', 'threads', 'time', 'write:3', 'summary', 'state', 'threads', 'time']);
-    assert.equal(calls, 10);
+  test('写一章、定稿一章（更新细纲 + 认叙事线 + 故事时间），再写下一章；第 2 章跳过', () => {
+    const order = fake.calls.map((m) => (isSummary(m) ? 'summary' : isFind(m) ? 'threads' : isTime(m) ? 'time' : `write:${chapterOf(m).no}`));
+    assert.deepEqual(order, ['write:1', 'summary', 'threads', 'time', 'write:3', 'summary', 'threads', 'time']);
+    assert.equal(calls, 8);
   });
 
   test('作者写的第 2 章一个字没动', () => {
@@ -268,8 +263,9 @@ describe('写完即定稿；已有正文的跳过；弹窗确认过的不再问'
     }
   });
 
-  test('角色状态更新到第 3 章', () => {
-    assert.match(t.read('.novelwarden/characters/林昭.md'), /stateThrough: 3/);
+  test('人物处境写进第 3 章的细纲，角色卡不动', () => {
+    assert.match(t.read(PLOT(3)), /## 状态变更\n\n- 林昭：往北去了/);
+    assert.equal(t.read('.novelwarden/characters/林昭.md'), '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n');
   });
 
   test('完成提示说定稿了几章', () => {
@@ -406,7 +402,7 @@ describe('续写到最后仍不到八成：写进去，然后停', () => {
   before(async () => {
     t = await fresh('wb-short');
     replyFn = (messages) => {
-      if (isSummary(messages) || isState(messages)) {
+      if (isSummary(messages)) {
         return defaultReply(messages);
       }
       return { text: filler(100, chapterOf(messages).continuation ? 7 : 8), stop: 'end' };
@@ -432,7 +428,7 @@ describe('结尾停在半句上、续写也没接完：写进去，然后停', (
   before(async () => {
     t = await fresh('wb-half');
     replyFn = (messages) => {
-      if (isSummary(messages) || isState(messages)) {
+      if (isSummary(messages)) {
         return defaultReply(messages);
       }
       // 第一次字数够了、停在半句上；续写那两轮都只多几个字。
@@ -483,7 +479,7 @@ function blueprintsFor(messages) {
 const isBlueprint = (messages) => /写第 \d+(?:–\d+)? 章的细纲：/.test(messages[messages.length - 1].content);
 const isPlotCheck = (messages) => (messages[0]?.content ?? '').includes('你是长篇小说的连续性编辑');
 const isEvents = isFind;
-const isThreads = (messages) => (messages[0]?.content ?? '').includes('只从作者给的小说配置、故事前提、角色图谱与情节大纲里排出这本书的叙事线');
+const isThreads = (messages) => (messages[0]?.content ?? '').includes('只从作者给的小说配置、全书走向、角色图谱与情节大纲里排出这本书的叙事线');
 
 /** 每章正文带一句可查证的事实；定稿把它记成细纲里的连续性事实。 */
 function factfulReply(conflicts = () => []) {
@@ -505,7 +501,7 @@ function factfulReply(conflicts = () => []) {
       return JSON.stringify({ 梗概: '事。', 出场人物: [{ name: '林昭', aliases: [] }], 关键事件: [], 连续性事实: [`林昭在第${no}章丢了第${no}块玉佩`] });
     }
     const { no, continuation } = chapterOf(messages);
-    if (!isState(messages) && !continuation && no) {
+    if (!continuation && no) {
       return { text: `林昭在第${no}章丢了第${no}块玉佩。\n\n${filler(700, no * 100)}`, stop: 'end' };
     }
     return defaultReply(messages);
@@ -523,7 +519,7 @@ describe('边写边拆细纲：大纲覆盖之内没细纲的章，写到时先�
     replyFn = factfulReply();
     await bundle.batch.writeManuscripts(t.project, { range: { from: 1, to: 4 }, mode: 'finalize', call: {} });
     order = fake.calls.map((m) =>
-      isBlueprint(m) ? 'plots' : isThreads(m) ? 'threads' : isEvents(m) ? 'events' : isTime(m) ? 'time' : isPlotCheck(m) ? 'check' : isSummary(m) ? 'summary' : isState(m) ? 'state' : `write:${chapterOf(m).no}`
+      isBlueprint(m) ? 'plots' : isThreads(m) ? 'threads' : isEvents(m) ? 'events' : isTime(m) ? 'time' : isPlotCheck(m) ? 'check' : isSummary(m) ? 'summary' : `write:${chapterOf(m).no}`
     );
     blueprintPrompt = fake.calls.find(isBlueprint)?.at(-1).content ?? '';
   });
@@ -532,10 +528,10 @@ describe('边写边拆细纲：大纲覆盖之内没细纲的章，写到时先�
   // 叙事线重做：拆完不再排线（计划随细纲写进线里）；定稿每次都认一遍叙事线（线是空的也认）、推一次故事时间。
   test('写完第 2 章、定稿之后才拆第 3–4 章（只拆这次要写的），拆完不排叙事线；第 1 章前面没定稿的章，不比对', () => {
     assert.deepEqual(order, [
-      'write:1', 'summary', 'state', 'events', 'time',
-      'check', 'write:2', 'summary', 'state', 'events', 'time',
-      'plots', 'check', 'write:3', 'summary', 'state', 'events', 'time',
-      'check', 'write:4', 'summary', 'state', 'events', 'time',
+      'write:1', 'summary', 'events', 'time',
+      'check', 'write:2', 'summary', 'events', 'time',
+      'plots', 'check', 'write:3', 'summary', 'events', 'time',
+      'check', 'write:4', 'summary', 'events', 'time',
     ]);
     // 一条线都没排：叙事线目录里只有同步时推出来的时间线。
     assert.ok(!t.has('.novelwarden/threads/未归属的伏笔.md'));
@@ -808,8 +804,11 @@ describe('没有可写的', () => {
 
 // ---------------------------------------------------------------- 一致性预检（五期）
 
-/** 第 2 章的细纲改成排着沈秋（计划出场写在「出场人物」一节）；沈秋的卡上「当前状态」写着 `state`。 */
-function scheduleShenQiu(t, state, through = 0) {
+/**
+ * 第 2 章的细纲改成排着沈秋（计划出场写在「出场人物」一节）；给了 `state` 就写进第 1 章细纲的「状态变更」——
+ * 她在第 1 章之后的处境（卡上不存处境）。
+ */
+function scheduleShenQiu(t, state) {
   t.write(
     PLOT(2),
     [
@@ -818,7 +817,13 @@ function scheduleShenQiu(t, state, through = 0) {
       '## 关键事件', '', '第 2 章林昭查到一点东西。', '', '## 看点', '', '第 2 章结尾：又一个人不见了。', '',
     ].join('\n')
   );
-  t.write('.novelwarden/characters/沈秋.md', `---\nname: 沈秋\nstateThrough: ${through}\n---\n\n# 沈秋\n\n## 当前状态\n\n${state}\n`);
+  t.write('.novelwarden/characters/沈秋.md', '---\nname: 沈秋\n---\n\n# 沈秋\n\n## 身份\n\n渡口的船家\n');
+  if (state) {
+    const plan = t.read(PLOT(1));
+    const next = plan.replace(/## 状态变更\n\n[^#]*?(?=\n## |$)/, `## 状态变更\n\n- 沈秋：${state}\n`);
+    assert.notEqual(next, plan, '第 1 章细纲里没有「状态变更」一节');
+    t.write(PLOT(1), next);
+  }
   t.project.invalidate();
 }
 
@@ -830,7 +835,7 @@ describe('一致性预检：开跑之前查一遍，有问题先问', () => {
     const calls = await bundle.batch.writeManuscripts(t.project, { range: { from: 1, to: 3 }, call: {} });
     assert.equal(h.confirms.length, 1);
     assert.match(h.confirms[0].message, /^一致性预检：第 1–3 章里有 1 处要留意（这一步没有调用模型）/);
-    assert.match(h.confirms[0].detail, /第 2 章：沈秋的当前状态（开篇状态）写着「已死亡」/);
+    assert.match(h.confirms[0].detail, /第 2 章：沈秋的处境（第 1 章之后）写着「已死亡」/);
     assert.equal(calls, 3);
     assert.ok(t.has(CH(3)));
     cleanup(t.dir, bundle.db);
@@ -849,13 +854,16 @@ describe('一致性预检：开跑之前查一遍，有问题先问', () => {
   // 前面刚定稿的一章把某人写死了，后面一章还排着他：批量没有人看着，停在那一章前面。
   test('中途新冒出来的：停在那一章前面，挂黄 ❗', async () => {
     const t = await fresh('wb-preflight-midway');
-    scheduleShenQiu(t, '（待补充）');
+    scheduleShenQiu(t, '');
     replyFn = (messages) => {
       if (isSummary(messages)) {
-        return JSON.stringify({ 梗概: '第 1 章的事。', 出场人物: [{ name: '林昭', aliases: [] }, { name: '沈秋', aliases: [] }], 关键事件: [], 连续性事实: [] });
-      }
-      if (isState(messages)) {
-        return JSON.stringify({ updates: [{ name: '沈秋', 当前状态: '已死亡，尸体留在渡口' }] });
+        return JSON.stringify({
+          梗概: '第 1 章的事。',
+          出场人物: [{ name: '林昭', aliases: [] }, { name: '沈秋', aliases: [] }],
+          关键事件: [],
+          状态变更: '- 沈秋：已死亡，尸体留在渡口',
+          连续性事实: [],
+        });
       }
       return defaultReply(messages);
     };
@@ -883,7 +891,7 @@ describe('一致性预检：开跑之前查一遍，有问题先问', () => {
         return JSON.stringify({ 梗概: '第 1 章的事。', 出场人物: [{ name: '林昭', aliases: [] }], 关键事件: [], 连续性事实: ['沈秋被刺死在渡口，尸骨无存'] });
       }
       const { no, continuation } = chapterOf(messages);
-      if (!isState(messages) && !continuation && no === 1) {
+      if (!continuation && no === 1) {
         return { text: `沈秋被刺死在渡口，尸骨无存。\n\n${filler(700, 100)}`, stop: 'end' };
       }
       return defaultReply(messages);
@@ -956,7 +964,7 @@ describe('写完即审稿', () => {
       }
       if (isSummary(messages)) {
         order.push('定稿');
-      } else if (!isState(messages) && !isFind(messages) && !isTime(messages)) {
+      } else if (!isFind(messages) && !isTime(messages)) {
         order.push('写');
       }
       return defaultReply(messages);

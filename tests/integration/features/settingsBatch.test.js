@@ -1,5 +1,5 @@
 /**
- * 工程页「补齐架构」：配置 → 前提 → 角色图谱 → 世界观 → 设定清单，只补空白、严格串行（D21）。
+ * 工程页「补齐架构」：配置 → 全书走向 → 角色图谱 → 设定清单，只补空白、严格串行（D21）。
  *
  * | 用例组 | 钉的是什么 |
  * |---|---|
@@ -33,10 +33,7 @@ const CONFIG_JSON = JSON.stringify({
   subGenre: '宗门',
   plotStructure: 'three_act',
   narrativePOV: 'third_limited',
-  coreOutline: '少年背着旧案入宗，查出宗门与旧案的关系。',
-  worldSetting: '灵脉枯竭的九州。',
-  goldenFinger: '残令。',
-  protagonistProfile: '林昭，隐忍。',
+  sellingPoints: '少年背着旧案入宗，每次翻案都在众人面前打脸。',
   globalGuidance: '1. 不写上帝视角\n2. 每章留钩子\n3. 金手指有代价\n4. 对白分得出是谁',
   writingStyle: '冷峻克制。',
 });
@@ -48,7 +45,7 @@ const MANIFEST = JSON.stringify({
   ],
 });
 const DETAILS = JSON.stringify({
-  entries: ['林昭', '沈青', '周岳'].map((name, i) => ({ slotId: String(i + 1), name, 身份: `${name}的身份`, 当前状态: '在山门' })),
+  entries: ['林昭', '沈青', '周岳'].map((name, i) => ({ slotId: String(i + 1), name, 身份: `${name}的身份` })),
 });
 /** 设定清单：三个一级分类、十二条（详情两批）。 */
 const LORE_TITLES = ['青云宗', '执法堂', '藏经阁', '青崖镇', '停舟客栈', '灵脉', '镇妖塔', '残令', '过所', '外门', '内门', '灵石'];
@@ -74,11 +71,9 @@ function which(user) {
           ? 'details'
           : user.includes('【身份清单格式】')
             ? 'manifest'
-            : user.includes('「故事前提」')
+            : user.includes('「全书走向」')
               ? 'premise'
-              : user.includes('「世界观」')
-                ? 'world'
-                : '?';
+              : '?';
 }
 
 /** 给了就先问它（按格式写、转写那一组用）；交回 undefined 再走下面按契约认的那一套。 */
@@ -98,13 +93,11 @@ function reply(messages) {
     case 'config':
       return CONFIG_JSON;
     case 'premise':
-      return '## 一句话前提\n\n当孤儿遭遇灭门，必须入宗查案。\n\n## 核心冲突链\n\n灭门 → 入宗 → 查案 → 执法堂阻挠。\n\n## 爽点循环\n\n残令。\n\n## 悬念骨架\n\n谁放的火。';
+      return '## 核心冲突\n\n孤儿遭遇灭门，必须入宗查案；灵脉在枯竭。\n\n## 分卷走向\n\n灭门 → 入宗 → 查案 → 执法堂阻挠。';
     case 'manifest':
       return MANIFEST;
     case 'details':
       return DETAILS;
-    case 'world':
-      return '## 规则与漏洞\n\n灵脉决定修为。\n\n## 阶层与资源\n\n宗门垄断灵脉。\n\n## 深层危机\n\n灵脉在枯竭。';
     case 'loreList':
       return LORE_MANIFEST;
     case 'loreDetails':
@@ -163,8 +156,8 @@ describe('补齐架构', () => {
   before(async () => {
     const cfg = t.read('.novelwarden/config.md').replace(/## 一句话\n\n（待补充）/, '## 一句话\n\n少年背着旧案入宗');
     t.write('.novelwarden/config.md', cfg);
-    // 前提只写了一句话前提、冲突链还空着：算没填过，要补——但作者写的那一节不能动。
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n## 一句话前提\n\n作者自己写的一句话前提。\n\n## 核心冲突链\n\n（待补充）\n');
+    // 全书走向只写了核心冲突、分卷走向还空着：算没填过，要补——但作者写的那一节不能动。
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n## 核心冲突\n\n作者自己写的核心冲突。\n\n## 分卷走向\n\n（待补充）\n');
     project.invalidate();
     fail = new Set();
     fake.reset();
@@ -174,45 +167,42 @@ describe('补齐架构', () => {
     calls = order();
   });
 
-  // 配置 2 次（最多 5）+ 前提 1 次 + 角色图谱 4–8 次（最多 31）+ 世界观 1 次 + 设定清单 6–12 次（最多 24）：
+  // 配置 2 次（最多 5）+ 全书走向 1 次 + 角色图谱 4–8 次（最多 31）+ 设定清单 6–12 次（最多 24）：
   // 配置、角色图谱、设定清单每写一次都转写一次（2026-10-25 起）。
   test('确认框报出缺哪几件、预计与上限', () => {
     assert.ok(
-      confirm?.message.includes('要补齐小说配置、故事前提、角色图谱、世界观、设定清单，预计 14–24 次调用，最多 62 次'),
+      confirm?.message.includes('要补齐小说配置、全书走向、角色图谱、设定清单，预计 13–23 次调用，最多 61 次'),
       JSON.stringify(confirm)
     );
     // 转写不跟这一次挑的模型：确认框单列一行。
     assert.ok(confirm.detail.includes('由转写模型照抄成 JSON'), confirm.detail);
     assert.ok(confirm.call.fixed?.some((line) => line.includes('转写')), JSON.stringify(confirm.call));
     assert.ok(confirm.detail.includes('按 100 章 × 3000 字展开'), confirm.detail);
-    assert.ok(confirm.detail.includes('世界观 → 设定清单'), confirm.detail);
+    assert.ok(confirm.detail.includes('角色图谱 → 设定清单'), confirm.detail);
   });
 
   test('按顺序一件一件来', () => {
-    assert.deepEqual(calls, ['config', 'premise', 'manifest', 'details', 'world', 'loreList', 'loreDetails', 'loreDetails']);
-    assert.equal(returned, 8);
+    assert.deepEqual(calls, ['config', 'premise', 'manifest', 'details', 'loreList', 'loreDetails', 'loreDetails']);
+    assert.equal(returned, 7);
   });
 
-  // 每件都吃前面几件的产出：世界观那一次的装配里有刚写好的前提与角色。
+  // 每件都吃前面几件的产出：设定清单那一次的装配里有刚写好的全书走向与角色图谱（一行一人）。
   test('后一件读得到前一件', () => {
-    const world = fake.calls[4][fake.calls[4].length - 1].content;
-    assert.ok(world.includes('灭门 → 入宗 → 查案') && world.includes('- 林昭'), world.slice(0, 1500));
-    // 设定清单读得到刚写好的世界观与角色图谱（一行一人）。
-    const lore = fake.calls[5][fake.calls[5].length - 1].content;
-    assert.ok(lore.includes('灵脉在枯竭') && lore.includes('- 林昭'), lore.slice(0, 1500));
+    const lore = fake.calls[4][fake.calls[4].length - 1].content;
+    assert.ok(lore.includes('灭门 → 入宗 → 查案') && lore.includes('作者自己写的核心冲突') && lore.includes('- 林昭'), lore.slice(0, 1500));
   });
 
   // 第 19 条的批量那一面：只补空白，作者写过的节一个字不动，也不弹审阅。
   test('作者写过的节原样留着，不弹审阅', async () => {
     const premise = await project.readSettingDoc('premise');
-    assert.equal(premise.sections.一句话前提, '作者自己写的一句话前提。');
-    assert.ok(premise.sections.核心冲突链.includes('灭门'), premise.sections.核心冲突链);
+    assert.equal(premise.sections.核心冲突, '作者自己写的核心冲突。');
+    assert.ok(premise.sections.分卷走向.includes('灭门'), premise.sections.分卷走向);
     assert.equal(h.confirms.length, 1, JSON.stringify(h.confirms.map((c) => c.message)));
   });
 
-  test('五件都落了盘', async () => {
+  test('四件都落了盘', async () => {
     const filled = await project.settingFilled();
-    assert.deepEqual(filled, { config: true, premise: true, characters: true, world: true, lore: true });
+    assert.deepEqual(filled, { config: true, premise: true, characters: true, lore: true });
     const book = await project.readBookConfig();
     assert.equal(book.sections.一句话, '少年背着旧案入宗');
     assert.equal(book.totalChapters, 100);
@@ -232,14 +222,12 @@ describe('补齐架构', () => {
     assert.ok(loadModule('src/core/features/lore.ts').loreOwnedByMachine(inn));
   });
 
-  // D15：图谱写的当前状态是开篇状态、归机器——定稿时才能接着往后更新，而不是被当成作者写的。
-  test('角色图谱建的卡盖了章：开篇状态、归机器', async () => {
-    const stateModel = loadModule('src/core/model/characterState.ts');
+  // 卡只放不随章节变的事：图谱建的卡上没有「当前状态」，也没有状态的账。
+  test('角色图谱建的卡没有「当前状态」', async () => {
     const cards = await project.listCharacters();
     assert.ok(cards.length > 0);
     for (const c of cards) {
-      assert.equal(c.stateThrough, 0, c.name);
-      assert.ok(stateModel.stateOwnedByMachine(c), c.name);
+      assert.ok(!t.read(c.relPath).includes('当前状态') && !t.read(c.relPath).includes('stateThrough'), c.name);
     }
   });
 
@@ -257,8 +245,8 @@ describe('补齐架构 · 一件失败就停', () => {
   let failures;
 
   before(async () => {
-    t.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n（待补充）\n');
-    t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n（待补充）\n');
+    t.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n（待补充）\n');
+    t.remove('.novelwarden/characters');
     project.invalidate();
     fail = new Set(['premise']);
     fake.reset();
@@ -269,17 +257,17 @@ describe('补齐架构 · 一件失败就停', () => {
     failures = await bundle.errorLog.listActiveFailures(project);
   });
 
-  test('前提没成，世界观不跑', async () => {
+  test('全书走向没成，角色图谱不跑', async () => {
     assert.deepEqual(calls, ['premise']);
-    assert.equal((await project.settingFilled()).world, false);
+    assert.equal((await project.settingFilled()).characters, false);
   });
 
-  test('失败挂在故事前提那一行上', () => {
+  test('失败挂在全书走向那一行上', () => {
     assert.ok(!!failures['.novelwarden/premise.md'], JSON.stringify(Object.keys(failures)));
   });
 
   test('toast 说清停在哪', () => {
-    assert.ok(h.toasts.some((x) => x.includes('故事前提没补上') && x.includes('已经停下')), h.toasts.join('|'));
+    assert.ok(h.toasts.some((x) => x.includes('全书走向没补上') && x.includes('已经停下')), h.toasts.join('|'));
   });
 });
 
@@ -326,18 +314,17 @@ describe('补齐架构 · 已经写了正文', () => {
 
 describe('补齐架构 · 设定清单按格式写、转写成 JSON', () => {
   const PROSE_LIST = ['## 分类', '- 渡口', '## 清单', '- 黑水渡（渡口）：北境唯一能过黑水的渡口'].join('\n');
-  const PROSE_DETAILS = ['## 黑水渡', '### 概要', '黑水河上的老渡口。', '### 规则与边界', '只在子时开船。', '### 现状', '无'].join('\n');
+  const PROSE_DETAILS = ['## 黑水渡', '### 概要', '黑水河上的老渡口。', '### 规则与边界', '只在子时开船。'].join('\n');
   const LIST_JSON = JSON.stringify({ categories: ['渡口'], entries: [{ title: '黑水渡', category: '渡口', keywords: [], brief: '北境唯一能过黑水的渡口' }] });
-  const DETAILS_JSON = JSON.stringify({ entries: [{ title: '黑水渡', body: { 概要: '黑水河上的老渡口。', 规则与边界: '只在子时开船。', 现状: '无' } }] });
+  const DETAILS_JSON = JSON.stringify({ entries: [{ title: '黑水渡', body: { 概要: '黑水河上的老渡口。', 规则与边界: '只在子时开船。' } }] });
   let w;
   let n;
   let transcribed;
 
   before(async () => {
     w = await makeTempProject(bundle.project, { prefix: 'settings-transcribe', title: '黑水' });
-    w.write('.novelwarden/config.md', '---\ngenre: 仙侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 一句话\n\n渡口旧事\n\n## 核心梗概\n\n林昭在渡口查旧案。\n');
-    w.write('.novelwarden/premise.md', '# 故事前提\n\n## 核心冲突链\n\n灭门 → 查案。\n');
-    w.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n黑水不渡活人。\n');
+    w.write('.novelwarden/config.md', '---\ngenre: 仙侠\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 一句话\n\n渡口旧事\n\n## 核心卖点\n\n林昭在渡口查旧案。\n');
+    w.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n灭门 → 查案。黑水不渡活人。\n');
     w.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿。\n');
     w.project.invalidate();
     transcribed = [];

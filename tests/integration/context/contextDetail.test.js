@@ -107,7 +107,7 @@ async function setupManuscript() {
   t.write(PLOT(N + 1), plotText(N + 1));
   t.write(
     '.novelwarden/characters/林昭.md',
-    '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 外貌\n\n左眉有一道疤\n\n## 当前状态\n\n在查案\n'
+    '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 外貌\n\n左眉有一道疤\n'
   );
   for (const [rel, text] of THREADS) {
     t.write(rel, text);
@@ -118,7 +118,7 @@ async function setupManuscript() {
     const ch = chapters.find((c) => c.order === no);
     t.write(
       `.novelwarden/summaries/${pad3(no)}-第${no}章.md`,
-      `---\nno: ${no}\ntitle: 第${no}章\nsourceHash: ${ch.contentHash}\ncast: [林昭]\n---\n\n# 第${no}章 第${no}章\n\n## 梗概\n\n第${no}章的事。\n\n## 出场人物\n\n林昭\n\n## 连续性事实\n\n- 林昭收起第${no}块令牌 〔证据：「林昭在第${no}章把第${no}块令牌塞进怀里。」〕\n`
+      `---\nno: ${no}\ntitle: 第${no}章\nsourceHash: ${ch.contentHash}\ncast: [林昭]\n---\n\n# 第${no}章 第${no}章\n\n## 梗概\n\n第${no}章的事。\n\n## 出场人物\n\n林昭\n\n## 状态变更\n\n- 林昭：在查案\n\n## 连续性事实\n\n- 林昭收起第${no}块令牌 〔证据：「林昭在第${no}章把第${no}块令牌塞进怀里。」〕\n`
     );
   }
   t.project.invalidate();
@@ -194,8 +194,8 @@ describe('上下文详细度 · 写第 13 章（前 12 章都定稿了）', () =
     assert.equal(card.status, 'degraded');
     assert.ok(!card.text.includes('左眉有一道疤'), card.text);
     assert.ok(card.text.includes('在查案'), card.text);
-    // 写正文时暗设不带（叙事线重做第 10 个提交），要点只剩身份 / 当前状态。
-    assert.match(card.note, /上下文详细度「精简」只带身份\/当前状态$/);
+    // 写正文时暗设不带（叙事线重做第 10 个提交），要点只剩身份 / 此刻处境（处境从细纲现算）。
+    assert.match(card.note, /上下文详细度「精简」只带身份\/此刻处境$/);
     const full = built[3].items.find((i) => i.id === 'character:林昭');
     assert.equal(full.status, 'included');
     assert.ok(full.text.includes('左眉有一道疤'));
