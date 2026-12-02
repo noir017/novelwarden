@@ -3,7 +3,7 @@
  * docs/design/plans/2026-10-24-story-timeline-rework.md「四」）：同步时单独一次推的是那一章；这里一批一批补上、重来。
  *
  * ```
- * 第 a–a+4 章（一批，最多 5 章，按字数切）→ 写 1 次、转写 1–2 次（features/storyTime.ts 的 judgeTimes）→ 写进 threads/时间线.md → 下一批 → ……
+ * 第 a–a+4 章（一批，最多 5 章，按字数切）→ 写 1 次、转写 1–2 次（features/storyTime.ts 的 judgeTimes）→ 写进各章细纲的「故事时间」一节 → 下一批 → ……
  * ```
  *
  * - **补推**（`fill`）：同步过、正文没再改过、时间线里还没有这一行（或还是机器写的 `+?`〔推不出〕）的章。重做之后**不再要求叙事线

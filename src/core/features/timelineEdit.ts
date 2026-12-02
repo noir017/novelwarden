@@ -2,8 +2,7 @@
  * 作者在工程页改故事时间（2026-10-24 重做，设计见 docs/design/plans/2026-10-24-story-timeline-rework.md「五」；推翻了上一稿「只改文件」）：
  * 「时间线」组里右键一章「改时间…」、点第一行改历法与起点、右键「填为起点」。**不调模型**。
  *
- * - 都只改那一行、那两个键（`model/timelineFile.ts` 的 `setTimelineValue` / `setTimelineHead`），经网关写（`updateThread`：写之前那一刻
- *   重读、覆盖前存历史版本）。文件照样能手改。
+ * - 改时间只改那一章细纲的「故事时间」一节（`editPlotStoryTime` + `updatePlotSection`）；改历法与起点只改 `config.md` 的那两个键（`setConfigTimelineHead`）。
  * - 改时间写下的是作者定的：去掉行尾的〔依据〕〔推测〕〔推不出〕，机器再也不动这一行（第 28 条）；清空 = 删掉这一行，留给机器重推。
  * - 输入框就是那一问（第 3 条）：作者自己写的值，不另弹对比。
  */

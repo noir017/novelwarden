@@ -98,7 +98,7 @@ export interface Thread extends ThreadFileBase {
   index: number;
 }
 
-/** 挂不上线的伏笔：与一条线同样的「伏笔」「进展」两节，没有意图、当前进度、种类。 */
+/** 挂不上线的伏笔：文件里只有「伏笔」一节，事件从各章细纲「叙事线」一节拼进来。 */
 export type UnfiledForeshadowing = ThreadFileBase;
 
 /** `threads/` 目录读出来的全部。 */
@@ -106,7 +106,7 @@ export interface ThreadBook {
   threads: Thread[];
   unfiled: UnfiledForeshadowing;
   /**
-   * 故事时间（`threads/时间线.md`，2026-10-24，model/timelineFile.ts）。`readThreads` 总会给（没有这份文件时 `exists` 为 false）；
+   * 故事时间（`config.md` 历法/起点与各章细纲「故事时间」一节拼出，model/timelineFile.ts）。`readThreads` 总会给（一章都没写时 `exists` 为 false）；
    * 手搭的 ThreadBook（测试、纯函数的调用方）可以不给，当没有时间线。
    */
   timeline?: Timeline;
@@ -121,13 +121,8 @@ export type ForeshadowStatus = '计划' | '已埋' | '已收' | '已弃';
 /** 「未归属的伏笔」的文件名（不含扩展名）。排线、定稿都不许用它当线名。 */
 export const UNFILED_NAME = '未归属的伏笔';
 
-/** 故事时间那份文件的文件名（不含扩展名，model/timelineFile.ts）。也是保留名：排线、定稿都不许用它当线名。 */
-export const TIMELINE_NAME = '时间线';
-
 /** 意图最长多少字（排线写，之后机器不改）。 */
 export const INTENT_MAX = 200;
-/** 当前进度最长多少字。 */
-export const PROGRESS_MAX = 150;
 /** 线名、伏笔名最长多少字：名字就是身份，太长的不收。 */
 export const NAME_MAX = 30;
 
@@ -153,9 +148,9 @@ export function isUnfiledName(name: string): boolean {
   return threadKey(name) === threadKey(UNFILED_NAME);
 }
 
-/** 叙事线目录里的保留名：「未归属的伏笔」与「时间线」。 */
+/** 叙事线目录里的保留名：「未归属的伏笔」。 */
 export function isReservedThreadName(name: string): boolean {
-  return isUnfiledName(name) || threadKey(name) === threadKey(TIMELINE_NAME);
+  return isUnfiledName(name);
 }
 
 /** 一条线落在哪个文件名上（不含目录）。 */
@@ -622,14 +617,6 @@ export function isForeshadowClosed(status: ForeshadowStatus): boolean {
 
 // ---------------------------------------------------------------- 渲染
 
-/** `第 N 章 · [计划 · ]类型[〈伏笔名〉]：一句话[ 〔证据：「原文」〕]`（不带项目符号）。 */
-export function renderEventLine(e: ThreadEvent): string {
-  const fore = e.foreshadowing?.trim() ? `〈${e.foreshadowing.trim()}〉` : '';
-  const what = e.what.replace(/\s+/g, ' ').trim();
-  const evidence = e.evidence?.trim() ? ` 〔证据：「${e.evidence.replace(/\s+/g, ' ').trim()}」〕` : '';
-  return `第 ${e.chapter} 章 · ${e.planned ? '计划 · ' : ''}${e.type}${fore}：${what}${evidence}`;
-}
-
 /** `名：是什么`（不带项目符号）。 */
 export function renderForeshadowLine(f: Foreshadowing): string {
   const what = f.what.replace(/\s+/g, ' ').trim();
@@ -909,7 +896,7 @@ function nameProblem(name: string): string {
     return `名字超过 ${NAME_MAX} 字`;
   }
   if (isReservedThreadName(name)) {
-    return `「${isUnfiledName(name) ? UNFILED_NAME : TIMELINE_NAME}」是保留名`;
+    return `「${UNFILED_NAME}」是保留名`;
   }
   return '';
 }
@@ -1036,7 +1023,7 @@ export function plannedFor(book: ThreadBook, no: number): { line?: string; event
 /**
  * 定稿第 `no` 章时送哪几条线去认（设计稿「三、a」）：写到这一章时还没收束的（{@link asOf}），按要紧排——本章有计划事件的
  * → 本章细纲提到了名字的 → 主线 → 最近动过的（近的在前）→ 其余按文件名；最多 `limit` 条（上下文详细度 `threadJudge`）。
- * 返回的是 asOf 之后的样子（不带这一章及以后的事件、写到这一章或更晚的当前进度）。
+ * 返回的是 asOf 之后的样子（只留第 `no` 章之前的事件，当前进度随之现算）。
  */
 export function threadsToJudge(
   book: ThreadBook,
@@ -1844,8 +1831,7 @@ function recentText(t: ThreadFileBase): string {
  *
  * 收束了、放弃了的不带——**它上面有本章提到的伏笔除外**，那一行只列那几条伏笔。**计划中、还没到开始那一章、本章也没
  * 计划、细纲也没提的不带**——带进去等于提示模型提前开。「未归属的伏笔」有要提的就单独一行（有该收的、本章有计划或提到
- * 的排在第 2 档，否则最后）。状态、现在走到哪都按「写到这一章时」算（{@link asOf}：当前进度写到这一章或更晚的不用，改用
- * 这一章之前最近两条实际事件，「埋」不算）。
+ * 的排在第 2 档，否则最后）。状态、现在走到哪都按「写到这一章时」算（{@link asOf}：只看第 `no` 章之前的实际事件，当前进度随之现算）。
  *
  * 伏笔每行最多 {@link LINE_FORESHADOW_MAX} 条（未归属的一行加倍），**本章细纲或本章计划提到的不算在里面、一律列出**（复跑之后）：
  * 一行变长了也只受这一层的总字数管，放不下时明细里点名说那几条没带上（`mentioned`）。
@@ -2038,7 +2024,7 @@ function linePlanHead(span: { from?: number; to?: number }, range: { from: numbe
  * 线与伏笔分两组，各自封顶（上下文详细度 `plotThreadCount` / `plotForeshadowCount` / `plotThreadChars`）。都按「写到区间
  * 第一章时」算（{@link asOf}）：重拆前面的章不带后面几章记下的事。
  *
- * **线**：全部没收束的，一条一行——种类、状态、计划区间、意图、现在走到哪（当前进度；写到区间第一章或更晚的不用）、
+ * **线**：全部没收束的，一条一行——种类、状态、计划区间、意图、现在走到哪（按区间第一章前现算的当前进度）、
  * 最近两条实际事件、这几章原来的计划（重拆时让模型知道原来怎么排的）。排法：这几章原来有计划的 → 主线 → 进行中的
  * （最近动过的在前）→ 计划中、这几章已经在它的计划区间里的 → 还没到开始那一章的（⚑ 也带，写明「还不到」：拆细纲要
  * 知道后面有这条线，才不会另起一条、也不会提前开）。

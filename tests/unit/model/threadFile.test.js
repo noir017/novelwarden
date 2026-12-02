@@ -202,15 +202,7 @@ describe('threadFile.ts · 状态现算', () => {
 });
 
 describe('threadFile.ts · 渲染与新建', () => {
-  test('事件一行与伏笔一行的写法', () => {
-    assert.equal(
-      t.renderEventLine({ chapter: 3, planned: true, type: '埋', foreshadowing: '玉佩', what: '露出来' }),
-      '第 3 章 · 计划 · 埋〈玉佩〉：露出来'
-    );
-    assert.equal(
-      t.renderEventLine({ chapter: 12, planned: false, type: '关系', what: '结盟', evidence: '你的仇就是我的仇' }),
-      '第 12 章 · 关系：结盟 〔证据：「你的仇就是我的仇」〕'
-    );
+  test('伏笔一行的写法', () => {
     assert.equal(t.renderForeshadowLine({ name: '玉佩', what: '旧物' }), '玉佩：旧物');
     assert.equal(t.renderForeshadowLine({ name: '旧伤', what: '' }), '旧伤');
   });
@@ -1409,7 +1401,6 @@ describe('threadFile.ts · 伏笔的强化与回收时的种子（2026-11-27）'
     assert.equal(t.isForeshadowEvent('强化'), true);
     const e = t.parseEventLine('第 9 章 · 强化〈玉佩的来历〉：玉佩又发烫 〔证据：「玉佩贴着胸口发烫」〕');
     assert.deepEqual([e.chapter, e.type, e.foreshadowing, e.evidence], [9, '强化', '玉佩的来历', '玉佩贴着胸口发烫']);
-    assert.equal(t.renderEventLine(e), '第 9 章 · 强化〈玉佩的来历〉：玉佩又发烫 〔证据：「玉佩贴着胸口发烫」〕');
   });
 
   test('状态：强化不改状态（还是已埋），记几次、最近第几章碰过；收了之后再报的强化也不把它打开', () => {

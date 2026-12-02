@@ -24,10 +24,16 @@ const { views, tf, tl } = loadBundle({
 });
 
 const DIR = '.novelwarden/threads';
-const REL = `${DIR}/时间线.md`;
+const REL = '.novelwarden/config.md';
 
 const timeline = (lines, start = '三月初七') =>
-  tl.parseTimelineFile(['---', 'calendar: 简单历', `start: ${start}`, '---', '', '# 时间线', '', ...lines, ''].join('\n'), REL);
+  tl.assembleTimeline(
+    { relPath: REL, calendar: '简单历', start },
+    lines.map((l) => {
+      const m = /^\s*(?:[-*]\s+)?第\s*(\d+)\s*章\s*[:：]\s*(.*)$/u.exec(l);
+      return { no: Number(m[1]), storyTime: m[2] };
+    })
+  );
 
 function line(name, kind, events, index = 0) {
   const raw = ['---', `kind: ${kind}`, '---', '', `# ${name}`, '', '## 意图', '', '', '## 伏笔', ''].join('\n');

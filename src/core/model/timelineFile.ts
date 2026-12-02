@@ -1,40 +1,33 @@
 /**
- * 叙事线里的故事时间（2026-10-24，设计见 docs/design/plans/2026-10-24-story-timeline.md，同日重做见
- * docs/design/plans/2026-10-24-story-timeline-rework.md）：`threads/时间线.md` 一章一行，记这一章开头比上一章结尾晚多久。
+ * 故事时间：历法与起点写在 `config.md` 的 frontmatter（`calendar` / `start`），每章那一行写在那一章细纲的「故事时间」一节
+ * （不带「第 N 章：」），由 {@link assembleTimeline} 拼起来，日期一律现算。
  *
  * ```markdown
- * ---
+ * # config.md frontmatter
  * calendar: 简单历          # 简单历（每月 30 天、一年 12 个月）/ 公历；缺席是简单历
  * start: 大衍三年三月初七     # 第 1 天是哪天；不填只显示「第几天」
- * generatedBy: novelwarden
- * ---
  *
- * # 时间线
- *
- * - 第 1 章：+0 天，傍晚 → 深夜〔依据：「连日大雨的第三天傍晚」〕
- * - 第 4 章：+1 天，清晨 → 夜里，历时 3 天〔依据：「次日清晨，雨停了」〕〔文中：八月十五（中秋），开头后 2 天「今夜便是中秋」〕
- * - 第 7 章：回忆，约二十年前〔推测：整章是回忆〕
- * - 第 9 章：+?〔推不出：正文没交代过了多久〕〔季节：冬「北风卷着碎雪」〕
- * - 第 12 章：八月十五，傍晚           ← 作者定的锚点
+ * # 各章细纲「## 故事时间」一节（任选其一）
+ * +0 天，傍晚 → 深夜〔依据：「连日大雨的第三天傍晚」〕
+ * +1 天，清晨 → 夜里，历时 3 天〔依据：「次日清晨，雨停了」〕〔文中：八月十五（中秋），开头后 2 天「今夜便是中秋」〕
+ * 回忆，约二十年前〔推测：整章是回忆〕
+ * +?〔推不出：正文没交代过了多久〕〔季节：冬「北风卷着碎雪」〕
+ * 八月十五，傍晚           ← 作者定的锚点
  * ```
  *
  * ## 几条约定
  *
- * - **日期一律现算**（{@link computeTimeline}）：机器写的是相对量；作者把哪一行改成日期或「第 N 天」，哪一行就是锚点，后面机器推的
- *   章跟着顺延——文件里不写推算出来的日期，改一个锚点不会留下一串过期的日期。状态不落盘（第 18 条）。
- * - **正文写明的日子当校准点**（重做）：〔文中〕是正文明写的日期或节日，推算到那一章按它对齐，一路累加的误差在那里清零；优先级是
- *   作者的锚点 > 〔文中〕 > 累加。〔季节〕只拿来对账（{@link timelineIssues}）。
- * - **机器写的行机器能换，作者的行不动**（{@link upsertTimelineEntry}、{@link isMachineEntry}）：带〔依据〕〔推测〕〔推不出〕的是机器
+ * - **日期一律现算**（{@link computeTimeline}）：机器写的是相对量；作者把哪一章改成日期或「第 N 天」，那一章就是锚点，后面机器推的
+ *   章跟着顺延——不落盘推算出的日期，改一个锚点不会留下一串过期日期（第 18 条）。
+ * - **正文写明的日子当校准点**：〔文中〕是正文明写的日期或节日，推算到那一章按它对齐；优先级是作者锚点 > 〔文中〕 > 累加。
+ *   〔季节〕只拿来对账（{@link timelineIssues}）。
+ * - **机器写的行机器能换，作者的行不动**（{@link isMachineEntry}、{@link machineMayReplace}）：带〔依据〕〔推测〕〔推不出〕的是机器
  *   写的，同步与重推（`refresh`）照新推的换，补推（`fill`）只填空；作者写的一律不动（第 28 条）。
  * - **怎么手改都不崩**（第 1 条）：认不出的行原样留着，这一章当「没推」算；认不出的〔文中〕〔季节〕当没写。
- * - 纯函数、无 I/O：读在 `model/project.ts` 的 `readThreads`，写在网关（`Workspace.updateThread`）。
+ * - 纯函数、无 I/O：读在 `model/project.ts` 的 `readThreads`，写在网关（`Workspace.updatePlotSection`）。
  */
-import { asString, parseMarkdown } from './markdown';
 import { QuoteIndex, indexText, normalizeQuote, quoteFound } from './review';
 import { nearestSentence } from './continuity';
-import { TIMELINE_NAME } from './threadFile';
-
-export { TIMELINE_NAME };
 
 /** 上下文里那一条的标签（context/layers/background.ts 登记、builder.ts 拿它单独成一节）。 */
 export const STORY_TIME_LABEL = '故事时间';
@@ -93,24 +86,24 @@ export interface TimelineEntry {
   seasonMark?: TimelineSeasonMark;
 }
 
-/** 一份时间线（`threads/时间线.md`）。 */
+/** 由 `config.md` 历法/起点与各章细纲「故事时间」一节拼出的时间线（{@link assembleTimeline}）。 */
 export interface Timeline {
+  /** `config.md` 的相对路径（改历法与起点在那里改）。 */
   relPath: string;
-  /** 文件在不在（不在时 entries 是空的）。 */
+  /** 是否有任何一章写过「故事时间」（一章都没有时为 false）。 */
   exists: boolean;
   calendar: TimelineCalendar;
-  /** frontmatter 里 `start` 的原文（空串 = 没填）。 */
+  /** `config.md` frontmatter 里 `start` 的原文（空串 = 没填）。 */
   startText: string;
   /** 认出来的起点；没填、认不出时缺席（只显示第几天）。 */
   start?: CalendarDate;
-  /** 一章一行（同一章写了两行认第一行），按文件里的先后。 */
+  /** 各章解析出的时间条目，按章号升序。 */
   entries: TimelineEntry[];
-  /** 认不出的行：`第 N 章` 认得出、值认不出的那几章（当「没推」算）。 */
+  /** 「故事时间」一节非空却认不出的章号（当「没推」算）。 */
   bad: number[];
 }
 
-/** 文件里一行的样子：`- 第 N 章：值，开头时段 → 结尾时段，历时 M 天〔依据：「原文」〕〔文中：…〕〔季节：…〕`。 */
-const BULLET = /^\s*(?:[-*•·]|\d+[.)、])\s+/u;
+/** 解析用行头：`第 N 章：`（{@link assembleTimeline} 拼上章号后交给 {@link parseTimelineLine}）。 */
 const LINE_HEAD = /^第\s*(\d+)\s*章\s*[:：·・\s]\s*/u;
 /**
  * 行尾一段的开头：`〔依据：`、`〔推测：`、`〔推不出：`、`〔文中：`、`〔季节：`；括号写成 `[]`、`【】`、`（）` 也认，「证据」当「依据」。
@@ -887,44 +880,6 @@ function calendarOf(text: string): TimelineCalendar {
   return /公历|阳历|西历|gregorian/iu.test(text) ? '公历' : '简单历';
 }
 
-/** 读时间线。没有这份文件时传空串（`exists` 为 false）。怎么手改都不抛（第 1 条）。 */
-export function parseTimelineFile(raw: string, relPath: string): Timeline {
-  const text = raw ?? '';
-  const { frontmatter, body } = parseMarkdown(text);
-  const calendar = calendarOf(asString(frontmatter.calendar));
-  const startText = asString(frontmatter.start).trim();
-  const start = startText ? parseDate(startText) : undefined;
-  const entries: TimelineEntry[] = [];
-  const bad: number[] = [];
-  const seen = new Set<number>();
-  for (const rawLine of body.split(/\r?\n/u)) {
-    const line = rawLine.replace(BULLET, '').trim();
-    const got = parseTimelineLine(line, calendar);
-    if (!got) {
-      continue;
-    }
-    const chapter = 'entry' in got ? got.entry.chapter : got.chapter;
-    if (seen.has(chapter)) {
-      continue;
-    }
-    seen.add(chapter);
-    if ('entry' in got) {
-      entries.push(got.entry);
-    } else {
-      bad.push(chapter);
-    }
-  }
-  return {
-    relPath,
-    exists: text.trim() !== '',
-    calendar,
-    startText,
-    ...(start && startOrdinal(calendar, start) !== undefined ? { start } : {}),
-    entries,
-    bad,
-  };
-}
-
 /**
  * 拼时间线（2026-12-02 起时间线不是一份文件）：历法与起点在 `config.md` 的 frontmatter（`calendar` / `start`），每一章的那一行在
  * 那一章细纲的「故事时间」一节（不带「第 N 章：」）。`relPath` 给的是 `config.md`——改历法与起点在那里改；一行都没有时 `exists`
@@ -1369,23 +1324,6 @@ export function describeDaySpan(tl: Pick<Timeline, 'calendar' | 'start'>, d: Tim
 
 // ---------------------------------------------------------------- 写入
 
-/** 新建时间线时的整份文件。 */
-export const TIMELINE_TEMPLATE = [
-  '---',
-  'calendar: 简单历',
-  'start: ',
-  'generatedBy: novelwarden',
-  '---',
-  '',
-  `# ${TIMELINE_NAME}`,
-  '',
-  '> 一章一行，写的是这一章开头比上一章结尾晚多久；同步时由机器按正文推。日期在叙事线页签和总览里看。',
-  '> 起点：在上面 start 后面写第 1 章那一天（如「大衍三年三月初七」「2026-03-07」），不写只显示第几天；calendar 写「简单历」（每月 30 天）或「公历」。',
-  '> 行尾带〔依据〕〔推测〕〔推不出〕的是机器写的，同步、重推时照新推的换；要定死哪一章，把「+N 天」改成具体日期（「八月十五」）或「第 N 天」（阿拉伯数字），或者删掉行尾那一段，后面的章跟着顺延。',
-  '> 〔文中〕是正文写明的日期或节日，推算时照它对齐；〔季节〕只拿来对账。',
-  '',
-].join('\n');
-
 /** 值怎么写回文件。 */
 export function renderTimeValue(v: TimelineValue): string {
   switch (v.kind) {
@@ -1417,7 +1355,7 @@ export function renderTimelineLine(e: TimelineEntry): string {
   return `第 ${e.chapter} 章：${renderTimeValue(e.value)}${part}${e.span > 1 ? `，历时 ${e.span} 天` : ''}${basis}${e.dateMark ? renderDateMark(e.dateMark) : ''}${season}`;
 }
 
-/** {@link upsertTimelineEntry} 做了什么。 */
+/** 写入一章故事时间的结果。 */
 export type TimelineWrite = 'added' | 'replaced' | 'kept';
 
 /**
@@ -1453,75 +1391,6 @@ export function machineMayReplace(existing: TimelineEntry, chapterText: string):
  * 写入的口径：`fill` 只填空（补推）；`refresh` 机器写的行一律照新推的换（同步、重推，⚑7）。两种都不碰作者的行与认不出的行。
  */
 export type TimelineWriteMode = 'fill' | 'refresh';
-
-/**
- * 把第 N 章的一行写进时间线原文：还没有这份文件按模板新建；没有这一章的行就按章号插到对的位置（项目符号沿用已有的写法）；已有的
- * 按 `mode` 决定换不换（`fill`：{@link machineMayReplace}；`refresh`：{@link isMachineEntry}），其余原样。别的行、frontmatter、BOM 与
- * 换行符一个字不动。
- */
-export function upsertTimelineEntry(
-  raw: string,
-  entry: TimelineEntry,
-  chapterText: string,
-  mode: TimelineWriteMode = 'fill'
-): { text: string; action: TimelineWrite } {
-  const source = raw && raw.trim() ? raw : TIMELINE_TEMPLATE;
-  const bom = source.startsWith('﻿') ? '﻿' : '';
-  const body = bom ? source.slice(1) : source;
-  const eol = body.includes('\r\n') ? '\r\n' : '\n';
-  const lines = body.split(/\r?\n/u);
-  let from = 0;
-  if (lines[0]?.trim() === '---') {
-    const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-    from = end > 0 ? end + 1 : 0;
-  }
-  const cal = calendarOf(asString(parseMarkdown(source).frontmatter.calendar));
-  let bullet: string | undefined;
-  let before = -1;
-  let after = -1;
-  for (let i = from; i < lines.length; i++) {
-    const m = BULLET.exec(lines[i]);
-    const got = parseTimelineLine(lines[i].replace(BULLET, '').trim(), cal);
-    if (!got) {
-      continue;
-    }
-    if (m && bullet === undefined) {
-      bullet = m[0];
-    }
-    const chapter = 'entry' in got ? got.entry.chapter : got.chapter;
-    if (chapter === entry.chapter) {
-      const may = 'entry' in got && (mode === 'refresh' ? isMachineEntry(got.entry) : machineMayReplace(got.entry, chapterText));
-      const row = `${m ? m[0] : ''}${renderTimelineLine(entry)}`;
-      if (may && lines[i] !== row) {
-        lines[i] = row;
-        return { text: bom + lines.join(eol), action: 'replaced' };
-      }
-      return { text: raw, action: 'kept' };
-    }
-    if (chapter < entry.chapter) {
-      before = i;
-    } else if (after < 0) {
-      after = i;
-    }
-  }
-  const row = `${bullet ?? '- '}${renderTimelineLine(entry)}`;
-  if (before >= 0) {
-    lines.splice(before + 1, 0, row);
-  } else if (after >= 0) {
-    lines.splice(after, 0, row);
-  } else {
-    // 一行都还没有：接在正文最后一行有字的后面（隔一个空行），文件末尾留一个换行。
-    let tail = lines.length - 1;
-    while (tail >= from && !lines[tail].trim()) {
-      tail--;
-    }
-    lines.splice(tail + 1, lines.length - tail - 1, '', row, '');
-  }
-  if (lines[lines.length - 1] !== '') {
-    lines.push('');
-  }
-  return { text: bom + lines.join(eol), action: 'added' };
-}
 
 // ---------------------------------------------------------------- 作者在界面上改（2026-10-24 重做，设计稿「五」）
 
@@ -1574,54 +1443,6 @@ export function editPlotStoryTime(
   return { text: next, action: 'replaced' };
 }
 
-/**
- * 把第 N 章那一行改成作者给的值（「改时间…」）：值换成作者写的、**去掉行尾的〔依据〕〔推测〕〔推不出〕**（改过就是作者定的，机器不再动，
- * ⚑11），时段、历时、〔文中〕〔季节〕没另写就照留；作者写了时段、历时的照作者的。清空 = 删掉这一行（留给机器重推）。没有这一行就按章号
- * 插进去；还没有这份文件按模板新建。别的行、frontmatter 一个字不动。字认不出返回 undefined（调用方先用 {@link checkTimeInput} 拦）。
- */
-export function setTimelineValue(raw: string, chapter: number, text: string): { text: string; action: 'added' | 'replaced' | 'removed' | 'kept' } | undefined {
-  const source = raw && raw.trim() ? raw : TIMELINE_TEMPLATE;
-  const cal = calendarOf(asString(parseMarkdown(source).frontmatter.calendar));
-  const wanted = text.trim();
-  const typed = wanted ? parseTimelineLine(`第 ${chapter} 章：${wanted}`, cal) : undefined;
-  if (wanted && (!typed || !('entry' in typed))) {
-    return undefined;
-  }
-  const bom = source.startsWith('﻿') ? '﻿' : '';
-  const body = bom ? source.slice(1) : source;
-  const eol = body.includes('\r\n') ? '\r\n' : '\n';
-  const lines = body.split(/\r?\n/u);
-  let from = 0;
-  if (lines[0]?.trim() === '---') {
-    const end = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-    from = end > 0 ? end + 1 : 0;
-  }
-  for (let i = from; i < lines.length; i++) {
-    const m = BULLET.exec(lines[i]);
-    const got = parseTimelineLine(lines[i].replace(BULLET, '').trim(), cal);
-    if (!got || ('entry' in got ? got.entry.chapter : got.chapter) !== chapter) {
-      continue;
-    }
-    if (!wanted) {
-      lines.splice(i, 1);
-      return { text: bom + lines.join(eol), action: 'removed' };
-    }
-    const old = 'entry' in got ? got.entry : undefined;
-    const row = `${m ? m[0] : ''}${renderTimelineLine(merged(chapter, (typed as { entry: TimelineEntry }).entry, wanted, old))}`;
-    if (row === lines[i]) {
-      return { text: raw, action: 'kept' };
-    }
-    lines[i] = row;
-    return { text: bom + lines.join(eol), action: 'replaced' };
-  }
-  if (!wanted) {
-    return { text: raw, action: 'kept' };
-  }
-  const entry = merged(chapter, (typed as { entry: TimelineEntry }).entry, wanted, undefined);
-  const r = upsertTimelineEntry(source, entry, '', 'fill');
-  return { text: r.text, action: 'added' };
-}
-
 /** 作者写的值并上原来那一行还用得着的几样（时段、历时、〔文中〕〔季节〕）。行尾的依据一律去掉。 */
 function merged(chapter: number, typed: TimelineEntry, text: string, old: TimelineEntry | undefined): TimelineEntry {
   const saidSpan = /(?:历时|共|跨)\s*\S+\s*(?:天|日|周|星期|月|年)/u.test(text);
@@ -1634,38 +1455,6 @@ function merged(chapter: number, typed: TimelineEntry, text: string, old: Timeli
     ...((typed.dateMark ?? old?.dateMark) ? { dateMark: typed.dateMark ?? old?.dateMark } : {}),
     ...((typed.seasonMark ?? old?.seasonMark) ? { seasonMark: typed.seasonMark ?? old?.seasonMark } : {}),
   };
-}
-
-/**
- * 改 frontmatter 的 `calendar` 与 `start`（时间线组第一行「改历法与起点」「填为起点」）：只换这两个键那一行，没有就加在收口的 `---`
- * 前面；还没有这份文件按模板新建。别的一个字不动。
- */
-export function setTimelineHead(raw: string, head: { calendar?: TimelineCalendar; start?: string }): string {
-  const source = raw && raw.trim() ? raw : TIMELINE_TEMPLATE;
-  const bom = source.startsWith('﻿') ? '﻿' : '';
-  const body = bom ? source.slice(1) : source;
-  const eol = body.includes('\r\n') ? '\r\n' : '\n';
-  const lines = body.split(/\r?\n/u);
-  if (lines[0]?.trim() !== '---' || lines.findIndex((l, i) => i > 0 && l.trim() === '---') < 0) {
-    lines.unshift('---', '---');
-  }
-  const close = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-  const set = (key: string, value: string) => {
-    const at = lines.findIndex((l, i) => i > 0 && i < close && new RegExp(`^${key}\\s*:`, 'u').test(l));
-    const row = `${key}: ${value}`;
-    if (at > 0) {
-      lines[at] = row;
-    } else {
-      lines.splice(lines.findIndex((l, i) => i > 0 && l.trim() === '---'), 0, row);
-    }
-  };
-  if (head.calendar) {
-    set('calendar', head.calendar);
-  }
-  if (head.start !== undefined) {
-    set('start', head.start.trim());
-  }
-  return bom + lines.join(eol);
 }
 
 // ---------------------------------------------------------------- 模型的输出
