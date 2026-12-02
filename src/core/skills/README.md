@@ -1,6 +1,6 @@
 # core/skills — 写作技能
 
-按创作阶段给工程绑一份**补充的写作方法**（一个常规的技能目录：`SKILL.md` 加它引用的附带文件），这个阶段往后的每一次生成都把它放在提示词最前面。移植自 AI-Novel-Writer（GPL-3.0）的「写作 Skill」（上游 ADR 0015「写作 Skill 是按阶段冻结的补充指导」），设计与取舍见 [docs/design/plans/2026-10-02-writing-skills.md](../../../docs/design/plans/2026-10-02-writing-skills.md)；改成认常规技能格式（YAML frontmatter、附带文件、内置改成目录）见 [2026-10-21-skill-dirs.md](../../../docs/design/plans/2026-10-21-skill-dirs.md)。
+按创作阶段给工程绑一份**补充的写作方法**（一个常规的技能目录：`SKILL.md` 加它引用的附带文件），这个阶段往后的每一次生成都把它放在提示词最前面。移植自 AI-Novel-Writer（GPL-3.0）的「写作 Skill」（上游 ADR 0015「写作 Skill 是按阶段冻结的补充指导」），设计与取舍见 [docs/design/archive/plans/2026-10-02-writing-skills.md](../../../docs/design/archive/plans/2026-10-02-writing-skills.md)；改成认常规技能格式（YAML frontmatter、附带文件、内置改成目录）见 [2026-10-21-skill-dirs.md](../../../docs/design/archive/plans/2026-10-21-skill-dirs.md)。
 
 ## 文件
 
@@ -106,6 +106,6 @@
 
 修饰那几条是这边自己数出来的。flash-lite 上实测**单绑几乎没用**（修饰密度与不绑持平，删掉系统提示里三处反向要求之后「那／这＋定语」降三成，程度副词不动）：管住修饰靠的是写完之后那一轮只许删的删修饰（[generation/trim.ts](../generation/trim.ts)，设置里的「写完正文删修饰」），不是技能。它留着当提示词那一层的配合。
 
-句式与场面那几条改写自两份 MIT 的公开技能：[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（f4518a8）与 [fiction-humanizer-zh](https://github.com/deedeekong07-alt/fiction-humanizer-zh)（859a3fd）。这两份 2026-10-21 曾原样内置过：前者是给文章、文档用的，挂在修稿又被修稿合同「清单没指到的段落一字不改」压住，几乎不起作用；后者的工作流与输出说明是按「用户叫你改稿」写的。两份合计约 3.8 万字节，现在只挑对小说有用的几条并进这一份，**并进来的这几条还没在真实模型上比过**。取舍见 [2026-10-03-plain-prose.md](../../../docs/design/plans/2026-10-03-plain-prose.md) 末尾。
+句式与场面那几条改写自两份 MIT 的公开技能：[Humanizer-zh](https://github.com/op7418/Humanizer-zh)（f4518a8）与 [fiction-humanizer-zh](https://github.com/deedeekong07-alt/fiction-humanizer-zh)（859a3fd）。这两份 2026-10-21 曾原样内置过：前者是给文章、文档用的，挂在修稿又被修稿合同「清单没指到的段落一字不改」压住，几乎不起作用；后者的工作流与输出说明是按「用户叫你改稿」写的。两份合计约 3.8 万字节，现在只挑对小说有用的几条并进这一份，**并进来的这几条还没在真实模型上比过**。取舍见 [2026-10-03-plain-prose.md](../../../docs/design/archive/plans/2026-10-03-plain-prose.md) 末尾。
 
-从前的三份去 AI 味（写正文 / 审稿 / 修稿，共用一张十条的句式清单）实测基本无效，已撤下，原文归档在 [docs/design/archive/less-ai-tone/](../../../docs/design/archive/less-ai-tone/)，要用可以手动装进本工程。数据见 [2026-10-02-less-ai-tone.md](../../../docs/design/plans/2026-10-02-less-ai-tone.md) 与 [2026-10-03-plain-prose.md](../../../docs/design/plans/2026-10-03-plain-prose.md)。
+从前的三份去 AI 味（写正文 / 审稿 / 修稿，共用一张十条的句式清单）实测基本无效，已撤下，原文归档在 [docs/design/archive/less-ai-tone/](../../../docs/design/archive/less-ai-tone/)，要用可以手动装进本工程。数据见 [2026-10-02-less-ai-tone.md](../../../docs/design/archive/plans/2026-10-02-less-ai-tone.md) 与 [2026-10-03-plain-prose.md](../../../docs/design/archive/plans/2026-10-03-plain-prose.md)。

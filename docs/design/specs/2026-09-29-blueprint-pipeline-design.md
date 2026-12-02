@@ -45,7 +45,7 @@
 
 ### 补充决定（2026-09-30）
 
-完整理由见 [总计划](../plans/2026-09-30-blueprint-pipeline-roadmap.md) §4。
+完整理由见 [总计划](../archive/plans/2026-09-30-blueprint-pipeline-roadmap.md) §4。
 
 | # | 决定 |
 |---|---|
@@ -71,7 +71,7 @@
 
 ## 分期
 
-> 2026-09-30 起以 [总计划](../plans/2026-09-30-blueprint-pipeline-roadmap.md) 为准：前面加了零期（修 bug + 测试基建），WebUI 改造并进各期，最后加七期（叙事线）。下表是当初的六期划分，留作记录。e2e 已可在本机跑（Bun 1.4.2），纳入每期验收。
+> 2026-09-30 起以 [总计划](../archive/plans/2026-09-30-blueprint-pipeline-roadmap.md) 为准：前面加了零期（修 bug + 测试基建），WebUI 改造并进各期，最后加七期（叙事线）。下表是当初的六期划分，留作记录。e2e 已可在本机跑（Bun 1.4.2），纳入每期验收。
 
 每期结束：`npm run typecheck` + `npm run test:node` 全绿。
 
