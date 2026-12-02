@@ -4,7 +4,7 @@
 
 ## 叙事线总览（编辑区里的特殊标签）
 
-`editor/threadsOverview.ts`，样式在 `css/standalone/threads.css`，后端的矩阵在 `core/views/threads.ts` 的 `buildThreadsOverview`（消息在 `core/protocol/threadsOverview.ts`），`tests/dom/standalone/threadsOverview.test.js` 钉整条链路。设计见 [../docs/design/plans/2026-10-20-narrative-threads.md](../../../docs/design/plans/2026-10-20-narrative-threads.md)「八」。**不调模型**（第 4 条）、不写盘。
+`editor/threadsOverview.ts`，样式在 `css/standalone/threads.css`，后端的矩阵在 `core/views/threads.ts` 的 `buildThreadsOverview`（消息在 `core/protocol/threadsOverview.ts`），`tests/dom/standalone/threadsOverview.test.js` 钉整条链路。设计见 [../docs/design/archive/plans/2026-10-20-narrative-threads.md](../../../docs/design/archive/plans/2026-10-20-narrative-threads.md)「八」。**不调模型**（第 4 条）、不写盘。
 
 - **只在独立版**：在 editor.js 里，探测不到 `#wbEditor` 就整个不装；工程页的入口先问 `nf-threads-query`，没人回答（插件形态）就不画（设计稿 ⚑11：插件先不做，以后要做再开一个 webview panel）。
 - **是一个特殊标签**（上面「标签」那一条）：缺省开在主区，已经开在某一块就切过去；`nf-threads-command` 带 `focus`（一条线、或「未归属的伏笔」那份文件的路径）就标出那一行（`.tov-focus`，换了数据重画也标着）、数据到了滚过去一次。覆盖层 `.tov` 挂在那一块的 `.ed-stage` 里（`position: absolute; inset: 0; z-index: 3`，压过正文区），第一次用到时现造，页面模板里没有它。
@@ -19,7 +19,7 @@
 
 ## 时间线总览（编辑区里的另一个特殊标签）
 
-`editor/timelineOverview.ts`，样式在 `css/standalone/timeline.css`，后端在 `core/views/timeline.ts` 的 `buildTimelineMatrix`（读盘那一半是 `core/views/threads.ts` 的 `buildTimelineOverview`，消息在 `core/protocol/timelineOverview.ts`），`tests/dom/standalone/timelineOverview.test.js` 钉整条链路与工程页的入口。设计见 [../docs/design/plans/2026-10-24-timeline-page.md](../../../docs/design/plans/2026-10-24-timeline-page.md)。**不调模型**。
+`editor/timelineOverview.ts`，样式在 `css/standalone/timeline.css`，后端在 `core/views/timeline.ts` 的 `buildTimelineMatrix`（读盘那一半是 `core/views/threads.ts` 的 `buildTimelineOverview`，消息在 `core/protocol/timelineOverview.ts`），`tests/dom/standalone/timelineOverview.test.js` 钉整条链路与工程页的入口。设计见 [../docs/design/archive/plans/2026-10-24-timeline-page.md](../../../docs/design/archive/plans/2026-10-24-timeline-page.md)。**不调模型**。
 
 - **只在独立版、同叙事线总览的做法**：探测 `nf-timeline-query`、打开 `nf-timeline-command`（带 `chapter` 就展开、选中那一张，数据到了滚过去一次；那一张被筛选藏起来时放开筛选）；数据按需要（`requestTimelineOverview` → `timelineOverview`，认 requestId；显示着收到 `state` / `init` 停 600ms 再要一次）。覆盖层 `.tlp` 挂在那一块的 `.ed-stage` 上。
 - **画法**：`.tlp-scroll` 是唯一的滚动容器。月份变了插一行 `.tlp-month`（sticky top，带季节）；一个日子一行 `.tlp-day`（grid：左列日子 `.tlp-when`、中间竖轴 `.tlp-rail` 一个点、右边卡片 `.tlp-cards`）；相邻两个日子之间空了 2 天以上插一行 `.tlp-gap`「N 天后」（照上一行卡片里最晚的 `end` 算；前端算，筛选之后照留下的重算）。卡片 `.tlp-card.tlp-<state>`：状态点、章号章名、时段与比上一章、依据，事件（线名小标签 `.tlp-chip.tlp-c<n>`，色块 `--tlp-c0`…`--tlp-c7` 是一套校验过色盲区分度的分类色、不循环，第 9 条线起与「未归属的伏笔」一样 `.tlp-cx` 灰；名字照正文的颜色写）收着时最多 3 条，没有事件给梗概；对账报了的 `.has-issue` 左边一道红、红字一条一行；回忆 `.tlp-flashback` 虚线框、缩进。

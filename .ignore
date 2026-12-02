@@ -1,0 +1,2 @@
+# 仅供 ripgrep / agent 搜索跳过历史归档文档，不影响 git 追踪
+docs/design/archive/

@@ -260,7 +260,7 @@ manifest 最后同步一次。指纹链的收尾走 `restampPlotChain`（见下�
 
 历史版本管**一份文件**被覆盖之前的那一版；存档点管**整本书一起**：作者在工程页「存档点…」里手动存一个（带一句备注），
 批量动作之前机器自动存一个（`features/checkpoint.ts` 的 `checkpointBefore`）。之后看每个存档点跟现在比改了哪几份，
-整本或单份退回去。设计见 [docs/design/plans/2026-10-20-checkpoints.md](../../../docs/design/plans/2026-10-20-checkpoints.md)。
+整本或单份退回去。设计见 [docs/design/archive/plans/2026-10-20-checkpoints.md](../../../docs/design/archive/plans/2026-10-20-checkpoints.md)。
 **不用 git**：作者自己可能在用 git，app 自动提交会刷作者的提交历史、整本 checkout 会盖掉没提交的改动；Novelwarden 不碰 `.git`。
 
 **布局**——按内容寻址，同样的内容只存一份：
@@ -332,7 +332,7 @@ manifest 最后同步一次。指纹链的收尾走 `restampPlotChain`（见下�
 
 ## 情节大纲（`writeOutline`）
 
-情节大纲**没有文件**，是各章细纲「梗概」的汇总（[设计稿](../../../docs/design/plans/2026-10-22-outline-from-plots.md)）。
+情节大纲**没有文件**，是各章细纲「梗概」的汇总（[设计稿](../../../docs/design/archive/plans/2026-10-22-outline-from-plots.md)）。
 `.novelwarden/outline.md` 这个路径仍是它的身份：`read` / `edit` / `write` 认出它（`isOutline`）就不碰磁盘——
 
 - **读**：`NovelProject.readOutlineDoc`——标题行、一段说明、一章一条（每个章号认下的那一份细纲里梗概非空的）。hash 按这一份算，
