@@ -229,66 +229,60 @@ after(() => {
 
 describe('叙事线重做一期验收：排线，再批量写章第 1–3 章、写完即定稿', () => {
   const parse = (rel) => bundle.threadFile.parseThreadFile(t.read(rel), rel);
-  const actual = (rel) => parse(rel).events.filter((e) => !e.planned).map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.evidence ?? '']);
+  const readLine = async (name) => {
+    project.invalidate();
+    return (await project.readThreads()).threads.find((x) => x.name === name);
+  };
+  const actual = async (name) =>
+    ((await readLine(name))?.events ?? []).filter((e) => !e.planned).map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.evidence ?? '']);
 
   test('叙事线目录里有排出的三条线（一条一个文件，伏笔写在线下），三章都写了', () => {
     for (const rel of [MAIN, LEDGER, `${THREADS}/师父的身份.md`]) {
       assert.ok(t.has(rel), rel);
     }
     assert.equal(parse(MAIN).kind, '主线');
-    assert.deepEqual(parse(MAIN).foreshadowing.map((f) => [f.name, f.plant, f.resolve]), [['玉佩的来历', 1, 3]]);
+    assert.deepEqual(parse(MAIN).foreshadowing.map((f) => [f.name, f.what]), [['玉佩的来历', '玉佩是沈家旧物']]);
     assert.ok(t.has(CH(3)) && !t.has(CH(4)));
   });
 
-  test('线文件里有带证据的实际事件：推进、埋、收；伪造证据的那条没记', () => {
-    assert.deepEqual(actual(MAIN), [
+  test('各章细纲拼出带证据的实际事件：推进、埋、收；伪造证据的那条没记', async () => {
+    assert.deepEqual(await actual('青崖旧案'), [
       [1, '推进', '', '林昭在第1章摸了摸怀里的玉佩。'],
       [1, '埋', '玉佩的来历', '林昭在第1章摸了摸怀里的玉佩'],
       [3, '推进', '', '林昭在第3章摸了摸怀里的玉佩'],
       [3, '收', '玉佩的来历', '林昭在第3章摸了摸怀里的玉佩。'],
     ]);
-    assert.deepEqual(actual(LEDGER), [[2, '推进', '', '沈氏在第2章翻开名册']]);
+    assert.deepEqual(await actual('名册之谜'), [[2, '推进', '', '沈氏在第2章翻开名册']]);
     assert.ok(!t.read(LEDGER).includes('名册上被人撕掉了一页'));
-    assert.deepEqual(actual(`${THREADS}/师父的身份.md`), []);
+    assert.deepEqual(await actual('师父的身份'), []);
   });
 
-  test('机器维护的当前进度写到最后动过的那一章、盖了章', () => {
-    const main = parse(MAIN);
-    assert.equal(main.progress, '第 3 章：青崖旧案走到了这里。');
-    assert.equal(main.progressThrough, 3);
-    assert.ok(bundle.threadFile.progressOwnedByMachine(main));
+  test('当前进度从最近一条实际事件现算', async () => {
+    const main = await readLine('青崖旧案');
+    assert.equal(main.progress, '第 3 章：玉佩是沈家旧物');
   });
 
-  test('正文里新长出来的线建了新文件（来源：正文），挂不上线的伏笔进「未归属的伏笔」', () => {
-    const grown = parse(GROWN);
+  test('正文里新长出来的线建了新文件（来源：正文），挂不上线的伏笔进「未归属的伏笔」', async () => {
+    const grown = await readLine('沈氏的来意');
     assert.equal(grown.kind, '人物线');
     assert.equal(grown.origin, '正文');
-    assert.deepEqual(actual(GROWN).map(([no, type]) => [no, type]), [[2, '推进'], [3, '推进']]);
-    assert.equal(grown.progressThrough, 3);
-    const unfiled = bundle.threadFile.parseUnfiledFile(t.read(UNFILED), UNFILED);
+    assert.deepEqual((await actual('沈氏的来意')).map(([no, type]) => [no, type]), [[2, '推进'], [3, '推进']]);
+    const unfiled = (await project.readThreads()).unfiled;
     assert.deepEqual(unfiled.foreshadowing.map((f) => f.name), ['敲桌七下']);
     assert.deepEqual(unfiled.events.map((e) => [e.chapter, e.type, e.foreshadowing]), [[2, '埋', '敲桌七下']]);
   });
 
-  test('作者手改过的当前进度没被覆盖、没送去写，那条线上挂了黄 ❗；作者改的意图原样还在', async () => {
-    const ledger = parse(LEDGER);
-    assert.equal(ledger.progress, AUTHOR_PROGRESS);
+  test('作者改的意图原样还在', () => {
     assert.ok(t.read(LEDGER).includes(AUTHOR_INTENT));
-    assert.ok(!progressAsked.some((x) => x.endsWith(':名册之谜')), progressAsked.join('、'));
-    project.invalidate();
-    const tree = await bundle.projectView.buildProjectTree(project);
-    const marks = tree.failures[LEDGER] ?? [];
-    assert.ok(marks.some((f) => f.severity === 'warn' && f.op === 'threadProgress' && f.message.includes('第 2 章')), JSON.stringify(marks));
-    assert.equal(tree.failures[MAIN], undefined);
   });
 
-  test('第 3 章写正文时：装配里有线——现在走到哪、作者写的进度照用、该收的伏笔；没开始的那条不在', () => {
+  test('第 3 章写正文时：装配里有线——现在走到哪、没收的伏笔；没开始的那条不在', () => {
     const at = ch3Prompt.indexOf('# 进行中的叙事线');
     assert.ok(at > 0, ch3Prompt.slice(0, 2000));
     const section = ch3Prompt.slice(at, ch3Prompt.indexOf('\n---\n', at));
-    assert.match(section, /- 青崖旧案（主线 · 进行中[^）]*）现在：第 1 章：青崖旧案走到了这里/);
+    assert.match(section, /- 青崖旧案（主线 · 进行中[^）]*）现在：第 1 章：玉佩第一次露面/);
     assert.match(section, /玉佩的来历/);
-    assert.ok(section.includes(`- 名册之谜（支线 · 进行中`) && section.includes(AUTHOR_PROGRESS.replace(/。$/, '')), section);
+    assert.ok(section.includes('- 名册之谜（支线 · 进行中）现在：第 2 章：名册第一次出现'), section);
     assert.ok(section.includes('沈氏的来意'), section);
     assert.ok(!section.includes('师父的身份'), section);
   });
@@ -300,13 +294,12 @@ describe('叙事线重做一期验收：排线，再批量写章第 1–3 章、
     // 写完即定稿每判完一章就推水位（四期）：叙事线判到第 3 章，不落后。
     assert.equal(tree.threads.through, 3);
     assert.equal(tree.threads.lag, undefined);
-    assert.equal((await project.readManifest()).threadsThrough, 3);
     assert.deepEqual(
       tree.threads.lines.map((l) => [l.name, l.detail]),
       [
         ['青崖旧案', '主线 · 进行中 · 最近第 3 章'],
         ['名册之谜', '支线 · 进行中 · 最近第 2 章'],
-        ['师父的身份', '支线 · 计划中 · 计划第 10–20 章'],
+        ['师父的身份', '支线 · 计划中'],
         ['沈氏的来意', '人物线 · 进行中 · 最近第 3 章'],
       ]
     );
@@ -317,8 +310,8 @@ describe('叙事线重做一期验收：排线，再批量写章第 1–3 章、
   test('实际调用次数没超过两个确认框报的上限（排线 1 次 + 批量写章的最多几次）', () => {
     const plan = bundle.pipelineModel.planWriteBatch({ from: 1, to: 3, mode: 'finalize', writtenNos: [], plotFilledNos: [1, 2, 3, 4, 5] });
     assert.ok(fake.callCount() <= 1 + plan.calls.max, `${fake.callCount()} > 1 + ${plan.calls.max}`);
-    // 排线 1；一章写一次、定稿更新细纲一次、认叙事线一次、当前进度一次（每章都有线动过）、故事时间一次；第 2 章认出新东西多一次归并；
+    // 排线 1；一章写一次、定稿更新细纲一次、认叙事线一次、故事时间一次；第 2 章认出新东西多一次归并；
     // 第 2、3 章写前各比对一次。
-    assert.equal(fake.callCount(), 1 + 3 * 5 + 1 + 2);
+    assert.equal(fake.callCount(), 1 + 3 * 4 + 1 + 2);
   });
 });

@@ -113,11 +113,13 @@ function reply(messages) {
 }
 
 const parse = (rel) => bundle.threadFile.parseThreadFile(t.read(rel), rel);
-/** 一份文件里的计划事件：`[章, 类型, 伏笔, 一句话]`。 */
-const plans = (rel, text = t.read(rel)) =>
-  (rel === UNFILED ? bundle.threadFile.parseUnfiledFile(text, rel) : bundle.threadFile.parseThreadFile(text, rel)).events
-    .filter((e) => e.planned)
-    .map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.what]);
+/** 某条线（或未归属）在各章细纲里的计划事件：`[章, 类型, 伏笔, 一句话]`。 */
+const plansOf = async (name) => {
+  project.invalidate();
+  const book = await project.readThreads();
+  const f = name === '未归属的伏笔' ? book.unfiled : book.threads.find((x) => x.name === name);
+  return (f?.events ?? []).filter((e) => e.planned).map((e) => [e.chapter, e.type, e.foreshadowing ?? '', e.what]);
+};
 
 /** 拆完那一刻各份线文件的原文（重拆之后比对别的章有没有动）。 */
 const before3 = {};
@@ -172,8 +174,8 @@ before(async () => {
   h.expect('开始拆细纲');
   await controller.handle({ type: 'projectAction', action: 'generatePlots', range: { from: 1, to: 5 } });
   batchConfirm = h.confirms[0];
-  for (const rel of [MAIN, LEDGER, MASTER, UNFILED]) {
-    before3[rel] = t.read(rel);
+  for (let no = 1; no <= 5; no++) {
+    before3[PLOT(no)] = t.read(PLOT(no));
   }
 
   // 对话页重拆第 3 章：生成一轮，写入卡片当场问，作者点「确认」。
@@ -201,83 +203,69 @@ after(() => {
 describe('叙事线重做二期验收：拆细纲带线，计划写进线里，重拆换掉那一章的计划，写前提醒', () => {
   test('一条线都没有：先排了线（一条一个文件，伏笔写在线下），再拆第 1–5 章细纲', () => {
     assert.match(batchConfirm.detail, /还没有一条叙事线：开拆之前先从情节大纲排一次/);
-    assert.deepEqual(parse(MAIN).foreshadowing.map((f) => [f.name, f.plant, f.resolve]), [['玉佩的来历', 1, 3]]);
+    assert.deepEqual(parse(MAIN).foreshadowing.map((f) => [f.name, f.what]), [['玉佩的来历', '玉佩是沈家旧物']]);
     for (let no = 1; no <= 5; no++) {
       assert.ok(t.has(PLOT(no)), PLOT(no));
     }
   });
 
-  test('拆细纲的装配里有叙事线：这一批要收的伏笔标着「本批要收」，合同里有【叙事线】那一条', () => {
+  test('拆细纲的装配里有叙事线与伏笔，合同里有【叙事线】那一条', () => {
     assert.ok(batchPrompt.includes('# 叙事线（照着排'), batchPrompt.slice(0, 2000));
-    assert.ok(batchPrompt.includes('- 玉佩的来历（挂在「青崖旧案」· 计划 · 本批要收，最晚第 3 章，还没埋，先埋再收）是什么：玉佩是沈家旧物'), batchPrompt);
-    assert.ok(batchPrompt.includes('- 名册少的一页（挂在「名册之谜」· 计划 · 本批要收，最晚第 4 章，还没埋，先埋再收）'), batchPrompt);
-    assert.ok(batchPrompt.includes('- 师父的身份（支线 · 计划中 · 计划第 10–20 章）意图：师父另有身份；本批还不到它开始的那一章，不要提前开'), batchPrompt);
+    assert.ok(batchPrompt.includes('- 玉佩的来历（挂在「青崖旧案」· 计划 · 还没定哪一章埋）是什么：玉佩是沈家旧物'), batchPrompt);
+    assert.ok(batchPrompt.includes('- 名册少的一页（挂在「名册之谜」· 计划 · 还没定哪一章埋）'), batchPrompt);
+    assert.ok(batchPrompt.includes('- 师父的身份（支线 · 计划中）意图：师父另有身份'), batchPrompt);
     assert.ok(batchPrompt.includes('标着「本批要收」或「已过第 N 章，还没收」的伏笔，必须安排在本批某一章「收」'), batchPrompt);
     assert.ok(!batchPrompt.includes('伏笔强制回收'));
   });
 
-  test('计划事件写进了对的线：推进、埋、收按章排好；该收的伏笔安排在第 3、4 章收', () => {
-    // 拆完那一刻（重拆第 3 章之前）的样子。
-    assert.deepEqual(plans(MAIN, before3[MAIN]), [
-      [1, '推进', '', '林昭带着玉佩回镇'],
-      [1, '埋', '玉佩的来历', '玉佩第一次露面'],
-      [3, '推进', '', '林昭查到火起那一夜'],
-      [3, '收', '玉佩的来历', '沈氏认出玉佩上的云纹'],
-      [5, '推进', '', '火起那一夜的人'],
-    ]);
+  test('计划事件写进了各章细纲「叙事线」一节：推进、埋、收按章排好', async () => {
+    assert.ok(before3[PLOT(1)].includes('- 青崖旧案 · 推进：林昭带着玉佩回镇'));
+    assert.ok(before3[PLOT(1)].includes('- 埋〈玉佩的来历〉：玉佩第一次露面'));
+    assert.ok(before3[PLOT(3)].includes('- 收〈玉佩的来历〉：沈氏认出玉佩上的云纹'));
     // 伏笔的事件跟着伏笔走：第 2 章那一条 line 写空，也落在名册所在的这条线上。
-    assert.deepEqual(plans(LEDGER), [
+    assert.deepEqual(await plansOf('名册之谜'), [
       [2, '推进', '', '名册第一次出现'],
       [2, '埋', '名册少的一页', '名册被人撕掉了一页'],
       [4, '关系', '', '林昭与沈氏结盟'],
       [4, '收', '名册少的一页', '那一页在沈氏手里'],
     ]);
-    assert.deepEqual(plans(MASTER), []);
+    assert.deepEqual(await plansOf('师父的身份'), []);
   });
 
-  test('挂不上线的新伏笔进「未归属的伏笔」并登记计划第 5 章埋、第 12 章前收；认不出的线丢掉', () => {
+  test('挂不上线的新伏笔进「未归属的伏笔」（不带章号）；认不出的线丢掉', async () => {
     const loose = t.read(UNFILED);
-    assert.ok(loose.includes('- 断剑：井底有一把断剑（计划第 5 章埋、第 12 章前收）'), loose);
-    assert.deepEqual(plans(UNFILED), [[5, '埋', '断剑', '井底有一把断剑']]);
-    for (const rel of [MAIN, LEDGER, MASTER, UNFILED]) {
+    assert.ok(loose.includes('- 断剑：井底有一把断剑'), loose);
+    assert.ok(!loose.includes('第 5 章'), loose);
+    assert.deepEqual(await plansOf('未归属的伏笔'), [[5, '埋', '断剑', '井底有一把断剑']]);
+    for (const rel of [PLOT(1), PLOT(2), PLOT(3), PLOT(4), PLOT(5)]) {
       assert.ok(!t.read(rel).includes('认不出的线'), rel);
     }
   });
 
-  test('细纲里没有任何关于线的小节：七节加「设定」一节', () => {
-    const plot = bundle.plotFile.parsePlotFile(t.read(PLOT(1)), PLOT(1));
-    assert.deepEqual(Object.keys(plot.sections), [...bundle.plotFile.PLOT_SECTION_KEYS]);
-    assert.ok(!/新增伏笔|玉佩第一次露面/.test(t.read(PLOT(1))), t.read(PLOT(1)));
-  });
-
-  test('重拆第 3 章：装配里说「本章要收」，写入卡片上先列出会写什么、换掉原来的几条', () => {
-    assert.ok(singlePrompt.includes('- 玉佩的来历（挂在「青崖旧案」· 计划 · 本章要收）'), singlePrompt);
+  test('重拆第 3 章：写入卡片上先列出会写什么、换掉原来的几条', () => {
+    assert.ok(singlePrompt.includes('玉佩的来历'), singlePrompt);
     assert.ok(card, JSON.stringify(gates.map((g) => g.name)));
     assert.ok(card.detail.includes('叙事线计划：青崖旧案 推进（原来的 2 条整组换掉）'), card.detail);
   });
 
   test('重拆换掉的是第 3 章的计划，别的章一行不动', () => {
-    const main = t.read(MAIN);
-    assert.ok(main.includes('- 第 3 章 · 计划 · 推进：重拆之后：林昭先去了井边'), main);
-    assert.ok(!main.includes('第 3 章 · 计划 · 收〈玉佩的来历〉') && !main.includes('林昭查到火起那一夜'), main);
-    const others = (text) => text.split('\n').filter((l) => !l.includes('第 3 章 · 计划'));
-    for (const rel of [MAIN, LEDGER, MASTER, UNFILED]) {
-      assert.deepEqual(others(t.read(rel)), others(before3[rel]), rel);
+    const p3 = t.read(PLOT(3));
+    assert.ok(p3.includes('- 青崖旧案 · 推进：重拆之后：林昭先去了井边'), p3);
+    assert.ok(!p3.includes('收〈玉佩的来历〉') && !p3.includes('林昭查到火起那一夜'), p3);
+    for (const no of [1, 2, 4, 5]) {
+      assert.equal(t.read(PLOT(no)), before3[PLOT(no)], PLOT(no));
     }
   });
 
-  // 复跑之后加了第三类：名册计划第 2 章埋，第 1–3 章没定稿、叙事线里还没有实际的「埋」，写第 4 章时照提（说明里注了可能不准）。
-  test('写前提醒：玉佩第 3 章前要收、计划里不再收它，写第 4 章时提醒（不拦）；名册第 4 章计划里收了，不提逾期，提还没埋', async () => {
+  test('写前提醒：名册计划第 2 章埋、第 1–3 章没定稿，写第 4 章时提还没埋（不拦）', async () => {
     const pre = await bundle.preflight.preflightChapter(project, 4);
     assert.deepEqual(pre.threads, [
-      { kind: 'overdue', name: '玉佩的来历', resolve: 3, at: 4 },
       { kind: 'unplanted', name: '名册少的一页', plant: 2, at: 4 },
+      { kind: 'unplanted', name: '玉佩的来历', plant: 1, at: 4 },
     ]);
     const wb = await bundle.workbench.buildWorkbench(project, { kind: 'manuscript', plotRelPath: PLOT(4) });
     assert.ok(
-      wb.notice.includes(
-        '叙事线提醒：伏笔〈玉佩的来历〉计划第 3 章前收，还没收，本章计划里也没安排收；伏笔〈名册少的一页〉计划第 2 章埋，还没埋，本章计划里也没安排埋（第 1–3 章还没同步或还没补记，叙事线还没记上，提醒可能不准）。只是提醒，照写不拦。'
-      ),
+      wb.notice.includes('伏笔〈名册少的一页〉计划第 2 章埋，还没埋，本章计划里也没安排埋'),
       wb.notice
     );
   });
