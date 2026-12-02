@@ -110,7 +110,7 @@ describe('views/threads · 节奏体检的取数', () => {
     assert.deepEqual((await bundle.threads.threadReminders(project, [6])).reminders, []);
     const pre = await bundle.preflight.preflightChapter(project, 4);
     assert.equal(
-      bundle.preflight.describeThreadNotes('本章', pre.threads, pre.threadsThrough, 4),
+      bundle.preflight.describeThreadNotes('本章', pre.threads, pre.judgedThrough, 4),
       '节奏提醒：第 1–5 章只有钩子，没有兑现（含计划）。只是提醒，照写不拦。'
     );
   });
