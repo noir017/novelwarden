@@ -27,7 +27,6 @@ import { describeError, elapsed, formatDuration, scoped } from '../runtime/logge
 import { runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
-import { pickSections } from '../model/markdown';
 import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
 import { PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
 import { CallChoice } from '../model/callChoice';
