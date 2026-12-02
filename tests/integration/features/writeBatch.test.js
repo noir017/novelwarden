@@ -533,9 +533,9 @@ describe('边写边拆细纲：大纲覆盖之内没细纲的章，写到时先�
       'plots', 'check', 'write:3', 'summary', 'events', 'time',
       'check', 'write:4', 'summary', 'events', 'time',
     ]);
-    // 一条线都没排：叙事线目录里只有同步时推出来的时间线。
+    // 一条线都没排：不建未归属的伏笔，故事时间记在各章细纲里。
     assert.ok(!t.has('.novelwarden/threads/未归属的伏笔.md'));
-    assert.ok(t.has('.novelwarden/threads/时间线.md'));
+    assert.ok(plotOf(t, 4).storyTime);
   });
 
   test('拆细纲的时候看得见前面定稿的连续性事实', () => {

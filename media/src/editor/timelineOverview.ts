@@ -560,12 +560,12 @@ function pageMenu(): MenuItem[] {
     ...(d.missing ? [{ label: '从正文补推故事时间', run: () => act('backfillTimeline') }] : []),
     ...(d.machine > 0 ? [{ label: `重推机器写的 ${d.machine} 行…`, run: () => act('refreshTimeline') }] : []),
     { sep: true },
-    ...(d.exists ? [{ label: '打开时间线文件', run: () => openFile(d.relPath) }] : []),
+    ...(d.exists ? [{ label: '打开小说配置', run: () => openFile(d.relPath) }] : []),
     { label: '刷新', run: () => request() },
   ];
 }
 
-/** 右键一张卡片：改时间、重推（机器写的、还没推的才给「重推这一章」）、打开正文 / 细纲 / 时间线文件。 */
+/** 右键一张卡片：改时间、重推（机器写的、还没推的才给「重推这一章」）、打开正文 / 细纲 / 小说配置。 */
 function cardMenu(c: TimelineOverviewCard): MenuItem[] {
   const d = data;
   if (!d) {
@@ -579,6 +579,6 @@ function cardMenu(c: TimelineOverviewCard): MenuItem[] {
     // 正文进主区、细纲并排（同叙事线总览点格子）。
     ...(c.chapterPath ? [{ label: '打开这一章', run: () => post(openChapterMessage(c.chapterPath!)) }] : []),
     ...(c.plotPath ? [{ label: '打开细纲', run: () => openFile(c.plotPath!) }] : []),
-    ...(d.exists ? [{ label: '打开时间线文件', run: () => openFile(d.relPath) }] : []),
+    ...(d.exists ? [{ label: '打开小说配置', run: () => openFile(d.relPath) }] : []),
   ];
 }

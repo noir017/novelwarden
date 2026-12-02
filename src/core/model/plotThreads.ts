@@ -99,6 +99,29 @@ export function parsePlotThreadLines(section: string | undefined): PlotThreadLin
   return out;
 }
 
+/**
+ * 同步重写定稿细纲「叙事线」一节时原样保留的作者手写行：
+ * - (a) 定稿细纲里认得出类型、但不带证据、也不是〔未发生〕的行；
+ * - (b) 认不出类型的行（作者自己的备注，例如 `- 作者自己加的备注`）。
+ * 机器写的行（带证据）与计划行（未定稿细纲里认得出的行，或定稿细纲里的〔未发生〕行）由同步重算，不在这里保留。
+ */
+export function extractKeptThreadLines(section: string | undefined, finalized: boolean): string[] {
+  const out: string[] = [];
+  for (const raw of (section ?? '').split(/\r?\n/)) {
+    const stripped = raw.replace(BULLET, '').trim();
+    if (!stripped || stripped === '无' || !hasContent(stripped)) {
+      continue;
+    }
+    const parsed = parsePlotThreadLine(raw);
+    if (!parsed) {
+      out.push(raw.trimEnd());
+    } else if (finalized && !parsed.evidence && !parsed.missed) {
+      out.push(raw.trimEnd());
+    }
+  }
+  return out;
+}
+
 /** 一行的写法（不带项目符号）。伏笔的事件不写线名。 */
 export function renderPlotThreadLine(l: PlotThreadLine): string {
   const fore = l.foreshadowing?.trim() ? `〈${l.foreshadowing.trim()}〉` : '';
@@ -108,9 +131,10 @@ export function renderPlotThreadLine(l: PlotThreadLine): string {
   return `${head}${l.type}${fore}：${what}${evidence}${l.missed ? ' 〔未发生〕' : ''}`;
 }
 
-/** 一节的写法：一行一条；一条都没有写「无」（判过、没有事）。 */
-export function renderPlotThreadLines(lines: readonly PlotThreadLine[]): string {
-  return lines.length > 0 ? lines.map((l) => `- ${renderPlotThreadLine(l)}`).join('\n') : '无';
+/** 一节的写法：保留的作者行统一排在最前，其余一行一条；一条都没有写「无」（判过、没有事）。 */
+export function renderPlotThreadLines(lines: readonly PlotThreadLine[], kept: readonly string[] = []): string {
+  const rows = [...kept, ...lines.map((l) => `- ${renderPlotThreadLine(l)}`)];
+  return rows.length > 0 ? rows.join('\n') : '无';
 }
 
 /** 细纲里拼叙事线要用的那一点。 */

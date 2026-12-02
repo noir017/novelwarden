@@ -280,7 +280,7 @@ export function timelineMenuItems(tree: ProjectTree): MenuItem[] {
     ...(canRefreshTime(tree) && !busy ? [{ label: `重推机器写的 ${tl.machine} 行…`, run: () => projectAction('refreshTimeline') }] : []),
     ...startItems(tree),
     ...(queryTimelineOverview() ? [{ label: '打开时间线总览', run: () => commandTimelineOverview() }] : []),
-    ...(tl.exists ? [{ label: '打开时间线文件', run: () => openPath(tl.relPath) }] : []),
+    ...(tl.exists ? [{ label: '打开小说配置', run: () => openPath(tl.relPath) }] : []),
     { sep: true },
   ];
 }
@@ -337,7 +337,7 @@ export function buildTimelineRows(tree: ProjectTree, rerender: () => void): HTML
         ? issue.chapter !== undefined
           ? `点击在时间线总览里看第 ${issue.chapter} 章`
           : '点击打开时间线总览'
-        : '点击打开时间线文件（在那里改，或者右键那一章「改时间」）';
+        : '点击打开小说配置（在那里改历法与起点，或右键那一章「改时间」）';
       row.addEventListener('click', () => showInTimeline(tree, issue.chapter));
     }
     if (issue.start) {
@@ -400,7 +400,7 @@ function buildTimeChapterRow(tree: ProjectTree, tl: TimelineGroupView, c: Timeli
   row.appendChild(dot);
   const label = mk('span', 'row-label', `第 ${c.no} 章${c.title ? ` ${c.title}` : ''}`);
   const overview = queryTimelineOverview();
-  label.title = [c.tip, overview ? '点击在时间线总览里看这一章；右键改时间、打开正文' : tl.exists ? '点击打开时间线文件；右键改时间、打开正文' : '右键改时间'].join('\n\n');
+  label.title = [c.tip, overview ? '点击在时间线总览里看这一章；右键改时间、打开正文' : tl.exists ? '点击打开小说配置；右键改时间、打开正文' : '右键改时间'].join('\n\n');
   if (overview || tl.exists) {
     label.addEventListener('click', () => showInTimeline(tree, c.no));
   }
@@ -416,7 +416,7 @@ function buildTimeChapterRow(tree: ProjectTree, tl: TimelineGroupView, c: Timeli
     ...(!busy && tl.last > c.no ? [{ label: `从这一章起重推（到第 ${tl.last} 章）`, run: () => refreshRange(c.no, tl.last) }] : []),
     { sep: true },
     ...(c.chapterPath ? [{ label: '打开这一章', run: () => openPath(c.chapterPath!) }] : []),
-    ...(tl.exists ? [{ label: '打开时间线文件', run: () => openPath(tl.relPath) }] : []),
+    ...(tl.exists ? [{ label: '打开小说配置', run: () => openPath(tl.relPath) }] : []),
     { sep: true },
     ...baseMenuItems(),
   ]);

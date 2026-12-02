@@ -92,7 +92,8 @@ import {
 } from '../model/threadFile';
 import { Workspace } from '../workspace';
 import { readTextIfExists } from '../model/fs';
-import { PLOT_THREADS_KEY, PlotThreadLine, renderPlotThreadLines, withPlannedLines } from '../model/plotThreads';
+import { pickSections } from '../model/markdown';
+import { PLOT_THREADS_KEY, PlotThreadLine, extractKeptThreadLines, renderPlotThreadLines, withPlannedLines } from '../model/plotThreads';
 import { extractJsonObject, jsonList, stripCodeFence, stripTrailingCommas } from './parse';
 import { poolTranscriber } from './poolIO';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
@@ -408,7 +409,8 @@ export interface ThreadsOutcome {
  */
 export interface ThreadsBefore {
   plan: PlotThreadLine[];
-  kept: PlotThreadLine[];
+  /** 原样保留的作者手写行（认得出类型但无证据非〔未发生〕，或认不出类型的备注行）。 */
+  kept: string[];
 }
 
 export interface StepOpts {
@@ -653,9 +655,12 @@ export async function recordThreads(
     skipped: [],
   };
   const no = chapter.order;
-  const before = opts.before ?? { plan: [], kept: [] };
-  const book = withPlannedLines(await project.readThreads(), no, before.plan);
   const plot = await project.plotOfChapter(chapter);
+  const before: ThreadsBefore = opts.before ?? {
+    plan: plot?.sourceHash ? (plot.threads ?? []).filter((l) => l.missed) : (plot?.threads ?? []),
+    kept: plot ? extractKeptThreadLines(pickSections(plot.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY], !!plot.sourceHash) : [],
+  };
+  const book = withPlannedLines(await project.readThreads(), no, before.plan);
   const limits = contextLimitsOf(readConfig());
   const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : chapter.title;
   const lines = threadsToJudge(book, no, plotText, limits.threadJudge);
@@ -920,7 +925,7 @@ async function writeFinds(project: NovelProject, chapter: Chapter, finds: Thread
   if (!plot) {
     throw new Error(`第 ${no} 章的细纲找不到了，叙事线没处记`);
   }
-  await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...before.kept, ...actual, ...missed]));
+  await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...actual, ...missed], before.kept));
 }
 
 /**
