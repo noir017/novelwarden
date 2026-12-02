@@ -42,7 +42,7 @@ description: 操作一个已经跑起来的 Novelwarden 独立版服务（Bun，
 ```sh
 NF="python <skill>/scripts/nf.py --state $STATE --model newapi/gemini-3-flash-lite"
 $NF idea "一句话脑洞……" --chapters 100 --words 3000   # 小说配置（对话页单步 + 写入卡片）
-$NF settings                                        # 工程页「补齐架构」：前提 / 角色图谱 / 世界观
+$NF settings                                        # 工程页「补齐架构」：全书走向 / 角色图谱 / 设定清单
 $NF outline                                         # 情节大纲，每段 20 章，续写到覆盖全书
 $NF plots                                           # 工程页「批量拆细纲」第 1–N 章
 $NF write                                           # 批量写章（写完即同步），一直跑到全书写完

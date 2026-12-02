@@ -24,7 +24,7 @@ export const pipelineTool = defineActionTool({
   params: {
     from: int('章号区间的起点。留空从下一个该写的章起。'),
     to: int('章号区间的终点（含）。要给就同时给 from。'),
-    mode: str('批量写章的模式：draft=只写正文（缺省），finalize=每写完一章就同步（照正文更新细纲 + 出场角色的当前状态 + 叙事线）。', [
+    mode: str('批量写章的模式：draft=只写正文（缺省），finalize=每写完一章就同步（照正文更新细纲，含状态变更、叙事线与故事时间）。', [
       'draft',
       'finalize',
     ]),
@@ -36,7 +36,7 @@ export const pipelineTool = defineActionTool({
       label: '补齐故事架构（小说配置 / 全书走向 / 角色图谱 / 设定清单，只补空白）',
       costly: true,
       async run(ctx) {
-        return countedBy(await completeSettings(ctx.project), '补齐故事架构', '五件都已经有了，或者小说配置还没有「一句话」可以展开');
+        return countedBy(await completeSettings(ctx.project), '补齐故事架构', '四件都已经有了，或者小说配置还没有「一句话」可以展开');
       },
     },
     batchPlots: {
