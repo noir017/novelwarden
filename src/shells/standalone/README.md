@@ -15,7 +15,7 @@
 | [mcpEndpoint.ts](mcpEndpoint.ts) | 为托管 ACP 会话拼装本机 `/mcp` 端点（HTTP + stdio 自调用命令行）与授权令牌回收。 |
 | [mcpStdio.ts](mcpStdio.ts) | `novelwarden mcp stdio` 桥接器：stdin NDJSON 转 `POST /mcp`（含 SSE 进度转发与退出 `DELETE` 会话）。 |
 | [mcpCli.ts](mcpCli.ts) | `novelwarden mcp` 子命令入口：经 `/api/*` 查状态与调工具，或经 `mcpStdio.ts` 启动 stdio 桥。 |
-| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`；服务监听就绪后为每个工程控制器调 `attachAgents` 挂载托管 ACP 运行时与本机 `/mcp` 端点（未监听时不挂载）；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
+| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`；服务监听就绪后为每个工程控制器经可选扩展槽注入本机 `/mcp` 端点（未监听时不注入）；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
 | [scopedHost.ts](scopedHost.ts) | 注册给 core 的全局 Host：按 `AsyncLocalStorage` 里的窗口上下文把 `getHost()` 转给那个窗口自己的 `FileHost`，弹窗、toast、打开编辑器只落到对应的网页上。 |
 | [windowState.ts](windowState.ts) | `~/.novelwarden/window.json`：上次打开的目录与最近打开列表。 |
 | [hostFs.ts](hostFs.ts) | 本机一层目录列举与选择器「新建文件夹」。不进 core，agent 拿不到。 |
@@ -27,7 +27,7 @@
 | [nodeServe.ts](nodeServe.ts) | node 上的监听：`node:http` + `ws`（开发依赖，打包进单文件）。眼下只有 Android 壳走这里（手机上只有 Termux 编的 node）。 |
 | [assets.ts](assets.ts) | `/media/*` 的字节来源（内嵌资源表）。与 `page.ts` 分开：拼一段 HTML 不该牵进那个几十 MB 的生成文件。 |
 | [systemOpen.ts](systemOpen.ts) | 交给系统默认程序打开（`explorer` / `open` / `xdg-open`）。开浏览器与编辑器的「外部打开」共用这一份。 |
-| `mediaAssets.ts` | **生成文件**（已 gitignore）。由 [../../scripts/embed-media.js](../../../scripts/embed-media.js) 把前端资源 base64 内嵌（`.js` / `.css` 取自构建产物 `dist/media/`，`icon.svg` 取自 `media/`），使单文件可执行不依赖外部资源。`npm run typecheck` / `test:e2e` / `dist` 前会自动生成。 |
+| `mediaAssets.ts` | **生成文件**（已 gitignore）。由 [scripts/embed-media.js](../../../scripts/embed-media.js) 把前端资源 base64 内嵌（`.js` / `.css` 取自构建产物 `dist/media/`，`icon.svg` 取自 `media/`），使单文件可执行不依赖外部资源。`npm run typecheck` / `test:e2e` / `dist` 前会自动生成。 |
 
 ## 关键设计
 
@@ -50,7 +50,7 @@
 
 ## 与插件壳的能力差异
 
-`Host` 上的可选方法就是差异点：`browseFile`（这里提示输入相对路径）、`pickHostFile`（拆书选 txt：推 `prompt kind: 'file'`，网页里复用「打开文件夹」那个本机目录选择器的选文件模式，只列目录与允许的扩展名，回绝对路径；插件是 `showOpenDialog`）、`reviewReplace`（五期起推 `prompt kind: 'merge'`，网页上开段级 diff / 合并视图：网关请求合并时作者可以逐段挑、手改，交回 `{ merged }`；其余调用方只读，只有采纳 / 放弃；插件照旧 `vscode.diff`）、`revealText`（点审稿报告上的引文：先 `editorOpen` 那一章，再推 `editorReveal` 让内置编辑器选中那一句；插件是 `showTextDocument` + `revealRange`）、`openNativeSettings`（**这里不实现**，于是 `page.ts` 渲染时就不产出那颗按钮——不是渲染出来再隐藏）、`openInEditor` / `saveFromEditor` / `checkEditorFiles` / `openExternal`（只有这里实现）、`openBeside`（这里开第二块编辑区，插件是 `ViewColumn.Beside`）。`supportsVscodeLm` 为 `false`，Copilot 模型在设置页与下拉框里都被过滤掉。
+`Host` 上的可选方法就是差异点：`browseFile`（这里提示输入相对路径）、`pickHostFile`（拆书选 txt：推 `prompt kind: 'file'`，网页里复用「打开文件夹」那个本机目录选择器的选文件模式，只列目录与允许的扩展名，回绝对路径；插件是 `showOpenDialog`）、`reviewReplace`（五期起推 `prompt kind: 'merge'`，网页上开段级 diff / 合并视图：网关请求合并时作者可以逐段挑、手改，交回 `{ merged }`；其余调用方只读，只有采纳 / 放弃；插件照旧 `vscode.diff`）、`revealText`（点引文跳转：先 `editorOpen` 那一章，再推 `editorReveal` 让内置编辑器选中那一句；插件是 `showTextDocument` + `revealRange`）、`openNativeSettings`（**这里不实现**，于是 `page.ts` 渲染时就不产出那颗按钮——不是渲染出来再隐藏）、`openInEditor` / `saveFromEditor` / `checkEditorFiles` / `openExternal`（只有这里实现）、`openBeside`（这里开第二块编辑区，插件是 `ViewColumn.Beside`）。`supportsVscodeLm` 为 `false`，Copilot 模型在设置页与下拉框里都被过滤掉。
 
 ## 验证
 

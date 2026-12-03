@@ -1,8 +1,8 @@
 # AGENTS.md
 
-Novelwarden 首先是**长篇小说编辑器**（编辑器功能优先），其次**照正文自动整理全书**（机器维护细纲、角色卡、设定、叙事线，不覆盖作者改过的内容），最后才是往下写，也可托管外部 ACP agent 调度工程工具。四种壳（独立 Web / 桌面 / Android / VS Code 插件）共用一套核心；数据为 `.novelwarden/` 下的普通 Markdown（旧 `.novelforge/`、`.novel/` 兼容可开，确认后才迁移）；默认只读 `.git` 历史，仅开启工程级「Git 自动同步」后才自动提交推送。产品文档见 [README.md](README.md)。
+Novelwarden 首先是**长篇小说编辑器**（编辑器功能优先），其次**照正文自动整理全书**（机器维护细纲、角色卡、设定、叙事线与故事时间，不覆盖作者改过的内容），最后是内置极简单章正文生成（自由讨论 + 单次流式写章）；多步规划与复杂协作以外部 MCP Agent 为主力，并可通过独立可选扩展 `extensions/acp/` 托管 ACP agent。四种壳（独立 Web / 桌面 / Android / VS Code 插件）共用一套核心；数据为 `.novelwarden/` 下的普通 Markdown（旧 `.novelforge/`、`.novel/` 兼容可开，确认后才迁移）；默认只读 `.git` 历史，仅开启工程级「Git 自动同步」后才自动提交推送。产品文档见 [README.md](README.md)。
 
-**一条轴：细纲号 = 章号。** `config.md` → `premise.md` / `characters/` / `lore/` → 情节大纲（各章细纲梗概汇总，**非独立文件**）→ `summaries/…/NNN-标题.md`（镜像正文相对路径）→ `chapters/…/NNN-标题.txt`（正文，唯一真相）→ 定稿（界面称「同步」，照正文反向更新细纲）。数据格式与废弃目录见 [src/core/model/README.md](src/core/model/README.md)。
+**一条轴：细纲号 = 章号。** `config.md` / `premise.md` / `characters/` / `lore/` → `summaries/…/NNN-标题.md`（镜像正文相对路径）→ `chapters/…/NNN-标题.txt`（正文，唯一真相）→ 定稿（界面称「同步」，照正文反向更新细纲，含状态变更、连续性事实、设定、叙事线与故事时间）。数据格式与废弃目录见 [src/core/model/README.md](src/core/model/README.md)。
 
 ## 代理工作约定
 
@@ -28,18 +28,19 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 |---|---|
 | `src/` | 两层架构总览与创作请求全链路 |
 | `src/core/` | 核心入口：`protocol/`、`files/`、`controller/` |
-| `src/core/model/` | 数据层：领域查询（不写盘）、文件格式、流水线状态机 |
+| `src/core/addons/` | 可选扩展槽契约与构建期探测注册表（零静态依赖 `extensions/*`） |
+| `src/core/model/` | 数据层：领域查询（不写盘）、文件格式、章节状态（`empty`/`unsynced`/`synced`）与引文定位 |
 | `src/core/workspace/` | ★ 唯一读写网关：守卫、指纹记账、历史版本、存档点 |
-| `src/core/context/` | ★ 分阶段上下文装配（配方 × 层）、提示词与 token 计数 |
-| `src/core/generation/` | ★ 单步生成：`Draft`、转写、续写、审稿、修稿、落盘分派 |
-| `src/core/features/` | 功能编排：批量流水线、定稿、叙事线、角色卡、设定、拆书、存档点 |
-| `src/core/tools/` · `mcp/` | ★ `novel/` 工具层与 MCP 暴露层（互不 import） |
-| `src/core/acp/` | 托管外部 ACP agent：子进程 JSON-RPC、锁写盘与权限策略 |
+| `src/core/context/` | ★ 两套装配配方（`write` 默认隔离旧稿重写、滚动后瞻 `PLOT_AHEAD = 3`；`discuss` 自由讨论）、提示词与 token 计数 |
+| `src/core/generation/` | ★ 极简单章生成：单次流式生成、`manuscriptCheck` 确定性体检、手动接着写与仅正文落盘 |
+| `src/core/features/` | 功能编排：定稿与同步、叙事线、故事时间、角色卡、设定、拆书（含 `derive` 补齐）、全书替换、批注、存档点 |
+| `src/core/tools/` · `mcp/` | ★ `novel/` 11 个工具（无 `generate` / `pipeline`）与 MCP / REST 暴露层（互不 import） |
+| `extensions/acp/` | 独立可选托管 ACP agent 扩展（删掉后主工程照常构建与测试，界面不渲染 Agent 页签与设置项） |
 | `src/core/views/` | 只读聚合与界面快照 |
 | `src/core/runtime/` | 日志、SQLite 痕迹库、失败记录、长任务、并发、`callScope.ts` |
 | `src/core/llm/` | 模型服务商 |
 | `src/shells/` | ★ 四个壳 + `shared/panes.ts`（pane DOM 唯一来源）与壳契约 |
-| `media/` | 前端原生 TS/CSS（源码 `media/src/`，产物 `dist/media/`） |
+| `media/` | 前端原生 TS/CSS（源码 `media/src/`，含 `addons/` 扩展槽，产物 `dist/media/`） |
 | `tests/` · `scripts/` | 分类测试；构建与诊断脚本 |
 | `sample-novel/` | 测试夹具，勿随手改正文（会破坏 hash 断言） |
 
@@ -60,8 +61,8 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 - **第 3 / 6 条 不静默覆盖、不真删**：覆盖前先让作者确认（外部 agent 见第 25 条）；删除一律进 `.novelwarden/.trash/`。
 - **第 4 条 不偷偷烧 token**：不自动补、不自动定稿；调模型前经 `features/askCall.ts` 写明预计次数。
 - **第 7 条 写盘唯一网关**：所有工程写盘只经 `core/workspace/`，不得越界。
-- **第 18 / 19 条 落盘过人、状态现算**：产物落盘前当场过人（批量只补空白）；新鲜度靠 hash 传播，状态从磁盘推导不落盘。
-- **第 24 / 25 / 29 条 外部 agent 边界**：仅做调度、`generate` 不回灌；写前存版可撤销，不给删/改名/移动/`bash`/越界路径；托管 ACP agent 能锁就锁，锁不住标「不受控」。
+- **第 18 / 19 条 落盘过人、状态现算**：单章正文落盘前当场过人（档案补齐只补空白）；新鲜度靠 hash 传播，章节状态从磁盘推导不落盘。
+- **第 24 / 25 / 29 条 外部 agent 边界**：外部 agent 是主力协作与调度方（MCP 无 `generate` / `pipeline`）；写前存版可撤销，不给删/改名/移动/`bash`/越界路径；`extensions/acp/` 托管 agent 能锁就锁，锁不住标「不受控」。
 
 ## 提交与发版
 

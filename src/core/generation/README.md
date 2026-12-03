@@ -1,111 +1,22 @@
-# core/generation — 装配 + 调模型 + 解析 + 落盘
+# core/generation — 极简单章流式生成与正文落盘
 
-创作的一次单步：**装配上下文 → 调模型 → 解析成产物 → 当场问一句，作者点头才落盘**。
-
-从前这四件事挤在 `features/creation.ts` 的 `CreationSession` 一个类里，外加第五件——「当前有没有在生成」。落盘搬进 [`workspace/`](../workspace/README.md) 之后，剩下的应该是纯函数，所以这一层**没有类、没有字段、没有单例**。
+Wave 3 收敛后的极简生成层：只做「自由讨论（`discuss`）」与「单章正文生成（`write` / `continue` / `rewrite`）」两件事——**单次流式出稿 → 确定性体检 → 当场确认 → 仅正文落盘**。无多轮自动续写、无自动切尾、无结构化规划链、无审稿/修稿/删修饰。
 
 | 文件 | 职责 |
 |---|---|
-| [generate.ts](generate.ts) | ★ **无状态**：装配 → 调模型 → 解析成 `Draft`；另有 `previewContext`（只装配不调模型）与 `parseDraftArtifact`。 |
-| [structured.ts](structured.ts) | ★ **生成链**：小说配置、角色图谱、设定清单等结构化产物的「写 → 转写」与失败的走法。 |
-| [continuation.ts](continuation.ts) | ★ **正文的续写链**：截断或不到八成就续（最多 7 轮），最后查一遍重演。见下文「写一章正文」。 |
-| [review.ts](review.ts) | ★ **审稿链**：按小标题写、转写成 JSON，校验引文、逐项核对冻结的目标。 |
-| [trim.ts](trim.ts) | ★ **删修饰**：续写链最后一步，同一个模型、温度 0.3、只许删，逐段验收不合格的退回。 |
-| [revision.ts](revision.ts) | ★ **修稿链**（五期，移植自上游 `refine-from-review` + `refinement-completeness.ts`）：被截断就接着写，最多 3 轮；截断三轮仍没写完、或明显短于原稿，报错不出卡片。 |
-| [accept.ts](accept.ts) | ★ 落盘：按产物分派到八条落盘路径（架构文档 / 角色图谱 / 设定清单 / 设定条目 / 情节大纲 / 细纲 / 细纲批次 / 正文）。 |
-| [loreSettle.ts](loreSettle.ts) | 落定设定的落盘：按磁盘再认一遍；新的直接建，已有的合并、先对比，水位不动。 |
-| [drafts.ts](drafts.ts) | ★ `DraftStore`：还没落盘的产物，内存按会话分桶 + 随会话 JSON 落盘。 |
+| [generate.ts](generate.ts) | ★ 无状态单次流式生成（`generate`、`previewContext`）与写前本地准备（`planWriting`：`rewrite` 隔离旧正文、`continue` 读已写正文）。 |
+| [continuation.ts](continuation.ts) | ★ 写后零模型确定性体检（`checkManuscriptNotes`：禁用词、停在半句、比喻词、提前登场、重演）与手动「接着写」去重叠拼接（`joinContinuation`、`lowerBound`）。 |
+| [accept.ts](accept.ts) | ★ 仅正文落盘（`acceptManuscript`）：新建章节、追加（`continue`）或覆盖 diff 审阅（`write` / `rewrite`），落盘后在细纲记 `writtenFrom` 并同步 manifest。 |
+| [drafts.ts](drafts.ts) | ★ `DraftStore`：未落盘的正文草稿，按会话分桶存内存并随会话 JSON 落盘（单会话上限 `MAX_DRAFTS_PER_SESSION = 20`）。 |
 
-## 三条硬约束
+## 核心约束
 
-### 1. 一个字都不写磁盘（生成那一半）
-
-`generate` 只把文本交回界面，`accept` 才写，且只在用户在那张落盘卡片上点了「写入」之后（AGENTS 第 19 条）。中间那一步是用户看着产物决定要不要的机会——少了它，「不静默覆盖」无从谈起。外部 agent 那条路上这一问由 `askGate` 替作者答掉，兜底的是改之前存下的那一版与对话页上的「撤销这一步」（第 25 条，`controller/mcp.ts`）。
-
-**那一问在产出的当下**（`controller/chat.ts` 的 `askArtifact` → `controller/gate.ts`），不是气泡末尾一颗可以永远不点的按钮：拖着不点的话，「过一遍人」就成了一件可以无限拖延的事，而 agent 早接着往下做了。
-
-唯一的例外是失败记账（`recordFailure` / `clearFailures`），它写的是痕迹库不是内容（第 17 条）。
-
-### 2. `cleanOutput` 只对正文层做
-
-正文由续写链（`continuation.ts`）对每一轮的输出各跑一遍 `cleanOutput`，其余层 `full.trim()`。
-
-那几条正则是为正文写的（剥开场白、剥章节标题、剥结尾字数统计）。跑在 JSON 产物上会切坏结构——产物里的 ``` 由 `features/parse.ts` 的 `stripCodeFence` 在**解析时**处理，不在这里剥。
-
-### 3. 落盘时重新解析，不用 `draft.artifact`
-
-`Draft` 出厂就带 `artifact` 与 `summary`（省掉了从前三次解析里多余的那次：生成时 → 后端画卡片时 → 落盘时）。但**落盘走的是气泡里当下那份文本**：
-
-```
-draft.target → accept(project, target, parseArtifact(action, 气泡里的文本))
-```
-
-用户可能在气泡里改过两个字再点「写入」（那份改动经 `editTurn` 已经落在 `turn.content` 上，所以那份文本**答完才取**——取早了拿到的是他改之前那版）。`draft.artifact` 只是生成那一刻的展示快照，`draft.raw` 只是兜底。
-
-**`target` 从 draft 里取，不由前端传**——前端猜不出一段讨论该写到哪一层（第 19 条最后一句）。
-
-## 并发控制不在这里
-
-「已有一个生成任务在进行中」是**调度**的责任：
-
-- 对话页 → `controller/index.ts` 的 `beginGeneration()` / `stopGeneration()`，`busy` 就是 `currentAbort !== undefined`（两个独立状态迟早对不上，而对不上的表现是「停止按钮点了没反应」）
-- MCP 调用 → 同一把锁（`controller/mcp.ts`）
-
-`generate` 只收一个 `signal` 往下透传。
-
-## Draft 为什么要落盘
-
-`generate` 产出的那份东西一个字都没写盘，而它至少要活到作者在落盘卡片上点头那一刻；外部 agent 手里的 `draftId` 还可能被它稍后用 `write draftId=…` 拿去写。
-
-- **存哪里**：内存为主（`Map`，按会话分桶），随会话 JSON 一起落盘（`.novelwarden/sessions/<id>.json`）
-- **不进 SQLite**：第 17 条，库只放可丢弃的痕迹。draft 是未落盘的内容，但它跟着会话走，会话本来就是 JSON
-- **留多少**：一个会话 20 份（`MAX_DRAFTS_PER_SESSION`）。`draft.raw` 与 `ChatTurn.content` 是同一段文字，全留着等于把会话文件写两遍
-- **谁装回内存**：`controller/session.ts` 的 `openSession`。换会话时 `dropBySession` 掉上一个，不然开一天面板会攒下几十份没人再看的正文
-- **容错**：认不出的草稿在 `model/session.ts` 的 `normalize()` 里丢掉。气泡上那份 `ChatTurn.artifact` 是**回放用的记录**（产出过什么、落到哪儿了 / 未采纳），与草稿在不在无关——它不再驱动任何按钮
-
-## 一件产物可能要调几次
-
-小说配置、角色图谱、设定清单、细纲批次由 `structured.ts` 的链拼出来。对话页第一次调用是流式的，后面几次照样流进同一个气泡（每步前面一行「——角色详情（林昭、沈青）——」；转写只加这一行、输出不流进来），链结束后气泡换成**规范化结果**——将要落盘的样子（配置是 `config.md` 全文，角色图谱与细纲批次是规范化 JSON），作者改完再点写入时按同一套解码读回来。
-
-链走不下去（清单不合格、漏章、转写不成……）抛 `ChainError`：已经收到的输出留在气泡里，报错，不出卡片，失败挂在那一章 / 那一件上。卡片上除了形状，还列出会新建的角色卡、这一轮调了几次模型、每一处降级（第 2 条）。
-
-## 写一章正文
-
-写正文也是一条链（`continuation.ts` 的 `completeManuscript`），与上面三条共用 `ChainIO`。
-
-- **写法**（`model/pipeline.ts` 的 `WriteMode`）由 `generate.ts` 的 `planWriting` 按磁盘定：这一章还没有正文 → `write`；请求明说接着写 → `continue`（只写新增的那一段，装配器带本章已写末尾）；其余 → `rewrite`（整章，上一版正文经 `revision` 层作底稿）。从前已有正文时一律追加，对话里发「写正文」就会把一整章叠到已有的后面。
-- **目标字数**：请求给的 → 细纲的 `targetWords` → 配置的每章字数（D6）。都没有时不自动续写。
-- **续写**：被截断、或总字数（`continue` 含已有的）不到目标的八成就续；每一轮带最后 1600 字、本章细纲、执行卡、后 5 章边界、近几章的连续性事实（装配器的精简配方），并告诉它已经用了几次「仿佛 / 犹如 / 宛如」。轮与轮之间在气泡里只空一行；丢弃的那一轮经 `ChainIO.reset` 让气泡退回；流式期间约 300ms 报一次进度（`onProgress`，controller 转成 `writeProgress`）。
-- **收尾过早时先回退**（五期补遗 §1.1，上游没有）：正常收尾（`stop: 'end'`）又不够八成，说明这一章已经收了尾，往后接必然越过它、写进下一章。续写先切掉收尾那一场（`model/manuscriptCheck.ts` 的 `rewindPoint`：只按比例切最后约四分之一、最多 600 字，至少留一半），气泡退回切点，契约说「收尾拿掉了，写足后按本章细纲约定的结束状态重新收尾」。一次写一千字上下的模型一章要这样走两三轮，所以可以回退几次，但每次只在上一轮新写的那一段里切；回退那一轮净多不到 300 字、或者那一段短得没法切就停，不往收尾后面接；回退那一轮没写成就把原结尾放回去。被截断、网关不报收尾原因时照旧往后接。
-- **停在半句上算截断**：只信模型报的收尾原因不够（百章实验第 3 章停在「全身」两个字上，字数过了八成，照样定稿了）。每一次调用之后看结尾那个字（`model/manuscriptCheck.ts` 的 `endsMidSentence`），不是句末标点就按 `maxTokens` 处理：往后接、不回退，新写的那半截直接接上、不空行（磁盘上「接着写」的追加同理，见 `workspace/index.ts` 的 `appendText`）。写完仍停在半句上时 `truncated` 为真，说明里引出结尾，批量写章据此停下。
-- 「本章不出场」的名单由 `planWriting` 按磁盘给（`WritingPlan.notYet`）。
-- **写完查**（§1.2、§1.3、§1.5，外加百章实验复盘的禁用词）：用到的禁用词逐个计数记进说明（`planWriting` 给的 `banned`——取自 `views/checkTerms.ts` 的 `readBannedTerms`，内置编辑器的写作体检拿的是同一个函数、同一份输入，作者在编辑器里看到标出来的就是这里数的）；比喻词超上限、拉丁字母缩写、后面几章才登场的人写进了这一次新写的正文（`ManuscriptChainResult.early`）。只记说明、不改正文。
-- **比上游宽松：已写的不丢**。恢复那一轮仍没进展、最后仍被截断、最后仍不到八成、某一轮调用失败，都保留已写的并写进说明，卡片照样可以写入。只有「截断且正文不到 100 字」（思考把输出预算吃光）报错、不出卡片。作者自己点了停止照旧不出卡片。
-- **重演**：续写结束之后查一次（`continue` 不查），上一章结尾按磁盘现读。命中不拒收：Draft 带 `replay`，卡片标红、写入要点两下。
-- Draft 多带 `writeMode`、`length`（总字数、目标、新写多少、续写几轮、够不够八成）与 `replay`，随会话落盘——刷新之后再写入，「接着写」不会变成「覆盖」。
-- **批量写章也走这一条**（四期，`features/pipelineBatch.ts`）：同一个 `planWriting`（已导出）、同一个 `completeManuscript`，只是换一个走分档池的 `ChainIO`——第一次调用失败换同档其余，之后续写那几轮钉住第一次成功的那个模型（一章之内不换人）。批量没有卡片：重演命中、提前登场、没写够或结尾停在半句上的照样落盘、挂黄 ❗、批量停下。写完即审稿（五期补遗 §4）也用 `planReview` 与审稿链，调用走 `review` 档、转写走「转写」那一档。
-
-## 审稿与修稿
-
-五期。两者都在正文层，所以最要紧的一条是**别让审稿掉进写正文的那几条路**：`chainOf` 先认 `review`（按旧判据「正文层不是讨论就走续写链」，一份审稿 JSON 会被当成正文去续写、去查重演），`parseDraftArtifact` 对 `report` 形态不解析——审稿那一轮的 Draft 带 `review`、**没有 `artifact`**，于是不会出落盘卡片。
-
-- **审稿**：`planReview` 在装配之前按磁盘读好这一章的正文、指纹，并从细纲的关键事件冻结目标清单（`freezeGoals`），经 `BuildRequest.reviewGoals` 交给装配器——契约里给模型的与链上校验用的是同一份。这一章还没有正文就不调模型、报错。
-- **修稿**：写法 `revise`。`planWriting` 按磁盘读整章原文，与 controller 拼好的勾选清单（`BuildRequest.reviseBrief`）一起放进 `revision`；原稿的字数当进度条的目标（不据此续写）。续写只看截断：修稿没有「写够」这一说，原稿多长它就该多长。
-- **与写章相反：报错就不出卡片**。写章时那一版是新东西，半截也比没有强；修稿是拿它**覆盖**一章已经写好的正文，截断三轮仍没写完、或者不到原稿（封顶每章字数）的六成，覆盖上去就是把作者的后半章弄丢了。已经收到的文字留在气泡里。
-
-## 不在这里写装配
-
-`context/recipes.ts`、`context/prompts.ts`、`context/layers/`、`context/builder.ts`、`features/artifact.ts` 是装配与解析的唯一一份。生成链重新装配时也走 `buildContext`（换 `range` / `step` / `draftPlots`），不在这里手拼 prompt；只有语法修复与「全局要求」字段重写两条消息不经装配器——它们不需要上下文，给多了反而会让模型「顺手」补内容。
-
-## 逐字保留的四件事
-
-从 `CreationSession` 搬过来时一个字都没改：
-
-1. `logAssembly` 的日志格式（token 数、降级/丢弃明细）——**绝不记 prompt 全文**，那是十万字级的东西，一次就能把日志缓冲挤空
-2. `cleanOutput` 的调用位置（见上）
-3. `recordUsage` / `describeUsage` 的调用位置——实测用量是校准 tokenCounter 的唯一来源
-4. 失败时 `recordFailure` 挂在**细纲**上、成功时 `clearFailures`（第 16 条）。取消不算失败——那是用户自己点的
+- **生成不写盘，落盘必过人（第 3 / 7 / 19 条）**：`generate()` 只返回 `Draft`，不写内容文件（仅在出错时经 `errorLog` 记失败、成功时 `clearFailures`，第 16 / 17 条）；作者在当场权限卡点「写入」后，取气泡当下文本（允许落盘前手改）交 `acceptManuscript()` 经 `workspace/` 写盘。
+- **重写彻底隔离旧稿**：`writeMode === 'rewrite'` 时 `planWriting` 不读取也不传递旧正文，`write` 配方不含旧稿层，避免模型顺着写僵的旧文惯性复写。
+- **单次出稿 + 手动接着写**：每次 `generate()` 恒为 1 次模型调用；若字数未达 `targetWords * 0.8` 或被截断，仅在体检说明中提示，由作者手动点「接着写（`continue`）」去重叠追加。
+- **输出清洗与实测校准**：`cleanOutput` 仅作用于 `write` 模式；实测 `usage` 经 `recordUsage` 校准估算器；日志绝不记录 prompt 或正文全文（第 11 条）。
+- **并发控制不在本层**：生成锁由 `controller/index.ts` 持有，`generate()` 只透传 `AbortSignal`。
 
 ## 依赖关系
 
-依赖 `context/`（装配）、`llm/`（provider）、`workspace/`（落盘）、`features/artifact.ts`（解析）、`model/`、`runtime/`。被 `controller/chat.ts`（对话页）、`tools/novel/generate.ts`（agent）与 `shells/vscode/quickContinue.ts`（命令面板的快速续写，落在下一可写章）调用。**不认识 `agent/`**——依赖方向严格自下而上。
+依赖 `context/`（装配）、`llm/`（provider）、`workspace/`（落盘）、`model/`、`views/checkTerms.ts`、`runtime/`。被 `controller/chat.ts` 与 `shells/vscode/quickContinue.ts` 调用。

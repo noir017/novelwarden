@@ -25,7 +25,7 @@
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md` / `world.md`）小节换新与配置 frontmatter 合并。 |
 | [handlers/plot.ts](handlers/plot.ts) | 细纲渲染、写 `upstreamHash`、`renderFinalizedPlot` 定稿写回与副本清定稿指纹（`afterCopy`）。 |
 | [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）与写后 `syncManifest`（支持 `deferAfter`）。 |
-| [handlers/doc.ts](handlers/doc.ts) | `style` / `globalSummary` / `threads` / `character` / `lore` 读写处理（情节大纲不经此）。 |
+| [handlers/doc.ts](handlers/doc.ts) | `style` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
 | [handlers/plain.ts](handlers/plain.ts) | `other` / `draft` 纯文本直通处理，无记账。 |
 
 ## 核心契约与不变量
@@ -50,12 +50,11 @@
 
 ### 种类与新鲜度指纹链（`kind.ts` · 第 9 / 10 / 18 条）
 
-- **种类**：`setting`、`outline`（虚拟路径）、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
+- **种类**：`setting`、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
 - **记账下沉与不变量（第 18 条）**：
   - 手写产物（无 `upstreamHash` / `writtenFrom`）永不标脏。
   - `plotContentHash` 只哈希小节，不含 frontmatter 与 `status: done`。
   - 任何 `write` 到 `plot` 均按当前梗概刷新 `upstreamHash`；写正文经 `recordWrittenFrom` 记 `writtenFrom`；`finalizePlot` 先把旧细纲备份进 `.trash/` 与历史版本，再更新七节与「设定」、写 `sourceHash` / `cast` 并刷新 `writtenFrom`。
-  - 情节大纲（`.novelwarden/outline.md`）无磁盘文件：`read` 实时汇总各章细纲梗概，`writeOutline` 外科替换梗概（不动 `upstreamHash`），无独立历史版本与存档点。
 
 ### 历史版本、存档点、改动账与全文检索
 
