@@ -12,13 +12,12 @@
 | [mcp/](mcp/README.md) | ★ **把工具端给外部 agent**：MCP 协议与 Streamable HTTP，执行端在 `controller/mcp.ts`；本项目不自带循环。 |
 | [acp/](acp/README.md) | **托管外部 ACP agent**：子进程 stdio JSON-RPC、内置/自定义配方与锁写盘策略、权限策略；零运行时依赖。 |
 | [features/](features/README.md) | 功能编排：批量流水线、定稿、叙事线、预检、全文大纲、角色卡、设定名录、文风、拆书。 |
-| [skills/](skills/README.md) | 写作技能：三个来源、从 GitHub 先检查再安装、阶段绑定（`.novelwarden/skills.json`）。 |
 | [llm/](llm/README.md) | 模型接入：`LlmProvider` 接口、OpenAI / Anthropic 协议实现、provider 注册表 |
 | [files/](files/) | ★ 工程文件能力的交互流程（三区界限、输入框、提示文案、目录列举与 `@` 候选），落盘一律转调 `workspace/`。 |
 | [views/](views/README.md) | ★ 只读聚合与界面快照，只从磁盘取数、不写盘；`model/pipeline.ts` 是纯状态机，不迁入 `views/`。 |
 | [runtime/](runtime/README.md) | ★ 运行时设施：日志、SQLite 痕迹库、失败记录、长任务、有界并发；`logger.ts` 零依赖，依赖方向不可反转。 |
 
-依赖方向自上而下：`features/` / `generation/` → `context/` / `llm/` → `skills/` → `workspace/` → `model/`，反向不允许（`skills/` 只 `import type` 网关，写绑定时由调用方把 `Workspace` 交进来）。`tools/` 坐在最上面（它调 `generation/`、`workspace/` 与 `features/`），**不认识 `controller/`**——反过来会成环。
+依赖方向自上而下：`features/` / `generation/` → `context/` / `llm/` → `workspace/` → `model/`，反向不允许。`tools/` 坐在最上面（它调 `generation/`、`workspace/` 与 `features/`），**不认识 `controller/`**——反过来会成环。
 
 `mcp/` 只认 `tools/` 的契约（`ToolSpec`、`NOVEL_TOOLS`），tools 一行都不 import `mcp/` 与 `controller/`。绑在一起的是 `controller/mcp.ts`——它给工具绑好当前工程，占生成锁、在对话页挂 MCP 气泡，途中的确认替作者答掉、网关动每份文件之前存一版（改动账），作者在那一行上撤销这一步。这条边由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着。
 

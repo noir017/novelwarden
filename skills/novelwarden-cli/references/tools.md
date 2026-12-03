@@ -36,7 +36,7 @@ novelwarden mcp read --path .novelwarden/premise.md
 |---|---|---|---|
 | `pattern` | string | 是 | 要找的字符串（或正则）。 |
 | `path` | string | 否 | 限定在这个目录下搜，工程内相对路径。留空搜全工程。 |
-| `kinds` | string[] | 否 | 限定产物种类，可多个。可用值：setting / style / globalSummary / threads / skill / plot / chapter / draft / character / lore / other。 |
+| `kinds` | string[] | 否 | 限定产物种类，可多个。可用值：setting / style / globalSummary / threads / plot / chapter / draft / character / lore / other。 |
 | `regex` | boolean | 否 | 把 pattern 当正则。缺省 false（按字面量搜）。 |
 | `limit` | integer | 否 | 最多返回几条，上限 40。 |
 
@@ -161,7 +161,7 @@ novelwarden mcp extract --action style
 
 ## `book`（写盘·调模型）
 
-拆书：作者有写好的稿子要接上来，或想学别人的书怎么写。txt 要先放在工程里。典型顺序：import 导入原稿 → derive 从已写正文补齐细纲、角色卡、架构与大纲。可用的 action：import=导入原稿：把一本 txt 按章标题切成章节，接在已有章节之后（导入本身不调模型；导入完接着从已写正文补齐，那一步要调模型）（调模型，要 path）；derive=从已写正文补齐：照第 1 章起连续写成的正文，补上缺的细纲（梗概就是情节大纲那一条）、角色卡、架构几件、设定条目与全文大纲（只补空白，已有的不动；动手前报调用次数）（调模型）；learn=从一本参考书学写法：文风写进 style.md，结构与节奏写成一份「规划」阶段的写作技能（只学怎么写，不复述原书的情节与人名，原文不进工程）（调模型，要 path）。
+拆书：作者有写好的稿子要接上来，或想学别人的书怎么写。txt 要先放在工程里。典型顺序：import 导入原稿 → derive 从已写正文补齐细纲、角色卡、架构与大纲。可用的 action：import=导入原稿：把一本 txt 按章标题切成章节，接在已有章节之后（导入本身不调模型；导入完接着从已写正文补齐，那一步要调模型）（调模型，要 path）；derive=从已写正文补齐：照第 1 章起连续写成的正文，补上缺的细纲（梗概就是情节大纲那一条）、角色卡、架构几件、设定条目与全文大纲（只补空白，已有的不动；动手前报调用次数）（调模型）；learn=从一本参考书学文风：归纳文风指南写进 style.md（只学怎么写，不复述原书的情节与人名，原文不进工程）（调模型，要 path）。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -170,21 +170,6 @@ novelwarden mcp extract --action style
 
 ```sh
 novelwarden mcp book --action import
-```
-
-## `skills`（写盘）
-
-写作技能（补充的写作方法，装上并绑到某个阶段后，那个阶段的每一次生成都会带上它）。装 GitHub 上的一份：先 inspect 再 install（同一个 url），装完用 bind 绑到阶段才会用上。安装与绑定不等作者确认，作者可以在对话页撤销。可用的 action：list=列出可用的写作技能（内置 / 我的技能库 / 本工程）与本工程每个阶段绑了哪一份（不调模型）；inspect=检查一份 GitHub 上的写作技能（下载来看是不是纯提示词，不安装、不写文件）（不调模型，要 url）；install=把检查过的那份写作技能装进我的技能库（要先 inspect；装完还要 bind 才会用上）（不调模型，要 url）；bind=把一份写作技能绑到本工程的某个阶段（换掉那个阶段原来绑的）（不调模型，要 id / stage）。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `list` \| `inspect` \| `install` \| `bind` | 是 | 要执行哪个动作。 |
-| `url` | string | 否 | GitHub 上那份 SKILL.md（或它所在目录 / 仓库）的地址。inspect 与 install 用同一个。 |
-| `id` | string | 否 | 技能 id，list 列出的那个（如 builtin:plain-prose）。 |
-| `stage` | `planning` \| `drafting` \| `review` \| `refinement` | 否 | 绑到哪个阶段：planning=架构 / 大纲 / 细纲，drafting=写正文，review=审稿，refinement=修稿。 |
-
-```sh
-novelwarden mcp skills --action list
 ```
 
 ## `annotations`（写盘）

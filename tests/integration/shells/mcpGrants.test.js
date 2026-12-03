@@ -288,7 +288,7 @@ describe('novelwarden mcp stdio 桥接器', () => {
     const listReply = await nextLine();
     assert.equal(listReply.id, 2);
     assert.ok(Array.isArray(listReply.result.tools));
-    assert.equal(listReply.result.tools.length, 14);
+    assert.equal(listReply.result.tools.length, 13);
 
     // 4. tools/call（带 progressToken，触发 SSE 进度通知 + 最终回复）
     let release;

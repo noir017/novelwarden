@@ -142,11 +142,6 @@ describe('editorLabel · 有中文称呼的固定文件', () => {
 });
 
 describe('editorLabel · 其他文件', () => {
-  test('写作技能：SKILL.md 叫技能目录的名字', () => {
-    const l = describeFile('.novelwarden/skills/快节奏/SKILL.md');
-    assert.deepEqual({ tag: l.tag, title: l.title }, { tag: '技能', title: '快节奏' });
-  });
-
   test('认不出的文件：原文件名、扩展名留着、目录一段一段', () => {
     const l = describeFile('.novelwarden/project.json');
     assert.deepEqual({ tag: l.tag, title: l.title }, { tag: '', title: 'project.json' });

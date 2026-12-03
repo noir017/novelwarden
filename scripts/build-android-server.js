@@ -17,7 +17,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const esbuild = require('esbuild');
 const { detectAddons } = require('./detect-addons');
-const { embedSkills } = require('./embed-skills');
 
 const ROOT = path.join(__dirname, '..');
 const ENTRY = path.join(ROOT, 'src', 'shells', 'standalone', 'main.ts');
@@ -26,7 +25,6 @@ const ENTRY = path.join(ROOT, 'src', 'shells', 'standalone', 'main.ts');
  * @param {{ outfile: string, stubMedia?: boolean }} opts
  */
 async function bundleServer({ outfile, stubMedia = false }) {
-  embedSkills({ quiet: true });
   detectAddons({ quiet: true });
   const plugins = stubMedia
     ? [

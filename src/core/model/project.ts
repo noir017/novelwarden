@@ -247,19 +247,6 @@ export class NovelProject {
   }
 
   /**
-   * 本工程的写作技能（`.novelwarden/skills/<名字>/SKILL.md`）。可选：作者手放进来的，
-   * 初始化时不建。我的技能库在工程外（`~/.novelwarden/skills/`），见 core/skills/。
-   */
-  get skillsDir(): string {
-    return path.join(this.novelDir, 'skills');
-  }
-
-  /** 这个工程每个阶段绑了哪份技能（`.novelwarden/skills.json`）。没绑过就没有这份文件。 */
-  get skillBindingsPath(): string {
-    return path.join(this.novelDir, 'skills.json');
-  }
-
-  /**
    * 自定义敏感词表（`.novelwarden/sensitive.txt`，格式见 `model/sensitiveWords.ts`）。可选：作者在内置编辑器里点
    * 「编辑敏感词表…」时才建。只给编辑器的写作体检用，不进生成链。
    */

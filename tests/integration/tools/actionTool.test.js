@@ -19,8 +19,8 @@ const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
 
-const ACTION_TOOLS = ['pipeline', 'summary', 'characters', 'lore', 'extract', 'book', 'skills'];
-const REFUSED = ['delete', 'remove', 'trash', 'rename', 'move', 'initProject', 'newChapter', 'split', 'uninstall'];
+const ACTION_TOOLS = ['pipeline', 'summary', 'characters', 'lore', 'extract', 'book'];
+const REFUSED = ['delete', 'remove', 'trash', 'rename', 'move', 'initProject', 'newChapter', 'split'];
 
 let bundle;
 let ctx;
@@ -255,7 +255,6 @@ describe('描述与 schema', () => {
       lore: [true, true],
       extract: [true, true],
       book: [true, true],
-      skills: [false, true],
     });
   });
 });

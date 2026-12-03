@@ -10,7 +10,7 @@
 |---|---|
 | [builder.ts](builder.ts) | ★ `buildContext()` 主入口：算预算 → 按配方跑层 → 拼 messages 与明细。 |
 | [recipes.ts](recipes.ts) | ★ 四阶段（架构/大纲/细纲/正文）及续写、审稿、修稿、修稿续写专用配方表。 |
-| [layers/](layers/index.ts) | ★ `LAYERS` 注册表与各层取数（按 `dialog` / `artifacts` / `background` / `loreFocus` / `skill` / `written` 拆分）及 `resolveFocus`。 |
+| [layers/](layers/index.ts) | ★ `LAYERS` 注册表与各层取数（按 `dialog` / `artifacts` / `background` / `loreFocus` / `written` 拆分）及 `resolveFocus`。 |
 | [prompts.ts](prompts.ts) | ★ 身份（Stage）× 任务（Capability）× 输出契约（含年代用词与暗设隔离规则）。 |
 | [loreExpandPrompt.ts](loreExpandPrompt.ts) | 展开单条设定的提示词与八小标题/JSON 转写合同。 |
 | [loreSettlePrompt.ts](loreSettlePrompt.ts) | 落定设定的提示词与输出合同（只写讨论定下的、最多 12 条）。 |
@@ -33,7 +33,6 @@
 | **审稿** | **待审正文全文 + 本章细纲**、后 5 章计划（P0）；角色卡、架构、全局要求、上一章结尾、审稿伏笔（P1）；近章连续性事实（P2） | 历史对话、文风、故事时间 |
 | **修稿 / 修稿续写** | **整章原文 + 审稿勾选清单 + 文风 + 全局要求**；修稿另带细纲/角色/前后边界/`evidence`；续写仅带原文清单与已修订末尾 | 写正文法则、大纲、近章全文 |
 
-- **写作技能（`skill` 层）**：每张配方 P0 末尾均挂 `skill`，按 `skillStageOf` 取当前阶段绑定（讨论与 `derive` 不带）；整份装或整份丢弃并说明原因，不截半截。
 - **暗设隔离**：设定条目与角色卡的「暗设（读者还不知道）」在规划阶段（架构/大纲/细纲）完整带入并标明；正文、续写、审稿、修稿及正文期 `@` 引用均剔除暗设并在明细注明（第 2 条），揭开暗设必须写在细纲关键事件里。
 - **设定排序与最长匹配**：按 R0（本章细纲点名）→ R1（关键词最长匹配，整条+新事实尾巴）→ R2（近章出现）→ R3（近 `rosterRecent` 章优先的一句话）装配，超限降级或合并上报。
 - **叙事线与故事时间（`threads` 层）**：按 `asOf` 截止到目标章前现算，故事时间独立成节排在叙事线前、不占叙事线名额。
