@@ -6,11 +6,11 @@
  * 所以 editor / explorer 那两个**必须**在确认自己那块 DOM 存在（即独立版）
  * 之后才走到这里；独立版的 bridge.js 每次调用都返回同一个对象，无此限制。
  */
-import type { InMessage, OutMessage } from './protocol';
+import type { AddonMessage, InMessage, OutMessage } from './protocol';
 
 /** webview 宿主给的那点 API。独立版由 bridge.js 伪装出同样的形状。 */
 export interface WebviewApi<State> {
-  postMessage(message: InMessage): void;
+  postMessage(message: InMessage | AddonMessage): void;
   getState(): State | undefined;
   setState(state: State): State;
 }
@@ -43,6 +43,15 @@ export function acquireApi<State = never>(): WebviewApi<State> {
  */
 export function onMessage(handler: (msg: OutMessage) => void): void {
   window.addEventListener('message', (event: MessageEvent<OutMessage>) => {
+    if (event.data) {
+      handler(event.data);
+    }
+  });
+}
+
+/** 监听包含可选扩展消息在内的完整消息流（仅主面板消息分发器使用）。 */
+export function onAnyMessage(handler: (msg: OutMessage | AddonMessage) => void): void {
+  window.addEventListener('message', (event: MessageEvent<OutMessage | AddonMessage>) => {
     if (event.data) {
       handler(event.data);
     }

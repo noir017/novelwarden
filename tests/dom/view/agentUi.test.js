@@ -11,6 +11,8 @@
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, turn, toolSeg, emptySession, viewState } = require('../../helpers/dom');
+const { ACP_SKIP } = require('../../helpers/load');
+const UI_SKIP = JSDOM_SKIP || ACP_SKIP;
 
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
@@ -109,7 +111,7 @@ function agentBubble(ui, turnId) {
   return ui.doc.querySelector(`#agentMessages .msg[data-turn="${turnId}"]`);
 }
 
-describe('1. 对话页回归纯普通会话 & Agent 页签/新建选择器', { skip: JSDOM_SKIP }, () => {
+describe('1. 对话页回归纯普通会话 & Agent 页签/新建选择器', { skip: UI_SKIP }, () => {
   test('对话页不含 agent 元素，点 #newSessionBtn 直接发 newSession 不弹菜单', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
@@ -176,7 +178,7 @@ describe('1. 对话页回归纯普通会话 & Agent 页签/新建选择器', { s
   });
 });
 
-describe('2. Agent 页头部、会话切换、动态选项与停止/关闭进程', { skip: JSDOM_SKIP }, () => {
+describe('2. Agent 页头部、会话切换、动态选项与停止/关闭进程', { skip: UI_SKIP }, () => {
   let ui;
 
   before(() => {
@@ -273,7 +275,7 @@ describe('2. Agent 页头部、会话切换、动态选项与停止/关闭进程
   });
 });
 
-describe('3. 托管轮次渲染与按页隔离：流式段交替、轮尾用量/撤销这一轮/错误/notice', { skip: JSDOM_SKIP }, () => {
+describe('3. 托管轮次渲染与按页隔离：流式段交替、轮尾用量/撤销这一轮/错误/notice', { skip: UI_SKIP }, () => {
   const CHANGES = {
     files: [
       {
@@ -464,7 +466,7 @@ describe('3. 托管轮次渲染与按页隔离：流式段交替、轮尾用量/
   });
 });
 
-describe('4. 待答卡片（#agentGateDock）：权限卡、Elicitation 表单卡与刷新还原', { skip: JSDOM_SKIP }, () => {
+describe('4. 待答卡片（#agentGateDock）：权限卡、Elicitation 表单卡与刷新还原', { skip: UI_SKIP }, () => {
   const PERM = {
     requestId: 'ap1',
     sessionId: 's-agent',
@@ -580,7 +582,7 @@ describe('4. 待答卡片（#agentGateDock）：权限卡、Elicitation 表单�
   });
 });
 
-describe('5. Agent 输入框斜杠补全与 @ 附件；6. 刷新还原与窄屏入口', { skip: JSDOM_SKIP }, () => {
+describe('5. Agent 输入框斜杠补全与 @ 附件；6. 刷新还原与窄屏入口', { skip: UI_SKIP }, () => {
   test('Agent 页斜杠补全展示 agent commands、不出现阶段命令、@ 附件带 target=agent', () => {
     const ui = mount({ body: 'standalone' });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
@@ -664,7 +666,7 @@ describe('5. Agent 输入框斜杠补全与 @ 附件；6. 刷新还原与窄屏�
   });
 });
 
-describe('7. 设置页「托管 Agent」与 8. 窄屏挂载', { skip: JSDOM_SKIP }, () => {
+describe('7. 设置页「托管 Agent」与 8. 窄屏挂载', { skip: UI_SKIP }, () => {
   test('harness 列表与刷新、覆盖、自定义（含 selfLocked 提示）、额外 MCP（http/stdio）、运行参数存取走 SettingsPayload.agents', () => {
     const ui = mount({ body: 'standalone', shims: ['narrow'] });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });

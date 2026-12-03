@@ -8,7 +8,7 @@
  * - 日志只记方法名、字节长度与耗时，绝不记录报文正文与密钥（第 11 条）。
  */
 import type { Readable, Writable } from 'node:stream';
-import { elapsed, scoped } from '../runtime/logger.js';
+import { elapsed, scoped } from '../../../src/core/runtime/logger.js';
 
 const log = scoped('ACP');
 

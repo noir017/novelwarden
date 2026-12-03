@@ -13,13 +13,13 @@ const { describe, test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ROOT, loadModule, loadBundle } = require('../../helpers/load');
+const { ROOT, loadModule, loadBundle, hasAcpAddon, ACP_SKIP } = require('../../helpers/load');
 const { makeTempDir, makeTempProject } = require('../../helpers/tmpProject');
 const { installVscodeStub, makeUri } = require('../../helpers/vscodeStub');
 
 const FAKE_AGENT = path.join(ROOT, 'tests', 'fixtures', 'fakeAcpAgent.js');
 const { VscodeMcpServer } = loadModule('src/shells/vscode/mcpServer.ts');
-const { createAcpRuntime } = loadModule('src/core/acp/index.ts');
+const { createAcpRuntime } = hasAcpAddon ? loadModule('extensions/acp/core/index.ts') : {};
 
 async function postMcp(url, body, headers = {}) {
   return fetch(url, {
@@ -149,7 +149,7 @@ describe('VscodeMcpServer：懒启动、仅授权令牌鉴权、origin 透传与
   });
 });
 
-describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停用/切工作区清理', () => {
+describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停用/切工作区清理', { skip: ACP_SKIP }, () => {
   const tempDirs = [];
   after(() => {
     for (const d of tempDirs) {
@@ -252,7 +252,8 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       stores: './src/core/stores.ts',
       project: './src/core/model/project.ts',
       controller: './src/core/controller/index.ts',
-      acp: './src/core/acp/index.ts',
+      acp: './extensions/acp/core/index.ts',
+      acpConfig: './extensions/acp/config.ts',
       vscodeHost: './src/shells/vscode/vscodeHost.ts',
       mcpServer: './src/shells/vscode/mcpServer.ts',
       viewProvider: './src/shells/vscode/chatViewProvider.ts',
@@ -317,7 +318,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
           },
         },
       });
-      const rtCfg = bundle.config.readAgentRuntimeConfig();
+      const rtCfg = bundle.acpConfig.readAgentRuntimeConfig();
       assert.equal(rtCfg.custom.length, 1);
       assert.equal(rtCfg.custom[0].id, 'fake-vscode');
       assert.equal(rtCfg.custom[0].selfLocked, true);
@@ -326,9 +327,13 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       mcpSrv = new bundle.mcpServer.VscodeMcpServer(proj.dir, bundle.controller.createMcpBackend(ctrl), {
         heartbeatMs: 50,
       });
-      ctrl.attachAgents({
-        runtime: bundle.acp.createAcpRuntime(() => bundle.config.readAgentRuntimeConfig()),
+      ctrl.attachAddons({
         mcpEndpoint: (origin) => mcpSrv.endpoint(origin),
+        overrides: {
+          acp: {
+            runtime: bundle.acp.createAcpRuntime(() => bundle.acpConfig.readAgentRuntimeConfig()),
+          },
+        },
       });
 
       // 3. 验证两个宿主（侧边栏 + 编辑器面板）拿到一致的 ViewState.agents 与消息分发

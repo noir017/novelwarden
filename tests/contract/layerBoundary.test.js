@@ -23,11 +23,19 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { ROOT } = require('../helpers/load');
+const { ROOT, loadModule, hasAcpAddon, ACP_SKIP } = require('../helpers/load');
 
 const TOOLS = path.join(ROOT, 'src', 'core', 'tools');
 const MCP = path.join(ROOT, 'src', 'core', 'mcp');
-const ACP = path.join(ROOT, 'src', 'core', 'acp');
+const SRC = path.join(ROOT, 'src');
+const MEDIA_SRC = path.join(ROOT, 'media', 'src');
+const ACP_CORE = path.join(ROOT, 'extensions', 'acp', 'core');
+
+/** 唯一允许引用 `extensions/*` 的是构建期生成的注册表文件。 */
+const GENERATED_ADDON_REGISTRIES = new Set([
+  'src/core/addons/generated.ts',
+  'media/src/addons/generated.ts',
+]);
 
 function listTsFiles(dir) {
   const out = [];
@@ -110,16 +118,58 @@ describe('mcp 只认工具契约与运行时', () => {
   });
 });
 
-describe('acp 只认运行时与 Node 内建模块', () => {
-  const files = listTsFiles(ACP);
-
-  test('至少扫到了文件', () => {
-    assert.ok(files.length > 0, ACP);
+describe('主工程不直接依赖 extensions/acp/', () => {
+  test('src/ 与 media/src/ 除生成注册文件外，没有任何一处 import extensions/acp/', () => {
+    const files = [
+      ...listTsFiles(SRC).filter((f) => !rel(f).startsWith('src/shells/desktop/')),
+      ...listTsFiles(MEDIA_SRC),
+    ];
+    assert.ok(files.length > 0);
+    const bad = [];
+    for (const f of files) {
+      const r = rel(f);
+      if (GENERATED_ADDON_REGISTRIES.has(r)) continue;
+      for (const i of imports(f)) {
+        if (/extensions\/acp(\/|$)/.test(i.from)) {
+          bad.push(`${r} → ${i.from}`);
+        }
+      }
+    }
+    assert.deepEqual(bad, [], '主工程直接依赖了可选扩展 extensions/acp/');
   });
 
-  // 同目录（./）、node 内建（node:）、../runtime/ 之外一律不许。
-  test('import 只来自 ./、node:、../runtime/', () => {
-    const ok = /^(\.\/|node:|\.\.\/runtime(\/|$))/;
+  test('双壳页面模板按扩展存在性开关 hostedAgents、Agent 页签/设置与 acp.css', () => {
+    const { standalonePage } = loadModule('src/shells/standalone/page.ts');
+    const { renderHtml } = loadModule('src/shells/vscode/webviewHtml.ts');
+    const htmls = [
+      standalonePage(),
+      renderHtml({ asset: (name) => `/media/${name}`, cspSource: 'test:' }),
+    ];
+    const markers = [
+      'data-tab="agent"',
+      'id="pane-agent"',
+      'id="settingsTabAgents"',
+      'id="settingsPanelAgents"',
+      '/media/acp.css',
+    ];
+    for (const html of htmls) {
+      for (const m of markers) {
+        assert.equal(html.includes(m), hasAcpAddon, `预期 ${m} 存在性为 ${hasAcpAddon}`);
+      }
+    }
+  });
+});
+
+describe('extensions/acp/core 只认运行时与 Node 内建模块', { skip: ACP_SKIP }, () => {
+  const files = fs.existsSync(ACP_CORE) ? listTsFiles(ACP_CORE) : [];
+
+  test('至少扫到了文件', () => {
+    assert.ok(files.length > 0, ACP_CORE);
+  });
+
+  // 同目录（./）、node 内建（node:）、../../../src/core/runtime/ 之外一律不许。
+  test('import 只来自 ./、node:、../../../src/core/runtime/', () => {
+    const ok = /^(\.\/|node:|\.\.\/\.\.\/\.\.\/src\/core\/runtime(\/|$))/;
     const bad = [];
     for (const f of files) {
       for (const i of imports(f)) {

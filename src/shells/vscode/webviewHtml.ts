@@ -1,3 +1,4 @@
+import { addonMediaStyles, hasAddonCapability } from '../../core/addons';
 import { makeNonce } from '../../core/protocol';
 import {
   agentPane,
@@ -35,7 +36,14 @@ export interface WebviewHtmlOptions {
 export function renderHtml(opts: WebviewHtmlOptions): string {
   const nonce = makeNonce();
   const { asset, cspSource } = opts;
-  const caps = { selectionFromEditor: true, nativeSettings: true, hostedAgents: true };
+  const caps = {
+    selectionFromEditor: true,
+    nativeSettings: true,
+    hostedAgents: hasAddonCapability('hostedAgents'),
+  };
+  const extraStyles = addonMediaStyles()
+    .map((name) => `<link href="${asset(name)}" rel="stylesheet">`)
+    .join('\n');
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -44,7 +52,7 @@ export function renderHtml(opts: WebviewHtmlOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource}; script-src 'nonce-${nonce}'; font-src ${cspSource}; img-src ${cspSource};">
 <link href="${asset('view.css')}" rel="stylesheet">
-<title>Novelwarden</title>
+${extraStyles ? `${extraStyles}\n` : ''}<title>Novelwarden</title>
 </head>
 <body data-vscode-context='{"preventDefaultContextMenuItems": true}'>
 ${tabbar([

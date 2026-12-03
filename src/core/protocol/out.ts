@@ -23,9 +23,6 @@ import type {
   Tab,
 } from './in';
 import type {
-  AgentElicitationCard,
-  AgentPermissionCard,
-  AgentSessionStateView,
   ChapterIndexEntry,
   PlotPipelineView,
   PlotSummaryView,
@@ -38,7 +35,6 @@ import type {
   ViewState,
   WorkbenchView,
 } from './views';
-import type { AgentTurnUsage, TurnPlanEntry } from '../model/session';
 
 /** 扩展 → Webview */
 export type OutMessage =
@@ -46,12 +42,8 @@ export type OutMessage =
   | { type: 'state'; state: ViewState }
   | { type: 'tab'; tab: Tab }
   | { type: 'session'; session: SerializedSession }
-  /** Agent 页当前托管会话（没有选中的托管会话时为 null）。 */
-  | { type: 'agentSession'; session: SerializedSession | null }
   /** 历史页列表：仅列普通会话。 */
   | { type: 'sessions'; list: SessionListItem[] }
-  /** Agent 页会话切换列表：仅列托管会话，按更新时间倒序。 */
-  | { type: 'agentSessions'; list: SessionListItem[] }
   /**
    * 模型**自己说的话**的增量。前端追加到当前那一段文字上。
    *
@@ -125,27 +117,6 @@ export type OutMessage =
       sessionId?: string;
     }
   /**
-   * Agent 页当前托管会话的运行态快照（phase、选项、斜杠命令、待答卡片）。
-   * 无当前托管会话或未 attachAgents 时推 `state: null`。
-   */
-  | { type: 'agentState'; state: AgentSessionStateView | null }
-  /** 托管 agent 思考过程的流式增量，追加到当前 `turnId` 最后一个 `thought` 段。 */
-  | { type: 'agentThought'; turnId: string; text: string; sessionId: string }
-  /** 托管 agent 计划列表更新（全量快照），替换当前 `turnId` 最后一个 `plan` 段或追加新段。 */
-  | { type: 'agentPlan'; turnId: string; entries: TurnPlanEntry[]; sessionId: string }
-  /** 托管 agent 用量更新（token / contextSize / cost），用于更新那一轮的用量条。 */
-  | { type: 'agentUsage'; turnId: string; usage: AgentTurnUsage; sessionId: string }
-  /** 托管 agent 通知（如恢复选项失败、启动提示等）。 */
-  | { type: 'agentNotice'; turnId?: string; level: 'info' | 'warn'; text: string; sessionId?: string }
-  /** 托管 agent 权限询问待答卡片：展示在输入框上方，作者点选后回 `agentPermissionResult`。 */
-  | { type: 'agentPermission'; request: AgentPermissionCard }
-  /** 权限卡片已结算（作者回答、超时、或本轮取消），所有视图据此收起卡片。 */
-  | { type: 'agentPermissionDone'; requestId: string; sessionId?: string; optionId?: string; cancelled?: boolean }
-  /** 托管 agent 表单（elicitation）待答卡片：展示在输入框上方，作者提交后回 `agentElicitationResult`。 */
-  | { type: 'agentElicitation'; request: AgentElicitationCard }
-  /** 表单卡片已结算（作者回答、超时、或本轮取消），所有视图据此收起卡片。 */
-  | { type: 'agentElicitationDone'; requestId: string; sessionId?: string; action: 'accept' | 'decline' | 'cancel' }
-  /**
    * 要动手了，等作者点头。**问在对话页里，不是一个盖住整个窗口的模态框。**
    *
    * 全局模态框把作者从他正在看的东西上拽走：他要判断的恰恰是「这一步动的是
@@ -209,8 +180,6 @@ export type OutMessage =
   | { type: 'contextText'; requestId: string; text?: string; error?: string }
   | { type: 'busy'; value: boolean }
   | { type: 'attachments'; items: SerializedAttachment[] }
-  /** Agent 页待发送的附件列表（与对话页 `attachments` 隔离）。 */
-  | { type: 'agentAttachments'; items: SerializedAttachment[] }
   | { type: 'project'; tree: ProjectTree }
   /**
    * 内置编辑器的章节索引（章节条、上一章 / 下一章）：一个章号一行，升序。**哪个页签都推**——工程树只在

@@ -20,8 +20,7 @@ import {
   scoped,
   setSinkLevel,
 } from '../../core/runtime/logger';
-import { InMessage, OutMessage } from '../../core/protocol';
-import type { AgentRuntime } from '../../core/acp';
+import { AddonMessage, InMessage, OutMessage } from '../../core/protocol';
 import {
   API_PREFIX,
   MCP_PATH,
@@ -207,7 +206,7 @@ export interface ServeOptions {
   /** window.json 所在目录。测试注入，缺省为 ~/.novelwarden。 */
   windowDir?: string;
   /** 托管 ACP agent 运行时。仅测试注入。 */
-  agentRuntime?: AgentRuntime;
+  agentRuntime?: unknown;
   /** 托管 agent 空闲回收时长（毫秒）。仅测试注入。 */
   agentIdleTimeoutMs?: number;
 }
@@ -231,7 +230,7 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
 
   const clients = new Map<ServerSocket, WindowConn>();
 
-  const broadcast = (msg: OutMessage) => {
+  const broadcast = (msg: OutMessage | AddonMessage) => {
     const text = JSON.stringify(msg);
     for (const ws of clients.keys()) {
       ws.send(text);
@@ -290,9 +289,9 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
         if (!conn) {
           return;
         }
-        let msg: InMessage;
+        let msg: InMessage | AddonMessage;
         try {
-          msg = JSON.parse(raw) as InMessage;
+          msg = JSON.parse(raw) as InMessage | AddonMessage;
         } catch (err) {
           log.error(`处理网页消息失败：${describeError(err)}`, err);
           return;

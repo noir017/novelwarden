@@ -14,7 +14,6 @@ import type { ParagraphStyle } from '../model/paragraphFormat';
 import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AnnotationOp } from './annotations';
-import type { AgentsSettings } from '../config';
 
 export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
@@ -86,10 +85,6 @@ export type InMessage =
   | { type: 'switchTab'; tab: Tab }
   | { type: 'send'; payload: SendPayload }
   | { type: 'stop' }
-  /** Agent 页发送一轮消息给当前托管 ACP agent 会话（与对话页 `send` 隔离）。 */
-  | { type: 'agentSend'; text: string; attachments?: SerializedAttachment[]; sessionId?: string }
-  /** 停止当前（或指定）托管 ACP agent 会话正在跑的一轮（不影响对话页单步生成）。 */
-  | { type: 'agentStop'; sessionId?: string }
   | { type: 'retry'; turnId: string; payload: SendPayload }
   | { type: 'setTarget'; target: CreationTarget }
   | { type: 'selectPlot'; plotRelPath: string }
@@ -216,30 +211,6 @@ export type InMessage =
    * 复用 `features/agentUndo.ts` 的规则（之后又被改过的跳过、撤之前先存一版）。`dirty` 为编辑器未保存文件。
    */
   | { type: 'undoAgentTurn'; turnId: string; dirty?: string[]; sessionId?: string }
-  /** 重新探测本机托管 ACP agent 的可用状态，随后推送新 `state`（含最新 `state.agents`）。 */
-  | { type: 'refreshAgents' }
-  /**
-   * 修改当前托管会话的一个选项（模型、模式、思考深度等，`optionId` 与 `value` 来自 `agentState.options`）。
-   * 后端记入 `session.agent.options` 并落盘；进程正活着时同步调用 `handle.setOption`。
-   */
-  | { type: 'setAgentOption'; optionId: string; value: string; sessionId?: string }
-  /** 手动关闭指定（缺省为当前）托管会话的后台进程并作废其 MCP 授权令牌。 */
-  | { type: 'closeAgentSession'; sessionId?: string }
-  /**
-   * 回答托管 agent 的权限询问卡片（对应 `agentPermission`）。
-   * 点选项传 `optionId`，点取消/拒绝传 `cancelled: true`；认不出的 `requestId` 静默忽略。
-   */
-  | { type: 'agentPermissionResult'; requestId: string; optionId?: string; cancelled?: boolean }
-  /**
-   * 回答托管 agent 的表单询问卡片（对应 `agentElicitation`）。
-   * `action: 'accept'` 时在 `content` 里传填好的键值对象；`decline` / `cancel` 不必传 `content`。
-   */
-  | {
-      type: 'agentElicitationResult';
-      requestId: string;
-      action: 'accept' | 'decline' | 'cancel';
-      content?: Record<string, unknown>;
-    }
   /**
    * 全书查找替换（独立版「编辑 → 全书查找替换…」，`protocol/bookFind.ts`）：按范围逐份读盘找，回 `bookFindResult`
    * （同一个 `requestId`）。带 `query.replacement` 就是「预览替换」：每一处多带换成什么、每份文件带读到时的 hash。
@@ -284,11 +255,6 @@ export type InMessage =
    * 回 `annotationOpDone`（同一个 `requestId`），随后广播那一份的新 `annotations`。
    */
   | { type: 'annotationOp'; requestId: string; path: string; op: AnnotationOp }
-  /**
-   * 批注面板「交给 Agent」：这几份文件的待处理批注各挂一个「批注」附件到 Agent 页待发送附件上（发送那一刻按磁盘生成带标记的
-   * 全文，`views/annotations.ts` 的 `annotatedViewOf`）。没有待处理批注的那几份跳过。
-   */
-  | { type: 'attachAnnotations'; paths: string[] }
   /**
    * 内置编辑器「叙事线总览」标签（叙事线重做三期）要矩阵：章 × 线，线按种类分组、每条线下面是它的伏笔、最后是「未归属的
    * 伏笔」（`views/threads.ts` 的 `buildThreadsOverview`，纯读盘、不调模型）。回 `threadsOverview`，带同一个 `requestId`
@@ -518,6 +484,6 @@ export interface SettingsPayload {
   trimModifiers: boolean;
   /** 新窗口中打开项目（独立版）。插件的设置页没有这一项，不带就保持原值。 */
   openInNewWindow?: boolean;
-  /** 托管 ACP agent 设置（命令行覆盖、自定义项、超时、空闲回收、上限与额外 MCP）。不带则保持原值。 */
-  agents?: AgentsSettings;
+  /** 可选扩展设置载荷（由对应扩展清洗与解释，不带则保持原值）。 */
+  agents?: unknown;
 }

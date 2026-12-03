@@ -1,10 +1,9 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { initProjectFlow, newPlotFlow } from '../../core/actions';
-import { createAcpRuntime } from '../../core/acp';
 import { characterChoices, plotChoices } from '../../core/choices';
 import { ChatController, createMcpBackend } from '../../core/controller';
-import { promoteModel, readAgentRuntimeConfig, setLegacyConfigReader } from '../../core/config';
+import { promoteModel, setLegacyConfigReader } from '../../core/config';
 import { extractCharacters, newCharacter, newLore } from '../../core/features/characters';
 import { updateCharacterCard } from '../../core/features/characterCard';
 import { buildLoreEntries, integrateLore, organizeLore } from '../../core/features/lore';
@@ -58,8 +57,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   if (project && chat) {
     const mcpServer = new VscodeMcpServer(project.root, createMcpBackend(chat));
-    chat.attachAgents({
-      runtime: createAcpRuntime(() => readAgentRuntimeConfig()),
+    chat.attachAddons({
       mcpEndpoint: (origin) => mcpServer.endpoint(origin),
     });
     let tornDown = false;
@@ -86,8 +84,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.workspace.onDidChangeWorkspaceFolders(() => {
           const nextRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
           if (nextRoot !== project.root) {
-            log.info('工作区已变更，关闭托管 agent 子进程与本机 MCP 服务');
-            chat.agents.dispose();
+            log.info('工作区已变更，关闭扩展后台进程与本机 MCP 服务');
+            chat.disposeAddons();
             mcpServer.dispose();
           }
         })

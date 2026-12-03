@@ -28,7 +28,7 @@ import { handleElicitationRequest, handlePermissionRequest } from './policy.js';
 import { resolveCommand, spawnAcpProcess } from './process.js';
 import { buildConnectInitMeta, connectAcpSocket, parseTcpUrl, type AcpTransport } from './transport.js';
 import { UpdateTranslator } from './translate.js';
-import { scoped } from '../runtime/logger.js';
+import { scoped } from '../../../src/core/runtime/logger.js';
 
 const log = scoped('ACP');
 

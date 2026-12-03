@@ -1,12 +1,12 @@
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { PassThrough } = require('node:stream');
-const { loadModule } = require('../helpers/load');
+const { loadModule, hasAcpAddon, ACP_SKIP } = require('../helpers/load');
 
-const proc = loadModule('src/core/acp/process.ts');
-const rpc = loadModule('src/core/acp/jsonrpc.ts');
+const proc = hasAcpAddon ? loadModule('extensions/acp/core/process.ts') : null;
+const rpc = hasAcpAddon ? loadModule('extensions/acp/core/jsonrpc.ts') : null;
 
-describe('ACP process: Windows 命令解析与安全垫片', () => {
+describe('ACP process: Windows 命令解析与安全垫片', { skip: ACP_SKIP }, () => {
   test('Windows 按 PATHEXT 解析 npm .cmd 垫片', () => {
     const existing = new Set([
       'C:\\Users\\author\\AppData\\Roaming\\npm\\claude-agent-acp.CMD',
@@ -72,7 +72,7 @@ describe('ACP process: Windows 命令解析与安全垫片', () => {
   });
 });
 
-describe('ACP process: 环境变量白名单与 stderr 截断', () => {
+describe('ACP process: 环境变量白名单与 stderr 截断', { skip: ACP_SKIP }, () => {
   test('只透传系统必需项与 agent 认证前缀，绝不泄露 NOVELWARDEN_TOKEN / NOVELFORGE_TOKEN', () => {
     const safe = proc.buildSafeEnv(
       {
@@ -120,7 +120,7 @@ describe('ACP process: 环境变量白名单与 stderr 截断', () => {
   });
 });
 
-describe('ACP jsonrpc: 双向通信、坏报文容错与断连收尾', () => {
+describe('ACP jsonrpc: 双向通信、坏报文容错与断连收尾', { skip: ACP_SKIP }, () => {
   test('忽略坏 JSON 行，处理对端请求，断连时挂起请求全部 reject', async () => {
     const incoming = new PassThrough();
     const outgoing = new PassThrough();

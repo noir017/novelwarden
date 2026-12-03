@@ -19,49 +19,7 @@ import type { LoreThinKind } from '../model/loreFile';
 import type { ThreadKind, ThreadStatus } from '../model/threadFile';
 import type { TimelineDayState } from '../model/timelineFile';
 import type { AgentTurnError, AgentTurnUsage, SessionAgent, TurnPlanEntry } from '../model/session';
-import type {
-  AgentCommand,
-  AgentHarnessStatus,
-  AgentOption,
-  AgentPermissionRequest,
-} from '../acp/types';
 import type { SerializedAttachment } from './in';
-
-/** 托管 ACP agent 会话的运行态：未起进程/已回收、启动握手中、跑一轮中、空闲待命。 */
-export type AgentSessionPhase = 'closed' | 'starting' | 'running' | 'idle';
-
-/** 托管 agent 推给前端的权限询问卡片（挂在对话页输入框上方，作者当场答）。 */
-export interface AgentPermissionCard extends AgentPermissionRequest {
-  requestId: string;
-  sessionId: string;
-  turnId: string;
-}
-
-/** 托管 agent 推给前端的表单（elicitation）待答卡片。 */
-export interface AgentElicitationCard {
-  requestId: string;
-  sessionId: string;
-  turnId: string;
-  message: string;
-  schema: Record<string, unknown>;
-}
-
-/** 当前会话绑定的托管 agent 运行态快照（随 `agentState` 消息推送，非托管会话推 `null`）。 */
-export interface AgentSessionStateView {
-  sessionId: string;
-  harnessId: string;
-  phase: AgentSessionPhase;
-  /** initialize 回的 agentInfo（name + version），未启动过则缺席。 */
-  agentName?: string;
-  /** 归一后的可选选项（模型、模式、思考深度等）。 */
-  options: AgentOption[];
-  /** 该 agent 声明的斜杠命令列表（输入框 `/` 提示用，发出时原样作为文本发给 agent）。 */
-  commands: AgentCommand[];
-  /** 当前会话尚未回答的权限询问卡片（刷新/切回会话时随状态重推）。 */
-  pendingPermissions: AgentPermissionCard[];
-  /** 当前会话尚未回答的表单询问卡片（刷新/切回会话时随状态重推）。 */
-  pendingElicitations: AgentElicitationCard[];
-}
 
 export interface ViewState {
   initialized: boolean;
@@ -95,14 +53,11 @@ export interface ViewState {
   paragraphStyle: ParagraphStyle;
   /** 一键排版遇到句号（。）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
   breakOnPeriod?: boolean;
-  /**
-   * 可用的托管 ACP agent 列表与状态。
-   * 宿主未调用 `attachAgents` 时恒为空数组（前端据此不渲染托管相关入口）。
-   */
-  agents?: AgentHarnessStatus[];
+  /** 可选扩展注入的外部 agent 列表与状态（未安装对应扩展时缺席）。 */
+  agents?: unknown[];
   /** 对话页当前普通会话 id（刷新还原用）。 */
   chatSessionId?: string;
-  /** Agent 页当前托管会话 id；无当前托管会话时为 null（刷新还原用）。 */
+  /** 可选扩展注入的当前托管会话 id（未安装对应扩展时缺席）。 */
   agentSessionId?: string | null;
 }
 

@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const WebSocket = require('ws');
-const { loadBundle, ROOT } = require('../../helpers/load');
+const { loadBundle, ROOT, ACP_SKIP } = require('../../helpers/load');
 const { cleanup } = require('../../helpers/teardown');
 
 // 打进同一个 bundle：收尾时 db.resetDatabases() 关的才是服务那份连接。分开载入各有一份 db 模块，
@@ -68,7 +68,7 @@ function connectWs(port, project, headers) {
   };
 }
 
-describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
+describe('独立版 nodeServe 托管 ACP agent 接线与收尾', { skip: ACP_SKIP }, () => {
   let tmpDir;
   let projectDir;
   let homeDir;
@@ -157,7 +157,7 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', () => {
     await hub.bootstrap(projectDir);
     const ctrl = hub.controllerOf(projectDir);
     assert.ok(ctrl, '应打开工程控制器');
-    assert.equal(ctrl.agents.attached, false, '未设 mcpEndpointProvider 时不应挂托管入口');
+    assert.equal(ctrl.addon('acp').manager.attached, false, '未设 mcpEndpointProvider 时不应挂托管入口');
     await hub.closeAll();
   });
 

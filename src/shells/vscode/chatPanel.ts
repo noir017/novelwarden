@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { ChatController, ViewHost } from '../../core/controller';
-import { InMessage, OutMessage } from '../../core/protocol';
+import { AddonMessage, InMessage, OutMessage } from '../../core/protocol';
 import { htmlFor, localResourceRoots } from './webview';
 
 /**
@@ -42,7 +42,7 @@ export class ChatPanel implements ViewHost {
   ) {
     panel.iconPath = vscode.Uri.joinPath(extensionUri, 'media', 'icon.svg');
     panel.webview.html = htmlFor(panel.webview, extensionUri);
-    panel.webview.onDidReceiveMessage((msg: InMessage) => void this.controller.handle(msg));
+    panel.webview.onDidReceiveMessage((msg: InMessage | AddonMessage) => void this.controller.handle(msg));
 
     this.controller.attach(this);
     panel.onDidDispose(() => {
@@ -51,7 +51,7 @@ export class ChatPanel implements ViewHost {
     });
   }
 
-  post(message: OutMessage): void {
+  post(message: OutMessage | AddonMessage): void {
     void this.panel.webview.postMessage(message);
   }
 

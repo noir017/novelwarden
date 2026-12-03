@@ -14,9 +14,13 @@ export async function persistSession(c: ChatController, session: ChatSession): P
   }
   session.updatedAt = nowIso();
   await c.store.write(session);
-  if (session.agent) {
-    await c.pushAgentSessions();
-  } else if (c.tab === 'history') {
+  let handled = false;
+  for (const addon of c.addons) {
+    if (await addon.onPersistSession?.(session)) {
+      handled = true;
+    }
+  }
+  if (!handled && c.tab === 'history') {
     await c.pushSessions();
   }
 }

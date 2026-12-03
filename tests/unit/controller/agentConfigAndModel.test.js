@@ -7,7 +7,7 @@
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadBundle } = require('../../helpers/load');
+const { loadBundle, hasAcpAddon, ACP_SKIP } = require('../../helpers/load');
 const { makeTempDir } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
@@ -18,15 +18,19 @@ let bundle;
 let tmp;
 
 before(() => {
-  bundle = loadBundle({
+  const entries = {
     host: './src/core/host.ts',
     config: './src/core/config.ts',
     project: './src/core/model/project.ts',
     session: './src/core/model/session.ts',
     serialize: './src/core/controller/serialize.ts',
-    agent: './src/core/controller/agent.ts',
-    acp: './src/core/acp/types.ts',
-  });
+  };
+  if (hasAcpAddon) {
+    entries.acpConfig = './extensions/acp/config.ts';
+    entries.agent = './extensions/acp/controller.ts';
+    entries.acp = './extensions/acp/core/types.ts';
+  }
+  bundle = loadBundle(entries);
   tmp = makeTempDir('agentUnit');
 });
 
@@ -34,10 +38,10 @@ after(() => {
   if (tmp) cleanup(tmp.dir);
 });
 
-describe('config.ts · 托管 agent 设置容错归一', () => {
+describe('config.ts · 托管 agent 设置容错归一', { skip: ACP_SKIP }, () => {
   test('空值或非对象退回完整缺省值', () => {
     for (const bad of [undefined, null, 'bad', 123, []]) {
-      const s = bundle.config.normalizeAgentsSettings(bad);
+      const s = bundle.acpConfig.normalizeAgentsSettings(bad);
       assert.deepEqual(s, {
         overrides: {},
         custom: [],
@@ -50,7 +54,7 @@ describe('config.ts · 托管 agent 设置容错归一', () => {
   });
 
   test('清洗非法 overrides / custom / extraMcpServers，越界数值 clamp，剔除保留名 novelwarden-project', () => {
-    const s = bundle.config.normalizeAgentsSettings({
+    const s = bundle.acpConfig.normalizeAgentsSettings({
       overrides: {
         claude: { command: ' /opt/claude-acp ', args: ['--flag', 123, '--ok'], env: { FOO: 'bar', BAD: 1 } },
         '': { command: 'ignored' },
@@ -119,7 +123,7 @@ describe('config.ts · 托管 agent 设置容错归一', () => {
     };
     const h = makeFakeHost({ settings: () => settings });
     bundle.host.initHost(h.host);
-    const rt = bundle.config.readAgentRuntimeConfig();
+    const rt = bundle.acpConfig.readAgentRuntimeConfig();
     assert.deepEqual(rt, {
       overrides: { codex: { command: '/usr/local/bin/codex-acp' } },
       custom: [{ id: 'c1', name: 'C1', command: 'c1-bin', args: [], env: {}, selfLocked: true }],
@@ -209,7 +213,7 @@ describe('session.ts & serialize.ts · 旧会话兼容与托管段序列化', ()
   });
 });
 
-describe('agent.ts · 纯函数：前情摘要与思考深度映射', () => {
+describe('agent.ts · 纯函数：前情摘要与思考深度映射', { skip: ACP_SKIP }, () => {
   test('buildHistoryRecap 超出字符上限时从最老轮次丢弃并给出截断说明（第 2 条）', () => {
     const turns = [
       { id: 'u1', role: 'user', content: '第一轮：' + '甲'.repeat(120), at: 'x' },

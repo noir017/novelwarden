@@ -17,7 +17,7 @@
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadBundle } = require('../../helpers/load');
+const { loadBundle, hasAcpAddon, ACP_SKIP } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
@@ -237,20 +237,36 @@ async function setupEnv(opts = {}) {
   };
 }
 
+function attachAgents(controller, deps) {
+  controller.attachAddons({
+    mcpEndpoint: deps.mcpEndpoint,
+    overrides: {
+      acp: {
+        runtime: deps.runtime,
+        idleTimeoutMs: deps.idleTimeoutMs,
+        cardTimeoutMs: deps.cardTimeoutMs,
+      },
+    },
+  });
+}
+
+const agentsOf = (controller) => controller.addon('acp').manager;
+
 before(() => {
+  if (!hasAcpAddon) return;
   bundle = loadBundle({
     host: './src/core/host.ts',
     project: './src/core/model/project.ts',
     ws: './src/core/workspace/index.ts',
     controller: './src/core/controller/index.ts',
     plotFile: './src/core/model/plotFile.ts',
-    acp: './src/core/acp/types.ts',
+    acp: './extensions/acp/core/types.ts',
     llmRegistry: './src/core/llm/registry.ts',
     db: './src/core/runtime/db.ts',
   });
 });
 
-describe('托管 ACP agent 会话控制（集成）', () => {
+describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => {
   test('未 attachAgents 时功能不出现，建托管会话被拒', async () => {
     const env = await setupEnv();
     try {
@@ -259,7 +275,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       assert.equal(env.controller.current.agent, undefined);
-      assert.equal(env.controller.agents.current, null);
+      assert.equal(agentsOf(env.controller).current, null);
       assert.ok(env.posted.some((m) => m.type === 'toast' && m.level === 'error' && m.message.includes('未启用')));
     } finally {
       env.dispose();
@@ -273,21 +289,21 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     });
     const env = await setupEnv();
     try {
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       const state = await env.controller.buildState();
       assert.equal(state.agents.length, 2);
 
       // 建绑定 claude 的会话：此时懒启动，尚未 open
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       assert.equal(fake.launches.length, 0);
-      assert.equal(env.controller.agents.current?.agent?.harnessId, 'claude');
+      assert.equal(agentsOf(env.controller).current?.agent?.harnessId, 'claude');
       assert.equal(env.controller.current.agent, undefined, '建托管会话不影响对话页当前普通会话');
 
       // 发第一句才 open，记录 acpSessionId
       await env.controller.handle(makeAgentSend('第一句：' + '甲'.repeat(1500)));
       assert.equal(fake.launches.length, 1);
       assert.equal(fake.launches[0].resumeId, undefined);
-      assert.equal(env.controller.agents.current?.agent?.acpSessionId, 'acp-s-1');
+      assert.equal(agentsOf(env.controller).current?.agent?.acpSessionId, 'acp-s-1');
 
       // 关闭进程再发第二句：允许续上 -> 带 resumeId，resumed=true，不注前情摘要
       await env.controller.handle({ type: 'closeAgentSession' });
@@ -305,7 +321,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.equal(fake.launches[2].resumeId, 'acp-s-2');
       const recapBlock = fake.handles[2].prompts[0].find((b) => b.type === 'text' && b.text.includes('# 前情摘要'));
       assert.ok(recapBlock, '续不上时应注入前情摘要');
-      const lastTurn = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const lastTurn = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.ok(lastTurn.agentNotes?.some((n) => n.includes('未能续接') && n.includes('截')), '截断说明必须记在这一轮上');
     } finally {
       env.dispose();
@@ -334,7 +350,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
             'write',
             { path: '.novelwarden/world.md', content: '# 世界观\n\n灵气复苏。', mode: 'overwrite' },
             new AbortController().signal,
-            { sessionId: env.controller.agents.current.id }
+            { sessionId: agentsOf(env.controller).current.id }
           );
           assert.equal(res.isError, false);
           handlers.onEvent({ kind: 'text', text: '写完了。' });
@@ -358,12 +374,12 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     });
 
     try {
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const agentSessionId = env.controller.agents.current.id;
+      const agentSessionId = agentsOf(env.controller).current.id;
 
       await env.controller.handle(makeAgentSend('帮我写世界观'));
-      const turn = env.controller.agents.current.turns[1];
+      const turn = agentsOf(env.controller).current.turns[1];
       assert.equal(turn.agent, true);
       assert.deepEqual(
         turn.segments.map((s) => (s.kind === 'tool' ? `tool:${s.call.native ? 'native' : 'mcp'}` : s.kind)),
@@ -383,7 +399,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 等第二轮真的到了 agent 手里
       await waitUntil(() => fake.handles[0].prompts.length >= 2, '第二轮开始');
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const otherAgentSessionId = env.controller.agents.current.id;
+      const otherAgentSessionId = agentsOf(env.controller).current.id;
       assert.notEqual(otherAgentSessionId, agentSessionId);
 
       const beforeLen = env.posted.length;
@@ -393,7 +409,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 当前会话没有收到后台会话的 delta / toolCall / toolResult
       const leaked = env.posted.slice(beforeLen).filter((m) => m.type === 'delta' || m.type === 'toolCall' || m.type === 'toolResult');
       assert.deepEqual(leaked, []);
-      assert.equal(env.controller.agents.current.turns.length, 0);
+      assert.equal(agentsOf(env.controller).current.turns.length, 0);
 
       // 后台会话落了盘，且包含文字 + MCP 工具条
       const saved = await env.controller.store.read(agentSessionId);
@@ -414,7 +430,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.equal(fallbackRes.isError, false);
       assert.equal(env.controller.current.turns.length, 1);
       assert.equal(env.controller.current.turns[0].mcp, true);
-      assert.equal(env.controller.agents.current.turns.length, 0, '外部 MCP 气泡不应落进 Agent 页会话');
+      assert.equal(agentsOf(env.controller).current.turns.length, 0, '外部 MCP 气泡不应落进 Agent 页会话');
     } finally {
       env.dispose();
     }
@@ -429,12 +445,12 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       const draftRel = env.t.project.draftRelPathFor('chapters/001-夜入青云.txt');
       await env.ws.write(draftRel, { text: '草稿内容：未定稿思路。' }, { mode: 'create' });
 
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
 
       // 第一轮：带显式 @ 的草稿 + 选区附件 + 状态简报 + 斜杠命令
-      env.controller.agents.addAttachment({ id: `file:${draftRel}`, kind: 'file', label: '第1章草稿', relPath: draftRel });
-      env.controller.agents.addAttachment({
+      agentsOf(env.controller).addAttachment({ id: `file:${draftRel}`, kind: 'file', label: '第1章草稿', relPath: draftRel });
+      agentsOf(env.controller).addAttachment({
         id: 'sel:chapters/001.txt:1-2',
         kind: 'selection',
         label: '001.txt:1-2',
@@ -496,7 +512,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     });
     const env = await setupEnv();
     try {
-      env.controller.attachAgents({
+      attachAgents(env.controller, {
         runtime: fake.runtime,
         mcpEndpoint: fake.mcpEndpoint,
         cardTimeoutMs: 40,
@@ -565,12 +581,12 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       },
     });
     try {
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
 
       // 1. open 失败：missing -> 自动带上 installHint 与 stderrTail，并 revoke 令牌
       await env.controller.handle(makeAgentSend('试启动1'));
-      const t1 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const t1 = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.equal(t1.agentError?.kind, 'missing');
       assert.equal(t1.agentError?.hint, 'npm i -g claude-agent-acp');
       assert.equal(t1.agentError?.stderrTail, 'ENOENT');
@@ -579,7 +595,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       // 2. open 失败：auth -> 带登录提示
       mode = 'auth';
       await env.controller.handle(makeAgentSend('试启动2'));
-      const t2 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const t2 = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.equal(t2.agentError?.kind, 'auth');
       assert.ok(t2.agentError?.hint?.includes('登录'));
       assert.equal(fake.revokedOrigins.length, 2);
@@ -591,20 +607,20 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.controller.handle({ type: 'agentStop' });
       await p;
       assert.equal(abortSeen, true);
-      const t3 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const t3 = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.equal(t3.interrupted, true);
 
       // 4. 崩溃 -> 在那一轮记错、revoke，下一句重新起
       mode = 'crash';
       await env.controller.handle(makeAgentSend('触发崩溃'));
-      const t4 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const t4 = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.equal(t4.agentError?.kind, 'crash');
       assert.ok(t4.agentError?.stderrTail?.includes('out of memory'));
       assert.equal(fake.revokedOrigins.length, 3);
 
       mode = 'ok';
       await env.controller.handle(makeAgentSend('重起恢复'));
-      const t5 = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const t5 = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       assert.equal(t5.agentError, undefined);
       assert.equal(fake.handles.length, 2, '崩溃后下一句应重新 open 新进程');
     } finally {
@@ -616,7 +632,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     const fake = makeFakeRuntime();
     const env = await setupEnv({ agentsSettings: { maxLive: 2 } });
     try {
-      env.controller.attachAgents({
+      attachAgents(env.controller, {
         runtime: fake.runtime,
         mcpEndpoint: fake.mcpEndpoint,
         idleTimeoutMs: 60,
@@ -624,14 +640,14 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 会话 1：发消息、改选项、改思考深度
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const s1 = env.controller.agents.current.id;
+      const s1 = agentsOf(env.controller).current.id;
       await env.controller.handle(makeAgentSend('s1'));
       await env.controller.handle({ type: 'setAgentOption', optionId: 'model', value: 'opus' });
-      assert.equal(env.controller.agents.current.agent?.options?.model, 'opus');
+      assert.equal(agentsOf(env.controller).current.agent?.options?.model, 'opus');
       assert.deepEqual(fake.handles[0].setOptionCalls[0], { id: 'model', value: 'opus' });
 
       await env.controller.handle({ type: 'setAgentOption', optionId: 'effort', value: 'high' });
-      assert.equal(env.controller.agents.current.agent?.options?.effort, 'high');
+      assert.equal(agentsOf(env.controller).current.agent?.options?.effort, 'high');
       assert.deepEqual(fake.handles[0].setOptionCalls[1], { id: 'effort', value: 'high' });
 
       // 连续开会话 2 和会话 3（maxLive=2）-> 最久未用的会话 1 应被回收并 revoke
@@ -656,7 +672,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     const fake = makeFakeRuntime({
       async onPrompt({ handlers }) {
         // 先写 world.md，再改 world.md，再新建 premise.md
-        const sid = env.controller.agents.current.id;
+        const sid = agentsOf(env.controller).current.id;
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第一版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第二版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         await env.backend.call('write', { path: '.novelwarden/premise.md', content: '# 全书走向\n\n新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
@@ -667,7 +683,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     });
     try {
       await env.ws.write('.novelwarden/world.md', { text: '# 世界观\n\n原始版。' }, { mode: 'overwrite', review: false });
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       await env.controller.handle(makeAgentSend('连改两份文件'));
 
@@ -676,9 +692,9 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 world.md 倒序退回「原始版」
       await env.ws.write('.novelwarden/premise.md', { text: '# 全书走向\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
-      const turn = env.controller.agents.current.turns[1];
+      const turn = agentsOf(env.controller).current.turns[1];
       const beforeUndoCount = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id).length;
-      await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id, sessionId: env.controller.agents.current.id });
+      await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id, sessionId: agentsOf(env.controller).current.id });
 
       assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n原始版。');
       assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 全书走向\n\n作者后来手改的。');
@@ -687,7 +703,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.ok(mcpRows.every((s) => Boolean(s.call.undone)));
       const afterUndo = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id);
       assert.equal(afterUndo.length, beforeUndoCount + 1, 'undoAgentTurn 完成后应重推 turnDone 以更新轮尾按钮');
-      assert.equal(afterUndo[afterUndo.length - 1].sessionId, env.controller.agents.current.id);
+      assert.equal(afterUndo[afterUndo.length - 1].sessionId, agentsOf(env.controller).current.id);
     } finally {
       env.dispose();
     }
@@ -720,16 +736,16 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     const env = await setupEnv();
 
     try {
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       const chatSid = env.controller.current.id;
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
-      const agentSid = env.controller.agents.current.id;
+      const agentSid = agentsOf(env.controller).current.id;
       assert.notEqual(chatSid, agentSid);
 
       // 1. Agent 页发消息并停在运行中
       const agentPromise = env.controller.handle(makeAgentSend('帮我看下第一章'));
-      await waitUntil(() => env.controller.agents.isBusy(agentSid), 'Agent 那一轮开始');
-      assert.equal(env.controller.agents.isBusy(agentSid), true);
+      await waitUntil(() => agentsOf(env.controller).isBusy(agentSid), 'Agent 那一轮开始');
+      assert.equal(agentsOf(env.controller).isBusy(agentSid), true);
       assert.equal(env.controller.busy, false, 'Agent 跑着不占对话页生成锁');
 
       // 2. 同时在对话页发单步讨论，应正常完成且不影响 Agent 会话
@@ -737,13 +753,13 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.equal(env.controller.current.id, chatSid);
       assert.equal(env.controller.current.turns.length, 2);
       assert.equal(env.controller.current.turns[1].content, '对话页回复');
-      assert.equal(env.controller.agents.current.id, agentSid);
+      assert.equal(agentsOf(env.controller).current.id, agentSid);
 
       // 3. 放行 Agent 完成
       releaseAgent();
       await agentPromise;
-      assert.equal(env.controller.agents.current.turns.length, 2);
-      assert.ok(env.controller.agents.current.turns[1].content.includes('Agent 处理完毕'));
+      assert.equal(agentsOf(env.controller).current.turns.length, 2);
+      assert.ok(agentsOf(env.controller).current.turns[1].content.includes('Agent 处理完毕'));
 
       // 4. 校验协议消息按 sessionId 隔离
       const agentTurnDones = env.posted.filter((m) => m.type === 'turnDone' && m.sessionId === agentSid);
@@ -759,7 +775,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       assert.ok(historyMsg.list.every((s) => !s.agent), '历史页不应包含托管会话');
       assert.ok(historyMsg.list.some((s) => s.id === chatSid), '历史页应包含普通会话');
 
-      await env.controller.pushAgentSessions();
+      await env.controller.addon('acp').pushTabData('agent');
       const agentListMsg = env.posted.findLast((m) => m.type === 'agentSessions');
       assert.ok(agentListMsg);
       assert.ok(agentListMsg.list.every((s) => Boolean(s.agent)), 'agentSessions 应只包含托管会话');
@@ -797,14 +813,14 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       const ctrl2 = new bundle.controller.ChatController(env.t.project);
       const posted2 = [];
       ctrl2.attach({ kind: 'sidebar', post: (m) => posted2.push(m), reveal() {} });
-      ctrl2.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      attachAgents(ctrl2, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       // 强行把旧的 current 设为 hostedSess 再触发恢复
       ctrl2.current = hostedSess;
       await ctrl2.resendFullState();
 
       assert.equal(ctrl2.current.id, 'legacy-normal', '对话页应回落到最近的普通会话');
       assert.equal(ctrl2.current.agent, undefined);
-      assert.equal(ctrl2.agents.current?.id, 'legacy-hosted', 'Agent 页应自动归入旧托管会话');
+      assert.equal(agentsOf(ctrl2).current?.id, 'legacy-hosted', 'Agent 页应自动归入旧托管会话');
 
       const initMsg = posted2.find((m) => m.type === 'init');
       assert.equal(initMsg.state.chatSessionId, 'legacy-normal');
@@ -853,8 +869,8 @@ describe('托管 ACP agent 会话控制（集成）', () => {
     });
     try {
       await env.ws.write('.novelwarden/premise.md', { text: '初始梗概' }, { mode: 'overwrite', review: false });
-      env.controller.attachAgents({ runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
-      await env.controller.agents.refreshHarnesses();
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
+      await agentsOf(env.controller).refreshHarnesses();
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'ext-bot' });
 
       await env.controller.handle(makeAgentSend('帮我改梗概'));
@@ -865,7 +881,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
 
       // 2. 无 origin 的 MCP 写盘工具条挂进了 Agent 页那一轮，而不是对话页
       assert.equal(env.controller.current.turns.length, 0, '对话页不应出现 MCP 气泡');
-      const agentTurn = env.controller.agents.current.turns[env.controller.agents.current.turns.length - 1];
+      const agentTurn = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       const toolSeg = (agentTurn.segments ?? []).find((s) => s.kind === 'tool' && !s.call.native);
       assert.ok(toolSeg, 'Agent 页轮次应包含外部连接器写盘工具条');
       assert.equal(env.t.read('.novelwarden/premise.md'), '改过的梗概');
@@ -874,7 +890,7 @@ describe('托管 ACP agent 会话控制（集成）', () => {
       await env.controller.handle({
         type: 'undoAgentTurn',
         turnId: agentTurn.id,
-        sessionId: env.controller.agents.current.id,
+        sessionId: agentsOf(env.controller).current.id,
       });
       assert.equal(env.t.read('.novelwarden/premise.md'), '初始梗概');
     } finally {

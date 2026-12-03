@@ -9,26 +9,27 @@
  *
  * 遵守壳契约：通过 `maybeById('pane-agent')` 能力探测，不存在时所有导出函数静默跳过。
  */
-import { clear, closestFrom, el as mk, maybeById, setHidden, spacer } from '../dom';
-import { querySelection } from '../globals';
+import { clear, closestFrom, el as mk, maybeById, setHidden, spacer } from '../../../media/src/dom';
+import { querySelection } from '../../../media/src/globals';
+import type { AgentCommand, AgentOption } from '../core/types';
 import type {
-  AgentCommand,
   AgentElicitationCard,
-  AgentOption,
   AgentPermissionCard,
   AgentSessionPhase,
   AgentSessionStateView,
+} from '../protocol';
+import type {
   AgentTurnUsage,
   SerializedSession,
   SerializedToolCall,
   SerializedTurn,
   SessionListItem,
   TurnPlanEntry,
-} from '../protocol';
-import { slashQuery } from './commands';
-import { fmt } from './format';
-import { toggleButtonMenu } from './menu';
-import { placeAtPoint, visibleArea } from './menuPlace';
+} from '../../../media/src/protocol';
+import { slashQuery } from '../../../media/src/view/commands';
+import { fmt } from '../../../media/src/view/format';
+import { toggleButtonMenu } from '../../../media/src/view/menu';
+import { placeAtPoint, visibleArea } from '../../../media/src/view/menuPlace';
 import {
   appendAgentNotice as appendNoticeToBubble,
   appendAgentThought as appendThoughtToBubble,
@@ -44,11 +45,12 @@ import {
   toolStripOf,
   updateAgentPlan as updatePlanInBubble,
   updateAgentUsage as updateUsageInBubble,
-} from './messages';
-import { showSettingsCategory } from './settings';
-import { agentDisplayName, hasWorkspace, isAgentBusy, store, vscode } from './store';
-import { revealTab, showTab } from './tabs';
-import { toast } from './toast';
+} from '../../../media/src/view/messages';
+import { showSettingsCategory } from '../../../media/src/view/settings';
+import { hasWorkspace, store, vscode } from '../../../media/src/view/store';
+import { revealTab, showTab } from '../../../media/src/view/tabs';
+import { toast } from '../../../media/src/view/toast';
+import { agentDisplayName, agentStore, isAgentBusy, stateAgents } from './state';
 
 // ---------------------------------------------------------------- 标签与格式化
 
@@ -234,7 +236,7 @@ let liveUsage: AgentTurnUsage | undefined;
 let liveUsageSessionId: string | null = null;
 
 function latestSessionUsage(): AgentTurnUsage | undefined {
-  const session = store.agentSession;
+  const session = agentStore.agentSession;
   if (!session) {
     return undefined;
   }
@@ -250,7 +252,7 @@ function latestSessionUsage(): AgentTurnUsage | undefined {
 // ---------------------------------------------------------------- 会话、列表与状态同步
 
 export function renderAgentSessions(list: SessionListItem[]): void {
-  store.agentSessions = list;
+  agentStore.agentSessions = list;
   const dom = getDom();
   if (!dom) {
     return;
@@ -266,7 +268,7 @@ export function renderAgentSessions(list: SessionListItem[]): void {
     return;
   }
   dom.sessionSelect.disabled = !hasWorkspace();
-  const activeId = store.agentSession?.id ?? list.find((s) => s.active)?.id ?? '';
+  const activeId = agentStore.agentSession?.id ?? list.find((s) => s.active)?.id ?? '';
   for (const s of list) {
     const agentLabel = s.agent ? agentDisplayName(s.agent) : 'Agent';
     const opt = mk('option', undefined, `[${agentLabel}] ${s.title}`);
@@ -280,9 +282,9 @@ export function renderAgentSessions(list: SessionListItem[]): void {
 }
 
 export function renderAgentSession(session: SerializedSession | null): void {
-  store.agentSession = session;
-  if (!session || (store.agentState && store.agentState.sessionId !== session.id)) {
-    store.agentState = null;
+  agentStore.agentSession = session;
+  if (!session || (agentStore.agentState && agentStore.agentState.sessionId !== session.id)) {
+    agentStore.agentState = null;
   }
   if (liveUsageSessionId && liveUsageSessionId !== session?.id) {
     liveUsage = undefined;
@@ -304,16 +306,16 @@ export function renderAgentSession(session: SerializedSession | null): void {
     }
   }
 
-  renderAgentSessions(store.agentSessions);
+  renderAgentSessions(agentStore.agentSessions);
   syncAgentUI();
   scrollAgentToBottom(true);
 }
 
 export function applyAgentState(state: AgentSessionStateView | null): void {
-  if (state && store.agentSession?.id && state.sessionId !== store.agentSession.id) {
+  if (state && agentStore.agentSession?.id && state.sessionId !== agentStore.agentSession.id) {
     return;
   }
-  store.agentState = state;
+  agentStore.agentState = state;
   syncAgentUI();
   syncPendingAgentCards(state);
 }
@@ -323,8 +325,8 @@ export function onAgentViewStateUpdated(): void {
   if (!dom) {
     return;
   }
-  renderAgentSessions(store.agentSessions);
-  if (!store.agentSession) {
+  renderAgentSessions(agentStore.agentSessions);
+  if (!agentStore.agentSession) {
     clear(dom.messages);
     dom.messages.appendChild(buildNoSessionGuide());
   }
@@ -337,7 +339,7 @@ export function renderAgentChips(): void {
     return;
   }
   clear(dom.chips);
-  for (const att of store.agentAttachments) {
+  for (const att of agentStore.agentAttachments) {
     const chip = mk('span', 'chip');
     const label = mk('span', 'chip-label', att.label);
     label.title = att.relPath || att.label;
@@ -347,7 +349,7 @@ export function renderAgentChips(): void {
     x.type = 'button';
     x.title = '移除';
     x.addEventListener('click', () => {
-      store.agentAttachments = store.agentAttachments.filter((a) => a.id !== att.id);
+      agentStore.agentAttachments = agentStore.agentAttachments.filter((a) => a.id !== att.id);
       renderAgentChips();
     });
     chip.appendChild(x);
@@ -360,7 +362,7 @@ export function syncAgentUI(): void {
   if (!dom) {
     return;
   }
-  const session = store.agentSession;
+  const session = agentStore.agentSession;
   const hasSession = Boolean(session);
   const initialized = store.state ? store.state.initialized : true;
   const locked = !hasWorkspace() || !initialized;
@@ -368,7 +370,7 @@ export function syncAgentUI(): void {
 
   setHidden(dom.sessionMenuBtn, !hasSession || locked);
   dom.newSessionBtn.disabled = locked;
-  dom.sessionSelect.disabled = locked || store.agentSessions.length === 0;
+  dom.sessionSelect.disabled = locked || agentStore.agentSessions.length === 0;
 
   setHidden(dom.bar, !hasSession);
   if (hasSession) {
@@ -391,7 +393,7 @@ export function syncAgentUI(): void {
   dom.atBtn.disabled = locked || !hasSession || busy;
   dom.selBtn.disabled = locked || !hasSession || busy;
 
-  const noCmds = !hasSession || (store.agentState?.commands?.length ?? 0) === 0;
+  const noCmds = !hasSession || (agentStore.agentState?.commands?.length ?? 0) === 0;
   dom.cmdBtn.disabled = locked || busy || noCmds;
   if (dom.cmdBtn.disabled) {
     closeAgentCommands();
@@ -402,16 +404,16 @@ export function syncAgentUI(): void {
 
 function renderAgentBar(dom: AgentDom): void {
   clear(dom.bar);
-  if (!store.agentSession) {
+  if (!agentStore.agentSession) {
     return;
   }
-  const phase: AgentSessionPhase = store.agentState?.phase ?? 'closed';
+  const phase: AgentSessionPhase = agentStore.agentState?.phase ?? 'closed';
   const name = agentDisplayName();
 
   const left = mk('div', 'agent-bar-info');
   left.appendChild(mk('span', 'agent-bar-name', name));
-  const harnessId = store.agentState?.harnessId ?? store.agentSession.agent?.harnessId;
-  const harnessStatus = harnessId ? store.state?.agents?.find((a) => a.id === harnessId) : undefined;
+  const harnessId = agentStore.agentState?.harnessId ?? agentStore.agentSession.agent?.harnessId;
+  const harnessStatus = harnessId ? stateAgents().find((a) => a.id === harnessId) : undefined;
   if (harnessStatus?.uncontrolled) {
     const unc = mk('span', 'new-session-badge warn agent-uncontrolled-badge', '不受控');
     if (harnessStatus.uncontrolledReason) {
@@ -436,7 +438,7 @@ function renderAgentBar(dom: AgentDom): void {
     closeBtn.addEventListener('click', () => {
       vscode.postMessage({
         type: 'closeAgentSession',
-        ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
+        ...(agentStore.agentSession?.id ? { sessionId: agentStore.agentSession.id } : {}),
       });
     });
     dom.bar.appendChild(closeBtn);
@@ -456,7 +458,7 @@ function sortOptions(options: AgentOption[]): AgentOption[] {
 
 function renderAgentOptions(dom: AgentDom): void {
   clear(dom.options);
-  const options = sortOptions(store.agentState?.options ?? []);
+  const options = sortOptions(agentStore.agentState?.options ?? []);
   if (options.length === 0) {
     setHidden(dom.options, true);
     return;
@@ -492,7 +494,7 @@ function renderAgentOptions(dom: AgentDom): void {
         type: 'setAgentOption',
         optionId: opt.id,
         value: select.value,
-        ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
+        ...(agentStore.agentSession?.id ? { sessionId: agentStore.agentSession.id } : {}),
       });
     });
     dom.options.appendChild(select);
@@ -510,8 +512,8 @@ function renderAgentMeta(dom: AgentDom): void {
     dom.meta.classList.remove('warn');
     return;
   }
-  if (!store.agentSession) {
-    const agents = store.state?.agents ?? [];
+  if (!agentStore.agentSession) {
+    const agents = stateAgents();
     const avail = agents.filter((a) => a.available).length;
     dom.meta.textContent =
       avail > 0
@@ -520,7 +522,7 @@ function renderAgentMeta(dom: AgentDom): void {
     dom.meta.classList.toggle('warn', avail === 0);
     return;
   }
-  const phase: AgentSessionPhase = store.agentState?.phase ?? 'closed';
+  const phase: AgentSessionPhase = agentStore.agentState?.phase ?? 'closed';
   const usageText = formatAgentUsage(latestSessionUsage());
   const parts = [`托管 Agent：${agentDisplayName()}`, PHASE_LABEL[phase]];
   if (usageText) {
@@ -541,7 +543,7 @@ function openAgentsSettings(): void {
 
 function buildNoSessionGuide(): HTMLElement {
   const box = mk('div', 'empty agent-empty-guide');
-  const agents = store.state?.agents ?? [];
+  const agents = stateAgents();
   const available = agents.filter((a) => a.available);
 
   const p1 = document.createElement('p');
@@ -648,7 +650,7 @@ function buildAgentEmptyHint(): HTMLElement {
 // ---------------------------------------------------------------- 流式更新（按 sessionId 路由）
 
 function matchesCurrent(sessionId: string): boolean {
-  return Boolean(store.agentSession && store.agentSession.id === sessionId);
+  return Boolean(agentStore.agentSession && agentStore.agentSession.id === sessionId);
 }
 
 export function upsertAgentTurn(sessionId: string, turn: SerializedTurn): void {
@@ -659,7 +661,7 @@ export function upsertAgentTurn(sessionId: string, turn: SerializedTurn): void {
   if (!dom) {
     return;
   }
-  store.agentStreamingId =
+  agentStore.agentStreamingId =
     isAgentBusy() &&
     turn.role === 'assistant' &&
     !turn.content &&
@@ -677,7 +679,7 @@ export function upsertAgentTurn(sessionId: string, turn: SerializedTurn): void {
   } else {
     dom.messages.appendChild(node);
   }
-  const turns = store.agentSession!.turns;
+  const turns = agentStore.agentSession!.turns;
   const idx = turns.findIndex((t) => t.id === turn.id);
   if (idx === -1) {
     turns.push(turn);
@@ -695,7 +697,7 @@ export function appendAgentText(sessionId: string, turnId: string, text: string)
   if (!dom) {
     return;
   }
-  store.agentStreamingId = turnId;
+  agentStore.agentStreamingId = turnId;
   const node = bubbleOf(turnId, dom.messages);
   if (!node) {
     return;
@@ -805,7 +807,7 @@ export function onAgentThought(sessionId: string, turnId: string, text: string):
   if (!dom) {
     return;
   }
-  store.agentStreamingId = turnId;
+  agentStore.agentStreamingId = turnId;
   appendThoughtToBubble(turnId, text, dom.messages, () => scrollAgentToBottom());
 }
 
@@ -889,7 +891,7 @@ function toggleNewAgentMenu(anchor: HTMLElement): void {
     closeNewAgentMenu();
     return;
   }
-  const agents = store.state?.agents ?? [];
+  const agents = stateAgents();
 
   const menu = mk('div', 'new-session-menu');
   menu.setAttribute('role', 'menu');
@@ -1024,7 +1026,7 @@ function toggleAgentCommands(dom: AgentDom): void {
 
 function openAgentCommands(dom: AgentDom): void {
   closeAgentCommands();
-  const all = store.agentState?.commands ?? [];
+  const all = agentStore.agentState?.commands ?? [];
   if (all.length === 0) {
     return;
   }
@@ -1054,7 +1056,7 @@ function redrawAgentCommands(dom: AgentDom): void {
   }
   clear(cmdPanel);
   const filter = (slashQuery(dom.input.value) ?? '').trim().toLowerCase();
-  const all = store.agentState?.commands ?? [];
+  const all = agentStore.agentState?.commands ?? [];
   cmdItems = filter
     ? all.filter(
         (c) => c.name.toLowerCase().includes(filter) || (c.description?.toLowerCase().includes(filter) ?? false)
@@ -1544,7 +1546,7 @@ function appendCardResultNote(turnId: string, text: string, declined: boolean): 
 // ---------------------------------------------------------------- 发送与装配
 
 function sendAgentMessage(dom: AgentDom): void {
-  if (isAgentBusy() || !hasWorkspace() || !store.agentSession) {
+  if (isAgentBusy() || !hasWorkspace() || !agentStore.agentSession) {
     return;
   }
   const text = dom.input.value;
@@ -1556,11 +1558,11 @@ function sendAgentMessage(dom: AgentDom): void {
   vscode.postMessage({
     type: 'agentSend',
     text,
-    attachments: store.agentAttachments,
-    sessionId: store.agentSession.id,
+    attachments: agentStore.agentAttachments,
+    sessionId: agentStore.agentSession.id,
   });
   dom.input.value = '';
-  store.agentAttachments = [];
+  agentStore.agentAttachments = [];
   closeAgentCommands();
   renderAgentChips();
   scrollAgentToBottom(true);
@@ -1578,14 +1580,14 @@ export function installAgentPage(): void {
 
   dom.sessionSelect.addEventListener('change', () => {
     const id = dom.sessionSelect.value;
-    if (id && id !== store.agentSession?.id) {
+    if (id && id !== agentStore.agentSession?.id) {
       vscode.postMessage({ type: 'openSession', id });
     }
   });
 
   dom.sessionMenuBtn.addEventListener('click', (e) => {
     e.stopPropagation();
-    const sid = store.agentSession?.id;
+    const sid = agentStore.agentSession?.id;
     if (!sid) {
       return;
     }
@@ -1606,7 +1608,7 @@ export function installAgentPage(): void {
   dom.stopBtn.addEventListener('click', () =>
     vscode.postMessage({
       type: 'agentStop',
-      ...(store.agentSession?.id ? { sessionId: store.agentSession.id } : {}),
+      ...(agentStore.agentSession?.id ? { sessionId: agentStore.agentSession.id } : {}),
     })
   );
   dom.atBtn.addEventListener('click', () => vscode.postMessage({ type: 'pickAttachment', target: 'agent' }));
