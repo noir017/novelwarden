@@ -159,7 +159,7 @@ export const SHORTCUTS = [
     label: '名词补全：列出角色名、地名这些名字',
     group: '名词补全',
     scope: 'editor',
-    note: '只在正文、草稿、细纲、角色卡、设定、情节大纲、叙事线里',
+    note: '只在正文、草稿、细纲、角色卡、设定、叙事线里',
     menu: '视图 › 名词补全',
   },
   { id: 'namesPick', keys: ['Up', 'Down'], label: '选上一个 / 下一个名字', group: '名词补全', scope: 'context', where: '补全框开着时' },
