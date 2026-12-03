@@ -81,13 +81,13 @@ describe('作用域里', () => {
   });
 
   test('钉了模型：池里只有它，标「这一次指定」，预算是它的窗口', async () => {
-    const pool = await withCallChoice({ model: 'p/b' }, () => bundle.pool.createModelPool({ task: 'manuscript' }));
+    const pool = await withCallChoice({ model: 'p/b' }, () => bundle.pool.createModelPool({ task: 'characterCard' }));
     assert.deepEqual(pool.refs, ['p/b']);
     assert.ok(pool.label.includes('这一次指定'), pool.label);
     assert.equal(pool.tier, 'balanced');
     assert.equal(pool.primaryBudget.contextWindow, 32000);
-    assert.equal(bundle.pool.budgetForTask('manuscript').contextWindow, 100000);
-    const pinned = await withCallChoice({ model: 'p/b' }, async () => bundle.pool.budgetForTask('manuscript'));
+    assert.equal(bundle.pool.budgetForTask('characterCard').contextWindow, 100000);
+    const pinned = await withCallChoice({ model: 'p/b' }, async () => bundle.pool.budgetForTask('characterCard'));
     assert.equal(pinned.contextWindow, 32000);
   });
 
@@ -96,7 +96,7 @@ describe('作用域里', () => {
     behavior['p/b'] = 'fail';
     fake.reset();
     await withCallChoice({ model: 'p/b' }, async () => {
-      const pool = await bundle.pool.createModelPool({ task: 'manuscript' });
+      const pool = await bundle.pool.createModelPool({ task: 'characterCard' });
       await assert.rejects(pool.run('第 1 章', (llm) => bundle.collect.collectText(llm.stream([], {}))));
     });
     assert.deepEqual(fake.calls.map((c) => c.ref), ['p/b']);

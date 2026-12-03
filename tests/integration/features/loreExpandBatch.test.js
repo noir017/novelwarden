@@ -137,7 +137,6 @@ before(() => {
     lore: './src/core/features/lore.ts',
     loreIndex: './src/core/views/lore.ts',
     material: './src/core/views/loreMaterial.ts',
-    batch: './src/core/features/pipelineBatch.ts',
     workbench: './src/core/views/workbench.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     fs: './src/core/model/fs.ts',
@@ -270,7 +269,7 @@ describe('全部展开', () => {
     assert.ok(c.detail.includes('其中 1 条还没有条目，先按细纲「设定」一节里的分类建空条目'), c.detail);
     assert.ok(c.detail.includes('跳过你写过的 2 条：后山、秘药'), c.detail);
     // 用哪一档列在模型下拉框下面（「按分档」时）；展开看详细度，那个下拉框也在。
-    assert.ok(c.call.tiers.join('\n').includes('故事架构'), c.call.tiers.join('\n'));
+    assert.ok(c.call.tiers.join('\n').includes('设定 · 建条目与整合'), c.call.tiers.join('\n'));
     // 转写不跟这一次挑的模型：单列一行。
     assert.ok(c.call.fixed?.some((line) => line.includes('转写')), JSON.stringify(c.call));
     assert.equal(c.call.contextDetail, 3);
@@ -454,101 +453,6 @@ describe('落盘前再认一遍', () => {
   });
 });
 
-describe('拆完展开本批新设定', () => {
-  let t;
-  let project;
-  const OUTLINE = outlineOf(20, { title: '大纲', text: { 1: '林昭进天机阁。' } });
-  const blueprints = (messages) => {
-    const user = messages[messages.length - 1].content;
-    const m = /写第 (\d+)(?:–(\d+))? 章的细纲：/.exec(user);
-    const from = Number(m?.[1] ?? 1);
-    const to = Number(m?.[2] ?? from);
-    const items = [];
-    for (let no = from; no <= to; no++) {
-      items.push({
-        chapterNumber: no,
-        title: `第${no}章`,
-        synopsis: '林昭下暗河。',
-        characters: ['林昭'],
-        timePlace: '夜',
-        keyEvents: ['林昭摸进鬼市。'],
-        highlights: ['鬼市开张'],
-        foreshadowing: [],
-        stateChange: '',
-        settings: no === from ? [{ name: '鬼市', category: '地域', note: '暗河下的集市', isNew: true }] : [],
-      });
-    }
-    return { text: JSON.stringify({ blueprints: items }), stop: 'end' };
-  };
-  /** 拆细纲、排叙事线、展开：按消息认是哪一步。 */
-  const steps = (messages) => {
-    const user = messages[messages.length - 1].content;
-    if (/写第 \d+(?:–\d+)? 章的细纲：/.test(user)) return blueprints(messages);
-    if (titleOf(messages)) return { text: expansion({ body: { 概要: '暗河下的集市。' } }), stop: 'end' };
-    return { text: '{"threads":[]}', stop: 'end' };
-  };
-  /** 重拆第 2 章：删掉它的细纲与它带出来的新设定。 */
-  const resetChapter2 = () => {
-    t.remove(PLOT(2));
-    t.remove(`${LORE}/地域/鬼市.md`);
-    project.invalidate();
-  };
-
-  before(async () => {
-    t = await makeTempProject(bundle.project, { prefix: 'loreBatchPlots', title: '鬼市' });
-    project = t.project;
-    t.write('.novelwarden/config.md', '---\ntotalChapters: 2\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n林昭查旧案。\n');
-    writeOutline(t, OUTLINE);
-    project.invalidate();
-  });
-  after(() => cleanup(t.dir, bundle.db));
-
-  test('缺省不展开：新设定照建空条目，拆完不再问', async () => {
-    resetReplies({}, steps);
-    h.expect();
-    await bundle.batch.generatePlots(project, { range: { from: 1, to: 1 }, call: {} });
-    project.invalidate();
-    assert.equal(h.confirms.length, 0);
-    const e = (await project.listLore()).find((x) => x.title === '鬼市');
-    assert.equal(e?.body.trim(), '');
-    assert.ok(!fake.calls.some((m) => titleOf(m)), '没调展开');
-  });
-
-  test('选了展开、但这一次没有新建设定（名字已经有条目）：不问', async () => {
-    resetReplies({}, steps);
-    h.expect('开始展开');
-    const n = await bundle.batch.generatePlots(project, { range: { from: 2, to: 2 }, call: {}, expandLore: true });
-    assert.equal(h.confirms.length, 0, JSON.stringify(h.confirms));
-    assert.equal(n, fake.callCount());
-  });
-
-  test('选了展开：拆完按这一次新建的那几条再问一次次数，答了才展开', async () => {
-    resetChapter2();
-    resetReplies({}, steps);
-    h.expect('开始展开');
-    const n = await bundle.batch.generatePlots(project, { range: { from: 2, to: 2 }, call: {}, expandLore: true });
-    project.invalidate();
-    assert.equal(h.confirms.length, 1, JSON.stringify(h.confirms));
-    assert.match(h.confirms[0].message, /^第 2 章拆出了 1 条新设定。展开 1 条设定：预计 2 次调用，最多 4 次/);
-    assert.ok(h.confirms[0].detail.includes('要展开的：鬼市'), h.confirms[0].detail);
-    const e = (await project.listLore()).find((x) => x.title === '鬼市');
-    assert.ok(e.body.includes('暗河下的集市。'), e.body);
-    assert.equal(n, fake.callCount(), '返回值含展开那一次');
-  });
-
-  test('第二问取消：只是不展开，细纲照样在', async () => {
-    resetChapter2();
-    resetReplies({}, steps);
-    h.expect(undefined);
-    await bundle.batch.generatePlots(project, { range: { from: 2, to: 2 }, call: {}, expandLore: true });
-    project.invalidate();
-    assert.equal(h.confirms.length, 1);
-    assert.ok(t.has(PLOT(2)));
-    assert.equal((await project.listLore()).find((x) => x.title === '鬼市')?.body.trim(), '');
-    assert.ok(!fake.calls.some((m) => titleOf(m)), '没调展开');
-  });
-});
-
 describe('写前提醒', () => {
   let t;
   let project;
@@ -580,19 +484,5 @@ describe('写前提醒', () => {
 
   test('零调用', () => {
     assert.equal(fake.callCount(), 0);
-  });
-
-  test('批量写章确认框多一行（不拦）', async () => {
-    resetReplies({});
-    h.expect(undefined);
-    const n = await bundle.batch.writeManuscripts(project, { range: { from: 3, to: 5 } });
-    assert.equal(n, 0);
-    const c = h.confirms.find((x) => x.message.includes('要写'));
-    assert.ok(c, JSON.stringify(h.confirms));
-    assert.ok(
-      c.detail.includes('区间里 5 条要用到的设定还只有一句话（后山、天机阁、藏经阁、秘药、九层楼），写之前可以先在工程页「待完善」里展开；不展开也照写。'),
-      c.detail
-    );
-    assert.deepEqual(c.actions, ['开始写章']);
   });
 });

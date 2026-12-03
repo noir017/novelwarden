@@ -331,7 +331,7 @@ export async function generateThreads(project: NovelProject): Promise<number> {
       (threads.length > 0
         ? `已有的 ${threads.length} 条不会改动，同名的跳过${hasMain ? '；主线已经有了，不再排主线' : ''}。`
         : ''),
-    tasks: ['plotOutline', 'transcribe'],
+    tasks: ['plotSummary', 'transcribe'],
     contextDetail: true,
   });
   if (answer?.action !== '开始排') {
@@ -339,7 +339,7 @@ export async function generateThreads(project: NovelProject): Promise<number> {
     return 0;
   }
   return withCallChoice(answer.choice, async () => {
-    const pool = await createModelPool({ task: 'plotOutline', concurrent: false });
+    const pool = await createModelPool({ task: 'plotSummary', concurrent: false });
     if (!pool) {
       log.error('没有可用的模型，排叙事线中止');
       return 0;

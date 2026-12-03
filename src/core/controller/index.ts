@@ -60,11 +60,9 @@ import { chapterIndexOf } from '../views/chapterIndex';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import {
   chapterAction,
-  editReview,
   expandLore,
   pushPipeline,
   retry,
-  reviseChapter,
   rewriteArchitecture,
   selectPlot,
   send,
@@ -72,7 +70,7 @@ import {
 } from './chat';
 import type { PendingGate } from './gate';
 import { cancelGates, resendGates, resolveGate } from './gate';
-import { fileAction, openChapter, openDraft, openPlot, pushDirListings, revealQuote } from './files';
+import { fileAction, openChapter, openDraft, openPlot, pushDirListings } from './files';
 import { characterAction, projectAction, setBreakOnPeriod, setParagraphStyle } from './project';
 import {
   deleteSession,
@@ -596,18 +594,6 @@ export class ChatController {
         await openChapter(this, msg.plotRelPath, { preview: msg.preview === true }, msg.beside !== false);
         return;
 
-      case 'reviseChapter':
-        await reviseChapter(this, msg.turnId, msg.picks);
-        return;
-
-      case 'editReview':
-        await editReview(this, msg.turnId, Array.isArray(msg.issues) ? msg.issues : []);
-        return;
-
-      case 'revealQuote':
-        await revealQuote(this, msg.relPath, msg.quote);
-        return;
-
       case 'chapterAction':
         await chapterAction(this, msg.plotRelPath, msg.action);
         return;
@@ -752,11 +738,7 @@ export class ChatController {
       case 'projectAction':
         await projectAction(this, msg.action, msg.relPath, msg.dir, {
           range: msg.range,
-          call: msg.call,
-          mode: msg.mode,
-          review: msg.review,
           name: msg.name,
-          expandLore: msg.expandLore,
           open: msg.open,
           hostPath: msg.hostPath,
         });

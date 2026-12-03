@@ -130,10 +130,6 @@ function assembleMessages(
   const { stage, capability } = request.action;
   /** 正文出稿：只有这一种情况才谈「接下去写」「目标字数」。 */
   const writing = stage === 'manuscript' && capability === 'generate';
-  /** 审稿（五期）：几段材料的标题要说清哪些是已经发生的事、哪些不是。 */
-  const reviewing = capability === 'review';
-  /** 按审稿意见修稿（五期）。 */
-  const revising = writing && request.writeMode === 'revise';
 
   const messages: ChatMessage[] = [];
   const system = pick('system')[0];
@@ -213,11 +209,7 @@ function assembleMessages(
     );
   } else if (threadLines.length > 0) {
     sections.push(
-      `${
-        reviewing
-          ? '# 没收的伏笔（审稿对照：计划在本章收的写到没有；没到回收章的有没有提前揭开）'
-          : '# 进行中的叙事线（只作提醒：以本章细纲为准，细纲没写到的线不要硬塞；没到回收章的伏笔不许提前揭开）'
-      }\n\n${threadLines.map((i) => i.text.trim()).join('\n')}`
+      `# 进行中的叙事线（只作提醒：以本章细纲为准，细纲没写到的线不要硬塞；没到回收章的伏笔不许提前揭开）\n\n${threadLines.map((i) => i.text.trim()).join('\n')}`
     );
   }
 
@@ -229,7 +221,7 @@ function assembleMessages(
     // 「不可重演」：上游的说法是「只作边界，不可重演」（PT:810）。模型拿到上一章结尾之后
     // 最常见的失败不是接不上，是从那里把最后一场重新演一遍（context/replay.ts 写完再查一次）。
     sections.push(
-      writing && !revising
+      writing
         ? `# 上一章结尾原文（只作边界，不可重演）\n\n这是上一章已经写完的结尾。本章从它的最终状态之后无缝接下去，不要重写、摘要或回放这一段。\n\n${prevTail.text}`
         : `# 上一章结尾原文\n\n${prevTail.text}`
     );
@@ -261,20 +253,14 @@ function assembleMessages(
   section('# 细纲', pick('plot'));
 
   // 写正文的边界：后面几章要发生的事。紧跟在本章细纲后面，读的时候就是「这一章写到这为止」。
-  // 审稿时同一份东西换个说法（上游 `planningMaterial` 的「当前及未来蓝图/计划｜非既定历史」）。
   section(
-    reviewing
-      ? '# 后续章节计划（非既定历史：这些事还没有发生，只用来判断本章有没有提前写掉）'
-      : '# 后续章节预告（仅供了解后续剧情发力点，绝对不要在本章提前写出这些内容）',
+    '# 后续章节预告（仅供了解后续剧情发力点，绝对不要在本章提前写出这些内容）',
     pick('boundary')
   );
 
-  // 审的就是它：紧挨着契约，引文从这里逐字摘。
-  section('# 待审正文', pick('chapterFull'));
-
   // 「接着写」从这里往下接：离指令最近，接的是哪一句一眼看得到。
   section(
-    revising ? '# 已修订正文（末尾，从这里接着输出）' : '# 本章已写正文（末尾，你要从这里接着写）',
+    '# 本章已写正文（末尾，你要从这里接着写）',
     pick('chapterSoFar')
   );
 
@@ -292,11 +278,8 @@ function assembleMessages(
 
   const revision = pick('revision')[0];
   if (revision) {
-    // 修稿不说「重写」：它要的是清单指到的那几处改掉、其余一字不动（契约里说清）。
     sections.push(
-      revising
-        ? `# 待修稿原文与审稿意见\n\n${revision.text}`
-        : `# 修订要求\n\n${revision.text}\n\n请基于上一版重写，采纳修改意见，保留其中写得好的部分。`
+      `# 修订要求\n\n${revision.text}\n\n请基于上一版重写，采纳修改意见，保留其中写得好的部分。`
     );
   }
 

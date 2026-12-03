@@ -984,9 +984,7 @@ export type ChainKind =
   | 'loreSettle'
   | 'blueprints'
   | 'plot'
-  | 'manuscript'
-  | 'review'
-  | 'revision';
+  | 'manuscript';
 
 /** 架构那几件里要接链的：配置、角色图谱、设定清单。全书走向一次就完。 */
 const SETTING_CHAIN: Partial<Record<SettingDoc, ChainKind>> = { config: 'config', characters: 'roster', lore: 'loreList' };
@@ -996,11 +994,8 @@ export function chainOf(request: Pick<BuildRequest, 'action' | 'target' | 'range
   if (capability === 'discuss') {
     return undefined;
   }
-  if (capability === 'review') {
-    return 'review';
-  }
   if (stage === 'manuscript') {
-    return request.writeMode === 'revise' ? 'revision' : 'manuscript';
+    return 'manuscript';
   }
   // 落定设定（完善设定二期）：目标是设定目录，但不是设定清单那条链——按能力认，排在那张表之前。
   if (isLoreSettle(request.action)) {

@@ -31,7 +31,7 @@ import {
   emptyRow,
   renderNodes,
 } from './rows';
-import { openIdeaForm, openPlotBatchForm, openWriteBatchForm } from '../forms';
+import { openIdeaForm } from '../forms';
 import { openCheckpoints } from '../checkpoints';
 import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow, nextStepRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
@@ -93,10 +93,8 @@ function buildProjectPage(tree: ProjectTree): void {
     buildGroup('architecture', '故事架构', `${filled}/${tree.architecture.length}`, {
       extraItems: () => [
         { label: tree.book.writtenThrough ? '照已写正文生成小说配置…' : '从一句话生成小说配置…', run: () => openIdeaForm(tree.book) },
-        // 只补空白：已经有的那几件不动、不问（第 19 条的批量那一面）。
-        { label: '补齐架构（只补空白）', run: () => projectAction('completeSettings') },
         // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
-        { label: '从已写正文补齐（细纲、角色卡、架构、大纲）…', run: () => projectAction('deriveFromText') },
+        { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
         { sep: true },
       ],
       build: () => buildArchitectureRows(tree.architecture, tree),
@@ -125,9 +123,6 @@ function buildProjectPage(tree: ProjectTree): void {
         { sep: true },
         // 续写大纲排在拆细纲前面：大纲排到哪，细纲才拆得到哪。它是对话页的一轮、一次一段（2026-10-24）。
         continueOutlineItem(tree),
-        // 两个批量动作都「只补不改」：已经有产物的章一律跳过。都先开弹窗选区间。
-        { label: '批量拆细纲…', run: () => openPlotBatchForm(tree) },
-        { label: '批量写章…', run: () => openWriteBatchForm(tree) },
         { sep: true },
       ],
       build: () => {

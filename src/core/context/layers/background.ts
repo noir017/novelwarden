@@ -2,7 +2,7 @@ import { isLoreSettle, loreOfTarget, plotLabel } from '../../model/pipeline';
 import { stateOf } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
-import { ContextThread, ThreadBook, fitThreads, manuscriptThreads, plotThreads, reviewForeshadowing } from '../../model/threadFile';
+import { ContextThread, ThreadBook, fitThreads, manuscriptThreads, plotThreads } from '../../model/threadFile';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { CharacterCard, LoreEntry } from '../../model/types';
 import { LORE_ENTRY_LIMITS, LORE_SETTLE_LIMITS, createLoreLookup, loreMentionsIn } from '../../model/loreFile';
@@ -579,10 +579,7 @@ export const chapterSoFar: LayerFn = async (a, spec) => {
       id: 'chapterSoFar',
       kind: 'chapterSoFar',
       priority: spec.priority,
-      label:
-        a.request.writeMode === 'revise'
-          ? `已修订正文 · 末尾（已输出 ${written} 字）`
-          : `本章已写正文 · 末尾（全章已有 ${written} 字）`,
+      label: `本章已写正文 · 末尾（全章已有 ${written} 字）`,
       source,
       text,
       note: '只带最后一段，从这里往下接',
@@ -725,36 +722,31 @@ export const threads: LayerFn = async (a, spec) => {
     return;
   }
   const book = await a.project.readThreads();
-  const reviewing = a.request.action.capability === 'review';
-  if (!reviewing) {
-    admitStoryTime(a, spec, book);
-  }
+  admitStoryTime(a, spec, book);
   if (a.request.action.stage === 'plot') {
     await admitPlotThreads(a, spec, book);
     return;
   }
   const plot = a.focus.plot;
   const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
-  const list = reviewing ? reviewForeshadowing(book, a.focus.no) : manuscriptThreads(book, a.focus.no, plotText);
+  const list = manuscriptThreads(book, a.focus.no, plotText);
   if (list.length === 0) {
     return;
   }
-  const idOf = (c: ContextThread): string => `thread:${c.relPath}${reviewing ? `#${c.name}` : ''}`;
+  const idOf = (c: ContextThread): string => `thread:${c.relPath}`;
   const base = (c: ContextThread) => ({
     id: idOf(c),
     kind: 'thread' as const,
     priority: spec.priority,
-    label: `${reviewing ? '伏笔' : '叙事线'} · ${c.name}`,
+    label: `叙事线 · ${c.name}`,
     source: c.relPath,
   });
-  const limits = reviewing
-    ? { count: a.limits.foreshadowJudge, chars: a.limits.threadChars }
-    : { count: a.limits.threadCount, chars: a.limits.threadChars };
+  const limits = { count: a.limits.threadCount, chars: a.limits.threadChars };
   const excluded = list.filter((c) => a.excluded.has(idOf(c)));
   const { picked, dropped } = fitThreads(
     list.filter((c) => !a.excluded.has(idOf(c))),
     limits,
-    reviewing ? '伏笔' : '叙事线'
+    '叙事线'
   );
   for (const c of picked) {
     a.admit({ ...base(c), text: c.line, note: `${c.status} · ${c.why}` });
@@ -899,16 +891,13 @@ export const revision: LayerFn = async (a, spec) => {
   if (!value) {
     return;
   }
-  const revise = a.request.writeMode === 'revise';
   a.admit(
     {
       id: 'revision',
       kind: 'revision',
       priority: spec.priority,
-      label: revise ? '待修稿原文与勾选的审稿意见' : '上一版草稿与修改意见',
-      text: revise
-        ? `【待修稿原文】\n${value.previousDraft.trim()}\n\n${value.feedback.trim()}`
-        : `【上一版草稿】\n${value.previousDraft.trim()}\n\n【修改意见】\n${value.feedback.trim()}`,
+      label: '上一版草稿与修改意见',
+      text: `【上一版草稿】\n${value.previousDraft.trim()}\n\n【修改意见】\n${value.feedback.trim()}`,
     },
     { force: spec.force }
   );

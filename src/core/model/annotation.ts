@@ -58,7 +58,7 @@
  * 全文原样、批注处插上编号标记 `<a1>…</a1>`，批注的说明与该怎么处理集中写在末尾（{@link renderAnnotatedView}）。
  * agent 照着全文改，改正文仍用 `edit`；混进 `old` / `new` 里的标记由工具层去掉（{@link stripAnnotationMarkers}）。
  */
-import { locateQuote } from './review';
+import { locateQuote } from './quote';
 import { TextChange, diffHunks } from './textHunks';
 
 // ---------------------------------------------------------------- 模式

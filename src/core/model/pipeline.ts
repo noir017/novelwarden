@@ -123,18 +123,15 @@ export function isLoreListFilled(entries: number, hasProse: boolean): boolean {
  * 采纳流程，那才是值得作者显式挑一下的东西。从前还有一个 `split`（大纲拆卷、
  * 卷拆剧情段），卷那一层删掉之后它没有落点了。
  *
- * `review`（审稿，五期）只挂在正文层：一次调用出一份逐条引证的报告，**只出报告、不写文件**
- * （D9、D22）。它不进主按钮（第 20 条）——审稿是可选动作，由作者自己决定哪一章值得查一遍。
  */
-export type Capability = 'discuss' | 'generate' | 'settle' | 'review';
+export type Capability = 'discuss' | 'generate' | 'settle';
 
-export const CAPABILITIES: Capability[] = ['discuss', 'generate', 'settle', 'review'];
+export const CAPABILITIES: Capability[] = ['discuss', 'generate', 'settle'];
 
 export const CAPABILITY_LABEL: Record<Capability, string> = {
   discuss: '讨论',
   generate: '生成',
   settle: '落定',
-  review: '审稿',
 };
 
 /** 按钮的 tooltip。说清「点了会发生什么」，尤其是会不会产出可采纳的东西。 */
@@ -142,9 +139,6 @@ export const CAPABILITY_HINT: Record<Capability, string> = {
   discuss: '就当前产物提问，AI 只回答，不改动任何文件',
   generate: '按你描述的走向产出本阶段的产物，可采纳写入；目标已有内容时，你的话就是修改意见',
   settle: '把刚才讨论出的结论整理成产物，可采纳写入',
-  review:
-    '逐条引原文挑出这一章的连续性、因果与角色状态问题，并逐项核对细纲里的关键事件；只出报告，不改文件。' +
-    '勾选之后可以按勾选的条目修稿',
 };
 
 export function isCapability(value: unknown): value is Capability {
@@ -193,7 +187,7 @@ export const STAGE_CAPABILITIES: Record<CreationStage, Capability[]> = {
   setting: ['discuss', 'generate', 'settle'],
   outline: ['discuss', 'generate'],
   plot: ['discuss', 'settle', 'generate'],
-  manuscript: ['discuss', 'generate', 'review'],
+  manuscript: ['discuss', 'generate'],
 };
 
 /**
@@ -294,14 +288,11 @@ export function normalizeAction(raw: unknown): CreationAction {
  *
  * - `text`：自由作答，只出现在对话气泡里，不碰任何文件。
  * - `artifact`：产出本阶段的产物，可以采纳落盘。
- * - `report`：审稿报告（五期）。有结构、要解析、要校验引文，但**不是**可以落盘的东西——
- *   没有落盘卡片，随会话保存（D22）。凡是按「不是讨论就是产物」判断的地方都得认它，
- *   否则一份审稿 JSON 会走到写入卡上、被当成正文写进章节。
  */
-export type OutputKind = 'text' | 'artifact' | 'report';
+export type OutputKind = 'text' | 'artifact';
 
 export function outputKindOf(action: CreationAction): OutputKind {
-  return action.capability === 'discuss' ? 'text' : action.capability === 'review' ? 'report' : 'artifact';
+  return action.capability === 'discuss' ? 'text' : 'artifact';
 }
 
 // ---------------------------------------------------------------- 命令表
@@ -332,7 +323,6 @@ const CAPABILITY_KEYS: Record<Capability, string[]> = {
   discuss: ['discuss', 'tl'],
   generate: ['generate', 'sc'],
   settle: ['settle', 'ld'],
-  review: ['review', 'sg'],
 };
 
 /** 单条设定上「展开」多认两个别名（`/展开` 的全拼与首字母）。 */
@@ -821,9 +811,9 @@ export interface NextStepPlan {
   /**
    * 写正文那几步怎么写（见 {@link WriteMode}）。「接着写」是追加，「重写第 N 章」是覆盖——
    * 两者按钮上的字不同、落盘方式也不同，得随这一步一起带到后端。「写第 N 章」不带：
-   * 那一章还没有正文，写法由磁盘自己定。修稿（`revise`）只由审稿报告卡发起，永远不是下一步。
+   * 那一章还没有正文，写法由磁盘自己定。
    */
-  writeMode?: Exclude<WriteMode, 'write' | 'revise'>;
+  writeMode?: Exclude<WriteMode, 'write'>;
 }
 
 /**
@@ -834,20 +824,15 @@ export interface NextStepPlan {
  * | `write` | 这一章还没有正文 | 整章 | 新建章节文件 |
  * | `continue` | 「接着写」 | 只写新增的那一段 | 追加在末尾，不审阅（不覆盖任何东西） |
  * | `rewrite` | 「重写第 N 章」，或已有正文时在对话里发「写正文」 | 整章，上一版作底稿 | 覆盖，写入前审阅 |
- * | `revise` | 审稿报告卡上「按勾选的 n 条修稿」（五期） | 整章，**最小改动**，只改勾选的那几处 | 覆盖，写入前审阅 |
  *
  * 从前已有正文时一律追加：对话里发「写正文」写出的是完整一章，追加上去就是两章叠在一起。
  * 现在只有明说「接着写」才追加，其余都当成「按修改意见重做这一章」——与其他各层
  * 「目标已有内容时再生成，作者的话就是修改意见」同一个口径。
- *
- * `revise` 与 `rewrite` 的差别不在落盘（都是覆盖审阅），在契约：重写是「照细纲再写一章」，
- * 带着写正文那一套法则与篇幅合同；修稿是「只改这几处，其余一字不动」，那套法则在这里
- * 只会诱导它重写。
  */
-export type WriteMode = 'write' | 'continue' | 'rewrite' | 'revise';
+export type WriteMode = 'write' | 'continue' | 'rewrite';
 
 export function isWriteMode(value: unknown): value is WriteMode {
-  return value === 'write' || value === 'continue' || value === 'rewrite' || value === 'revise';
+  return value === 'write' || value === 'continue' || value === 'rewrite';
 }
 
 // ---------------------------------------------------------------- 调用次数
@@ -911,27 +896,15 @@ export const ONE_CALL: CallEstimate = { low: 1, high: 1, max: 1 };
 export const MAX_CONTINUE_ROUNDS = 7;
 
 /**
- * 写一章正文：写 1 次，设置里开着「写完正文删修饰」（缺省开）时再删一次修饰；不到目标字数的八成、
+ * 写一章正文：写 1 次；不到目标字数的八成、
  * 或被输出上限截断时自动续写，最多再续 {@link MAX_CONTINUE_ROUNDS} 轮（D16：续写算进调用次数，
- * 动手之前写明）。开关在全局设置里、这里是纯函数，所以按「1–2 次」报，原因里说清那一次是什么。
+ * 动手之前写明）。
  */
 export const WRITE_CALLS: CallEstimate = {
   low: 1,
-  high: 2,
-  max: 2 + MAX_CONTINUE_ROUNDS,
-  why: `开着删修饰时写完再删 1 次；没写够时自动续写，最多再续 ${MAX_CONTINUE_ROUNDS} 轮`,
-};
-
-/**
- * 写一章之前比对细纲与前面定稿的连续性事实（`features/plotCheck.ts`）：前面没有定稿过的章、或者细纲上
- * 记了 `factCheckOk` 时 0 次；比对 1 次、转写模型照抄成 JSON 1 次（2026-10-25 起；只写了「无矛盾」的不转），
- * 转写不合格重转 1 次。
- */
-export const PLOT_CHECK_CALLS: CallEstimate = {
-  low: 0,
-  high: 2,
-  max: 3,
-  why: '前面有同步过的章时，写之前比对一次细纲与既成事实、转写模型照抄成 JSON 1 次（没有矛盾不转）；转写不合格重转 1 次',
+  high: 1,
+  max: 1 + MAX_CONTINUE_ROUNDS,
+  why: `没写够时自动续写，最多再续 ${MAX_CONTINUE_ROUNDS} 轮`,
 };
 
 /**
@@ -1001,32 +974,6 @@ export function threadsBackfillCalls(n: number, planFirst: boolean): CallEstimat
   };
 }
 
-/**
- * 审一章：审 1 次、转写模型照抄成 JSON 1 次（2026-10-25 起）；输出被截断时整份重来 1 次（截断的那一半不可信，不续接），
- * 没按格式写或转写没成时按格式重写 1 次，每一份原文转写不合格各重转 1 次——审最多 3 次、转写最多 4 次。
- * 重试移植自 AI-Novel-Writer `review-chapter.command.ts`（RV:288-367）。
- */
-export const REVIEW_CALLS: CallEstimate = {
-  low: 2,
-  high: 2,
-  max: 7,
-  why: '审 1 次、转写模型照抄成 JSON 1 次；被截断或不合格时重来，审最多再 2 次，转写不合格各重转 1 次',
-};
-
-/**
- * 按审稿意见修稿时，被输出上限截断最多再续几轮。移植自 AI-Novel-Writer 的
- * `refine-from-review.command.ts`（`maxContinuations: 3`，`bounded-completion.ts:11`）。
- * 只看截断，不看字数：修稿没有「写够」这一说，原稿多长它就该多长。
- */
-export const REVISE_CONTINUE_ROUNDS = 3;
-
-/** 按勾选的审稿意见修一章：通常 1 次，被截断时接着写，最多再续 {@link REVISE_CONTINUE_ROUNDS} 轮。 */
-export const REVISE_CALLS: CallEstimate = {
-  low: 1,
-  high: 1,
-  max: 1 + REVISE_CONTINUE_ROUNDS,
-  why: `被输出上限截断时接着写，最多再续 ${REVISE_CONTINUE_ROUNDS} 轮`,
-};
 
 /**
  * 写 1 次、转写 1 次的那种（2026-10-25 起改成转写）：干活的模型按格式写自然语言，转写模型照抄成 JSON，转写不合格重转 1 次；
@@ -1356,211 +1303,6 @@ export function blueprintCalls(n: number): CallEstimate {
 
 /** 单章细纲（写第 N 章细纲、落定细纲）：写 1 次、转写 1 次；转写不合格重转 1 次。 */
 export const PLOT_CALLS: CallEstimate = { low: 2, high: 2, max: 3, why: '写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次' };
-
-// ---------------------------------------------------------------- 细纲批次
-
-/**
- * 工程页「批量拆细纲」怎么切：区间里跳过已有细纲的章，剩下的按连续段切，
- * 每段再切成 ≤ {@link PLOT_BATCH} 章一批。
- *
- * **前端弹窗的实时说明与后端的确认框用的是这同一个函数**：两边各算一遍的话，
- * 弹窗写着 3 次、实际调了 4 次，正是第 4 条要防的事。
- */
-export interface PlotBatchPlan {
-  from: number;
-  to: number;
-  /** 这次要写的章（区间里还没有细纲的）。 */
-  chapters: number[];
-  /** 已经有细纲、这次跳过的章。 */
-  skipped: number[];
-  /** 切好的批：每批章号连续、不超过 {@link PLOT_BATCH} 章。 */
-  batches: number[][];
-  calls: CallEstimate;
-}
-
-export function planPlotBatches(input: {
-  from: number;
-  to: number;
-  filledNos: readonly number[];
-  /** 一条叙事线都还没有：开拆之前先从情节大纲排一次（设计稿 ⚑8，加 {@link THREAD_PLAN_CALLS}）。 */
-  planThreads?: boolean;
-}): PlotBatchPlan {
-  const from = Math.max(1, Math.floor(Math.min(input.from, input.to)));
-  const to = Math.max(from, Math.floor(Math.max(input.from, input.to)));
-  const filled = new Set(input.filledNos);
-  const chapters: number[] = [];
-  const skipped: number[] = [];
-  const batches: number[][] = [];
-  let run: number[] = [];
-  const flush = () => {
-    if (run.length > 0) {
-      batches.push(run);
-      run = [];
-    }
-  };
-  for (let no = from; no <= to; no++) {
-    if (filled.has(no)) {
-      skipped.push(no);
-      flush();
-      continue;
-    }
-    chapters.push(no);
-    run.push(no);
-    if (run.length === PLOT_BATCH) {
-      flush();
-    }
-  }
-  flush();
-  // 一条叙事线都还没有时，开拆之前先从情节大纲排一次（排 1 次、转写 1 次，没有要拆的就不排）。
-  const threads = batches.length > 0 && input.planThreads === true ? THREAD_PLAN_CALLS : { low: 0, high: 0, max: 0 };
-  const calls = batches.map((b) => blueprintCalls(b.length)).reduce(addCalls, threads);
-  return { from, to, chapters, skipped, batches, calls };
-}
-
-// ---------------------------------------------------------------- 批量写章
-
-/**
- * 批量写章「写完即定稿」时，全文大纲落后这么多章就增量更新一次（1 次调用：旧的那一份 + 之后各章定稿过的细纲）。
- * 百章实验里全文大纲从没生成过：它要作者手动点「重建」。
- */
-export const GLOBAL_SUMMARY_EVERY = 10;
-
-/** 批量写章缺省写几章（W9）。 */
-export const WRITE_BATCH_DEFAULT = 3;
-/** 批量写章一次最多几章（W9，上游 `batch-chapter-workflow.ts` 的 1–10 章）。 */
-export const WRITE_BATCH_MAX = 10;
-
-/**
- * 批量写章的两种模式：`draft` 只写正文；`finalize` 写完一章就定稿，再写下一章（D17：
- * 自动定稿只在这里）。
- */
-export type WriteBatchMode = 'draft' | 'finalize';
-
-export function isWriteBatchMode(value: unknown): value is WriteBatchMode {
-  return value === 'draft' || value === 'finalize';
-}
-
-/**
- * 批量写章怎么切。**前端弹窗的实时说明与后端的确认框用的是这同一个函数**（第 4 条）。
- */
-export interface WriteBatchPlan {
-  from: number;
-  to: number;
-  mode: WriteBatchMode;
-  /** 写完一章先审一遍（五期补遗 §4）：报告进一个新会话，审出问题不停。 */
-  review: boolean;
-  /** 这次要写的章，按章号升序、严格串行。 */
-  chapters: number[];
-  /** 已经有正文、这次跳过的章（批量只补空白，第 19 条）。 */
-  skipped: number[];
-  /**
-   * 这次要写、但还没有细纲的章，按连续段每 {@link PLOT_BATCH} 章切成批：写到每批的第一章时先拆这一批。
-   */
-  plotBatches: number[][];
-  /** 写完即定稿时，在哪几章定稿之后更新一次全文大纲（{@link GLOBAL_SUMMARY_EVERY}）。 */
-  globalSummaryAt: number[];
-  /**
-   * 区间里第一章没有细纲、又超出情节大纲覆盖的章号：批量在它前面收住。后面的章要接着它的结尾写，
-   * 跳过它去写只会写出一段接不上的正文。
-   */
-  stopAt?: number;
-  calls: CallEstimate;
-}
-
-/**
- * 区间里已有正文的章跳过；最多 {@link WRITE_BATCH_MAX} 章（超出的部分不写，调用方据此报错或截短）。
- *
- * **边写边拆细纲**：没有细纲、但在情节大纲覆盖之内（`outlineCoverage`）的章照样排进来，写到它时先拆
- * 这一批（`plotBatches`，连续的空白章每 {@link PLOT_BATCH} 章一批）——拆的时候前面各章已经写完、定稿，
- * 细纲看得见既成事实。百章实验一次拆完一百章细纲再写，第 10 章写死的人第 26 章的细纲照排。超出大纲
- * 覆盖的第一章在它前面收住（`stopAt`）：没有大纲，细纲就是凭空编。
- *
- * 调用次数按件加总：一章 {@link WRITE_CALLS} + 写前比对 {@link PLOT_CHECK_CALLS}，写完即审稿再加
- * {@link REVIEW_CALLS}，写完即定稿再加 {@link FINALIZE_CALLS}；每批细纲 {@link blueprintCalls}。
- */
-export function planWriteBatch(input: {
-  from: number;
-  to: number;
-  mode: WriteBatchMode;
-  review?: boolean;
-  writtenNos: readonly number[];
-  plotFilledNos: readonly number[];
-  /** 情节大纲覆盖到第几章（`outlineCoverage`）。缺席等于 0：没细纲的章一律收住。 */
-  outlineCoverage?: number;
-  /** 全文大纲覆盖到第几章（写完即定稿时据此排更新全文大纲的那几次）。缺席等于 0。 */
-  globalSummaryThrough?: number;
-}): WriteBatchPlan {
-  const from = Math.max(1, Math.floor(Math.min(input.from, input.to)));
-  const to = Math.max(from, Math.floor(Math.max(input.from, input.to)));
-  const written = new Set(input.writtenNos);
-  const filled = new Set(input.plotFilledNos);
-  const coverage = input.outlineCoverage ?? 0;
-  const chapters: number[] = [];
-  const skipped: number[] = [];
-  const plotBatches: number[][] = [];
-  let run: number[] = [];
-  const flush = () => {
-    if (run.length > 0) {
-      plotBatches.push(run);
-      run = [];
-    }
-  };
-  let stopAt: number | undefined;
-  for (let no = from; no <= to; no++) {
-    if (written.has(no)) {
-      skipped.push(no);
-      flush();
-      continue;
-    }
-    if (chapters.length === WRITE_BATCH_MAX) {
-      break;
-    }
-    if (!filled.has(no)) {
-      if (no > coverage) {
-        stopAt = no;
-        break;
-      }
-      run.push(no);
-      if (run.length === PLOT_BATCH) {
-        flush();
-      }
-    } else {
-      flush();
-    }
-    chapters.push(no);
-  }
-  flush();
-  const review = input.review === true;
-  const each = [WRITE_CALLS, PLOT_CHECK_CALLS, ...(review ? [REVIEW_CALLS] : []), ...(input.mode === 'finalize' ? [FINALIZE_CALLS] : [])].reduce(addCalls);
-  const writing = chapters.reduce<CallEstimate>((sum) => addCalls(sum, each), { low: 0, high: 0, max: 0 });
-  // 写完即定稿：全文大纲落后 {@link GLOBAL_SUMMARY_EVERY} 章就在那一章定稿之后更新一次。
-  const globalSummaryAt: number[] = [];
-  if (input.mode === 'finalize') {
-    let through = input.globalSummaryThrough ?? 0;
-    for (const no of chapters) {
-      if (no - through >= GLOBAL_SUMMARY_EVERY) {
-        globalSummaryAt.push(no);
-        through = no;
-      }
-    }
-  }
-  const calls = [
-    ...plotBatches.map((b) => blueprintCalls(b.length)),
-    ...globalSummaryAt.map(() => ONE_CALL),
-  ].reduce(addCalls, writing);
-  return {
-    from,
-    to,
-    mode: input.mode,
-    review,
-    chapters,
-    skipped,
-    plotBatches,
-    globalSummaryAt,
-    ...(stopAt !== undefined ? { stopAt } : {}),
-    calls,
-  };
-}
 
 /** 推导单章下一步所需的事实。 */
 export interface NextStepFacts {

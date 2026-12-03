@@ -172,15 +172,10 @@ function redraw(): void {
     const line = mk('span', 'cmd-line');
     // 名字前面带上斜杠：面板里挑的和输入框里打的是同一样东西。
     line.appendChild(mk('span', 'cmd-label', `/${cmd.label}`));
-    // 面板里的命令几乎都会写文件（讨论不是命令，打字就是）——每条都标出来：点了会花钱，
-    // 而且会在磁盘上留下东西。**审稿是例外**：只出一份报告、不写文件（五期 D22），挂一样的
-    // 「写文件」会让作者以为点了它正文就被改了。
-    if (cmd.capability === 'review') {
-      line.appendChild(mk('span', 'cmd-tag', '只出报告'));
-    } else {
-      row.classList.add('cmd-writes');
-      line.appendChild(mk('span', 'cmd-tag', '写文件'));
-    }
+    // 面板里的命令都会写文件（讨论不是命令，打字就是）——每条都标出来：点了会花钱，
+    // 而且会在磁盘上留下东西。
+    row.classList.add('cmd-writes');
+    line.appendChild(mk('span', 'cmd-tag', '写文件'));
     row.appendChild(line);
     row.appendChild(mk('span', 'cmd-hint', cmd.hint));
 

@@ -625,7 +625,7 @@ export async function expandLoreEntries(
     ]
       .filter(Boolean)
       .join('\n\n'),
-    tasks: ['setting', 'transcribe'],
+    tasks: ['loreSynthesis', 'transcribe'],
     contextDetail: true,
   });
   if (answer?.action !== '开始展开') {
@@ -634,7 +634,7 @@ export async function expandLoreEntries(
   }
   return withCallChoice(answer.choice, async () => {
     const config = readConfig();
-    const pool = await createModelPool({ task: 'setting', concurrent: lanes > 1 });
+    const pool = await createModelPool({ task: 'loreSynthesis', concurrent: lanes > 1 });
     if (!pool) {
       log.error('没有可用的模型，批量展开设定中止');
       return 0;

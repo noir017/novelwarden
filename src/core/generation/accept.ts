@@ -839,7 +839,7 @@ async function acceptManuscript(
     }
   }
 
-  const plot = mode === 'revise' ? undefined : await project.resolvePlot(plotRelPath);
+  const plot = await project.resolvePlot(plotRelPath);
   if (plot) {
     await ws.recordWrittenFrom(plot.relPath, plotContentHash(plot));
   }

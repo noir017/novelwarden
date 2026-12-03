@@ -149,12 +149,11 @@ describe('设置页：模型分档', { skip: JSDOM_SKIP }, () => {
   // 行数跟着 LLM_TASKS 走，不写死——加一个任务就改一次测试没有意义。
   // 要紧的是**每个任务都有一行**，漏掉的那个在设置页上就永远调不了档。
   test('任务表每个任务一行', () => {
-    assert.ok(taskRows().length >= 10, `${taskRows().length} 行`);
+    assert.ok(taskRows().length >= 9, `${taskRows().length} 行`);
   });
 
-  // 流水线在设置页上是两条：写剧情 / 批量写正文（拆场景那一档随场景层删掉了）。
-  test('流水线的三个任务在表里', () => {
-    assert.ok(['剧情细纲', '批量写正文'].every((n) => taskNames().includes(n)),
+  test('常用整理任务在表里', () => {
+    assert.ok(['同步 · 照正文更新细纲', '角色卡 · 更新 / 建卡', '转写 · 整理成 JSON'].every((n) => taskNames().includes(n)),
       taskNames().join('|'));
   });
 
@@ -256,7 +255,7 @@ describe('设置页：模型分档', { skip: JSDOM_SKIP }, () => {
     delete old.tierModels;
     delete old.taskTiers;
     ui.post({ type: 'settings', ack: 'saved', settings: old, keys: {} });
-    assert.ok(taskRows().length >= 10, `${taskRows().length} 行`);
+    assert.ok(taskRows().length >= 9, `${taskRows().length} 行`);
   });
 
   test('缺字段时三档都渲染成空', () => {

@@ -140,63 +140,15 @@ after(() => {
   if (t) cleanup(t.dir, bundle && bundle.db);
 });
 
-describe('用 draftId 写一份细纲', () => {
-  let r;
-
-  before(async () => {
-    resetCtx();
-    h.expect();
-    r = await run({ path: PLOT_REL, draftId: 'd-plot', mode: 'overwrite' });
-  });
-
-  test('没有 error', () => {
-    assert.equal(r.error, undefined, r.error);
-  });
-
-  test('内容真的落盘了', async () => {
-    const plot = await project.readPlot(PLOT_REL);
-    assert.ok(plot.sections.关键事件.includes('踩点、失手、翻墙'), JSON.stringify(plot.sections));
-  });
-
-  // 一期把记账下沉到写入路径本身：谁写都记。
-  test('upstreamHash 记上了', async () => {
-    const plot = await project.readPlot(PLOT_REL);
-    assert.ok(plot.upstreamHash, JSON.stringify(plot.upstreamHash));
-  });
-
-  // ★ 记的是这一章梗概（大纲里第 1 章那一条）的指纹：以后改别的章那一条，第 1 章不挂 ⟳。
-  test('upstreamHash 是这一章梗概的指纹，不是全书的', async () => {
-    const plot = await project.readPlot(PLOT_REL);
-    assert.equal(plot.upstreamHash, bundle.plotFile.plotSynopsisHash(plot.sections.梗概));
-  });
-
-  test('标题没被抹掉（重写细纲不动作者起的名字）', async () => {
-    const plot = await project.readPlot(PLOT_REL);
-    assert.equal(plot.title, '夜入青云');
-  });
-
-  // 计划出场的人写在「出场人物」一节里，跟着产物落盘；还没定稿的细纲，characters 就从这一节读。
-  test('计划出场的人随「出场人物」一节落盘', async () => {
-    const plot = await project.readPlot(PLOT_REL);
-    assert.deepEqual(plot.characters, ['林昭', '沈青']);
-  });
-
-  test('返回文本里有落点与字数', () => {
-    assert.ok(r.text.includes(PLOT_REL), r.text);
-    assert.ok(/\d+ 字/.test(r.text), r.text);
-  });
-
-  test('display 给界面画一行', () => {
-    assert.ok(r.display && r.display.title.includes('write'), JSON.stringify(r.display));
-  });
-});
-
 describe('覆盖已有内容一定先请作者过目', () => {
+  const PLOT_V2 = '---\nno: 1\ntitle: 夜入青云\n---\n\n# 第1章 夜入青云\n\n## 梗概\n\n林昭进入宗门\n\n## 关键事件\n\n第二版：先探后翻。\n';
+  const PLOT_V3 = '---\nno: 1\ntitle: 夜入青云\n---\n\n# 第1章 夜入青云\n\n## 梗概\n\n林昭进入宗门\n\n## 关键事件\n\n第三版：被拒。\n';
+
   test('作者同意就覆盖', async () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    const r = await run({ path: PLOT_REL, draftId: 'd-plot2', mode: 'overwrite' });
+    const r = await run({ path: PLOT_REL, content: PLOT_V2, mode: 'overwrite' });
     assert.equal(r.error, undefined, r.error);
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(plot.sections.关键事件.includes('先探后翻'), JSON.stringify(plot.sections));
@@ -217,7 +169,7 @@ describe('覆盖已有内容一定先请作者过目', () => {
     resetCtx();
     h.setReviewVerdict('discard');
     h.expect();
-    rejected = await run({ path: PLOT_REL, draftId: 'd-plot', mode: 'overwrite' });
+    rejected = await run({ path: PLOT_REL, content: PLOT_V3, mode: 'overwrite' });
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(plot.sections.关键事件.includes('先探后翻'), JSON.stringify(plot.sections));
   });
@@ -279,78 +231,6 @@ describe('正文（章节）走同一个网关', () => {
     assert.equal(r.error, undefined, r.error);
     assert.equal(h.reviewed.length, 0);
     assert.ok(t.read(CHAPTER_REL).includes('天亮了'), t.read(CHAPTER_REL));
-  });
-});
-
-describe('draftId 认不出来', () => {
-  let r;
-
-  before(async () => {
-    resetCtx();
-    h.setReviewVerdict('apply');
-    h.expect();
-    r = await run({ path: PLOT2_REL, draftId: '并不存在', mode: 'overwrite' });
-  });
-
-  test('给 error', () => {
-    assert.ok(r.error, JSON.stringify(r));
-  });
-
-  // 静默降级成写空文件，等于把一份细纲抹平。
-  test('没写盘', async () => {
-    const plot = await project.readPlot(PLOT2_REL);
-    assert.ok(!bundle.plotFile.isPlotFilled(plot.sections), JSON.stringify(plot.sections));
-  });
-
-  test('error 里说了该怎么办', () => {
-    assert.ok(r.error.includes('generate') || r.error.includes('content'), r.error);
-  });
-});
-
-describe('讨论类 draft 不能写成产物', () => {
-  let r;
-
-  before(async () => {
-    resetCtx();
-    h.expect();
-    r = await run({ path: PLOT2_REL, draftId: 'd-talk', mode: 'overwrite' });
-  });
-
-  test('给 error', () => {
-    assert.ok(r.error, JSON.stringify(r));
-  });
-
-  test('没写盘', async () => {
-    const plot = await project.readPlot(PLOT2_REL);
-    assert.ok(!bundle.plotFile.isPlotFilled(plot.sections), JSON.stringify(plot.sections));
-  });
-
-  test('error 说清了它是讨论类产出', () => {
-    assert.ok(/讨论|挑刺/.test(r.error), r.error);
-  });
-});
-
-/**
- * 细纲的家是 `summaries/NNN-标题.md`；老工程的 `plots/` 判成 other，流水线不读。agent 照着
- * 老提示词把细纲草稿往那里写，写进去也是一份没人认的文件——要当场拦下，而不是默默落一份。
- */
-describe('老的 plots/ 路径不接细纲草稿', () => {
-  const LEGACY_REL = '.novelwarden/plots/001-夜入青云.md';
-  let r;
-
-  before(async () => {
-    resetCtx();
-    h.setReviewVerdict('apply');
-    h.expect();
-    r = await run({ path: LEGACY_REL, draftId: 'd-plot', mode: 'overwrite' });
-  });
-
-  test('给 error', () => {
-    assert.ok(r.error, JSON.stringify(r));
-  });
-
-  test('没写盘', () => {
-    assert.ok(!t.has(LEGACY_REL));
   });
 });
 
@@ -416,7 +296,7 @@ describe('写失败要留在出错的东西身上', () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    await run({ path: PLOT2_REL, draftId: 'd-plot', mode: 'overwrite' });
+    await run({ path: PLOT2_REL, content: '# 第2章 藏书阁\n\n## 梗概\n\n新内容\n', mode: 'overwrite' });
     const byTarget = await bundle.errorLog.listActiveFailures(project);
     assert.equal(byTarget[PLOT2_REL], undefined, JSON.stringify(byTarget[PLOT2_REL]));
   });
@@ -429,15 +309,9 @@ describe('参数本身', () => {
     assert.ok(r.error && r.error.includes('path'), JSON.stringify(r));
   });
 
-  test('draftId 与 content 都不给就 error', async () => {
+  test('content 必填', async () => {
     resetCtx();
     const r = await run({ path: PLOT2_REL });
-    assert.ok(r.error, JSON.stringify(r));
-  });
-
-  test('draftId 与 content 都给也 error（不猜它想写哪个）', async () => {
-    resetCtx();
-    const r = await run({ path: PLOT2_REL, draftId: 'd-plot', content: 'x' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
@@ -464,7 +338,7 @@ describe('工具定义本身', () => {
 
   test('参数是扁平的四个标量', () => {
     const props = tool().parameters.properties;
-    assert.deepEqual(Object.keys(props).sort(), ['content', 'draftId', 'mode', 'path']);
+    assert.deepEqual(Object.keys(props).sort(), ['content', 'mode', 'path']);
     assert.ok(Object.values(props).every((p) => p.type !== 'object'), JSON.stringify(props));
   });
 

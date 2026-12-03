@@ -57,7 +57,6 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
       requestTimeoutMs: cfg.requestTimeoutMs,
       concurrency: cfg.concurrency,
       fallbackAttempts: cfg.fallbackAttempts,
-      trimModifiers: cfg.trimModifiers,
       openInNewWindow: cfg.openInNewWindow,
       ...readAddonSettings(),
     },
@@ -105,7 +104,6 @@ export async function saveSettingsFrom(
     requestTimeoutMs: s.requestTimeoutMs,
     concurrency: s.concurrency,
     fallbackAttempts: s.fallbackAttempts,
-    trimModifiers: s.trimModifiers === true,
     ...(typeof s.openInNewWindow === 'boolean' ? { openInNewWindow: s.openInNewWindow } : {}),
     ...normalizeAddonSettings(s as unknown as Record<string, unknown>),
   });
@@ -118,8 +116,7 @@ export async function saveSettingsFrom(
     `${providers.length} 个服务商｜默认模型 ${models.join('、') || '（未选）'}｜` +
       `${describeTierConfig(tierModels, taskTiers)}｜` +
       `温度 ${s.temperature}｜上下文详细度 ${CONTEXT_DETAIL_LABEL[contextDetail]}｜超时 ${s.requestTimeoutMs}ms｜` +
-      `并发 ${s.concurrency}｜换模型重试 ${s.fallbackAttempts} 次｜` +
-      `删修饰 ${s.trimModifiers === true ? '开' : '关'}`
+      `并发 ${s.concurrency}｜换模型重试 ${s.fallbackAttempts} 次`
   );
   await pushSettingsTo(sink, 'saved');
   if (afterSave) {

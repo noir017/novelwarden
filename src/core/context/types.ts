@@ -7,7 +7,6 @@
 import { ChatMessage } from '../llm/provider';
 import type { ContextDetail } from '../model/contextDetail';
 import { CreationAction, CreationTarget, WriteMode } from '../model/pipeline';
-import type { FrozenGoal } from '../model/review';
 import { Attachment, ChatTurn } from '../model/session';
 
 /** 上下文条目在 prompt 中的分层，数字越小越先保证。 */
@@ -220,21 +219,9 @@ export interface BuildRequest {
   /** 额外写作指令，如「加强对白」。 */
   extraInstruction?: string;
   /**
-   * 上一版正文 + 修改意见，用于「重写」与「修稿」。**整章都带**：修稿要求最小改动，
-   * 模型手上只有后半章的话，前半章只能凭空重写。修稿时 `feedback` 是勾选的审稿清单
-   * （model/review.ts 的 `renderRevisionBrief`）。
+   * 上一版正文 + 修改意见，用于「重写」。
    */
   revision?: { previousDraft: string; feedback: string };
-  /**
-   * 审稿时冻结的目标清单（model/review.ts 的 `freezeGoals`）。由审稿链在装配之前冻结好交过来，
-   * 契约里给模型的与链上校验用的必须是同一份——细纲在这几秒里被改了也不会对不上。
-   */
-  reviewGoals?: FrozenGoal[];
-  /**
-   * 修稿（`writeMode: 'revise'`）时勾选的审稿清单（`renderRevisionBrief` 的输出）。生成层按磁盘
-   * 读好整章原文，与它一起放进 `revision`（generation/generate.ts 的 `planWriting`）。
-   */
-  reviseBrief?: string;
   /**
    * 写正文时「本章不出场」的人（五期补遗 §1.2）。生成层按磁盘算好交过来（`planWriting`：带角色卡上的
    * 称呼，本章细纲自己提到的不算），与写完查的那一份同源。缺席时装配器按 focus 现算一份（只认名字）。
@@ -279,12 +266,7 @@ export type ChainStep =
       dialogue?: number;
       /** 已写部分用到的禁用词与次数：续写那一轮要换掉。 */
       banned?: { term: string; count: number }[];
-    }
-  /**
-   * 审稿的重来一次（generation/review.ts）：上一次被截断（`truncated`），或解不出合格的 JSON
-   * （`invalid`，`reason` 说为什么）。上一次的输出不可信，不许续接。
-   */
-  | { kind: 'reviewRetry'; why: 'truncated' | 'invalid'; reason?: string };
+    };
 
 /**
  * 一章已经排好、还没落盘的细纲，给前序细纲一览用。`keyEvents` / `highlights` 是「关键事件」「看点」

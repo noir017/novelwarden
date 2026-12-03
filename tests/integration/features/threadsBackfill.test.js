@@ -181,7 +181,7 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
     assert.ok(c.message.includes('（每章 2–4 次）') && c.message.includes('预计 14–26 次调用，最多 39 次'), c.message);
     assert.deepEqual(c.actions, ['开始补记']);
     assert.ok(c.detail.includes('共 6 章，按章号一章一章往后判'), c.detail);
-    assert.equal(c.call.tiers.length, 2);
+    assert.equal(c.call.tiers.length, 1);
     // 转写不跟这一次挑的模型，单列一行（2026-10-25）。
     assert.equal(c.call.fixed?.length, 1, JSON.stringify(c.call));
     assert.ok('contextDetail' in c.call);

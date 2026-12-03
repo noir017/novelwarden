@@ -148,10 +148,9 @@ describe('W12 · 章节组写出全书的下一步', { skip: JSDOM_SKIP }, () =>
     ui.sent.length = 0;
     const row = nextIn(ui, '章节');
     assert.equal(row.querySelector('.row-hint-text').textContent, '下一步：拆细纲（第 1–5 章）');
-    ui.clickEl(buttonIn(row, '拆细纲…'));
-    assert.ok(formOpen(ui));
-    assert.ok(!ui.last('send') && !ui.last('projectAction'), JSON.stringify(ui.sent));
-    closeForm(ui);
+    ui.clickEl(buttonIn(row, '去生成'));
+    assert.deepEqual(ui.last('setTarget')?.target, STEPS.plots.target);
+    assert.ok(!ui.last('send'), JSON.stringify(ui.sent));
   });
 
   // 没有 next（老快照、或者全书写完了）：只剩新建 / 导入那一行，不画一个空的「下一步：」。

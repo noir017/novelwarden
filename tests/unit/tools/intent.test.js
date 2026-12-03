@@ -30,43 +30,6 @@ describe('读三件套：不问', () => {
   }
 });
 
-describe('generate：花钱，产出直接落盘', () => {
-  const g = () => intentOf('generate', { target: PLOT, ask: '接住第 9 章那处伏笔' });
-
-  test('归 mutating', () => {
-    assert.equal(g().gate, 'mutating');
-  });
-
-  test('标了 costly 与 mutating（产出直接落盘，宿主要看得出它会写东西）', () => {
-    assert.equal(byName('generate').costly, true);
-    assert.equal(byName('generate').mutating, true);
-  });
-
-  // 「Agent 想调用 generate，允许吗」作者答不上来——他不知道会写到哪、花多少。
-  test('说清了会花钱', () => {
-    assert.ok(g().detail.includes('花钱'), g().detail);
-  });
-
-  // 产出不再等作者点写入：工具条上说清它会直接落盘、撤销得了。
-  test('说清了产出直接落盘', () => {
-    assert.ok(g().detail.includes('落盘'), g().detail);
-  });
-
-  test('说清了动的是哪一份', () => {
-    assert.ok(g().title.includes(PLOT), g().title);
-  });
-
-  test('title 是动词短语，主语留给调用方加', () => {
-    assert.ok(!g().title.startsWith('Agent'), g().title);
-  });
-
-  // 按钮上一律是「确认」（`controller/gate.ts` 的 `PROCEED_ACTION`）：动词已经在
-  // title 上了，工具不必再各报一个。
-  test('不再自报按钮上的字', () => {
-    assert.equal(g().proceed, undefined);
-  });
-});
-
 describe('write 新建 / 追加：动手的那一档', () => {
   test('新建归 mutating', () => {
     assert.equal(intentOf('write', { path: PLOT }).gate, 'mutating');
@@ -123,24 +86,23 @@ describe('edit：动手的那一档', () => {
 });
 
 describe('带 action 的工程动作：缺省归 mutating', () => {
-  const i = () => intentOf('pipeline', { action: 'batchPlots' });
+  const i = () => intentOf('summary', { action: 'sync' });
 
   test('归 mutating', () => {
     assert.equal(i().gate, 'mutating');
   });
 
-  // 标题就是动作的说法，作者在框里读到的是「批量拆细纲」而不是一个英文动作名。
+  // 标题就是动作的说法，作者在框里读到的是中文动作名而不是英文。
   test('标题是那个动作的说法', () => {
-    assert.ok(i().title.startsWith('批量拆细纲'), i().title);
+    assert.ok(i().title.includes('同步'), i().title);
   });
 
-  // 这里不问（`mutating` 档），但 pipelineBatch 自己那个「预计调用 N 次」照弹。
   test('调模型的动作提醒了随后还会告诉他调几次', () => {
     assert.ok(i().detail.includes('预计调用几次'), i().detail);
   });
 
   test('不调模型的动作不提调用次数', () => {
-    assert.equal(intentOf('pipeline', { action: 'newPlot' }).detail.includes('预计调用几次'), false);
+    assert.equal(intentOf('characters', { action: 'cleanAliases' }).detail.includes('预计调用几次'), false);
   });
 
   test('作用对象（path / name）写进框里', () => {

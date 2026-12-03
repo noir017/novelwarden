@@ -44,35 +44,18 @@ novelwarden mcp read --path .novelwarden/premise.md
 novelwarden mcp search --pattern "<值>"
 ```
 
-## `generate`（写盘·调模型）
-
-调用创作模型，为某一份产物生成内容。target 是那份产物的工程内相对路径，层由路径决定：.novelwarden/config.md、premise.md 是架构层，角色图谱给角色目录 .novelwarden/characters 本身（一次排出一批角色卡），设定清单给设定目录 .novelwarden/lore 本身（一次排一批设定条目），展开一条设定给那一条条目的路径（.novelwarden/lore/ 下的 .md，如 .novelwarden/lore/宗门/天机阁.md：照已排的细纲把它往前想细，可能建议拆出几条空条目），.novelwarden/outline.md 是大纲层（各章细纲「梗概」的汇总，采纳时按章号写回各章细纲），.novelwarden/summaries/ 下的细纲是细纲层（一章一份，与正文同样的相对路径、扩展名 .md，如 .novelwarden/summaries/上部/003-夜访.md），正文层给那一章的章节路径（chapters/ 下，可以在子目录里；还没写过的章写成 chapters/<章号>.md 即可，按章号认到这一章的细纲）。**细纲路径永远是细纲层**，要写正文不要给细纲路径。这一章已经有正文时用 writeMode 说清是接着写（continue）还是整章重写（rewrite，缺省）。各层可用的 capability 不同：setting=discuss/generate；outline=discuss/generate；plot=discuss/settle/generate；manuscript=discuss/generate（审稿只能由作者在对话页发起，这个工具不做）。**返回的只有形状与 draftId，没有正文**——正文会直接流给作者看；你要看内容就等它落盘之后再 read。产出直接落盘（改之前那一版会存下，作者可以撤销），落到哪写在返回里；不必也不要再用 write 写同一份。这个工具会真的调模型花钱，每次调用都会记账，不要重复生成同一份东西。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `target` | string | 是 | 要生成的那份产物的工程内相对路径。 |
-| `capability` | `discuss` \| `generate` \| `settle` \| `review` | 是 | 要它干什么。discuss=讨论，generate=生成，settle=落定 |
-| `ask` | string | 否 | 补充要求，可留空。留空时按上一层的产物照常生成。 |
-| `targetWords` | integer | 否 | 目标字数，只对正文层有意义。留空取细纲的目标字数，再没有取小说配置的每章字数；不到八成会自动续写。 |
-| `writeMode` | `continue` \| `rewrite` | 否 | 正文层这一章已经有字时怎么写，其余层不认：continue=接着已有的正文往下写，落盘时追加到末尾；rewrite=整章重写，落盘时覆盖（作者会先逐行对比）。缺省 rewrite。这一章还没有正文时两者一样，就是从头写。 |
-
-```sh
-novelwarden mcp generate --target .novelwarden/premise.md --capability discuss
-```
-
 ## `write`（写盘）
 
-把内容写进工程里的一份文件。path 是工程内相对路径、用正斜杠。内容有两种给法，二选一：draftId 用 generate 产出的那份草稿（会按该路径应有的格式渲染、并记上游指纹，等价于作者在落盘卡片上点了「写入」），content 直接给文本。mode=create 新建（目标已存在会报错，这是缺省），mode=overwrite 整份替换，mode=append 追加到末尾。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。删除、改名、移动没有对应的工具——那些由作者自己做。
+把内容写进工程里的一份文件。path 是工程内相对路径、用正斜杠。content 直接给要写入的文本。mode=create 新建（目标已存在会报错，这是缺省），mode=overwrite 整份替换，mode=append 追加到末尾。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。删除、改名、移动没有对应的工具——那些由作者自己做。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `path` | string | 是 | 要写的文件，工程内相对路径。 |
-| `draftId` | string | 否 | 要落盘的那份草稿的 id（generate 的返回值里有）。与 content 二选一。 |
-| `content` | string | 否 | 直接写进去的文本。与 draftId 二选一。 |
+| `content` | string | 是 | 直接写进去的文本。 |
 | `mode` | `create` \| `overwrite` \| `append` | 否 | 写入方式：create 新建（缺省，已存在会报错）、overwrite 整份替换、append 追加到末尾。 |
 
 ```sh
-novelwarden mcp write --path .novelwarden/premise.md
+novelwarden mcp write --path .novelwarden/premise.md --content "<值>"
 ```
 
 ## `edit`（写盘）
@@ -88,22 +71,6 @@ novelwarden mcp write --path .novelwarden/premise.md
 
 ```sh
 novelwarden mcp edit --path .novelwarden/premise.md --old "<值>" --new "<值>"
-```
-
-## `pipeline`（写盘·调模型）
-
-流水线上的批量动作。它们背着固定流程（只补空白不覆盖已有产物、正文落盘在细纲上记指纹），所以走这里，不要自己用 write 拼。调模型的动作不等作者确认，预计调用几次随结果回给你；改动作者可以撤销。可用的 action：completeSettings=补齐故事架构（小说配置 / 全书走向 / 角色图谱 / 设定清单，只补空白）（调模型）；batchPlots=批量拆细纲（缺省从下一个该写的章起 3 章；已有细纲的章跳过）（调模型）；batchManuscripts=批量写章，一章一章串行写（缺省从下一个该写的章起 3 章、只写正文；已有正文的章跳过）（调模型）；newPlot=新建一章的细纲骨架（接在最后一章之后）（不调模型）。**连续多章的同类工作用这里**（batchPlots / batchManuscripts），比一章一章 generate 省钱，而且有进度条、能停、失败的会挂在那一章上。from / to 指定章号区间，只给 from 时按缺省章数往后数。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `completeSettings` \| `batchPlots` \| `batchManuscripts` \| `newPlot` | 是 | 要执行哪个动作。 |
-| `from` | integer | 否 | 章号区间的起点。留空从下一个该写的章起。 |
-| `to` | integer | 否 | 章号区间的终点（含）。要给就同时给 from。 |
-| `mode` | `draft` \| `finalize` | 否 | 批量写章的模式：draft=只写正文（缺省），finalize=每写完一章就同步（照正文更新细纲，含状态变更、叙事线与故事时间）。 |
-| `review` | boolean | 否 | 批量写章时每写完一章先审稿，报告放进一个新会话。缺省 false。 |
-
-```sh
-novelwarden mcp pipeline --action completeSettings
 ```
 
 ## `summary`（写盘·调模型）

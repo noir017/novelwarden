@@ -19,7 +19,7 @@ const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
 
-const ACTION_TOOLS = ['pipeline', 'summary', 'characters', 'lore', 'extract', 'book'];
+const ACTION_TOOLS = ['summary', 'characters', 'lore', 'extract', 'book'];
 const REFUSED = ['delete', 'remove', 'trash', 'rename', 'move', 'initProject', 'newChapter', 'split'];
 
 let bundle;
@@ -112,7 +112,7 @@ describe('故意不给的动作', () => {
 
   // 拒绝在参数校验之前：拿着 path 来删东西，听到的是「有意不给」，不是「不认 path」。
   test('拒绝的说法按动作分：删除、改名、拆分正文', async () => {
-    const say = async (action) => (await toolOf('pipeline').run(ctx, { action, path: 'x.md' })).error;
+    const say = async (action) => (await toolOf('summary').run(ctx, { action, path: 'x.md' })).error;
     assert.ok((await say('delete')).startsWith('没有删除这个动作，而且这是有意的——那类操作由作者自己做。'));
     assert.ok((await say('rename')).startsWith('没有改名这个动作'));
     assert.ok((await say('split')).startsWith('没有拆分正文这个动作'));
@@ -130,13 +130,13 @@ describe('故意不给的动作', () => {
 
 describe('认不出的动作', () => {
   test('列出这个工具可用的动作，且只列它自己的', async () => {
-    const r = await toolOf('pipeline').run(ctx, { action: '把书写完' });
-    assert.equal(r.error, '认不出动作「把书写完」。pipeline 可用的是：completeSettings / batchPlots / batchManuscripts / newPlot。');
+    const r = await toolOf('summary').run(ctx, { action: '把书写完' });
+    assert.equal(r.error, '认不出动作「把书写完」。summary 可用的是：finalize / sync / rebuildGlobal。');
   });
 
   // 拆过工具之后最常见的错：拿 summary 的动作去调 pipeline。列表里看得见该去哪。
   test('别的工具的动作也算认不出', async () => {
-    const r = await toolOf('pipeline').run(ctx, { action: 'finalize', path: 'x.md' });
+    const r = await toolOf('characters').run(ctx, { action: 'finalize', path: 'x.md' });
     assert.ok(r.error.startsWith('认不出动作「finalize」。'), r.error);
   });
 
@@ -249,7 +249,6 @@ describe('描述与 schema', () => {
     assert.equal(fakeTool.mutating, true);
     const flags = Object.fromEntries(ACTION_TOOLS.map((n) => [n, [toolOf(n).costly, toolOf(n).mutating]]));
     assert.deepEqual(flags, {
-      pipeline: [true, true],
       summary: [true, true],
       characters: [true, true],
       lore: [true, true],

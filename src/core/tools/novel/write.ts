@@ -7,29 +7,24 @@
  * `workspace/guard.ts` 里做过一次，渲染、`upstreamHash` 记账、
  * 伴生搬迁在 handler 里做过一次。这一层要做的只有三件**属于 agent 的**事：
  *
- * 1. **把 draftId 换成 artifact**（等价于作者在那张落盘卡片上点了「写入」）；
- * 2. **把守卫的结论翻译成模型能照着改的话**（越界了、已存在了、没落盘）；
- * 3. **记账失败**（第 16 条）。
+ * 1. **把守卫的结论翻译成模型能照着改的话**（越界了、已存在了、没落盘）；
+ * 2. **记账失败**（第 16 条）。
  *
  * 如果哪天要在这里写一段路径检查，说明绕过了 workspace——停下来重想。
  *
- * ## 五条硬约束
+ * ## 三条硬约束
  *
  * 1. **`review` 永远 `true`，且不作为工具参数暴露。** 外部 agent 这条路上那一问由宿主替作者答「采纳」并记进这一步的代答
  *    （`host.ts`），改之前那一版由改动账存下——覆盖照样留痕、撤销得了（第 3 / 19 条）。
- * 2. **`draftId` 找不到时 `error`，不静默降级成写空文件。**
- * 3. **draft 没有 `artifact`（讨论这类 text 产出）时 `error`**——
- *    一段批评意见不该被写成一份细纲。
- * 4. **审阅放弃了这次写入 → 明说「没有落盘」**，让它别原地重试（重试同一个
+ * 2. **审阅放弃了这次写入 → 明说「没有落盘」**，让它别原地重试（重试同一个
  *    动作是最常见的烧钱方式）。
- * 5. **写失败 `recordFailure` 挂在对应细纲上，成功 `clearFailures`**（第 16 条）。
+ * 3. **写失败 `recordFailure` 挂在对应细纲上，成功 `clearFailures`**（第 16 条）。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { objectSchema, str } from '../schema';
 import { clip, describeForReview, describePath, resolveToolPath, text } from './naming';
 import { WsError, kindOfPath } from '../../workspace';
 import type { PathKind, WriteInput } from '../../workspace';
-import type { Artifact } from '../../features/artifact';
 import { clearFailures, recordFailure } from '../../runtime/errorLog';
 import { countWords } from '../../model/fs';
 import { asString, inspectFrontmatter } from '../../model/markdown';
@@ -64,8 +59,7 @@ export const writeTool: ToolDef = {
 
   description:
     '把内容写进工程里的一份文件。path 是工程内相对路径、用正斜杠。' +
-    '内容有两种给法，二选一：draftId 用 generate 产出的那份草稿（会按该路径应有的格式渲染、' +
-    '并记上游指纹，等价于作者在落盘卡片上点了「写入」），content 直接给文本。' +
+    'content 直接给要写入的文本。' +
     'mode=create 新建（目标已存在会报错，这是缺省），mode=overwrite 整份替换，mode=append 追加到末尾。' +
     '写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。' +
     '删除、改名、移动没有对应的工具——那些由作者自己做。',
@@ -73,14 +67,13 @@ export const writeTool: ToolDef = {
   parameters: objectSchema(
     {
       path: str('要写的文件，工程内相对路径。'),
-      draftId: str('要落盘的那份草稿的 id（generate 的返回值里有）。与 content 二选一。'),
-      content: str('直接写进去的文本。与 draftId 二选一。'),
+      content: str('直接写进去的文本。'),
       mode: str(
         '写入方式：create 新建（缺省，已存在会报错）、overwrite 整份替换、append 追加到末尾。',
         [...MODES]
       ),
     },
-    ['path']
+    ['path', 'content']
   ),
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
@@ -96,72 +89,37 @@ export const writeTool: ToolDef = {
     }
     const mode = (rawMode || 'create') as WriteMode;
 
-    const draftId = typeof args.draftId === 'string' ? args.draftId.trim() : '';
     const content = typeof args.content === 'string' ? args.content : undefined;
-    if (draftId && content !== undefined) {
+    if (content === undefined) {
       return {
         text: '',
-        error: 'draftId 与 content 只能给一个：给了 draftId 就写那份草稿，给了 content 就写这段文本。',
-      };
-    }
-    if (!draftId && content === undefined) {
-      return {
-        text: '',
-        error:
-          '没有要写的内容：给 draftId（落盘 generate 产出的草稿）或者给 content（直接写文本）。',
+        error: '没有要写的内容：content 是必填的。',
       };
     }
 
-    // ---- draftId → artifact。找不到、或者是讨论类产出，一律不写。
-    let words: number;
-    let input: WriteInput;
     let stripped = 0;
-    if (draftId) {
-      const draft = ctx.drafts.get(draftId);
-      if (!draft) {
-        return {
-          text: '',
-          error:
-            `没有 draftId 为 ${draftId} 的草稿。它可能来自更早的轮次、已经被挤掉了。` +
-            '重新 generate 一份再写，或者直接用 content 给文本。',
-        };
+    // 照抄了 `annotations open` 那份带标记全文：这份文件里本来没有的 `<a3>` 去掉（标记不是正文）。
+    let body = content;
+    if (hasAnnotationMarker(body)) {
+      let current = '';
+      try {
+        current = (await ctx.workspace.read(rel)).text;
+      } catch {
+        current = '';
       }
-      const artifact = artifactOf(draft);
-      if (!artifact) {
-        return {
-          text: '',
-          error:
-            `${draftId} 那次是讨论类产出，没有可落盘的结构化产物，不能写成一份产物。` +
-            '结论说给作者听就行；要落盘得先用 capability=generate 生成一份真正的产物。',
-        };
-      }
-      input = { artifact };
-      words = draft.words;
-    } else {
-      // 照抄了 `annotations open` 那份带标记全文：这份文件里本来没有的 `<a3>` 去掉（标记不是正文）。
-      let body = content!;
-      if (hasAnnotationMarker(body)) {
-        let current = '';
-        try {
-          current = (await ctx.workspace.read(rel)).text;
-        } catch {
-          current = '';
-        }
-        const s = stripAnnotationMarkers(body, current);
-        body = s.text;
-        stripped = s.removed;
-      }
-      input = { text: body };
-      words = countWords(body);
+      const s = stripAnnotationMarkers(body, current);
+      body = s.text;
+      stripped = s.removed;
     }
+    const input: WriteInput = { text: body };
+    const words = countWords(body);
 
     const path = kindOfPath(ctx.project, rel);
     if (
-      !draftId &&
       (mode === 'create' || mode === 'overwrite') &&
       (path.kind === 'character' || path.kind === 'lore')
     ) {
-      const fmError = validateCardFrontmatter(path.kind, content!);
+      const fmError = validateCardFrontmatter(path.kind, content);
       if (fmError) {
         return { text: '', error: fmError };
       }
@@ -204,11 +162,6 @@ const MODE_LABEL: Record<WriteMode, string> = {
   overwrite: '覆盖',
   append: '追加',
 };
-
-/** draft 上那份结构化产物。讨论（唯一的 text 类能力）没有。 */
-function artifactOf(draft: { artifact?: unknown }): Artifact | undefined {
-  return draft.artifact as Artifact | undefined;
-}
 
 /**
  * 异常 → 一句模型能照着改的话。

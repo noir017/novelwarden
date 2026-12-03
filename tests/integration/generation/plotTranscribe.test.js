@@ -144,7 +144,6 @@ before(async () => {
     registry: './src/core/llm/registry.ts',
     provider: './src/core/llm/provider.ts',
     controller: './src/core/controller/index.ts',
-    batch: './src/core/features/pipelineBatch.ts',
     db: './src/core/runtime/db.ts',
   });
   // 对话页选的是 big；转写那一档（缺省快速档）配的是 small。
@@ -342,32 +341,6 @@ describe('单章细纲 · 转写两次都不合格', () => {
     const plot = await project.getPlot(9);
     assert.ok(plot.sections.关键事件.includes('林昭在山门外踩点'), JSON.stringify(plot.sections));
     assert.equal(plot.sections.出场人物, '林昭、沈青', JSON.stringify(plot.sections));
-  });
-});
-
-describe('批量拆细纲 · 确认框上钉了模型，转写照样走转写那一档', () => {
-  let returned;
-
-  before(async () => {
-    fake.reset([
-      { text: prose(10), stop: 'end' },
-      { text: json(copied(10)), stop: 'end' },
-    ]);
-    returned = await bundle.batch.generatePlots(project, { range: { from: 10, to: 10 }, call: { model: 'p/big' } });
-  });
-
-  test('写细纲用钉的那个，转写用 small', () => {
-    assert.equal(returned, 2);
-    assert.equal(refOf(0), 'p/big');
-    assert.equal(refOf(1), 'p/small');
-    assert.ok(systemOf(1).includes(TRANSCRIBER));
-  });
-
-  // 梗概沿用空壳上的那一条（大纲里这一章那一条，是这一批的上游）。
-  test('细纲写进去了', async () => {
-    project.invalidate();
-    const plot = await project.getPlot(10);
-    assert.ok(plot.sections.关键事件.includes('第 10 章：林昭在山门外踩点'), JSON.stringify(plot.sections));
   });
 });
 

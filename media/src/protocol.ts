@@ -189,20 +189,13 @@ export {
   CONFIG_CALLS,
   PLOT_BATCH,
   describeCalls,
-  planPlotBatches,
   // 「2980 / 3000 字 · 已达标」：气泡上那一行与落盘卡片是同一句（W7）。
   describeWriteLength,
   // 章节工作台工具条的按钮提示与主按钮报同一个调用次数（W6、D16）。
   ONE_CALL,
   WRITE_CALLS,
-  // 定稿与批量写章（四期）：弹窗、章节条与后端确认框同源（第 4 条）。
+  // 定稿：章节条与后端确认框同源（第 4 条）。
   FINALIZE_CALLS,
-  WRITE_BATCH_DEFAULT,
-  WRITE_BATCH_MAX,
-  planWriteBatch,
-  // 审稿与修稿（五期）：章节条、报告卡上的调用次数与后端同一份。
-  REVIEW_CALLS,
-  REVISE_CALLS,
   // 设定名录：建条目、整合这一条的右键菜单与后端确认框同一个数。
   LORE_ENTRY_CALLS,
   // 写 1 次、转写 1 次（2026-10-25 起改成转写）：「记设定」右键菜单与后端确认框同一个数。
@@ -228,19 +221,8 @@ export {
   outlineNextRange,
 } from '../../src/core/model/pipeline';
 
-/**
- * 审稿报告（五期 W10）。标签、能勾哪几条、定位引文的归一化都必须与后端同源：报告里说找得到的
- * 引文，点下去就得在编辑器里选得中。`review.ts` 是纯类型 + 纯函数、零 import，打进浏览器产物是安全的。
- */
-export {
-  AUTHOR_CATEGORY,
-  GOAL_STATUS_LABEL,
-  SEVERITY_LABEL,
-  describeReport,
-  locateQuote,
-  pickableIds,
-} from '../../src/core/model/review';
-export type { ReviewGoal, ReviewIssue, ReviewIssueEdit, ReviewReport } from '../../src/core/model/review';
+/** 引文定位：与后端同源的归一化纯函数，打进浏览器产物是安全的。 */
+export { locateQuote } from '../../src/core/model/quote';
 
 /**
  * 批注：模式表、轮到谁的叫法、定位与选区换算都与后端同源——编辑区里按没保存的字定位，用的是 agent 那边 `open` 同一个函数。
@@ -301,9 +283,6 @@ export type {
 export type {
   BookStage,
   CallEstimate,
-  PlotBatchPlan,
-  WriteBatchMode,
-  WriteBatchPlan,
   Capability,
   CreationAction,
   CreationStage,

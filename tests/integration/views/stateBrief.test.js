@@ -79,11 +79,9 @@ after(() => {
 
 describe('全新工程 · 架构五件一件都没有', () => {
   let text;
-  let expected;
 
   before(async () => {
     text = await brief();
-    ({ step: expected } = await bookStepOf());
   });
 
   test('报出工程名', () => {
@@ -94,39 +92,19 @@ describe('全新工程 · 架构五件一件都没有', () => {
     assert.ok(text.includes('已写 0 章'), text);
   });
 
-  test('没选中章时照实说', () => {
-    assert.ok(text.includes('当前目标：还没选定某一章'), text);
+  test('纯客观简报：不再由状态机推「下一步」', () => {
+    assert.ok(!text.includes('下一步'), text);
+    assert.ok(!text.includes('当前目标：'), text);
   });
 
-  // 全书那一层：架构五件按 配置 → 前提 → 角色图谱 → 世界观 → 设定清单 的顺序，缺哪件推哪件。
-  test('下一步是生成小说配置', () => {
-    assert.ok(text.includes('生成小说配置'), text);
-  });
-
-  test('下一步的 label 与全书状态机一字不差', () => {
-    assert.ok(text.includes(expected.label), `${text}\n期望含 ${expected.label}`);
-  });
-
-  test('hint 也一字不差', () => {
-    assert.ok(text.includes(expected.hint), `${text}\n期望含 ${expected.hint}`);
-  });
-
-  test('把「不要另做判断」写给模型', () => {
-    assert.ok(text.includes('不要另做判断'), text);
-  });
-
-  // 作者还在架构那一层时，当前目标说「故事架构」，下一步仍然来自全书。
   test('target 在架构层时说「故事架构」', async () => {
     const s = await brief({ kind: 'setting', doc: 'config' });
     assert.ok(s.includes('当前目标：故事架构'), s);
-    assert.ok(s.includes(expected.label), s);
   });
 });
 
 describe('架构齐了、还没有大纲', () => {
   let text;
-  let expected;
-  let beforeLore;
 
   before(async () => {
     t.write(
@@ -136,61 +114,23 @@ describe('架构齐了、还没有大纲', () => {
     t.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n入宗 → 被疑 → 自证。\n');
     t.write('.novelwarden/world.md', '# 世界观\n\n## 规则与漏洞\n\n宗门认令牌不认人。\n');
     t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n北地少年。\n');
-    project.invalidate();
-    beforeLore = await brief();
-    // 第五件设定清单：一条条目就算填过。
     t.write('.novelwarden/lore/宗门/青云宗.md', '---\ntitle: 青云宗\nkeywords: [青云宗]\n---\n\n# 青云宗\n');
     project.invalidate();
     text = await brief();
-    ({ step: expected } = await bookStepOf());
-  });
-
-  test('前四件齐了、还没有设定条目：agent 听到的下一步是生成设定清单', () => {
-    assert.ok(beforeLore.includes('下一步（由状态机算出，不要另做判断）：生成设定清单'), beforeLore);
   });
 
   test('报出计划章数（config.md 的总章数）', () => {
     assert.ok(text.includes('（计划 30 章）'), text);
   });
-
-  // `initialize()` 撒的大纲模板只有标题与说明，不算有内容。
-  test('下一步是生成情节大纲，带章号区间', () => {
-    assert.ok(text.includes('生成情节大纲（第 1–20 章）'), text);
-  });
-
-  test('与全书状态机一字不差', () => {
-    assert.ok(text.includes(expected.label) && text.includes(expected.hint), `${text}\n期望含 ${expected.label}`);
-  });
 });
 
-describe('大纲有了、还没有细纲', () => {
+describe('选中一章 · 客观汇报目标与待同步状态', () => {
   let text;
-  let expected;
 
   before(async () => {
     writeOutline(t, outlineOf(20, { title: '大纲', text: { 1: '少年入宗，一路向北。' } }));
-    project.invalidate();
-    text = await brief();
-    ({ step: expected } = await bookStepOf());
-  });
-
-  test('下一步是拆细纲，区间从第 1 章起', () => {
-    assert.ok(text.includes('拆细纲（第 1–3 章）'), text);
-  });
-
-  test('与全书状态机一字不差', () => {
-    assert.ok(text.includes(expected.label) && text.includes(expected.hint), `${text}\n期望含 ${expected.label}`);
-  });
-});
-
-describe('选中一章 · 注入的下一步与单章状态机一字不差', () => {
-  let text;
-  let expected;
-
-  before(async () => {
     await writePlot1('');
     project.invalidate();
-    expected = await nextStepOf(PLOT1);
     text = await brief({ kind: 'plot', plotRelPath: PLOT1 });
   });
 
@@ -203,45 +143,11 @@ describe('选中一章 · 注入的下一步与单章状态机一字不差', () 
     assert.ok(text.includes(PLOT1), text);
   });
 
-  // 「关键事件」空着就不算排过——只写了梗概的骨架，状态机如实说待写细纲。
-  test('状态用的是状态机的说法', () => {
-    assert.ok(text.includes('状态：待写细纲'), text);
-  });
-
-  // 第 20 条的硬断言：两处各判各的，界面上就会出现「徽章说 A、agent 让你做 B」。
-  test('下一步的 label 与 deriveNextStep 一字不差', () => {
-    assert.ok(text.includes(expected.label), `${text}\n期望含「${expected.label}」`);
-  });
-
-  test('下一步的 hint 也一字不差', () => {
-    assert.ok(text.includes(expected.hint), `${text}\n期望含「${expected.hint}」`);
-  });
-
-  test('细纲排完之后下一步跟着变：待写正文', async () => {
-    await writePlot1('出城、遇雪、投宿；收在客栈门口。');
-    project.invalidate();
-    const after = await brief({ kind: 'plot', plotRelPath: PLOT1 });
-    const now = await nextStepOf(PLOT1);
-    assert.ok(after.includes('状态：待写正文'), after);
-    assert.ok(after.includes(now.label) && now.label === '写第 1 章', `${after}\n期望含「${now.label}」`);
-  });
-
-  // 全书那一层走到「在写」时不自己给按钮，转去问下一个该写的那一章——
-  // 没选中章时 agent 听到的就是那一章的下一步。
-  test('没选中章时，全书转去报下一个该写的章', async () => {
-    const s = await brief();
-    const { stage } = await bookStepOf();
-    assert.equal(stage, 'writing');
-    assert.ok(s.includes('写第 1 章'), s);
-  });
-
-  test('写了一部分还没写够：接着写', async () => {
+  test('写了正文未同步：报待同步清单', async () => {
     t.write(CH1, `# 北行\n\n${'字'.repeat(100)}\n`);
     project.invalidate();
     const s = await brief({ kind: 'plot', plotRelPath: PLOT1 });
-    const now = await nextStepOf(PLOT1);
-    assert.equal(now.label, '接着写');
-    assert.ok(s.includes('状态：待写正文') && s.includes(now.label) && s.includes(now.hint), `${s}\n期望含「${now.hint}」`);
+    assert.ok(s.includes('待同步：第 1 章'), s);
   });
 
   // 正文那一章的路径也认得到同一章（细纲号 = 章号）。
@@ -250,27 +156,18 @@ describe('选中一章 · 注入的下一步与单章状态机一字不差', () 
     assert.ok(s.includes('当前目标：第 1 章《北行》'), s);
   });
 
-  test('写够了：待定稿，下一步是定稿第 1 章', async () => {
+  test('写够了仍未同步：待同步清单仍在，已写章数更新', async () => {
     t.write(CH1, `# 北行\n\n${'字'.repeat(400)}\n`);
     project.invalidate();
     const s = await brief({ kind: 'plot', plotRelPath: PLOT1 });
-    const now = await nextStepOf(PLOT1);
-    assert.ok(s.includes('状态：待同步'), s);
-    assert.ok(s.includes(now.label) && now.label === '同步第 1 章', s);
+    assert.ok(s.includes('已写 1 章') && s.includes('待同步：第 1 章'), s);
   });
 });
 
-/**
- * ★ 单章做完之后**不沉默**：从前 `done` 之后没有下一步，agent 只会说「这一章做完了」，
- * 作者得自己去找下一章。现在与创作页主按钮同一条路（controller/chat.ts 的 `pushPipeline`）：
- * 那一章做完了就转去问全书，落到下一个该做的事上。
- */
-describe('这一章定稿之后转去报全书的下一步', () => {
+describe('这一章同步之后从待同步清单消失', () => {
   let text;
-  let expected;
 
   before(async () => {
-    // 定稿：细纲照正文反向更新，记下正文的 contentHash。
     project.invalidate();
     const chapter = (await project.listChapters()).find((c) => c.order === 1);
     await ws.finalizePlot(
@@ -280,60 +177,26 @@ describe('这一章定稿之后转去报全书的下一步', () => {
     );
     project.invalidate();
     text = await brief({ kind: 'plot', plotRelPath: PLOT1 });
-    ({ step: expected } = await bookStepOf());
   });
 
-  test('这一章的状态是已完成', () => {
-    assert.ok(text.includes('状态：已完成'), text);
-  });
-
-  test('说清这一章做完了', () => {
-    assert.ok(text.includes('这一章都做完了'), text);
-  });
-
-  // 第 2 章还没有细纲：全书下一步是从第 2 章起拆细纲。
-  test('转去报的是全书的下一步（拆第 2 章起的细纲）', () => {
-    assert.ok(text.includes('拆细纲（第 2–4 章）'), text);
-  });
-
-  test('与全书状态机一字不差', () => {
-    assert.ok(text.includes(expected.label) && text.includes(expected.hint), `${text}\n期望含 ${expected.label}`);
+  test('不再出现在待同步清单里', () => {
+    assert.ok(!text.includes('待同步：'), text);
   });
 
   test('已写章数跟着变', () => {
     assert.ok(text.includes('已写 1 章'), text);
   });
-
-  // 第 20 条 (c)：做完了就不给下一步。造一个假的出来，agent 会自作主张挑一章开始烧钱。
-  test('全书写完了就照实说，不造一个下一步', async () => {
-    const saved = t.read('.novelwarden/config.md');
-    t.write('.novelwarden/config.md', saved.replace('totalChapters: 30', 'totalChapters: 1'));
-    project.invalidate();
-    const s = await brief({ kind: 'plot', plotRelPath: PLOT1 });
-    t.write('.novelwarden/config.md', saved);
-    project.invalidate();
-    assert.ok(s.includes('全书都写完了'), s);
-    assert.ok(!s.includes('由状态机算出'), s);
-  });
 });
 
-/**
- * 主按钮点下「拆细纲（第 2–6 章）」之后，会话的 target 是第 2 章细纲**应该**在的位置
- * （文件还不存在，见 controller/chat.ts 的 `bookNextStep`）。这时创作页的流水线按
- * `buildPlotPipelineView` 给一份空壳，主按钮说「写第 2 章细纲」；状态注入也必须说同一句。
- */
 describe('target 是还没落盘的下一章细纲', () => {
   const pending = '.novelwarden/summaries/002.md';
 
-  // 索引里只有「有文件」的章号；那一号既无细纲也无正文时，findPipeline 要自己补一份
-  // 空壳，否则会报成「还没选定某一章」+ 全书的「拆细纲」，与主按钮分叉（第 20 条）。
   test(
-    '与创作页主按钮一致（写第 2 章细纲）',
+    '认出目标章号与路径',
     async () => {
       const s = await brief({ kind: 'plot', plotRelPath: pending });
-      const now = await nextStepOf(pending);
       assert.ok(s.includes('当前目标：第 2 章'), s);
-      assert.ok(s.includes(now.label), `${s}\n期望含「${now.label}」`);
+      assert.ok(s.includes(pending), s);
     }
   );
 });
@@ -418,29 +281,15 @@ describe('老工程 · 99 章成品、没有架构也没有细纲', () => {
     assert.ok(/\d+\.\d 万字/.test(text), text);
   });
 
-  // 从前（D11）推的是「生成小说配置」：凭一句话编一套与这 99 章无关的设定。拆书 A 之后改成照正文整理。
-  test('全书下一步是「从已写正文补齐」，是工程动作、不带调用次数（框里再报）', async () => {
-    const { step } = await bookStepOf(old);
-    assert.equal(step.label, '从已写正文补齐…');
-    assert.equal(step.projectAction, 'deriveFromText');
-    assert.equal(step.calls, undefined);
-    assert.ok(step.hint.includes('第 1–99 章') && step.hint.includes('小说配置'), step.hint);
-    assert.ok(text.includes(step.label) && text.includes(step.hint), text);
+  test('待同步清单点名 5 章并写「等 99 章」', () => {
+    assert.ok(text.includes('待同步：第 1 章、第 2 章、第 3 章、第 4 章、第 5 章等 99 章'), text);
   });
 
-  test('选中某一章按章号认，报它自己的状态', async () => {
+  test('选中某一章按章号认，不推下一步', async () => {
     const rel = 'chapters/099-第99章.md';
     const s = await bundle.stateBrief.buildStateBrief(old, { kind: 'manuscript', plotRelPath: rel });
-    const now = await nextStepOf(rel, old);
     assert.ok(s.includes('当前目标：第 99 章') && s.includes(rel), s);
-    assert.ok(s.includes('状态：待同步'), s);
-    assert.ok(s.includes(now.label), `${s}\n期望含「${now.label}」`);
-  });
-
-  // 老工程写了 99 章、从没碰过这个工具，不该被倒回去要求补细纲。
-  test('不说「待写细纲」', async () => {
-    const s = await bundle.stateBrief.buildStateBrief(old, { kind: 'manuscript', plotRelPath: 'chapters/050-第50章.md' });
-    assert.ok(!s.includes('待写细纲'), s);
+    assert.ok(!s.includes('下一步'), s);
   });
 });
 

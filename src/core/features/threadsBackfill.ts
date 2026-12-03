@@ -266,7 +266,7 @@ export async function backfillThreads(project: NovelProject): Promise<number> {
     ]
       .filter(Boolean)
       .join('\n'),
-    tasks: plan.planFirst ? ['plotOutline', 'plotSummary', 'transcribe'] : ['plotSummary', 'transcribe'],
+    tasks: ['plotSummary', 'transcribe'],
     // 认事件带几条线、几条伏笔随详细度（`recordThreads`）。
     contextDetail: true,
   });
@@ -280,7 +280,7 @@ export async function backfillThreads(project: NovelProject): Promise<number> {
       log.error('没有可用的模型，从已写正文补记叙事线中止');
       return 0;
     }
-    const planPool = plan.planFirst ? ((await createModelPool({ task: 'plotOutline', concurrent: false })) ?? pool) : undefined;
+    const planPool = plan.planFirst ? pool : undefined;
     log.info('开始从已写正文补记叙事线', `${where}｜${pool.label}`);
     let calls = 0;
     await runTask(

@@ -14,20 +14,6 @@ const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, emptySession, pipelineView, workbenchView, sampleTree } = require('../../helpers/dom');
 
 const LORE = '.novelwarden/lore';
-const note = (ui) => ui.doc.querySelector('.nf-form .form-note')?.textContent ?? '';
-const field = (ui, key) => ui.doc.querySelector(`.nf-form [data-key="${key}"]`);
-const submitBtn = (ui) => ui.doc.querySelector('.nf-form .modal-foot button.primary');
-function choose(ui, key, value) {
-  const sel = field(ui, key);
-  sel.value = value;
-  sel.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
-}
-function type(ui, key, value) {
-  const input = field(ui, key);
-  input.value = String(value);
-  input.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
-}
-const esc = (ui) => ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 
 const thin = [
   { name: '九层楼', category: '地域', kind: 'missing', chapters: [5, 6], detail: '第 5 章起要用 · 还没有条目' },
@@ -35,12 +21,6 @@ const thin = [
   { name: '后山', category: '地域', relPath: `${LORE}/地域/后山.md`, kind: 'untold', chapters: [9], detail: '第 9 章起要用 · 三节全是未交代', authored: true },
 ];
 const treeWith = (loreThin) => ({ ...sampleTree(), loreThin });
-/** 「章节」组标题右键点一项：两个批量弹窗的入口。 */
-const pickFromChapters = (ui, label) =>
-  ui.pick(
-    ui.rightClick([...ui.doc.querySelectorAll('#projectBody .group-head')].find((n) => n.querySelector('.group-name').textContent === '章节')),
-    label
-  );
 const thinHead = (ui) =>
   [...ui.doc.querySelectorAll('#projectBody .group')]
     .find((g) => g.querySelector('.group-name')?.textContent === '待完善')
@@ -73,69 +53,6 @@ describe('「待完善」组标题的「全部展开」', { skip: JSDOM_SKIP }, 
     const items = ui.itemsOf(ui.rightClick(thinHead(ui)));
     ui.closeMenu();
     assert.ok(!items.some((i) => i.startsWith('全部展开')), JSON.stringify(items));
-  });
-});
-
-describe('拆细纲弹窗的「拆完展开本批新设定」', { skip: JSDOM_SKIP }, () => {
-  let ui;
-  const open = () => pickFromChapters(ui, '批量拆细纲…');
-
-  before(() => {
-    ui = mount();
-    ui.post({ type: 'project', tree: sampleTree() });
-    open();
-  });
-
-  test('缺省「否」，说明里不提', () => {
-    assert.equal(field(ui, 'expandLore')?.value, 'off');
-    assert.ok(!note(ui).includes('拆完展开本批新设定'), note(ui));
-  });
-
-  test('选「否」提交不带 expandLore', () => {
-    ui.sent.length = 0;
-    ui.clickEl(submitBtn(ui));
-    const msg = ui.last('projectAction');
-    assert.equal(msg?.action, 'generatePlots', JSON.stringify(ui.sent));
-    assert.equal(msg.expandLore, undefined);
-  });
-
-  test('选「是」：说明里写清拆完再报次数、再问一次；提交带 expandLore', () => {
-    open();
-    choose(ui, 'expandLore', 'on');
-    assert.ok(note(ui).includes('拆完展开本批新设定：每条 1 次，有几条要拆完才知道，到时再报次数、再问一次'), note(ui));
-    // 拆细纲那一段的次数不变（展开那几次不在这里的数里）。
-    assert.ok(note(ui).includes('预计 2 次调用，最多 11 次'), note(ui));
-    ui.sent.length = 0;
-    ui.clickEl(submitBtn(ui));
-    const msg = ui.last('projectAction');
-    assert.equal(msg?.expandLore, true, JSON.stringify(msg));
-    assert.ok(msg.call, JSON.stringify(msg));
-  });
-});
-
-describe('批量写章弹窗的写前提醒', { skip: JSDOM_SKIP }, () => {
-  let ui;
-
-  before(() => {
-    ui = mount();
-    ui.post({ type: 'project', tree: treeWith(thin) });
-    pickFromChapters(ui, '批量写章…');
-  });
-
-  // 缺省写第 4–6 章：九层楼（第 5、6 章）、天机阁（第 5 章）在区间里，后山（第 9 章）不在。
-  test('区间里要用到的待完善设定提一句，不拦', () => {
-    assert.ok(
-      note(ui).includes('区间里 2 条要用到的设定还只有一句话（九层楼、天机阁），写之前可以先在工程页「待完善」里展开；不展开也照写。'),
-      note(ui)
-    );
-    assert.ok(!submitBtn(ui).disabled);
-  });
-
-  test('区间里没有就不提', () => {
-    type(ui, 'from', 7);
-    type(ui, 'to', 8);
-    assert.ok(!note(ui).includes('还只有一句话'), note(ui));
-    esc(ui);
   });
 });
 

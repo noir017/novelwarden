@@ -22,7 +22,7 @@
  * 报告出在对话页，勾选之后按勾选的条目修稿。「‹ 上一章」「下一章 ›」见 `chapterNav.ts`，到头了禁用。
  */
 import { el } from '../dom';
-import { FINALIZE_CALLS, PLOT_STAGE_LABEL, REVIEW_CALLS, WRITE_CALLS, describeCalls } from '../protocol';
+import { FINALIZE_CALLS, PLOT_STAGE_LABEL, WRITE_CALLS, describeCalls } from '../protocol';
 import type { CallEstimate, ChapterAction, ChapterIndexEntry, InMessage } from '../protocol';
 import { SIDE_LABEL, onChapterIndex, pathOn } from './chapterIndex';
 import { goChapter, neighborsOf } from './chapterNav';
@@ -79,9 +79,6 @@ export function installChapterBar(stage: HTMLElement, post: (msg: InMessage) => 
     actions.appendChild(button('接着写', 'continue', written, `从末尾往下写，新写的追加在后面。${describeCalls(WRITE_CALLS)}`, briefCalls(WRITE_CALLS)));
     actions.appendChild(
       button('重写', 'rewrite', written && row.plotExists, `照细纲整章重写，写入前会让你先对比。${describeCalls(WRITE_CALLS)}`, briefCalls(WRITE_CALLS))
-    );
-    actions.appendChild(
-      button('审稿', 'review', written, `逐条引原文挑出这一章的问题，逐项核对细纲的关键事件；只出报告，不改文件。${describeCalls(REVIEW_CALLS)}`, briefCalls(REVIEW_CALLS))
     );
     actions.appendChild(
       button('同步', 'finalize', written, `照正文更新细纲（带人物处境与连续性事实），再认这一章在叙事线上发生了什么（带原文证据记下事件，正文里新长出来的线也认出来）、推这一章的故事时间。${describeCalls(FINALIZE_CALLS)}`, briefCalls(FINALIZE_CALLS))

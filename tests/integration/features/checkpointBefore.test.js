@@ -39,7 +39,6 @@ before(() => {
     plotFile: './src/core/model/plotFile.ts',
     checkpoints: './src/core/workspace/checkpoints.ts',
     checkpoint: './src/core/features/checkpoint.ts',
-    batch: './src/core/features/pipelineBatch.ts',
     bookFind: './src/core/views/bookFind.ts',
     bookReplace: './src/core/features/bookReplace.ts',
     lore: './src/core/features/lore.ts',
@@ -110,89 +109,6 @@ describe('checkpointBefore 本身', () => {
     const project = bundle.project.NovelProject.open(d.dir);
     assert.equal(await bundle.checkpoint.checkpointBefore(project, '批量写章之前'), undefined);
     assert.equal(d.has('.novelwarden'), false);
-  });
-});
-
-// ---------------------------------------------------------------- 批量写章
-
-const TITLES = ['停舟', '令牌', '夜访'];
-const pad3 = (n) => String(n).padStart(3, '0');
-const CH = (no) => `chapters/${pad3(no)}-${TITLES[no - 1]}.txt`;
-const PLOT = (no) => `.novelwarden/summaries/${pad3(no)}-${TITLES[no - 1]}.md`;
-
-/** 排好前 3 章细纲（计划）的工程，还没有正文。 */
-async function plotted(prefix) {
-  const t = await fresh(prefix);
-  t.write('.novelwarden/config.md', '---\ntotalChapters: 10\nwordsPerChapter: 600\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查案。\n');
-  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\ntags: [主角]\n---\n\n# 林昭\n\n## 身份\n\n孤儿\n\n## 当前状态\n\n（待补充）\n');
-  const ws = new bundle.ws.Workspace(t.project);
-  for (let no = 1; no <= TITLES.length; no++) {
-    await ws.writePlot({
-      no,
-      title: TITLES[no - 1],
-      targetWords: 600,
-      upstreamHash: '',
-      done: false,
-      sections: {
-        ...bundle.plotFile.emptyPlotSections(),
-        梗概: `第 ${no} 章的目的`,
-        出场人物: '林昭',
-        关键事件: `第 ${no} 章林昭查到一点东西。`,
-        看点: `第 ${no} 章结尾：又一个人不见了。`,
-      },
-    });
-  }
-  t.project.invalidate();
-  // 写正文一次写够；定稿两步各给一份。每一次调用的正文都不重样（重演检测按 n-gram 认）。
-  replyFn = (messages, i) => {
-    if (isSummary(messages)) return summaryJson(messages);
-    if (isState(messages)) return JSON.stringify({ updates: [{ name: '林昭', 当前状态: '往北去了' }] });
-    return { text: filler(700, (i + 1) * 100), stop: 'end' };
-  };
-  return t;
-}
-
-describe('批量写章', () => {
-  let t;
-  let planBefore;
-  before(async () => {
-    t = await plotted('write');
-    planBefore = t.read(PLOT(1));
-  });
-
-  test('确认框上取消：一个都不存', async () => {
-    h.expect();
-    assert.equal(await bundle.batch.writeManuscripts(t.project, { range: { from: 1, to: 2 } }), 0);
-    assert.deepEqual(await list(t), []);
-  });
-
-  test('点了「开始写章」：正好一个，备注说区间', async () => {
-    h.expect('开始写章');
-    const calls = await bundle.batch.writeManuscripts(t.project, { range: { from: 1, to: 2 } });
-    assert.equal(calls, 2);
-    assert.ok(t.has(CH(1)) && t.has(CH(2)));
-    const all = await list(t);
-    assert.equal(all.length, 1);
-    assert.equal(all[0].note, '批量写章之前（第 1–2 章）');
-    assert.equal(all[0].auto, true);
-  });
-
-  test('存的是动手之前的样子：新写的章不在里面，细纲还是没记 writtenFrom 的那一份', async () => {
-    const [cp] = await list(t);
-    assert.ok(!(CH(1) in cp.files) && !(CH(2) in cp.files), Object.keys(cp.files).join('\n'));
-    assert.equal(await bytesOf(t, cp, PLOT(1)), planBefore);
-    // 写完之后磁盘上那一份记了 writtenFrom：与存档点里的不一样了。
-    assert.notEqual(t.read(PLOT(1)), planBefore);
-  });
-
-  test('写完即定稿：备注另说；前面写过的两章在这一个里面', async () => {
-    const calls = await bundle.batch.writeManuscripts(t.project, { range: { from: 3, to: 3 }, mode: 'finalize', call: {} });
-    assert.ok(calls >= 2, `调用 ${calls} 次`);
-    const all = await list(t);
-    assert.equal(all.length, 2);
-    assert.equal(all[0].note, '批量写章（写完即同步）之前（第 3 章）');
-    assert.ok(CH(1) in all[0].files && CH(2) in all[0].files);
-    assert.ok(!(CH(3) in all[0].files));
   });
 });
 
@@ -318,7 +234,7 @@ describe('从已写正文补齐', () => {
   // 细纲那一步照正文写细纲；其余几样（先是小说配置）答空，就此失败——存档点在那之前已经存了（或没存）。
   test('细纲那一步存过：其余几样接着做，不另存', async () => {
     replyFn = (messages) => (isSummary(messages) ? summaryJson(messages) : '');
-    h.expect('先整理细纲', '10', '开始补齐');
+    h.expect('先整理细纲', '开始补齐');
     await bundle.derive.deriveFromText(t.project);
     assert.ok(t.has('.novelwarden/summaries/001-入宗.md'));
     assert.ok(h.confirms.some((c) => c.actions.includes('开始补齐')), '其余几样那一步没走到');
@@ -330,7 +246,7 @@ describe('从已写正文补齐', () => {
   });
 
   test('细纲本来就齐：其余几样那一步自己存一个', async () => {
-    h.expect('10', '开始补齐');
+    h.expect('开始补齐');
     await bundle.derive.deriveFromText(t.project);
     const all = await list(t);
     assert.equal(all.length, 2);
@@ -341,25 +257,7 @@ describe('从已写正文补齐', () => {
 
 // ---------------------------------------------------------------- 其余几处
 
-describe('补齐架构、批量拆细纲、批量展开设定、立即同步、从正文补记叙事线', () => {
-  test('补齐架构', async () => {
-    const t = await fresh('settings');
-    t.write('.novelwarden/config.md', t.read('.novelwarden/config.md').replace(/## 一句话\n\n（待补充）/, '## 一句话\n\n少年背着旧案入宗'));
-    t.project.invalidate();
-    h.expect('开始补齐');
-    await bundle.batch.completeSettings(t.project);
-    assert.deepEqual((await list(t)).map((x) => x.note), ['补齐架构之前']);
-  });
-
-  test('批量拆细纲', async () => {
-    const t = await fresh('plots');
-    writeOutline(t, outlineOf(5, { text: { 1: '林昭入宗查旧案。' } }));
-    t.project.invalidate();
-    h.expect('开始拆细纲');
-    await bundle.batch.generatePlots(t.project, { range: { from: 1, to: 3 } });
-    assert.deepEqual((await list(t)).map((x) => x.note), ['批量拆细纲之前（第 1–3 章）']);
-  });
-
+describe('批量展开设定、立即同步、从正文补记叙事线', () => {
   test('批量展开设定', async () => {
     const t = await fresh('expand');
     t.write('.novelwarden/lore/过所.md', '---\ntitle: 过所\nkeywords: [过所]\n---\n\n# 过所\n');

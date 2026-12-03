@@ -4,18 +4,14 @@
  * | 工具 | 管什么 |
  * |---|---|
  * | `list` / `read` / `search` | 查：看目录、读文件、全文搜 |
- * | `generate` | 为某一份产物调一次创作模型（架构 / 大纲 / 细纲 / 正文） |
  * | `write` / `edit` | 落盘：写一份文件、改一段文字 |
- * | `pipeline` | 流水线批量：补齐架构、批量拆细纲、批量写章、新建细纲骨架 |
  * | `summary` | 定稿与全文大纲 |
  * | `characters` | 角色卡 |
  * | `extract` | 提炼：文风、设定、叙事线 |
  * | `book` | 拆书：导入原稿、从已写正文补齐、从参考书学写法 |
  * | `annotations` | 作者留的批注：列出来、回一句话（改正文仍用 `edit`） |
  *
- * 前六个是**薄包装**：`Workspace` 的读写网关、`generation.generate` 的一次单步。这一层真正的活是
- * 把返回值压成模型读得动的形状——`generate` 产出的是三千字正文，模型该拿到的只有「已生成，
- * 620 字，draftId d-3f2a」。后六个是工程页按钮的口子（[actions.ts](actions.ts)），每个动作就是
+ * 前五个是**薄包装**：`Workspace` 的读写网关。后六个是工程页按钮的口子（[actions.ts](actions.ts)），每个动作就是
  * 那颗按钮背后的同一个函数，途中的确认由调用方替作者答掉（`controller/mcp.ts`）。
  *
  * ## 怎么分才算合理
@@ -37,10 +33,8 @@ import { bookTool } from './book';
 import { charactersTool } from './characters';
 import { editTool } from './edit';
 import { extractTool } from './extract';
-import { generateTool } from './generate';
 import { listTool } from './list';
 import { loreTool } from './lore';
-import { pipelineTool } from './pipeline';
 import { readTool } from './read';
 import { searchTool } from './search';
 import { summaryTool } from './summary';
@@ -52,10 +46,8 @@ export {
   charactersTool,
   editTool,
   extractTool,
-  generateTool,
   listTool,
   loreTool,
-  pipelineTool,
   readTool,
   searchTool,
   summaryTool,
@@ -63,17 +55,15 @@ export {
 };
 
 /**
- * 全部工具。**顺序即模型看到的顺序**：读在前、生成居中、写在后、工程动作最后，让它先形成
+ * 全部工具。**顺序即模型看到的顺序**：读在前、写在后、工程动作最后，让它先形成
  * 「先看一眼再动手」的路径。
  */
 export const NOVEL_TOOLS: ToolDef[] = [
   listTool,
   readTool,
   searchTool,
-  generateTool,
   writeTool,
   editTool,
-  pipelineTool,
   summaryTool,
   charactersTool,
   loreTool,

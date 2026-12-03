@@ -342,7 +342,7 @@ describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
     const buttons = [...ui.doc.querySelectorAll('.ctx-menu button')];
     const write = buttons.find((b) => b.textContent.startsWith('写这一章'));
     const cont = buttons.find((b) => b.textContent.startsWith('接着写'));
-    assert.match(cont.textContent, /^接着写（预计 1–2 次调用）$/);
+    assert.match(cont.textContent, /^接着写（预计 1 次调用）$/);
     assert.equal(write.disabled, true);
     assert.equal(cont.disabled, false);
     ui.closeMenu();

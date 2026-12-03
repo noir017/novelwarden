@@ -2,7 +2,6 @@ import type { LlmTask, ModelTier, TaskTarget } from '../model/tiers';
 import type { ThinkingDepth } from '../model/thinking';
 import type { ContextDetail } from '../model/contextDetail';
 import type { CallChoice } from '../model/callChoice';
-import type { ReviewIssueEdit } from '../model/review';
 import type {
   Capability,
   CreationStage,
@@ -75,8 +74,8 @@ export interface EditorFileCheck {
   hash: string;
 }
 
-/** 章节工作台工具条上的按钮。`review` 是五期的审稿：只出报告，不写文件。 */
-export type ChapterAction = 'write' | 'continue' | 'rewrite' | 'finalize' | 'review';
+/** 章节工作台工具条上的按钮。 */
+export type ChapterAction = 'write' | 'continue' | 'rewrite' | 'finalize';
 
 /** Webview → 扩展 */
 export type InMessage =
@@ -143,21 +142,6 @@ export type InMessage =
    * 后端先按分类建空条目再展开。
    */
   | { type: 'expandLore'; relPath?: string; name?: string; category?: string }
-  /**
-   * 审稿报告卡底部「按勾选的 n 条修稿」（五期 W10）：报告在哪一轮、勾了哪几条（条目 id）。
-   * 后端按那一轮的报告拼清单、按磁盘上此刻的正文重新定位引文，发一轮修稿。
-   */
-  | { type: 'reviseChapter'; turnId: string; picks: string[] }
-  /**
-   * 报告卡编辑模式点了「保存」（五期补遗 §3）：那一轮报告的整张问题表。模型给的不能删（表里漏了
-   * 就原样留着），作者加的不带 `id`。后端校验之后写回那一轮、落盘、推回。
-   */
-  | { type: 'editReview'; turnId: string; issues: ReviewIssueEdit[] }
-  /**
-   * 点报告卡上的引文：在编辑器里打开那一章、选中那一句（五期 W10）。宿主没有「定位」这一项
-   * 能力时只打开文件，并提示那一句。
-   */
-  | { type: 'revealQuote'; relPath: string; quote: string }
   /**
    * 内置编辑器保存。`baseHash` 是乐观锁基线（不带 = 作者明确选了强制保存）。带了基线而磁盘上已经没有这个
    * 文件（被删、被改名）时**不在原路径重建**，回 `editorDiskGone`；作者答应重建之后才带 `recreate: true` 再发一次。
@@ -278,13 +262,8 @@ export type InMessage =
       relPath?: string;
       dir?: string;
       range?: { from: number; to: number };
-      call?: CallChoice;
-      mode?: 'draft' | 'finalize';
-      review?: boolean;
       /** `newLore`：预填的标题（「出现过 · 未建条目」那一行右键新建时带上），给了就不再问；`buildLore`：建哪一条。 */
       name?: string;
-      /** 「批量拆细纲」弹窗上「拆完展开本批新设定」选了「是」（完善设定三期）：拆完后端再问一次次数。 */
-      expandLore?: boolean;
       /** `newChapter`：建完就打开它（工程页「章节」还空着时那颗「新建第 1 章」，2026-10-24）。 */
       open?: boolean;
       /**
@@ -388,9 +367,6 @@ export type ProjectAction =
   | 'askFinalizeChapter'
   | 'syncSummaries'
   | 'rebuildGlobalSummary'
-  | 'generatePlots'
-  | 'completeSettings'
-  | 'writeManuscripts'
   | 'extractCharacters'
   /**
    * 记设定（设定名录）：给了 `relPath`（章节或细纲）就单独记那一章，没给就补记全部还没记过设定的
@@ -469,8 +445,6 @@ export interface SettingsPayload {
   requestTimeoutMs: number;
   concurrency: number;
   fallbackAttempts: number;
-  /** 写完正文删修饰。 */
-  trimModifiers: boolean;
   /** 新窗口中打开项目（独立版）。插件的设置页没有这一项，不带就保持原值。 */
   openInNewWindow?: boolean;
   /** 可选扩展设置载荷（由对应扩展清洗与解释，不带则保持原值）。 */
