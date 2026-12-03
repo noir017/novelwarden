@@ -12,13 +12,11 @@ const fs = require('fs');
 const path = require('path');
 const Module = require('module');
 const esbuild = require('esbuild');
-const { embedSkills } = require('./embed-skills');
 
 const ROOT = path.join(__dirname, '..');
 const DEFAULT_OUT = path.join(ROOT, 'skills', 'novelwarden-cli');
 
 function loadSources() {
-  embedSkills({ quiet: true });
   const stdin = {
     contents: [
       `export { NOVEL_TOOLS } from './src/core/tools/novel/index.ts';`,
@@ -111,7 +109,7 @@ function renderSkillFiles() {
   const skillMd = [
     '---',
     'name: novelwarden-cli',
-    'description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API 操作运行中的 Novelwarden 独立版服务：查工程状态与进度、读写检索工程文件、调用分阶段生成、批量流水线、同步、角色卡、设定、叙事线、拆书与写作技能。适用于无原生 MCP 连接或需要命令行操控 Novelwarden 的场景。',
+    'description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API 操作运行中的 Novelwarden 独立版服务：查工程状态与进度、读写检索工程文件、调用分阶段生成、批量流水线、同步、角色卡、设定、叙事线与拆书。适用于无原生 MCP 连接或需要命令行操控 Novelwarden 的场景。',
     '---',
     '',
     '<!-- 由 scripts/gen-cli-skill.js 从源码自动生成，修改工具后运行 npm run skill:cli 更新，勿手改。 -->',

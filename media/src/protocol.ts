@@ -75,9 +75,6 @@ export type {
   SerializedTurn,
   SessionListItem,
   SettingsPayload,
-  SkillInspectionView,
-  SkillRow,
-  SkillsView,
   Tab,
   TaskSnapshot,
   VersionView,
@@ -376,18 +373,6 @@ export type { ContextDetail } from '../../src/core/model/contextDetail';
  */
 export { TIERED_LABEL } from '../../src/core/model/callChoice';
 export type { CallChoice, CallPrompt } from '../../src/core/model/callChoice';
-
-/**
- * 写作技能的阶段、来源与不兼容原因的说法。与分档同一套理由：设置页上写着「写正文」而后端按
- * 别的阶段带，作者就再也不信这张表了。`writingSkill.ts` 零运行时 import，打进浏览器产物是安全的。
- */
-export {
-  SKILL_SOURCE_LABEL,
-  SKILL_STAGES,
-  SKILL_STAGE_LABEL,
-  isSkillStage,
-} from '../../src/core/model/writingSkill';
-export type { SkillSource, SkillStage } from '../../src/core/model/writingSkill';
 
 /**
  * 正文的分段格式与一键排版。回车插什么、「一键排版」排成什么样、标题栏「段落格式」的说法、段落聚焦认哪一段，

@@ -47,8 +47,6 @@ export type ArtifactKind =
    * 链外：没有创作阶段，由排线、定稿写（model/threadFile.ts）。七期那一份 `threads.md` 判 `other`。
    */
   | 'threads'
-  /** 写作技能：本工程的 `.novelwarden/skills/**` 与阶段绑定 `.novelwarden/skills.json`。 */
-  | 'skill'
   /**
    * 自定义敏感词表 `.novelwarden/sensitive.txt`（内置编辑器的写作体检用）。链外：没有创作阶段、不进装配器、
    * 不记指纹；单列一种而不落 `other`，是为了它照样存历史版本（作者手维护的词表，改坏了要找得回来）。
@@ -114,8 +112,6 @@ interface Dirs {
   style: string;
   globalSummary: string;
   threads: string;
-  skills: string;
-  skillBindings: string;
   sensitive: string;
   annotations: string;
 }
@@ -133,8 +129,6 @@ function dirsOf(project: NovelProject): Dirs {
     style: project.relPath(project.stylePath),
     globalSummary: project.relPath(project.globalSummaryPath),
     threads: project.relPath(project.threadsDir),
-    skills: project.relPath(project.skillsDir),
-    skillBindings: project.relPath(project.skillBindingsPath),
     sensitive: project.relPath(project.sensitivePath),
     annotations: project.relPath(project.annotationsDir),
   };
@@ -192,16 +186,12 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   if (inThreads !== undefined && inThreads) {
     return !inThreads.includes('/') && isMd(inThreads) ? { kind: 'threads', rel } : { kind: 'other', rel };
   }
-  // 写作技能：链外，没有创作阶段。装配器只经 core/skills/ 读绑定的那一份。
-  if (rel === d.skillBindings || under(rel, d.skills) !== undefined) {
-    return { kind: 'skill', rel };
-  }
   // 批注：`annotations/` 下任意深度的 `.md`（镜像被批文件的路径，`.novelwarden/` 里的文件也原样镜像进来）。
   const inAnnotations = under(rel, d.annotations);
   if (inAnnotations !== undefined && inAnnotations) {
     return isMd(inAnnotations) ? { kind: 'annotation', rel } : { kind: 'other', rel };
   }
-  // 敏感词表：链外的固定文件，与技能同类——没有创作阶段，装配器不读，只有内置编辑器的体检读它。
+  // 敏感词表：链外的固定文件——没有创作阶段，装配器不读，只有内置编辑器的体检读它。
   if (rel === d.sensitive) {
     return { kind: 'sensitive', rel };
   }

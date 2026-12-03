@@ -1333,17 +1333,6 @@ export class Workspace {
   }
 
   /**
-   * 写技能的阶段绑定（`.novelwarden/skills.json`）。链外的小文件，由设置页「技能」与
-   * 外部 agent 的 `skills bind` 改写——两条路在动手前都已经问过作者，这里不再弹覆盖审阅：
-   * 每换一次下拉框就弹一个 JSON 的 diff 只是噪声。内容由 `renderSkillBindings` 产出。
-   */
-  async writeSkillBindings(text: string): Promise<string> {
-    const rel = this.project.relPath(this.project.skillBindingsPath);
-    await this.overwrite(rel, text);
-    return rel;
-  }
-
-  /**
    * 切换正文的分段格式（内置编辑器「编辑 → 段落格式」）：**只改 `config.md` frontmatter 的
    * `paragraphStyle` 这一行**，正文一个字节不动（`setConfigParagraphStyle`）。没有 `config.md` 时新建一份
    * 只有这一段 frontmatter 的——它没有任何小节，「小说配置」照旧算没填，主按钮不变。

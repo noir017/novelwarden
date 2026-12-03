@@ -24,7 +24,6 @@
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、slug 生成与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
 | [continuity.ts](continuity.ts) | ★ 细纲的「连续性事实」：渲染与读回、定稿时找证据（`attachEvidence`）、写正文时按证据定位（`locateEvidence`）。 |
-| [writingSkill.ts](writingSkill.ts) | 写作技能的纯函数：读 `SKILL.md`、不兼容规则、技能 id、阶段绑定文件的格式。 |
 | [importText.ts](importText.ts) | 拆书的纯函数：解码、认章标题、切章、抽样与篇幅统计。 |
 | [threadFile.ts](threadFile.ts) | ★ 叙事线的格式：一条线一个文件（意图与伏笔定义）、事件与状态从细纲现算、各阶段挑哪几条。 |
 | [plotThreads.ts](plotThreads.ts) | ★ 细纲「叙事线」一节的解析与渲染：区分计划行、实际事件、〔未发生〕与作者手写行。 |

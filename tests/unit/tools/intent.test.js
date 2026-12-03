@@ -154,18 +154,6 @@ describe('带 action 的工程动作：缺省归 mutating', () => {
     assert.equal(x.gate, 'mutating');
     assert.equal(x.title, '执行 summary delete');
   });
-
-  test('技能的查与检查是查询，装与绑是动手', () => {
-    assert.deepEqual(
-      [
-        intentOf('skills', { action: 'list' }).gate,
-        intentOf('skills', { action: 'inspect', url: 'https://github.com/o/r' }).gate,
-        intentOf('skills', { action: 'install', url: 'https://github.com/o/r' }).gate,
-        intentOf('skills', { action: 'bind', id: 'builtin:x', stage: 'review' }).gate,
-      ],
-      ['auto', 'auto', 'mutating', 'mutating']
-    );
-  });
 });
 
 describe('长参数不整段摊进框里', () => {
