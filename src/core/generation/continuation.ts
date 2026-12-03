@@ -48,15 +48,22 @@ import { CancelledError, StopSignal } from '../llm/provider';
 import { countWords } from '../model/fs';
 import { MANUSCRIPT_DONE_RATIO, MAX_CONTINUE_ROUNDS, WriteMode } from '../model/pipeline';
 import {
+  CLICHE_LIMIT,
+  COLLOQUIAL_SIMILE_LIMIT,
   DIALOGUE_FLOOR,
   dialogueShare,
   EarlyEntrance,
   NotYet,
+  SEMICOLON_LIMIT,
   SIMILE_LIMIT,
   SIMILE_WORDS,
   countBanned,
+  countCliches,
+  countColloquialSimiles,
+  countSemicolons,
   countSimiles,
   describeBanned,
+  describeCliches,
   describeSimiles,
   endsMidSentence,
   findEarlyEntrances,
@@ -475,6 +482,18 @@ export async function completeManuscript(
   const similes = countSimiles(chapterText);
   if (similes > SIMILE_LIMIT) {
     t.note(`比喻词${SIMILE_WORDS.map((w) => `「${w}」`).join('')}全章合计 ${similes} 次（${describeSimiles(chapterText)}），超过 ${SIMILE_LIMIT} 次的上限`);
+  }
+  const colloquialSimiles = countColloquialSimiles(chapterText);
+  if (colloquialSimiles > COLLOQUIAL_SIMILE_LIMIT) {
+    t.note(`口语明喻（「像……一样/似的/般」）全章出现 ${colloquialSimiles} 次，超过 ${COLLOQUIAL_SIMILE_LIMIT} 次的上限，可改用光线、声音、距离和具体动作立画面`);
+  }
+  const semicolons = countSemicolons(chapterText);
+  if (semicolons > SEMICOLON_LIMIT) {
+    t.note(`全章分号出现 ${semicolons} 次（超过 ${SEMICOLON_LIMIT} 次），检查是否有工整的对称排比句并拆成自然白话`);
+  }
+  const cliches = countCliches(chapterText);
+  if (cliches > CLICHE_LIMIT) {
+    t.note(`高频 AI 套话全章合计 ${cliches} 次（${describeCliches(chapterText)}），超过 ${CLICHE_LIMIT} 次的上限`);
   }
   const dialogue = dialogueShare(chapterText);
   if (dialogue < DIALOGUE_FLOOR) {

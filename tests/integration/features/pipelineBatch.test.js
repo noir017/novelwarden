@@ -402,9 +402,9 @@ describe('批量拆细纲 · 一批失败就停', () => {
     assert.equal(h.confirms.length, 0, JSON.stringify(h.confirms));
   });
 
-  // 第 6–10 章一批：整批解不出 → 拆出第 6–7 章 → 拆出第 6 章 → 单章重建 → 仍不行，停。
-  test('降级链走到头就停，只调了 4 次', () => {
-    assert.equal(calls, 4, users.map((u) => u.slice(-120)).join('\n'));
+  // 第 6–8 章一批：整批解不出 → 拆出第 6 章 → 单章重建 → 仍不行，停。
+  test('降级链走到头就停，只调了 3 次', () => {
+    assert.equal(calls, 3, users.map((u) => u.slice(-120)).join('\n'));
   });
 
   // 后一批（第 11–12 章）要接着前一批往下排，前一批没成就不跑。
@@ -421,7 +421,7 @@ describe('批量拆细纲 · 一批失败就停', () => {
   });
 
   test('toast 说清停在哪', () => {
-    assert.ok(toastsSnapshot.some((x) => x.includes('第 6–10 章的细纲没拆成') && x.includes('已停下')), toastsSnapshot.join('|'));
+    assert.ok(toastsSnapshot.some((x) => x.includes('第 6–8 章的细纲没拆成') && x.includes('已停下')), toastsSnapshot.join('|'));
   });
 });
 

@@ -949,12 +949,12 @@ describe('pipeline.ts · 全书状态推导', () => {
     assert.match(pipeline.outlineContinuation(book({ outlineCoverage: 24, nextChapterNo: 25, gap })).blocked, /第 25–82 章里已经有正文/);
   });
 
-  test('下一章没有细纲 → 拆细纲，一批 5 章', () => {
+  test('下一章没有细纲 → 拆细纲，一批 3 章', () => {
     const f = book({ nextChapterNo: 6 });
     assert.equal(pipeline.deriveBookStage(f), 'plots');
     const s = pipeline.deriveBookNextStep('plots', f);
-    assert.deepEqual(s.range, { from: 6, to: 10 });
-    assert.equal(s.label, '拆细纲（第 6–10 章）');
+    assert.deepEqual(s.range, { from: 6, to: 8 });
+    assert.equal(s.label, '拆细纲（第 6–8 章）');
     assert.equal(s.stage, 'plot');
     // 细纲的路径由调用方用文件名规则补，纯函数给不出。
     assert.equal(s.target, undefined);
@@ -1009,11 +1009,10 @@ describe('pipeline.ts · 全书状态推导', () => {
     const outline = pipeline.deriveBookNextStep('outline', book({ outlineFilled: false, outlineCoverage: 0 }));
     assert.deepEqual(outline.calls, pipeline.ONE_CALL);
 
-    // 一批 5 章：通常 1 次，上限 3n（上游 blueprint-batch-policy 的式子）。
+    // 一批 3 章：写 1 次、转写 1 次；上限 6n − 1。
     const plots = pipeline.deriveBookNextStep('plots', book({ nextChapterNo: 1 }));
-    // 细纲试点：写 1 次、转写 1 次；上限 6n − 1。
     const { why, ...plotCalls } = plots.calls;
-    assert.deepEqual(plotCalls, { low: 2, high: 2, max: 29 });
+    assert.deepEqual(plotCalls, { low: 2, high: 2, max: 17 });
     assert.ok(why.includes('转写'), why);
   });
 
@@ -1076,21 +1075,21 @@ describe('pipeline.ts · 全书状态推导', () => {
 // ---------------------------------------------------------------- 细纲批次与调用次数
 
 describe('pipeline.ts · 批量拆细纲的切分', () => {
-  test('跳过已有细纲的章，剩下的按连续段切、每批不超过 5 章', () => {
+  test('跳过已有细纲的章，剩下的按连续段切、每批不超过 3 章', () => {
     const plan = pipeline.planPlotBatches({ from: 1, to: 14, filledNos: [4, 5] });
     assert.deepEqual(plan.skipped, [4, 5]);
     assert.deepEqual(plan.chapters, [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-    // 第 4、5 章把区间断开：1–3 一批；6–14 再按 5 章切。
-    assert.deepEqual(plan.batches, [[1, 2, 3], [6, 7, 8, 9, 10], [11, 12, 13, 14]]);
-    // 三批各 2 次（写 1 次、转写 1 次）；上限每批 6n − 1 加总。有叙事线时不排线。
-    assert.deepEqual(plan.calls, { low: 6, high: 6, max: 69 });
+    // 第 4、5 章把区间断开：1–3 一批；6–14 再按 3 章切。
+    assert.deepEqual(plan.batches, [[1, 2, 3], [6, 7, 8], [9, 10, 11], [12, 13, 14]]);
+    // 四批各 2 次（写 1 次、转写 1 次）；上限每批 6n − 1 加总（17 × 4 = 68）。有叙事线时不排线。
+    assert.deepEqual(plan.calls, { low: 8, high: 8, max: 68 });
   });
 
   // 叙事线重做（设计稿 ⚑8）：一条线都没有时开拆之前先从情节大纲排一次；拆完不再排。2026-10-25 起排线也转写：排 1 次、转写 1 次，最多 3 次。
   test('一条叙事线都没有：先排一次，加 THREAD_PLAN_CALLS（2 次，最多 3 次）；没有要拆的就不排', () => {
     assert.deepEqual(pipeline.THREAD_PLAN_CALLS, { low: 2, high: 2, max: 3, why: '排 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次' });
     const plan = pipeline.planPlotBatches({ from: 1, to: 14, filledNos: [4, 5], planThreads: true });
-    assert.deepEqual(plan.calls, { low: 8, high: 8, max: 72 });
+    assert.deepEqual(plan.calls, { low: 10, high: 10, max: 71 });
     const none = pipeline.planPlotBatches({ from: 7, to: 5, filledNos: [5, 6, 7], planThreads: true });
     assert.deepEqual(none.calls, { low: 0, high: 0, max: 0 });
   });
@@ -1224,14 +1223,14 @@ describe('pipeline.ts · 批量写章的切分', () => {
   });
 
   // 百章实验复盘：细纲一次拆完、看不到正文。大纲覆盖到的章写到时再拆。
-  test('边写边拆：大纲覆盖之内没细纲的章照写，连续的空白章每 5 章一批，拆细纲的调用算进去', () => {
+  test('边写边拆：大纲覆盖之内没细纲的章照写，连续的空白章每 3 章一批，拆细纲的调用算进去', () => {
     const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 9], from: 1, to: 10, outlineCoverage: 20 });
     assert.deepEqual(plan.chapters, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    assert.deepEqual(plan.plotBatches, [[3, 4, 5, 6, 7], [8], [10]]);
+    assert.deepEqual(plan.plotBatches, [[3, 4, 5], [6, 7, 8], [10]]);
     assert.equal(plan.stopAt, undefined);
     const writing = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], from: 1, to: 10 }).calls;
     // 三批细纲各 2 次（写 1 次、转写 1 次；上限 6n − 1）。边写边拆不排叙事线（叙事线重做：计划随细纲写进线里，不再拆完排一次）。
-    assert.deepEqual(plan.calls, { low: writing.low + 6, high: writing.high + 6, max: writing.max + 29 + 5 + 5 });
+    assert.deepEqual(plan.calls, { low: writing.low + 6, high: writing.high + 6, max: writing.max + 17 + 17 + 5 });
   });
 
   test('边写边拆：超出大纲覆盖的第一章在它前面收住', () => {

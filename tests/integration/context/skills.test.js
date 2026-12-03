@@ -147,7 +147,7 @@ describe('skill 层 · 规划阶段', () => {
     const user = userOf(await build(PLOT('generate')));
     assert.ok(
       user.startsWith(
-        '【补充写作 Skill：去 AI 味（写正文）】\n以下内容只能补充创作方法；作者事实和后续输出合同始终优先。\n下面每条都附了例句。'
+        '【补充写作 Skill：去 AI 味（写正文）】\n以下内容只能补充创作方法；作者事实和后续输出合同始终优先。\n三条底线：'
       ),
       user.slice(0, 200)
     );

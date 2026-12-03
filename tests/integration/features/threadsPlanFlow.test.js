@@ -100,9 +100,13 @@ function reply(messages) {
       ],
     });
   }
-  if (user.includes('写第 1–5 章的细纲：')) {
-    batchPrompt = user;
-    return JSON.stringify({ blueprints: [1, 2, 3, 4, 5].map((no) => blueprint(no, PLANS[no])) });
+  const rangeHit = /写第 (\d+)–(\d+) 章的细纲：/.exec(user);
+  if (rangeHit) {
+    if (!batchPrompt) batchPrompt = user;
+    const from = Number(rangeHit[1]);
+    const to = Number(rangeHit[2]);
+    const nos = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+    return JSON.stringify({ blueprints: nos.map((no) => blueprint(no, PLANS[no])) });
   }
   if (user.includes('写第 3 章的细纲：')) {
     singlePrompt = user;
@@ -270,8 +274,8 @@ describe('叙事线重做二期验收：拆细纲带线，计划写进线里，�
     );
   });
 
-  test('一共 3 次调用（排线 1、拆细纲 1、重拆 1），没超过确认框报的上限；计划写进线里不多调', () => {
-    assert.equal(fake.calls.length, 3);
+  test('一共 4 次调用（排线 1、拆细纲两批 2、重拆 1），没超过确认框报的上限；计划写进线里不多调', () => {
+    assert.equal(fake.calls.length, 4);
     const max = Number(/最多 (\d+) 次/.exec(batchConfirm.message)?.[1]);
     assert.ok(max >= 2, batchConfirm.message);
   });

@@ -1643,8 +1643,8 @@ export function deriveNextStep(stage: PlotStage, f: NextStepFacts): NextStepPlan
 /** 情节大纲一次写多少章。一次写一百章的大纲，后半段会稀得像目录（D20）。 */
 export const OUTLINE_BATCH = 20;
 
-/** 细纲一批写几章。一批里有前后因果，又不至于长到后几章潦草。 */
-export const PLOT_BATCH = 5;
+/** 细纲滚动窗口一批写几章（2–3 章）：兼顾眼前伏笔衔接，又避免大改设定时连锁返工。 */
+export const PLOT_BATCH = 3;
 
 /**
  * 整本书走到哪一步。与 `PlotStage` 同构，只是粒度是全书。
