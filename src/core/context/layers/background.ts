@@ -1,13 +1,12 @@
-import { isLoreSettle, loreOfTarget, plotLabel } from '../../model/pipeline';
+import { plotLabel } from '../../model/pipeline';
 import { stateOf } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
-import { ContextThread, ThreadBook, fitThreads, manuscriptThreads, plotThreads } from '../../model/threadFile';
+import { ContextThread, ThreadBook, fitThreads, manuscriptThreads } from '../../model/threadFile';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { CharacterCard, LoreEntry } from '../../model/types';
-import { LORE_ENTRY_LIMITS, LORE_SETTLE_LIMITS, createLoreLookup, loreMentionsIn } from '../../model/loreFile';
+import { createLoreLookup, loreMentionsIn } from '../../model/loreFile';
 import { LoreFact, LoreRecord, buildLoreIndex } from '../../views/lore';
-import { expansionMaterial, loreEntryAt } from '../../views/loreMaterial';
 import { ContextItem } from '../types';
 import { estimateTokens } from '../tokenizer';
 import type { LayerFn } from './assembly';
@@ -77,7 +76,7 @@ export const globalSummary: LayerFn = async (a, spec) => {
 export const characters: LayerFn = async (a, spec) => {
   const [all, plots] = await Promise.all([a.project.listCharacters(), a.project.listPlots()]);
   const relevant = selectCharacters(all, a.request.ask, a.focus, a.limits.castSummaries);
-  const writing = a.request.action.stage === 'manuscript' || a.request.step?.kind === 'continuation';
+  const writing = a.request.mode === 'write';
   // 处境不是卡上的一节，只带要点时也带（render.ts 的 renderCharacter）：说法里照实写上。
   const essentialKeys: string[] = essentialCardKeys(!writing);
   const essentialLabel = [essentialKeys[0], CAST_STATE_HEADING, ...essentialKeys.slice(1)].join('/');
@@ -161,48 +160,18 @@ export const characters: LayerFn = async (a, spec) => {
  * 写进明细。
  */
 export const lore: LayerFn = async (a, spec) => {
-  const { stage } = a.request.action;
-  const doc = a.request.target.kind === 'setting' ? a.request.target.doc : undefined;
-  const selfPath = loreOfTarget(a.request.target);
-  if (stage === 'setting' && doc !== 'lore' && !selfPath) {
-    return;
-  }
-  const listing = stage === 'setting' && doc === 'lore';
   const entries = await a.project.listLore();
-  // 排设定清单时一条条目都没有也要往下走：分类表（目录，空的也算）照样要给。展开一条时同理（子条目要归类）。
-  if (entries.length === 0 && !listing && !selfPath) {
+  if (entries.length === 0) {
     return;
   }
   const index = await buildLoreIndex(a.project, { entries });
   const records = new Map(index.known.map((r) => [r.entry.slug, r]));
   const lookup = createLoreLookup(entries);
-  const continuation = a.request.step?.kind === 'continuation';
-  const planning = listing || stage === 'outline' || stage === 'plot';
-  const settling = listing && isLoreSettle(a.request.action);
-  // 「暗设」的去留（完善设定，2026-10-19）：正文阶段（写、接着写、重写、讨论正文）与续写整条只带明面，
-  // 揭开靠那一章的细纲；其余阶段（设定 / 大纲 / 细纲，含展开一条设定）整条带全部，暗设标明读者还不知道。
-  const writing = stage === 'manuscript' || continuation;
-
-  // 规划时新引入的设定要归类：分类就是目录、每本书自己的，空目录也算，模型只能从这一行里知道有哪些。
-  if (planning || selfPath) {
-    const categories = await a.project.listLoreCategories();
-    if (categories.length > 0) {
-      a.admit({
-        id: 'lore:categories',
-        kind: 'lore',
-        priority: spec.priority,
-        label: '设定 · 分类表',
-        source: a.project.relPath(a.project.loreDir),
-        text: `本书的设定分类：${categories.join('、')}（新设定的 category 从这里挑）。`,
-        note: '规划时新设定要归进哪一类',
-      });
-    }
-  }
+  const writing = a.request.mode === 'write';
 
   const picked = new Map<string, { entry: LoreEntry; full: boolean; reason: string }>();
   const pick = (entry: LoreEntry, full: boolean, reason: string): void => {
-    // 展开的那一条自己不在这里带：它是焦点，`loreSelf` 层整份带着。
-    if (!picked.has(entry.slug) && entry.relPath !== selfPath) {
+    if (!picked.has(entry.slug)) {
       picked.set(entry.slug, { entry, full, reason });
     }
   };
@@ -213,77 +182,29 @@ export const lore: LayerFn = async (a, spec) => {
       pick(entry, true, `本章细纲的设定里有「${line.name}」`);
     }
   }
-  // R1 里也分先后：作者这次亲口说的 → 本章细纲 → 本章已写的末尾。整条名额有限，先给最确定要用的。
-  // 展开一条时再加：这一条自己写着什么、已排细纲里用到它的那几句。
-  const self = selfPath ? await loreEntryAt(a.project, selfPath, entries) : undefined;
-  // 落定设定时再加历史那几轮（近的在前）：讨论里提到的已有条目要合并。
-  const discussed = settling
-    ? (a.request.history ?? [])
-        .map((t) => t.content)
-        .filter((text) => text.trim())
-        .reverse()
-    : [];
-  const haystacks = [
-    a.request.ask,
-    ...discussed,
-    focusText(a.focus),
-    await chapterTailText(a),
-    ...(self ? [selfText(self.entry), ...(await expansionMaterial(a.project, self.entry, { entries })).uses.map((u) => u.text)] : []),
-  ];
-  // 最长匹配（2026-10-25）：一个词每一处都落在别人更长的名字里就不算——「圣地秘境」里的「秘境」不把上位概念整条带进来。
-  // 别人的名字再加名录里记着、还没建条目的与本章细纲「设定」一节点的。展开一条时它自己不算别人的名字：上位概念照样命中。
+  const haystacks = [a.request.ask, focusText(a.focus), await chapterTailText(a)];
   const names = [...index.unknown.map((u) => u.name), ...(a.focus.plot?.lore ?? []).map((l) => l.name)];
-  const candidates = selfPath ? entries.filter((e) => e.relPath !== selfPath) : entries;
   for (const haystack of haystacks) {
-    for (const [entry, hit] of loreMentionsIn(haystack, candidates, names)) {
-      pick(entry, true, discussed.includes(haystack) ? `讨论里提到「${hit}」` : `上下文中出现「${hit}」`);
+    for (const [entry, hit] of loreMentionsIn(haystack, entries, names)) {
+      pick(entry, true, `上下文中出现「${hit}」`);
     }
   }
-  // 展开一条时同一个分类目录里的一行带：拆子条目、写规则时看得见旁边已经有什么。根目录（未分类）不算一类。
-  if (self?.entry.category) {
-    for (const entry of entries) {
-      if (entry.category === self.entry.category) {
-        pick(entry, false, `与「${self.entry.title}」同在「${self.entry.category}」`);
-      }
-    }
-  }
-  let catalog = 0;
-  if (!continuation && !self) {
-    const recent = a.focus.previous.filter((r) => r.plot?.sourceHash && r.plot.lore).slice(-a.limits.castSummaries);
-    for (const ref of recent.reverse()) {
-      for (const line of ref.plot?.lore ?? []) {
-        const entry = lookup.find(line.name);
-        if (entry) {
-          pick(entry, false, `第 ${ref.no} 章出现过`);
-        }
-      }
-    }
-    if (planning) {
-      // 大纲、细纲：近几章出现过的在前（`rosterRecent`，与规划时的角色图谱同一个「近几章」）。排设定清单是盘点全部，照旧。
-      const recentSize = a.limits.rosterRecent;
-      const first = a.focus.range?.from ?? a.request.range?.from ?? (Number.isFinite(a.focus.no) ? a.focus.no : undefined);
-      const to = first ?? index.known.reduce((max, r) => Math.max(max, r.chapters[r.chapters.length - 1] ?? 0), 0) + 1;
-      const window = !listing && Number.isFinite(recentSize) ? { from: to - recentSize, to, size: recentSize } : undefined;
-      const rest = catalogOrder(index.known.filter((r) => !picked.has(r.entry.slug)), window);
-      for (const { record, reason } of rest) {
-        pick(record.entry, false, reason);
-        catalog++;
+  const recent = a.focus.previous.filter((r) => r.plot?.sourceHash && r.plot.lore).slice(-a.limits.castSummaries);
+  for (const ref of recent.reverse()) {
+    for (const line of ref.plot?.lore ?? []) {
+      const entry = lookup.find(line.name);
+      if (entry) {
+        pick(entry, false, `第 ${ref.no} 章出现过`);
       }
     }
   }
 
   const level = `上下文详细度「${CONTEXT_DETAIL_LABEL[a.detail]}」`;
-  // 落定设定：讨论里提到的要整条看得见原文才合并得了，整条名额放宽到一次落定的上限，字数另加这么多条的上限。
-  const fullCap = settling ? Math.max(a.limits.loreFull, LORE_SETTLE_LIMITS.entries) : a.limits.loreFull;
-  const charCap = settling
-    ? a.limits.loreChars + LORE_SETTLE_LIMITS.entries * (LORE_ENTRY_LIMITS.body + LORE_ENTRY_LIMITS.暗设)
-    : a.limits.loreChars;
+  const fullCap = a.limits.loreFull;
+  const charCap = a.limits.loreChars;
   let fullCount = 0;
   let lineCount = 0;
   let chars = 0;
-  /** R3 的一览超了上限不逐条报（几百条全是「没带」只会淹掉明细），最后并成一条。 */
-  let catalogDropped = 0;
-  let catalogWhy = '';
   for (const { entry, full, reason } of picked.values()) {
     const id = `lore:${entry.slug}`;
     const base = {
@@ -304,13 +225,12 @@ export const lore: LayerFn = async (a, spec) => {
     if (full) {
       const text = renderLoreFull(entry, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail), !writing);
       if (fullCount >= fullCap) {
-        degraded = `整条的已带满 ${fullCap} 条（${settling ? '一次落定的上限' : level}）`;
+        degraded = `整条的已带满 ${fullCap} 条（${level}）`;
       } else if (chars + text.length > charCap) {
         degraded = `设定已带 ${chars} 字，整条带会超过 ${charCap} 字（${level}）`;
       } else if (estimateTokens(text) > a.remaining) {
         degraded = '预算不足';
       } else {
-        // 这一条真有暗设被去掉才注：没有暗设的条目注了只是噪音。
         const hidden = writing && loreBodyFor(entry.body, false).dropped;
         a.admit({ ...base, text, note: hidden ? `${why}；${LORE_HIDDEN_DROPPED_NOTE}` : why });
         fullCount++;
@@ -330,11 +250,6 @@ export const lore: LayerFn = async (a, spec) => {
             ? '预算不足'
             : '';
     if (over) {
-      if (!full && reason.startsWith('已有设定')) {
-        catalogDropped++;
-        catalogWhy ||= over;
-        continue;
-      }
       a.reject({ ...base, text: '' }, 'dropped', `${why}；${over}`);
       continue;
     }
@@ -346,60 +261,10 @@ export const lore: LayerFn = async (a, spec) => {
     lineCount++;
     chars += line.length;
   }
-  if (catalogDropped > 0) {
-    a.reject(
-      {
-        id: 'lore:catalog',
-        kind: 'lore',
-        priority: spec.priority,
-        label: `设定 · 其余 ${catalogDropped} 条`,
-        text: '',
-      },
-      'dropped',
-      `规划时的已有设定一览共 ${catalog} 条，${catalogWhy}，其余 ${catalogDropped} 条没带`
-    );
-  }
 };
-
-/** 展开一条设定时，这一条自己写着的东西（标题、关键词、一句话、正文含暗设）：关键词命中也看它。 */
-function selfText(entry: LoreEntry): string {
-  return [entry.title, ...entry.keywords, entry.brief, entry.body].join('\n');
-}
-
-/**
- * R3 一览的先后（2026-10-25）。给了 `window`（大纲、细纲：这一次要排的第一章往前数 `size` 章）：这几章里出现过的在前，
- * 按这几章里出现的章数、再按最近出现的那一章；没出现过的在后，按全书出现章数。从前一律按全书出现章数，写到八十章，开篇
- * 几十章里的高频词永远排在最前面、占满一句话的名额。没给（排设定清单、「完整」那一级）只按全书出现章数。
- * 稳定排序：一样的保持 listLore 的顺序（按路径，也就是按分类）。
- */
-function catalogOrder(
-  records: readonly LoreRecord[],
-  window?: { from: number; to: number; size: number }
-): { record: LoreRecord; reason: string }[] {
-  const rows = records.map((record) => {
-    // `chapters` 是排好序的章号：这几章里的最后一个就是最近出现的那一章。
-    const seen = window ? record.chapters.filter((no) => no >= window.from && no < window.to) : [];
-    return { record, hits: seen.length, last: seen[seen.length - 1] ?? 0 };
-  });
-  rows.sort((x, y) => y.hits - x.hits || y.last - x.last || y.record.chapters.length - x.record.chapters.length);
-  return rows.map(({ record, hits, last }) => {
-    const n = record.chapters.length;
-    const reason =
-      hits > 0
-        ? `已有设定（近 ${window!.size} 章出现 ${hits} 章，最近第 ${last} 章）`
-        : n === 0
-          ? '已有设定'
-          : `已有设定（出现 ${n} 章${window ? `，近 ${window.size} 章没出现` : ''}）`;
-    return { record, reason };
-  });
-}
 
 /** 接着写时本章已写的末尾（续写那几轮是 step 里那一截）：关键词命中也看它。 */
 async function chapterTailText(a: Parameters<LayerFn>[0]): Promise<string> {
-  const step = a.request.step?.kind === 'continuation' ? a.request.step : undefined;
-  if (step) {
-    return step.tail ?? '';
-  }
   if (a.request.writeMode === 'continue' && a.focus.chapter) {
     return continuationTail(await a.project.readChapterText(a.focus.chapter));
   }
@@ -558,19 +423,13 @@ function isFinalized(ref: ChapterRef): boolean {
  * 上游续写也只带 1600 字（GD:998）：接得上靠的是最后那一场，整章塞进去只是贵。
  */
 export const chapterSoFar: LayerFn = async (a, spec) => {
-  const step = a.request.step?.kind === 'continuation' ? a.request.step : undefined;
-  let text = step?.tail ?? '';
-  let written = step?.written ?? 0;
-  let source: string | undefined;
-  if (!step) {
-    if (a.request.writeMode !== 'continue' || !a.focus.chapter) {
-      return;
-    }
-    const body = await a.project.readChapterText(a.focus.chapter);
-    text = continuationTail(body);
-    written = a.focus.chapter.wordCount;
-    source = a.focus.chapter.relPath;
+  if (a.request.writeMode !== 'continue' || !a.focus.chapter) {
+    return;
   }
+  const body = await a.project.readChapterText(a.focus.chapter);
+  const text = continuationTail(body);
+  const written = a.focus.chapter.wordCount;
+  const source = a.focus.chapter.relPath;
   if (!text.trim()) {
     return;
   }
@@ -723,10 +582,6 @@ export const threads: LayerFn = async (a, spec) => {
   }
   const book = await a.project.readThreads();
   admitStoryTime(a, spec, book);
-  if (a.request.action.stage === 'plot') {
-    await admitPlotThreads(a, spec, book);
-    return;
-  }
   const plot = a.focus.plot;
   const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
   const list = manuscriptThreads(book, a.focus.no, plotText);
@@ -771,9 +626,7 @@ function admitStoryTime(a: Parameters<LayerFn>[0], spec: Parameters<LayerFn>[1],
   if (!book.timeline?.exists) {
     return;
   }
-  const plot = a.request.action.stage === 'plot';
-  const first = plot ? (a.focus.range?.from ?? a.focus.no) : a.focus.no;
-  const text = timeContextText(book.timeline, first, plot ? 'plot' : 'write');
+  const text = timeContextText(book.timeline, a.focus.no, 'write');
   if (!text) {
     return;
   }
@@ -781,74 +634,6 @@ function admitStoryTime(a: Parameters<LayerFn>[0], spec: Parameters<LayerFn>[1],
   a.admit(a.excluded.has(item.id) ? { ...item, text: '' } : { ...item, text, note: '按时间线现算' });
 }
 
-/**
- * 拆细纲时的叙事线（叙事线二期，设计稿「二」）：细纲的 `plot` 配方（生成、讨论、落定共用）P1、`recentFacts` 旁边。
- * 挑法在 model/threadFile.ts 的 `plotThreads`，**按区间挑**（`focus.range`：批次是那一批，单章是那一章）：
- *
- * - 线一条一个条目（`thread:<那条线的文件>`），伏笔一条一个条目（`thread:<所在文件>#<伏笔名>`，与审稿同一个 id 写法）；
- *   标签分「叙事线 · 」「伏笔 · 」两种，消息里同一节、伏笔另起一段（builder.ts）。
- * - 两组各自封顶：线按 `plotThreadCount`、伏笔按 `plotForeshadowCount`，字数各按 `plotThreadChars`；放不下的 dropped 并写
- *   原因（第 2 条）。伏笔另算一组，是因为「本批要收」的那几条是这一层最要紧的东西，不该被几条长的线挤掉。
- * - 伏笔名额外的（2026-10-25）：名字并成一行「其余没收的伏笔」，模型知道还有这几条开着，细纲没安排就不碰、也不另起同名的
- *   （与规划时角色图谱「其余只列名字」一个道理）。最多列名额的两倍，再多的连名字也不列，明细里说清。
- * - 这几章的细纲（拆细纲的空壳只有梗概，重拆是整份）与作者这一次的话里提到的伏笔排在前面（`plotThreads` 的 `text`）。
- * - 取消勾选的不占名额。没有叙事线、或一条有关的都没有：什么都不出。
- */
-async function admitPlotThreads(a: Parameters<LayerFn>[0], spec: Parameters<LayerFn>[1], book: ThreadBook): Promise<void> {
-  const range = a.focus.range ?? { from: a.focus.no, to: a.focus.no };
-  const plots = (await a.project.listPlots()).filter((p) => p.no >= range.from && p.no <= range.to);
-  const text = [a.request.ask, ...plots.map((p) => [p.title, ...Object.values(p.sections)].join('\n'))].join('\n');
-  const { lines, foreshadowing } = plotThreads(book, range, text);
-  const groups: { list: ContextThread[]; what: '叙事线' | '伏笔'; count: number; idOf: (c: ContextThread) => string }[] = [
-    { list: lines, what: '叙事线', count: a.limits.plotThreadCount, idOf: (c) => `thread:${c.relPath}` },
-    { list: foreshadowing, what: '伏笔', count: a.limits.plotForeshadowCount, idOf: (c) => `thread:${c.relPath}#${c.name}` },
-  ];
-  for (const { list, what, count, idOf } of groups) {
-    const base = (c: ContextThread) => ({
-      id: idOf(c),
-      kind: 'thread' as const,
-      priority: spec.priority,
-      label: `${what} · ${c.name}`,
-      source: c.relPath,
-    });
-    const { picked, dropped } = fitThreads(
-      list.filter((c) => !a.excluded.has(idOf(c))),
-      { count, chars: a.limits.plotThreadChars },
-      what
-    );
-    for (const c of picked) {
-      a.admit({ ...base(c), text: c.line, note: `${c.status} · ${c.why}` });
-    }
-    for (const c of list.filter((x) => a.excluded.has(idOf(x)))) {
-      a.admit({ ...base(c), text: '' });
-    }
-    const listed = new Set<string>();
-    if (what === '伏笔' && dropped.length > 0 && count > 0) {
-      const max = count * 2;
-      const names = dropped.slice(0, max);
-      const left = dropped.length - names.length;
-      const item = a.admit({
-        id: FORESHADOW_REST_ID,
-        kind: 'thread',
-        priority: spec.priority,
-        label: `伏笔 · 其余 ${dropped.length} 条（只列名字）`,
-        text: `其余没收的伏笔（名额外，只列名字；细纲没安排就别揭开，也别另起同名的）：${names.map((d) => d.name).join('、')}${left > 0 ? ` 等 ${dropped.length} 条` : ''}。`,
-        note: left > 0 ? `名额外的只列名字，最多 ${max} 个，其余 ${left} 条连名字也没列` : '名额外的只列名字',
-      });
-      if (item.status === 'included') {
-        names.forEach((d) => listed.add(idOf(d)));
-      }
-    }
-    for (const d of dropped) {
-      a.reject({ ...base(d), text: '' }, 'dropped', listed.has(idOf(d)) ? `${d.note}；名字列在「其余没收的伏笔」里` : d.note);
-    }
-  }
-}
-
-/** 拆细纲时名额外的伏笔只列名字的那一行（{@link admitPlotThreads}）。 */
-const FORESHADOW_REST_ID = 'thread:foreshadowing-rest';
-
-/** 一章的片段：定位得到的原文段落在前，定位不到的事实原句在后。 */
 function renderEvidence(
   no: number,
   title: string,
@@ -886,95 +671,3 @@ function namesOf(cards: CharacterCard[], planned: readonly string[]): string[] {
  * 模型只能凭空重写开头，明细上还看不出少了什么（第 2 条）。修稿要求「清单没指到的地方一字不改」，
  * 手上没有原文就无从谈起。
  */
-export const revision: LayerFn = async (a, spec) => {
-  const value = a.request.revision;
-  if (!value) {
-    return;
-  }
-  a.admit(
-    {
-      id: 'revision',
-      kind: 'revision',
-      priority: spec.priority,
-      label: '上一版草稿与修改意见',
-      text: `【上一版草稿】\n${value.previousDraft.trim()}\n\n【修改意见】\n${value.feedback.trim()}`,
-    },
-    { force: spec.force }
-  );
-};
-
-/**
- * 待审的这一章正文全文（审稿，五期）。审的就是它，P0 force；这一章还没有正文时审稿在
- * 生成层就被拦下了（generation/generate.ts），走不到这里。
- */
-export const chapterFull: LayerFn = async (a, spec) => {
-  const chapter = a.focus.chapter;
-  if (!chapter) {
-    return;
-  }
-  const text = await a.project.readChapterText(chapter);
-  if (!text.trim()) {
-    return;
-  }
-  a.admit(
-    {
-      id: `chapterFull:${a.focus.no}`,
-      kind: 'chapterFull',
-      priority: spec.priority,
-      label: `${plotLabel(a.focus.no, chapter.title)} · 待审正文（${chapter.wordCount} 字）`,
-      source: chapter.relPath,
-      text: text.trim(),
-    },
-    { force: spec.force }
-  );
-};
-
-/**
- * 前几章定稿留下的连续性事实（审稿，五期）：由近及远、一章一条，只带事实文字。
- * 最多几章、一共几字按上下文详细度（`factsChapters` / `factsChars`，缺省 12 章 / 3000 字）。
- *
- * 上游审稿读的是「已定稿历史的连续性投影」——每一章的要点与事实（RV:121-154），明说它是
- * 「唯一已发生事实源」。这里对应定稿过的细纲里的「连续性事实」一节。没定稿、或定稿之后正文又改过
- * 的章不带并说清楚：拿一份过期的事实去判「本章与前文矛盾」，判出来的可能正是作者改过的地方。
- */
-export const recentFacts: LayerFn = async (a, spec) => {
-  const previous = a.focus.previous;
-  const { factsChapters, factsChars } = a.limits;
-  let budget = factsChars;
-  let taken = 0;
-  for (let i = previous.length - 1; i >= 0 && taken < factsChapters; i--) {
-    const ref = previous[i];
-    if (!ref.chapter || ref.chapter.wordCount <= 0) {
-      continue;
-    }
-    taken++;
-    const base = {
-      id: `facts:${ref.no}`,
-      kind: 'facts' as const,
-      priority: spec.priority,
-      label: `${plotLabel(ref.no, ref.title)} · 连续性事实`,
-      source: ref.chapter.relPath,
-    };
-    if (!isFinalized(ref)) {
-      a.reject(
-        { ...base, text: '' },
-        'dropped',
-        ref.plot?.sourceHash ? '同步之后正文又改过，事实不作数' : '这一章还没同步，没有连续性事实'
-      );
-      continue;
-    }
-    const facts = parseContinuityFacts(ref.plot!.sections.连续性事实);
-    if (facts.length === 0) {
-      continue;
-    }
-    const block = `【${plotLabel(ref.no, ref.title)}】\n${facts.map((f) => `- ${f.statement}`).join('\n')}`;
-    if (block.length > budget) {
-      a.reject({ ...base, text: '' }, 'dropped', `连续性事实一共只带 ${factsChars} 字，更近的几章已经用完了`);
-      continue;
-    }
-    const item = a.admit({ ...base, source: ref.plot!.relPath, text: block, note: `${facts.length} 条` });
-    if (item.status === 'included') {
-      budget -= block.length;
-    }
-  }
-};

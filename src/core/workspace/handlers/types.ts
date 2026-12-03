@@ -11,7 +11,6 @@
  * （草稿与细纲都镜像正文的路径，跟着正文搬）。
  */
 import { NovelProject } from '../../model/project';
-import { Artifact } from '../../features/artifact';
 import { PathKind } from '../kind';
 
 export interface HandlerCtx {
@@ -34,15 +33,6 @@ export interface HandlerWriteResult {
 }
 
 export interface Handler {
-  /** 把结构化产物渲染成该种类的文件内容。渲染需要读盘（沿用磁盘那份的标题等）。 */
-  render?(ctx: HandlerCtx, artifact: Artifact): Promise<string>;
-  /**
-   * 落盘位置的最终裁决。
-   *
-   * 给「文件名要读盘才算得出来」的种类用：调用方给的路径只是一个占位，
-   * 真正的落点由 handler 说了算。不实现就用调用方给的路径。
-   */
-  resolve?(ctx: HandlerCtx, artifact?: Artifact): Promise<string>;
   /** 写入之后的记账与伴生动作。返回补进 `side` 的说明。 */
   after?(ctx: HandlerCtx, text: string): Promise<string[]>;
   /** 改名/移动时要连带搬走什么。返回补进 `side` 的说明。 */

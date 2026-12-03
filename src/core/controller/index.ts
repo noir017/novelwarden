@@ -60,10 +60,8 @@ import { chapterIndexOf } from '../views/chapterIndex';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import {
   chapterAction,
-  expandLore,
   pushPipeline,
   retry,
-  rewriteArchitecture,
   selectPlot,
   send,
   setTarget,
@@ -596,14 +594,6 @@ export class ChatController {
 
       case 'chapterAction':
         await chapterAction(this, msg.plotRelPath, msg.action);
-        return;
-
-      case 'rewriteArchitecture':
-        await rewriteArchitecture(this, normalizeTarget(msg.target));
-        return;
-
-      case 'expandLore':
-        await expandLore(this, msg);
         return;
 
       case 'saveFile': {

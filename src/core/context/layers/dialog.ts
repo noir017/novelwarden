@@ -1,4 +1,3 @@
-import { STAGE_ROLE } from '../../model/pipeline';
 import { notYetOnStage } from '../../model/manuscriptCheck';
 import { isBuiltinAgentTurn } from '../../model/session';
 import { PromptFacts, buildSystemPrompt } from '../prompts';
@@ -14,20 +13,16 @@ import { ATTACHMENT_NOTE, LORE_HIDDEN_DROPPED_NOTE, hiddenTextIn, loreBodyFor, r
 export function promptFactsOf(a: Pick<Assembly, 'request' | 'book' | 'focus'>): PromptFacts {
   const r = a.request;
   const plot = a.focus.plot;
-  const drafting = r.action.stage === 'manuscript' && r.action.capability === 'generate';
+  const drafting = r.mode === 'write';
   return {
     target: r.target,
     targetWords: r.targetWords,
-    range: r.range,
-    setup: r.setup,
-    step: r.step,
     book: a.book,
     no: Number.isFinite(a.focus.no) ? a.focus.no : undefined,
     plot: plot ? { keyEvents: plot.sections.关键事件 } : undefined,
     ask: r.ask,
     writeMode: r.writeMode,
     written: r.writeMode === 'continue' ? a.focus.chapter?.wordCount : undefined,
-    ...(r.derive ? { derive: r.derive } : {}),
     // 「本章不出场」（五期补遗 §1.2）：生成层交过来的那一份优先（与写完查的同源）；没给就按 focus 现算。
     ...(drafting
       ? {
@@ -51,17 +46,15 @@ export const system: LayerFn = async (a, spec) => {
       id: 'system',
       kind: 'system',
       priority: spec.priority,
-      label: `系统提示 · ${STAGE_ROLE[a.request.action.stage]}`,
-      text: buildSystemPrompt(a.request.action, a.config, promptFactsOf(a)),
+      label: a.request.mode === 'write' ? '系统提示 · 正文执笔' : '系统提示 · 自由讨论',
+      text: buildSystemPrompt(a.request.mode, a.config, promptFactsOf(a)),
     },
     { force: spec.force }
   );
 };
 
 export const ask: LayerFn = async (a, spec) => {
-  const { stage, capability } = a.request.action;
-  const isDraftOrder = stage === 'manuscript' && capability === 'generate';
-  const label = isDraftOrder ? '这一章的补充要求' : '我的要求';
+  const label = a.request.mode === 'write' ? '这一章的补充要求' : '我的要求';
   a.admit(
     {
       id: 'ask',
@@ -78,7 +71,7 @@ export const attachments: LayerFn = async (a, spec) => {
   const attachmentCap = Math.floor(a.budget * (spec.cap ?? 1));
   // 正文阶段作者 @ 引用一条设定或一张角色卡：同 lore 层、`characters` 层，暗设不带、明细里注一句（完善设定，2026-10-19；
   // 角色卡的暗设是叙事线重做加的）。要让正文知道，就写进这一章细纲。别的阶段、别的种类照旧整份带。
-  const manuscript = a.request.action.stage === 'manuscript';
+  const manuscript = a.request.mode === 'write';
   for (const att of a.request.attachments ?? []) {
     const id = `attachment:${att.id}`;
     const base = {

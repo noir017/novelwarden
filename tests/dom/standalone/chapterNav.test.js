@@ -33,12 +33,12 @@ const row = (no, title, chapterPath, plotPath, plotExists, stage, wordCount = 0)
 });
 /** 六章：第 2 章在卷目录里；第 5 章只有正文、第 6 章只有细纲。 */
 const INDEX = [
-  row(1, '雨夜', 'chapters/001-雨夜.md', `${S}/001-雨夜.md`, true, 'done', 3000),
-  row(2, '入镇', 'chapters/第一卷/002-入镇.md', `${S}/第一卷/002-入镇.md`, true, 'finalize', 2980),
-  row(3, '夜访', 'chapters/003-夜访.md', `${S}/003-夜访.md`, true, 'done', 3100),
-  row(4, '北行', 'chapters/004-北行.md', `${S}/004-北行.md`, true, 'finalize', 2900),
-  row(5, '赤星', 'chapters/005-赤星.md', `${S}/005-赤星.md`, false, 'finalize', 2500),
-  row(6, '归途', '', `${S}/006-归途.md`, true, 'manuscript'),
+  row(1, '雨夜', 'chapters/001-雨夜.md', `${S}/001-雨夜.md`, true, 'synced', 3000),
+  row(2, '入镇', 'chapters/第一卷/002-入镇.md', `${S}/第一卷/002-入镇.md`, true, 'unsynced', 2980),
+  row(3, '夜访', 'chapters/003-夜访.md', `${S}/003-夜访.md`, true, 'synced', 3100),
+  row(4, '北行', 'chapters/004-北行.md', `${S}/004-北行.md`, true, 'unsynced', 2900),
+  row(5, '赤星', 'chapters/005-赤星.md', `${S}/005-赤星.md`, false, 'unsynced', 2500),
+  row(6, '归途', '', `${S}/006-归途.md`, true, 'empty'),
 ];
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView'];
@@ -76,7 +76,7 @@ describe('上一章 / 下一章：在原位置换、改过另开', { skip: JSDOM
     assert.ok(!bar(ui).classList.contains('hidden'));
     assert.deepEqual(
       [...bar(ui).children].slice(0, 3).map((n) => n.textContent),
-      ['‹ 上一章', '第 1 章《雨夜》 · 已完成 · 3000 / 3000 字', '下一章 ›']
+      ['‹ 上一章', '第 1 章《雨夜》 · 已同步 · 3000 / 3000 字', '下一章 ›']
     );
   });
 

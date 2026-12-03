@@ -108,35 +108,20 @@ export function chatPane(opts: PaneOptions = {}): string {
     ? '把编辑器中选中的文字加入上下文'
     : '把编辑器中选中的文字加入上下文（没有选中时粘贴一段原文）';
   return `<section class="pane active" id="pane-chat">
-  <!-- 没同步的横幅只长在工程页（那边还带进度条与分母）。对话页从前也挂着
-       一份纯文字版，说的是同一句话，却常年占着本就不宽裕的消息流；这里要提示
-       的那件事本身也只能在工程页上处理。活动栏「工程」上的小圆点负责在别的
-       页面上留个记号。 -->
-
-  <!-- 流水线条：这一章走到哪一步了。点大纲 / 细纲 / 正文那一格切到那一层（大纲那一格回到全书那一层）。
-       目标是架构或大纲时只剩面包屑，下面那一行隐藏。 -->
-  <div class="pipeline" id="pipeline">
-    <div class="pipeline-top" id="pipelineTop">
-      <div class="pipeline-crumb" id="pipelineCrumb"></div>
-      <!-- 给当前这一章的细纲起名 / 改名。手工新建的细纲是纯序号名（标题要等
-           细纲排完才定得下来），所以命名得有个常驻入口。
-           目标是架构或大纲时前端把它藏起来。 -->
+  <div class="chat-head" id="chatHead">
+    <div class="chat-head-top">
+      <div class="chat-crumb" id="chatCrumb">全书 · 自由讨论</div>
+      <button class="wb-entry hidden" id="workbench"></button>
       <button class="pipeline-new hidden" id="renamePlotBtn" title="重命名当前章节" aria-label="重命名当前章节">✎</button>
       <button class="pipeline-new" id="newSessionBtn" title="开始新对话" aria-label="开始新对话">＋</button>
     </div>
-    <!-- 大纲 / 细纲 / 正文三格（可点）与同步状态（只读）。内容由 view/pipeline.ts 画。 -->
-    <div class="pipeline-stages" id="pipelineStages"></div>
-    <!-- 「当前产物」的入口：一行标题。悬停浮出这一层的产物，点击钉住。
-         从前它是消息流顶部一张 sticky 卡片——关不掉、藏不起来，还长期占着
-         半屏对话。现在与工程页那三只浮窗同一套路子。 -->
-    <button class="wb-entry hidden" id="workbench"></button>
   </div>
 
   <div class="messages" id="messages">
     <div class="empty" id="emptyHint">
-      <p><strong>跟着输入框上方的主按钮走：它永远是这本书现在该做的那一步</strong></p>
-      <p>从一句话开始：先生成小说配置、全书走向、角色图谱与设定清单，再排情节大纲、拆细纲，最后一章一章写正文。想接着写某一章，在「工程」页右键（手机上长按）「进入这一章」，或用下面的下拉框选它；下拉框最上面的「全书」回到架构与大纲那一层。</p>
-      <p>用 <kbd>@</kbd> 引用正文、角色卡或任意文件；在输入框里打 <kbd>/</kbd> 可以挑其它命令，「/续写大纲」在哪一层都能用。</p>${editorHint}
+      <p><strong>选定一章开始写正文，或直接打字自由讨论</strong></p>
+      <p>在下方下拉框选定任意一章（或在「工程」页右键进入），输入框上方会出现「写第 N 章」或「接着写 / 重写（隔离旧稿）」动作按钮；直接打字发送则是自由讨论，不会修改工程文件。</p>
+      <p>用 <kbd>@</kbd> 引用正文、角色卡或任意文件；长篇整理（同步细纲、角色卡、设定、叙事线与时间线）在「工程」页操作。</p>${editorHint}
     </div>
     <!-- 打开的文件夹还不是小说工程：消息区只放这一块（W12）。由 #messages 上的 uninit 类切换。 -->
     <div class="empty" id="initHint">
@@ -146,16 +131,9 @@ export function chatPane(opts: PaneOptions = {}): string {
     </div>
   </div>
 
-  <!-- 下一步：状态机算出来的那一个动作。点了就跑，不必先输入什么。 -->
-  <div class="nextstep hidden" id="nextStep">
-    <div class="nextstep-text">
-      <span class="nextstep-label" id="nextStepHint"></span>
-    </div>
-    <button class="primary nextstep-go" id="nextStepBtn"></button>
-  </div>
+  <!-- 选定某一章时的极简写作动作条：无正文显示「写第 N 章」，已有正文显示「接着写」「重写（隔离旧稿）」。 -->
+  <div class="write-actions hidden" id="writeActions"></div>
 
-  <!-- 输入区。「/」命令面板由前端挂进 #composerInput（它是 position: relative），
-       从输入框上沿浮出来——命令本身留在输入框里当普通文字，与 Cursor 一致。 -->
   <div class="composer" id="composer">
     <!-- 动手之前那一句问。**固定在输入框上方**，不跟着消息流滚：循环正卡在这里
          等回答，一张会滚出视野的卡片等于没人看见（Cursor 那一套）。答完卡片就
@@ -163,16 +141,11 @@ export function chatPane(opts: PaneOptions = {}): string {
     <div class="gate-dock hidden" id="gateDock"></div>
     <div class="chips" id="chips"></div>
     <div class="composer-input" id="composerInput">
-      <!-- 已挑好、待执行的命令。它长在输入框**里面**，发送时用它，不用状态机那一个。 -->
-      <div class="pending-cmd hidden" id="pendingCmd"></div>
-      <textarea id="input" rows="3" placeholder="补充要求（可留空）…（Enter 发送，Shift+Enter 换行）"></textarea>
+      <textarea id="input" rows="3" placeholder="输入问题自由讨论，或先写好要求再点上方写作按钮…（Enter 发送，Shift+Enter 换行）"></textarea>
     </div>
-    <!-- 这一行常年挤着九个控件，侧栏一窄就折成两三行。@ 与 / 在输入框里直接打效果一样，
-         这两颗因此只留那一个键（文字在 title 与 aria-label 里），省出宽度给三个下拉框。 -->
     <div class="composer-bar">
       <button class="composer-tool key-only" id="atBtn" title="引用文件或正文（在输入框里打 @ 也一样）" aria-label="引用文件或正文"><span class="tool-key">@</span></button>
       <button class="composer-tool" id="selBtn" title="${selTitle}">加入选区</button>
-      <button class="composer-tool key-only" id="cmdBtn" title="其它命令（在输入框里直接打 / 也一样）" aria-label="其它命令"><span class="tool-key">/</span></button>
       <select id="modelSelect" title="使用哪个模型"></select>
       <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
       <select id="thinkSelect" title="让模型想多深"></select>

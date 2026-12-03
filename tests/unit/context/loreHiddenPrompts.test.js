@@ -20,40 +20,9 @@ const lf = loadModule('src/core/model/loreFile.ts');
 
 const MARK = '「暗设（读者还不知道）」';
 
-describe('细纲合同里的暗设', () => {
-  const plot = (capability, facts) => p.buildOutputContract({ stage: 'plot', capability }, facts);
-
-  test('不揭开就别写进去，要铺垫在叙事线那一节写一条「埋」，揭开写明「揭开：……」', () => {
-    const c = plot('generate', { no: 6 });
-    assert.ok(c.includes('【暗设】'), c);
-    // 角色卡的暗设（叙事线重做第 10 个提交）同一个标题、同一条规矩。
-    assert.ok(c.includes(`上面「相关世界观设定」「相关角色设定」里标着${MARK}的，是读者还不知道的真相`), c);
-    assert.match(c, /不打算在这一章揭开：别写进梗概、关键事件、看点，设定那一节的说明也不写/);
-    // 叙事线二期：伏笔并进了叙事线，铺垫的去向从细纲的「新增伏笔」换成叙事线计划里的一条「埋」。
-    assert.match(c, /要铺垫，在叙事线那一节写一条「埋」，只写读者看得到的那一面/);
-    assert.ok(!c.includes('foreshadowing 是字符串数组'), c);
-    assert.match(c, /在关键事件里单列一条「揭开：……」/);
-  });
-
-  test('写细纲、落定细纲、批量拆细纲同一句（第 22 条）', () => {
-    const single = plot('generate', { no: 6 });
-    assert.equal(plot('settle', { no: 6 }), single);
-    const rule = single.slice(single.indexOf('【暗设】')).split('\n\n')[0];
-    assert.ok(plot('generate', { range: { from: 6, to: 10 } }).includes(rule));
-  });
-
+describe('暗设标记一致', () => {
   test('标记与上下文里写的同一个', () => {
     assert.equal(`「${lf.LORE_HIDDEN_MARK}」`, MARK);
-  });
-});
-
-describe('大纲合同里的暗设', () => {
-  test('哪一章揭开写明「揭开：……」，之前只写读者看得到的那一面', () => {
-    const c = p.buildOutputContract({ stage: 'outline', capability: 'generate' }, { range: { from: 1, to: 20 } });
-    assert.ok(c.includes(`10. 上面「相关世界观设定」「相关角色设定」里标着${MARK}的是读者还不知道的真相`), c);
-    assert.match(c, /打算在哪一章揭开，就在那一章写明「揭开：……」/);
-    assert.match(c, /揭开之前的各章只写读者看得到的那一面/);
-    assert.match(c, /11\. 只输出情节大纲本身/);
   });
 });
 

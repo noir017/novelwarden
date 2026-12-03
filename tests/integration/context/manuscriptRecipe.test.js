@@ -117,7 +117,7 @@ describe('正文配方 · 写第 4 章（后续章）', () => {
   before(async () => {
     b = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(4, '空匣') }, ask: ASK, targetWords: 1200 },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(4, '空匣') }, ask: ASK, targetWords: 1200 },
       config
     );
     byId = ids(b);
@@ -142,15 +142,16 @@ describe('正文配方 · 写第 4 章（后续章）', () => {
     assert.equal(lastUser(b).split('悬疑靠信息差推进').length, 2);
   });
 
-  test('后 5 章细纲作边界：按章号窗口（5–9），空壳不带，窗口外的不带', () => {
+  test('后 3 章细纲作边界：按章号窗口（5–7），空壳不带，窗口外的不带', () => {
     const ahead = b.items.find((i) => i.kind === 'boundary');
     assert.ok(ahead, b.items.map((i) => i.id).join(','));
     assert.equal(ahead.priority, 0);
     assert.equal(ahead.status, 'included');
-    for (const no of [5, 7, 8, 9]) {
+    for (const no of [5, 7]) {
       assert.ok(ahead.text.includes(`第${no}章`), ahead.text);
     }
     assert.ok(!ahead.text.includes('第6章'), ahead.text);
+    assert.ok(!ahead.text.includes('第8章'), ahead.text);
     assert.ok(!ahead.text.includes('窗口外的第十章'), ahead.text);
     assert.ok(ahead.text.includes('第5章 名册：沈氏拿出一本残缺的名册。；名册上第三个名字被划掉了。\n'), ahead.text);
   });
@@ -235,7 +236,7 @@ describe('正文配方 · 写第 1 章', () => {
   before(async () => {
     b = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(1, '楔子') }, ask: '', targetWords: 800 },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(1, '楔子') }, ask: '', targetWords: 800 },
       config
     );
   });
@@ -262,7 +263,7 @@ describe('正文配方 · 写第 5 章（第 4 章只排了细纲、还没写正
   before(async () => {
     b = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(5, '名册') }, ask: '', targetWords: 1200 },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(5, '名册') }, ask: '', targetWords: 1200 },
       config
     );
     byId = ids(b);
@@ -278,16 +279,16 @@ describe('正文配方 · 写第 5 章（第 4 章只排了细纲、还没写正
     const p4 = byId.get(`plot:${PLOT(4, '空匣')}`);
     assert.equal(p4.status, 'included');
     assert.equal(p4.kind, 'plotSummary');
-    assert.equal(p4.label, '第 4 章《空匣》 · 细纲（上文）');
+    assert.equal(p4.label, '第 4 章 · 空匣 · 细纲（上文）');
     assert.equal(p4.source, PLOT(4, '空匣'));
-    assert.ok(p4.text.startsWith('【第 4 章《空匣》 · 上文 · 计划】\n梗概：'), p4.text.slice(0, 80));
+    assert.ok(p4.text.startsWith('【第 4 章 · 空匣 · 上文 · 计划】\n梗概：'), p4.text.slice(0, 80));
     assert.equal(p4.note, '还没同步：带的是写之前的计划');
   });
 
   test('定稿过、对得上正文的第 2 章不标「计划」，也没有说明；第 1 章在前 3 章之外，不带', () => {
     const p2 = byId.get(`plot:${PLOT(2, '客栈里的女人')}`);
     assert.equal(p2.status, 'included');
-    assert.ok(p2.text.startsWith('【第 2 章《客栈里的女人》 · 上文】\n'), p2.text.slice(0, 40));
+    assert.ok(p2.text.startsWith('【第 2 章 · 客栈里的女人 · 上文】\n'), p2.text.slice(0, 40));
     assert.equal(p2.note, undefined);
     assert.ok(!byId.has(`plot:${PLOT(1, '楔子')}`), [...byId.keys()].join(','));
   });
@@ -305,7 +306,7 @@ describe('正文配方 · 写第 5 章（第 4 章只排了细纲、还没写正
     const at = user.indexOf('# 前几章细纲（前情，不要在本章重演；标「计划」的还没定稿，不一定是正文写成的样子）');
     assert.ok(at >= 0, user.slice(0, 400));
     const section = user.slice(at, user.indexOf('\n---\n', at));
-    assert.ok(section.indexOf('【第 2 章《客栈里的女人》 · 上文】') < section.indexOf('【第 4 章《空匣》 · 上文 · 计划】'), section.slice(0, 200));
+    assert.ok(section.indexOf('【第 2 章 · 客栈里的女人 · 上文】') < section.indexOf('【第 4 章 · 空匣 · 上文 · 计划】'), section.slice(0, 200));
   });
 });
 
@@ -318,7 +319,7 @@ describe('正文配方 · 接着写第 3 章', () => {
     b = await builderMod.buildContext(
       project,
       {
-        action: WRITE,
+        mode: 'write',
         target: { kind: 'manuscript', plotRelPath: PLOT(3, '夜访') },
         ask: '',
         targetWords: 2000,
@@ -354,56 +355,10 @@ describe('正文配方 · 接着写第 3 章', () => {
   test('不是接着写时不带本章已写正文', async () => {
     const plain = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(3, '夜访') }, ask: '', targetWords: 2000 },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(3, '夜访') }, ask: '', targetWords: 2000 },
       config
     );
     assert.ok(!plain.items.some((i) => i.kind === 'chapterSoFar'));
-  });
-});
-
-describe('正文配方 · 续写那几轮（精简配方）', () => {
-  let b;
-  let recovery;
-  const step = { kind: 'continuation', tail: '他推开了井边那扇门。门后是一段向下的石阶。', written: 700, remaining: 500, recovery: false };
-  before(async () => {
-    // 第 2 章的细纲定稿过、填上连续性事实：续写那几轮也要看见它（百章实验里续写写了一章的大半）。
-    const s2 = path.join(t.dir, '.novelwarden/summaries/002-客栈里的女人.md');
-    fs.writeFileSync(s2, fs.readFileSync(s2, 'utf8').replace(/(## 连续性事实\r?\n\r?\n)（待补充）/, '$1- 沈氏住进走廊尽头的房间'));
-    project.invalidate();
-    const base = { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(4, '空匣') }, ask: ASK, targetWords: 1200 };
-    b = await builderMod.buildContext(project, { ...base, step }, config);
-    recovery = await builderMod.buildContext(project, { ...base, step: { ...step, recovery: true } }, config);
-  });
-
-  test('只带接着写要看的：细纲、边界、已写末尾、文风、全局要求、出场角色', () => {
-    const kinds = new Set(b.items.map((i) => i.kind));
-    for (const k of ['plot', 'boundary', 'chapterSoFar', 'style', 'guidance']) {
-      assert.ok(kinds.has(k), k);
-    }
-    for (const k of ['manuscriptFull', 'plotSummary', 'globalSummary', 'prevTail', 'setting']) {
-      assert.ok(!kinds.has(k), k);
-    }
-  });
-
-  test('带近几章定稿的连续性事实', () => {
-    assert.ok(b.items.some((i) => i.kind === 'facts' && i.status === 'included' && i.text.includes('沈氏住进走廊尽头的房间')));
-    assert.match(lastUser(b), /# 前几章的连续性事实（已定稿/);
-  });
-
-  test('已写末尾就是生成链给的那一段', () => {
-    assert.equal(b.items.find((i) => i.kind === 'chapterSoFar').text, step.tail);
-    assert.match(lastUser(b), /大约再写 500 字/);
-  });
-
-  test('恢复那一轮开头说清「上一轮已丢弃」', () => {
-    assert.match(lastUser(recovery), /已被全部丢弃/);
-    assert.match(lastUser(recovery), /唯一一次无进展恢复机会/);
-    assert.ok(!lastUser(b).includes('已被全部丢弃'));
-  });
-
-  test('执行卡照样在最末', () => {
-    const user = lastUser(b);
-    assert.ok(user.lastIndexOf('【本章执行卡') > user.lastIndexOf('# 本章已写正文'));
   });
 });
 
@@ -417,7 +372,7 @@ describe('正文配方 · 早前某章定稿之后正文又改过', () => {
     try {
       const b = await builderMod.buildContext(
         project,
-        { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(5, '名册') }, ask: '', targetWords: 1200 },
+        { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(5, '名册') }, ask: '', targetWords: 1200 },
         config
       );
       item = ids(b).get(`plot:${PLOT(2, '客栈里的女人')}`);
@@ -430,7 +385,7 @@ describe('正文配方 · 早前某章定稿之后正文又改过', () => {
   // 定稿过就不是计划；但细纲是照改之前的正文更新的，明细里要看得出它可能没跟上。
   test('照样带，不标「计划」，说明里打 ⚠', () => {
     assert.equal(item.status, 'included');
-    assert.ok(item.text.startsWith('【第 2 章《客栈里的女人》 · 上文】\n'), item.text.slice(0, 40));
+    assert.ok(item.text.startsWith('【第 2 章 · 客栈里的女人 · 上文】\n'), item.text.slice(0, 40));
     assert.equal(item.note, '⚠ 同步之后正文又改过，这份细纲可能没跟上');
   });
 });

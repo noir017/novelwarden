@@ -591,7 +591,7 @@ function sampleTree() {
         plotPath: '.novelwarden/summaries/001-楔子.md', plotExists: true,
         chapterPath: 'chapters/001-楔子.md',
         wordCount: 300, stale: false,
-        stage: 'done', upstreamStale: false,
+        stage: 'synced', upstreamStale: false,
         draftPath: 'drafts/001-楔子.md', hasDraft: true,
         progress: { plot: 1, manuscript: 1, summary: 1 } },
       // 第 2 章：**作者手写的章**——只有正文、没有细纲（plotPath 是它应在的位置，定稿时照正文
@@ -601,7 +601,7 @@ function sampleTree() {
         plotPath: '.novelwarden/summaries/002-入镇.md', plotExists: false,
         chapterPath: 'chapters/002-入镇.md',
         wordCount: 2980, targetWords: 3000, stale: true,
-        stage: 'finalize', upstreamStale: false,
+        stage: 'unsynced', upstreamStale: false,
         draftPath: 'drafts/002-入镇.md', hasDraft: false,
         progress: { plot: 0, manuscript: 1, summary: 0 } },
       // 第 3 章：写完且定稿过。
@@ -610,7 +610,7 @@ function sampleTree() {
         plotPath: '.novelwarden/summaries/003-夜访.md', plotExists: true,
         chapterPath: 'chapters/003-夜访.md',
         wordCount: 300, stale: false,
-        stage: 'done', upstreamStale: false,
+        stage: 'synced', upstreamStale: false,
         draftPath: '', hasDraft: false,
         progress: { plot: 1, manuscript: 1, summary: 1 } },
       // 第 4 章：细纲排好了、正文还没写（目标 3000 字）；情节大纲里覆盖它的那一节
@@ -620,7 +620,7 @@ function sampleTree() {
         plotPath: '.novelwarden/summaries/004-北行.md', plotExists: true,
         chapterPath: '',
         wordCount: 0, targetWords: 3000, stale: false,
-        stage: 'manuscript', upstreamStale: true,
+        stage: 'empty', upstreamStale: true,
         draftPath: '', hasDraft: false,
         progress: { plot: 1, manuscript: 0, summary: 0 } },
       // 第 5 章：细纲只有一个骨架（「关键事件」是空的）→ 待写细纲。
@@ -629,7 +629,7 @@ function sampleTree() {
         plotPath: '.novelwarden/summaries/005-赤星.md', plotExists: true,
         chapterPath: '',
         wordCount: 0, stale: false,
-        stage: 'plot', upstreamStale: false,
+        stage: 'empty', upstreamStale: false,
         draftPath: '', hasDraft: false,
         progress: { plot: 0, manuscript: 0, summary: 0 } },
     ],

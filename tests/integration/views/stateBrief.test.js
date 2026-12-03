@@ -96,11 +96,6 @@ describe('全新工程 · 架构五件一件都没有', () => {
     assert.ok(!text.includes('下一步'), text);
     assert.ok(!text.includes('当前目标：'), text);
   });
-
-  test('target 在架构层时说「故事架构」', async () => {
-    const s = await brief({ kind: 'setting', doc: 'config' });
-    assert.ok(s.includes('当前目标：故事架构'), s);
-  });
 });
 
 describe('架构齐了、还没有大纲', () => {
@@ -131,12 +126,12 @@ describe('选中一章 · 客观汇报目标与待同步状态', () => {
     writeOutline(t, outlineOf(20, { title: '大纲', text: { 1: '少年入宗，一路向北。' } }));
     await writePlot1('');
     project.invalidate();
-    text = await brief({ kind: 'plot', plotRelPath: PLOT1 });
+    text = await brief({ kind: 'manuscript', plotRelPath: PLOT1 });
   });
 
   // 细纲号 = 章号：说「第 1 章」，与工程页那一行、创作页的面包屑是同一个说法。
   test('报出当前目标那一章', () => {
-    assert.ok(text.includes('当前目标：第 1 章《北行》'), text);
+    assert.ok(text.includes('当前目标：第 1 章 · 北行'), text);
   });
 
   test('报出目标的路径', () => {
@@ -153,7 +148,7 @@ describe('选中一章 · 客观汇报目标与待同步状态', () => {
   // 正文那一章的路径也认得到同一章（细纲号 = 章号）。
   test('给章节路径也认到同一章', async () => {
     const s = await brief({ kind: 'manuscript', plotRelPath: CH1 });
-    assert.ok(s.includes('当前目标：第 1 章《北行》'), s);
+    assert.ok(s.includes('当前目标：第 1 章 · 北行'), s);
   });
 
   test('写够了仍未同步：待同步清单仍在，已写章数更新', async () => {
@@ -194,7 +189,7 @@ describe('target 是还没落盘的下一章细纲', () => {
   test(
     '认出目标章号与路径',
     async () => {
-      const s = await brief({ kind: 'plot', plotRelPath: pending });
+      const s = await brief({ kind: 'manuscript', plotRelPath: pending });
       assert.ok(s.includes('当前目标：第 2 章'), s);
       assert.ok(s.includes(pending), s);
     }

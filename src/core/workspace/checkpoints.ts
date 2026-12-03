@@ -273,8 +273,7 @@ export async function trackedFiles(project: NovelProject): Promise<string[]> {
           !isInternalPath(project, rel) &&
           !isInHistory(project, rel) &&
           !isInTrash(project, rel) &&
-          kindOfPath(project, rel).kind !== 'other' &&
-          kindOfPath(project, rel).kind !== 'outline'
+          kindOfPath(project, rel).kind !== 'other'
         ) {
           found.add(rel);
         }

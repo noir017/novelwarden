@@ -1,10 +1,6 @@
 import type {
-  BookStage,
-  Capability,
   WriteLength,
-  CreationStage,
   CreationTarget,
-  NextStepPlan,
   PipelineProgress,
   PlotStage,
   SettingDoc,
@@ -108,17 +104,8 @@ export interface ProjectTree {
   threadsPath: string;
   /** 工程页「叙事线」页签：一条线一行，最后是「未归属的伏笔」（`views/threads.ts`）。 */
   threads: ThreadsView;
-  /** 全书走到哪一步（架构 / 大纲 / 细纲 / 在写 / 写完）。 */
-  bookStage: BookStage;
   /** 下一个该写的章（从第 1 章起连续有正文的最大章号 + 1）。只有这一行给「写这一章」。 */
   nextChapterNo: number;
-  /**
-   * 全书那一档的下一步（生成架构 / 情节大纲 / 拆细纲），与对话页主按钮在全书那一档给的
-   * 同一步。工程页的空状态写「下一步：……」用它（W12）。在写、写完了时缺席。
-   */
-  next?: NextStepView;
-  /** 一句话、拆细纲两个弹窗的默认值（W4 / W5）。 */
-  book: BookView;
   /** 正文的分段格式（`config.md` 的 `paragraphStyle`）。总是有值，没写是 `blank`。 */
   paragraphStyle: ParagraphStyle;
   /** 一键排版遇到句号（。）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
@@ -268,26 +255,6 @@ export interface ThreadUnfiledView {
   warnings: string[];
 }
 
-/** 一句话弹窗的默认值。主按钮是「生成小说配置」时随下一步一起给。 */
-export interface IdeaDefaults {
-  /** `config.md` 里「一句话」那一节的原文。 */
-  idea: string;
-  totalChapters?: number;
-  wordsPerChapter?: number;
-  /** `config.md` 写过任何一节：弹窗据此写明「保留原文，追加生成」。 */
-  configHasContent: boolean;
-  /** 第 1 章起连续有正文写到第几章。有就是照已写正文生成，那句话可以不写。 */
-  writtenThrough?: number;
-}
-
-/** 工程页两个弹窗要的全书事实。 */
-export interface BookView extends IdeaDefaults {
-  /** 大纲覆盖到第几章。还没写（或一条章标题都认不出）时缺席。 */
-  outlineCoverage?: number;
-  /** 排好细纲的章号：拆细纲弹窗据此算这一段要跳过几章。 */
-  plotFilledNos: number[];
-}
-
 /**
  * 「故事架构」组里的一行。
  *
@@ -295,7 +262,7 @@ export interface BookView extends IdeaDefaults {
  * `relPath` 给角色目录 / 设定目录；点它是跳到「角色」/「设定」那一组，不是打开文件。
  */
 export interface ArchitectureRow {
-  key: SettingDoc | 'outline';
+  key: SettingDoc;
   label: string;
   relPath: string;
   filled: boolean;
@@ -395,11 +362,6 @@ export interface PlotPipelineView {
   /** 章号。 */
   no: number;
   title: string;
-  /**
-   * 情节大纲：这一章在不在里面（大纲是各章细纲梗概的汇总，就是这一章的梗概写了没有），大纲排到第几章（没有是 0）。
-   * 流水线条上「大纲」那一格画它（2026-10-24）。
-   */
-  outline: { covered: boolean; coverage: number };
   plot: { relPath: string; exists: boolean; filled: boolean; upstreamStale: boolean };
   /** 同号的正文。 */
   chapter: {
@@ -417,21 +379,13 @@ export interface PlotPipelineView {
   progress: PipelineProgress;
 }
 
-export interface NextStepView extends NextStepPlan {
-  target: CreationTarget;
-  no?: number;
-  /** `form: 'idea'` 时一句话弹窗的默认值。 */
-  formDefaults?: IdeaDefaults;
-}
-
 export interface WorkbenchSection {
   key: string;
   text: string;
 }
 
 export interface WorkbenchView {
-  stage: CreationStage;
-  /** 浮窗标题（「正文 · 第 4 章《空匣》」「架构 · 全书走向」）。 */
+  /** 浮窗标题（「第 4 章 · 空匣」「全书 · 自由讨论」）。 */
   title: string;
   /**
    * 这一层叫什么（「正文」「细纲」「全书走向」「情节大纲」「设定条目」）。流水线条上的入口只写它——
@@ -557,8 +511,6 @@ export interface SerializedSession {
   id: string;
   title: string;
   target: CreationTarget;
-  stage: CreationStage;
-  capability: Capability;
   targetNo?: number;
   /** 这个会话让模型想多深。输入框旁那个下拉框回显它。 */
   thinking: ThinkingDepth;
@@ -656,24 +608,6 @@ export interface SerializedArtifact {
   overwrites: boolean;
   /** 作者当时没同意写。写了的那一份记在 `acceptedTo` 上。 */
   declined?: boolean;
-  /** 写入时会新建的角色卡（D19：细纲里的新角色直接建卡，卡片上先列出来）。 */
-  creates?: string[];
-  /** 写入时会新建的设定空条目（设定名录：细纲里本章首次引入的设定，同 D19；展开一条设定时建议拆出的子条目）。 */
-  createsLore?: string[];
-  /**
-   * 细纲写入时会写进叙事线的计划（叙事线二期，同 D19：先列出来）：「叙事线计划：林昭与沈青 推进；埋〈玉佩的来历〉」，
-   * 一批几章时一章一行；认不出是哪条线、没写进去的另起一行。已经排好了的几行字（features/threadPlan.ts 的 `describeThreadPlan`）。
-   */
-  threadPlan?: string[];
-  /**
-   * 落定设定（完善设定二期）会更新的已有条目（标题）。写入前逐条对比——卡片上先列出来，作者知道会弹几次对比。
-   */
-  updatesLore?: string[];
-  /**
-   * 展开一条设定时附的「还没定的问题」（完善设定，2026-10-19）。**只上卡片，不写进任何文件**：
-   * 作者在对话里答完再展开一次。
-   */
-  questions?: string[];
   /** 生成这一路上的降级与说明（截断重来、拆半重试、漏字段……，第 2 条）。 */
   notes?: string[];
   /** 这一轮一共调了几次模型。 */

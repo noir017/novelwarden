@@ -84,14 +84,13 @@ after(() => {
   if (t) cleanup(t.dir, bundle?.db);
 });
 
-function build(action, target, extra = {}, detail = 3) {
-  return bundle.builder.buildContext(t.project, { action, target, ask: '', targetWords: 1200, ...extra }, config(detail));
+function build(mode, target, extra = {}, detail = 3) {
+  return bundle.builder.buildContext(t.project, { mode, target, ask: '', targetWords: 1200, ...extra }, config(detail));
 }
 
-const WRITE = { stage: 'manuscript', capability: 'generate' };
+const WRITE = 'write';
 const ON_CHAPTER = { kind: 'manuscript', plotRelPath: PLOT };
-const PLAN = { stage: 'plot', capability: 'generate' };
-const ON_PLOT = { kind: 'plot', plotRelPath: PLOT };
+const DISCUSS = 'discuss';
 const cardOf = (b, name) => b.items.find((i) => i.kind === 'character' && i.label === `角色 · ${name}`);
 const prompt = (b) => b.messages.map((m) => m.content).join('\n');
 
@@ -113,9 +112,7 @@ describe('正文阶段与续写：角色卡的暗设不带', () => {
   });
 
   for (const [what, action, extra] of [
-    ['讨论正文', { stage: 'manuscript', capability: 'discuss' }, {}],
-    ['审稿', { stage: 'manuscript', capability: 'review' }, {}],
-    ['续写那几轮', WRITE, { step: { kind: 'continuation', tail: '他想起那场火。', written: 300, recovery: false } }],
+    ['接着写', WRITE, { writeMode: 'continue' }],
   ]) {
     test(`${what}也不带`, async () => {
       const b = await build(action, ON_CHAPTER, extra);
@@ -134,36 +131,34 @@ describe('正文阶段与续写：角色卡的暗设不带', () => {
 });
 
 describe('规划阶段：整张带，暗设标明读者还不知道', () => {
-  test('细纲：暗设放在最后，标题写「暗设（读者还不知道）」', async () => {
-    const b = await build(PLAN, ON_PLOT);
+  test('自由讨论：暗设放在最后，标题写「暗设（读者还不知道）」', async () => {
+    const b = await build(DISCUSS, ON_CHAPTER);
     const item = cardOf(b, '林昭');
     assert.ok(item.text.endsWith(`第 1 章之后：在客栈\n\n${MARKED}`), item.text);
     assert.ok(!item.note.includes('暗设没带'), item.note);
   });
 
-  test('大纲、架构也带', async () => {
-    const outline = await build({ stage: 'outline', capability: 'generate' }, { kind: 'outline' }, { ask: '林昭' });
-    assert.ok(cardOf(outline, '林昭').text.endsWith(MARKED), cardOf(outline, '林昭').text);
-    const setting = await build({ stage: 'setting', capability: 'generate' }, { kind: 'setting', doc: 'lore' }, { ask: '林昭' });
-    assert.ok(cardOf(setting, '林昭').text.endsWith(MARKED), cardOf(setting, '林昭').text);
+  test('全书讨论也带', async () => {
+    const book = await build(DISCUSS, { kind: 'book' }, { ask: '林昭' });
+    assert.ok(cardOf(book, '林昭').text.endsWith(MARKED), cardOf(book, '林昭').text);
   });
 
   test('精简：规划时带身份 / 此刻处境 / 暗设', async () => {
-    const b = await build(PLAN, ON_PLOT, {}, 1);
+    const b = await build(DISCUSS, ON_CHAPTER, {}, 1);
     const item = cardOf(b, '林昭');
     assert.match(item.note, /只带身份\/此刻处境\/暗设$/);
     assert.ok(item.text.endsWith(MARKED), item.text);
   });
 
   test('暗设写着「无」的卡不带空标题', async () => {
-    const b = await build(PLAN, ON_PLOT);
+    const b = await build(DISCUSS, ON_CHAPTER);
     assert.ok(!cardOf(b, '沈青').text.includes('暗设'), cardOf(b, '沈青').text);
   });
 });
 
 describe('老卡里的「未收伏笔」不读', () => {
   test('写正文、排细纲都不带', async () => {
-    for (const b of [await build(WRITE, ON_CHAPTER), await build(PLAN, ON_PLOT)]) {
+    for (const b of [await build(WRITE, ON_CHAPTER), await build(DISCUSS, ON_CHAPTER)]) {
       const item = cardOf(b, '李叔');
       assert.ok(item && !item.text.includes(OLD) && !item.text.includes('未收伏笔'), item?.text);
       assert.ok(!item.note.includes('暗设没带'), item.note);
@@ -198,7 +193,7 @@ describe('@ 引用的角色卡', () => {
   });
 
   test('规划时原样带', async () => {
-    const b = await build(PLAN, ON_PLOT, { attachments: [att(LIN, '角色 林昭')] });
+    const b = await build(DISCUSS, ON_CHAPTER, { attachments: [att(LIN, '角色 林昭')] });
     assert.ok(attached(b).text.includes(`## 暗设\n\n${SECRET}`), attached(b).text);
     assert.equal(attached(b).note, '角色卡引用');
   });

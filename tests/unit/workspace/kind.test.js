@@ -34,16 +34,9 @@ after(() => {
 });
 
 describe('kindOfPath · 固定单文件', () => {
-  test('outline.md 是大纲', () => {
-    assert.equal(kindOf('.novelwarden/outline.md').kind, 'outline');
-  });
-
-  test('大纲带上创作层', () => {
-    assert.equal(kindOf('.novelwarden/outline.md').stage, 'outline');
-  });
-
-  test('大纲带上创作目标', () => {
-    assert.deepEqual(kindOf('.novelwarden/outline.md').target, { kind: 'outline' });
+  test('outline.md 已废弃，退化为 other', () => {
+    assert.equal(kindOf('.novelwarden/outline.md').kind, 'other');
+    assert.equal(kindOf('.novelwarden/outline.md').target, undefined);
   });
 
   test('style.md 是文风指南', () => {
@@ -95,12 +88,11 @@ describe('kindOfPath · 固定单文件', () => {
 
   // 架构两件与大纲同级：各自是一份固定文件，带着「是哪一件」。
   for (const doc of ['config', 'premise']) {
-    test(`${doc}.md 是架构文档，带上 doc 与创作目标`, () => {
+    test(`${doc}.md 是架构文档，带上 doc`, () => {
       const k = kindOf(`.novelwarden/${doc}.md`);
       assert.equal(k.kind, 'setting');
       assert.equal(k.doc, doc);
-      assert.equal(k.stage, 'setting');
-      assert.deepEqual(k.target, { kind: 'setting', doc });
+      assert.equal(k.target, undefined);
     });
   }
 });
@@ -114,13 +106,9 @@ describe('kindOfPath · 细纲', () => {
     assert.equal(kindOf('.novelwarden/summaries/012-入宗.md').no, 12);
   });
 
-  test('细纲的创作层是 plot', () => {
-    assert.equal(kindOf('.novelwarden/summaries/012-入宗.md').stage, 'plot');
-  });
-
-  test('细纲的创作目标指回自己', () => {
+  test('细纲的创作目标指向该章正文', () => {
     assert.deepEqual(kindOf('.novelwarden/summaries/012-入宗.md').target, {
-      kind: 'plot',
+      kind: 'manuscript',
       plotRelPath: '.novelwarden/summaries/012-入宗.md',
     });
   });
@@ -145,7 +133,7 @@ describe('kindOfPath · 细纲', () => {
     const k = kindOf('.novelwarden/summaries/卷一/003-楼道.md');
     assert.equal(k.kind, 'plot');
     assert.equal(k.no, 3);
-    assert.deepEqual(k.target, { kind: 'plot', plotRelPath: '.novelwarden/summaries/卷一/003-楼道.md' });
+    assert.deepEqual(k.target, { kind: 'manuscript', plotRelPath: '.novelwarden/summaries/卷一/003-楼道.md' });
   });
 
   test('summaries/ 根下没有数字前缀的不是细纲', () => {
@@ -260,11 +248,10 @@ describe('kindOfPath · 角色 / 设定 / 草稿', () => {
   });
 
   // 完善设定（2026-10-19）：一条条目是架构那一层的单条设定目标（展开），分类目录里的也是；MCP 的 generate 不用特判。
-  test('设定条目给出架构层与单条设定目标', () => {
+  test('设定条目只标 lore，不带生成目标', () => {
     const k = kindOf('.novelwarden/lore/宗门/正道/天机阁.md');
     assert.equal(k.kind, 'lore');
-    assert.equal(k.stage, 'setting');
-    assert.deepEqual(k.target, { kind: 'lore', relPath: '.novelwarden/lore/宗门/正道/天机阁.md' });
+    assert.equal(k.target, undefined);
   });
 
   test('设定区里不是 .md 的不是目标', () => {
@@ -314,40 +301,8 @@ describe('kindOfPath · 越界一律 other 且不抛', () => {
 });
 
 describe('pathOfTarget · 与 kindOfPath 往返', () => {
-  const targets = [
-    { kind: 'setting', doc: 'config' },
-    { kind: 'setting', doc: 'premise' },
-    { kind: 'outline' },
-    { kind: 'plot', plotRelPath: '.novelwarden/summaries/012-入宗.md' },
-    { kind: 'lore', relPath: '.novelwarden/lore/宗门/天机阁.md' },
-  ];
-
-  for (const target of targets) {
-    test(`${JSON.stringify(target)} 的落点能反解回同一个目标`, () => {
-      const rel = bundle.kind.pathOfTarget(project, target);
-      assert.deepEqual(kindOf(rel).target, target, rel);
-    });
-  }
-
-  test('大纲的落点就是 outline.md', () => {
-    assert.equal(bundle.kind.pathOfTarget(project, { kind: 'outline' }), '.novelwarden/outline.md');
-  });
-
-  test('细纲的落点就是它自己', () => {
-    assert.equal(
-      bundle.kind.pathOfTarget(project, { kind: 'plot', plotRelPath: '.novelwarden/summaries/012-入宗.md' }),
-      '.novelwarden/summaries/012-入宗.md'
-    );
-  });
-
-  test('角色图谱的落点是角色目录', () => {
-    assert.equal(bundle.kind.pathOfTarget(project, { kind: 'setting', doc: 'characters' }), '.novelwarden/characters');
-  });
-
-  // 设定清单同理：它是 lore/ 下那一组条目。目录本身不是一件可写的产物，种类表照旧判成 other。
-  test('设定清单的落点是设定目录，目录本身仍是 other', () => {
-    assert.equal(bundle.kind.pathOfTarget(project, { kind: 'setting', doc: 'lore' }), '.novelwarden/lore');
-    assert.equal(kindOf('.novelwarden/lore').kind, 'other');
+  test('book 目标落回 premise.md', () => {
+    assert.equal(bundle.kind.pathOfTarget(project, { kind: 'book' }), '.novelwarden/premise.md');
   });
 
   // 正文落在同号的章节上，那一章在不在、叫什么要读盘才知道——纯函数不猜，

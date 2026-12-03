@@ -236,7 +236,7 @@ describe('直接发送就是讨论', { skip: JSDOM_SKIP }, () => {
     ui.clickEl(sendBtn());
     const p = ui.last('send').payload;
     assert.equal(p.text, '第 9 章里他说过没去过北境吗？');
-    assert.equal(p.capability, 'discuss', JSON.stringify(p));
+    assert.equal(p.mode, 'discuss', JSON.stringify(p));
   });
 
   test('不再有 sendAgent', () => {
@@ -256,23 +256,5 @@ describe('直接发送就是讨论', { skip: JSDOM_SKIP }, () => {
     input().value = '再问一句';
     ui.clickEl(sendBtn());
     assert.equal(input().value, '');
-  });
-
-  // 挑了 `/命令`（续写大纲、写细纲…）才回到确定性的单步。
-  //
-  // 挑的命令必须**属于当前会话那一层**：面板读的是 `commandsFor(session.stage)`，
-  // 而这个会话停在大纲层（`emptySession` 的缺省），那一层自己的只有「续写大纲」一条
-  // （拆卷随卷那一层删了）。挑一条别的层的命令，`find` 会返回 undefined，
-  // 用例炸在 clickEl 上而不是在断言上——所以先断言它找得到。
-  test('挑了命令时发的还是 send', () => {
-    ui.post({ type: 'busy', value: false });
-    input().value = '/';
-    input().dispatchEvent(new ui.window.Event('input', { bubbles: true }));
-    const pick = [...ui.doc.querySelectorAll('.cmd-item')].find((n) => n.textContent.includes('续写大纲'));
-    assert.ok(pick, [...ui.doc.querySelectorAll('.cmd-item')].map((n) => n.textContent).join('|'));
-    ui.clickEl(pick);
-    input().value = '前二十章先把主角送进宗门';
-    ui.clickEl(sendBtn());
-    assert.equal(ui.last('send').payload.capability, 'generate', JSON.stringify(ui.last('send').payload));
   });
 });

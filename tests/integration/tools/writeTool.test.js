@@ -91,7 +91,6 @@ before(async () => {
     project: './src/core/model/project.ts',
     ws: './src/core/workspace/index.ts',
     plotFile: './src/core/model/plotFile.ts',
-    outlineFile: './src/core/model/outlineFile.ts',
     tools: './src/core/tools/novel/index.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     db: './src/core/runtime/db.ts',
@@ -104,7 +103,6 @@ before(async () => {
   project = t.project;
   const ws = new bundle.ws.Workspace(project);
   // 大纲要有内容，upstreamHash 才记得上（空大纲不该凭空标脏）。
-  await ws.write(project.relPath(project.outlinePath), { text: OUTLINE }, { mode: 'overwrite' });
   for (const [no, title] of [[1, '夜入青云'], [2, '藏书阁']]) {
     // 只写了梗概、「关键事件」空着：还没排过，落盘前后的「排过没有」由它对照。
     await ws.writePlot({

@@ -4,7 +4,7 @@
 
 ## `list`（只读）
 
-列出工程里某个目录的直接子项（不递归），带类型与字数。path 是工程内相对路径、用正斜杠，留空则列工程根。几个固定位置：小说配置、全书走向是 .novelwarden/config.md、premise.md，情节大纲是 .novelwarden/outline.md（磁盘上没有这份文件，list 列不出来：它是各章细纲「梗概」的汇总，read / write 照样认这个路径，写回时按章号拆进各章细纲），细纲在 .novelwarden/summaries/（一章一份，与正文同样的相对路径、扩展名 .md：chapters/上部/003-夜访.txt 的细纲是 .novelwarden/summaries/上部/003-夜访.md；同步会照正文改它），正文在章节根目录（默认 chapters/，可以分子目录），全文大纲是 .novelwarden/summaries/global.md，角色卡在 .novelwarden/characters/，设定在 .novelwarden/lore/，叙事线（剧情线，一条线一个文件，伏笔挂在线下，可选）在 .novelwarden/threads/，挂不上线的伏笔在 .novelwarden/threads/未归属的伏笔.md。一次最多返回 60 项，超出会截断并告诉你还有多少。
+列出工程里某个目录的直接子项（不递归），带类型与字数。path 是工程内相对路径、用正斜杠，留空则列工程根。几个固定位置：小说配置、全书走向是 .novelwarden/config.md、premise.md，细纲在 .novelwarden/summaries/（一章一份，与正文同样的相对路径、扩展名 .md：chapters/上部/003-夜访.txt 的细纲是 .novelwarden/summaries/上部/003-夜访.md；同步会照正文改它），正文在章节根目录（默认 chapters/，可以分子目录），全文大纲是 .novelwarden/summaries/global.md，角色卡在 .novelwarden/characters/，设定在 .novelwarden/lore/，叙事线（剧情线，一条线一个文件，伏笔挂在线下，可选）在 .novelwarden/threads/，挂不上线的伏笔在 .novelwarden/threads/未归属的伏笔.md。一次最多返回 60 项，超出会截断并告诉你还有多少。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -116,7 +116,7 @@ novelwarden mcp lore --action record
 
 ## `extract`（写盘·调模型）
 
-从已写的正文或情节大纲里提炼一份参考材料。可用的 action：style=从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）（调模型）；threads=从情节大纲排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）（调模型）；threadsFromText=从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从情节大纲排一次）（调模型）。
+从已写的正文、全书走向与各章细纲梗概里提炼一份参考材料。可用的 action：style=从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）（调模型）；threads=从全书走向与各章细纲梗概排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）（调模型）；threadsFromText=从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从全书走向与各章细纲梗概排一次）（调模型）。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|

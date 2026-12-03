@@ -9,37 +9,6 @@
  * **不记账**：架构在指纹链的最上游，它自己没有上游可记。它的下游（大纲）记它的
  * 指纹那一步留到二期（大纲的生成移植过来之后）。
  */
-import { parseBookConfig, renderBookConfig, renderSettingDoc } from '../../model/settingFile';
-import { readTextIfExists } from '../../model/fs';
-import { Handler, HandlerCtx } from './types';
+import { Handler } from './types';
 
-export const settingHandler: Handler = {
-  async render(ctx: HandlerCtx, artifact) {
-    if (artifact.kind !== 'settingDoc') {
-      throw new Error(`「${ctx.rel}」不接 ${artifact.kind} 产物`);
-    }
-    const doc = ctx.path.doc;
-    if (!doc || doc === 'characters' || doc === 'lore' || doc !== artifact.doc) {
-      throw new Error(`「${ctx.rel}」不是${artifact.doc}的落点`);
-    }
-    if (doc !== 'config') {
-      return renderSettingDoc(doc, artifact.sections);
-    }
-    const raw = (await readTextIfExists(ctx.project.pathOf(ctx.rel)).catch(() => undefined)) ?? '';
-    const current = parseBookConfig(raw, ctx.rel);
-    const fields = artifact.config ?? {};
-    return renderBookConfig({
-      genre: fields.genre || current.genre,
-      subGenre: fields.subGenre || current.subGenre,
-      audience: fields.audience || current.audience,
-      structure: fields.structure ?? current.structure,
-      pov: fields.pov ?? current.pov,
-      totalChapters: fields.totalChapters ?? current.totalChapters,
-      wordsPerChapter: fields.wordsPerChapter ?? current.wordsPerChapter,
-      // 分段格式：产物（配置草稿的 frontmatter）没带就沿用磁盘那份，绝不静默丢掉。
-      paragraphStyle: fields.paragraphStyle ?? current.paragraphStyle,
-      breakOnPeriod: fields.breakOnPeriod ?? current.breakOnPeriod,
-      sections: { ...current.sections, ...artifact.sections } as typeof current.sections,
-    });
-  },
-};
+export const settingHandler: Handler = {};

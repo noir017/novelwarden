@@ -37,9 +37,7 @@ export type { AddonMessage } from '../addons/types';
 
 export type {
   ArchitectureRow,
-  BookView,
   ChapterIndexEntry,
-  IdeaDefaults,
   ThreadLineView,
   ThreadsView,
   ThreadUnfiledView,
@@ -57,7 +55,6 @@ export type {
   PlotPipelineView,
   PlotSummaryView,
   FailureView,
-  NextStepView,
   ProjectPlotNode,
   ProjectDirNode,
   ProjectFile,
@@ -140,17 +137,12 @@ export type { TaskSnapshot } from '../runtime/progress';
 export type { DirListing, FsEntry } from '../files/fileTree';
 export type { ArtifactKind } from '../workspace/kind';
 export type {
-  BookStage,
-  Capability,
-  CreationAction,
-  CreationStage,
+  ChatMode,
   CreationTarget,
-  NextStepFacts,
-  NextStepPlan,
   PipelineProgress,
   PlotStage,
   SettingDoc,
-  StageCommand,
+  WriteMode,
 } from '../model/pipeline';
 
 /** CSP 用的一次性 nonce。 */

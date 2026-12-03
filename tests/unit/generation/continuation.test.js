@@ -14,38 +14,9 @@ const { loadModule } = require('../../helpers/load');
 
 const c = loadModule('src/core/generation/continuation.ts');
 
-describe('continuation · 该不该续', () => {
-  const at = (over) => c.shouldContinue({ words: 1000, target: 3000, stop: 'end', rounds: 0, ...over });
-
-  test('不到八成 → 续', () => {
-    assert.equal(at({ words: 2399 }), true);
+describe('continuation · 字数达标线', () => {
+  test('目标字数的八成', () => {
     assert.equal(c.lowerBound(3000), 2400);
-  });
-
-  test('到了八成、正常收尾 → 不续', () => {
-    assert.equal(at({ words: 2400 }), false);
-  });
-
-  test('被截断 → 续，哪怕字数够了（结尾停在半句上）', () => {
-    assert.equal(at({ words: 3500, stop: 'maxTokens' }), true);
-  });
-
-  test('别的原因停了（内容审查一类）→ 不续', () => {
-    assert.equal(at({ words: 100, stop: 'other' }), false);
-  });
-
-  test('网关不报收尾原因 → 按字数判', () => {
-    assert.equal(at({ words: 100, stop: undefined }), true);
-    assert.equal(at({ words: 2800, stop: undefined }), false);
-  });
-
-  test('没有目标字数 → 不续（有字就算写够）', () => {
-    assert.equal(at({ target: undefined, words: 10, stop: 'maxTokens' }), false);
-  });
-
-  test('7 轮封顶', () => {
-    assert.equal(at({ rounds: 6 }), true);
-    assert.equal(at({ rounds: 7 }), false);
   });
 });
 
@@ -102,7 +73,4 @@ describe('continuation · 带进提示词的已写末尾', () => {
     assert.equal(tail.length, 1500);
   });
 
-  test('字数连已有的一起算', () => {
-    assert.equal(c.wordsOf('一二三', '四五'), 5);
-  });
 });

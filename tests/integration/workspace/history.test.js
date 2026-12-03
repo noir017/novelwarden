@@ -283,19 +283,6 @@ describe('范围：只管创作产物', () => {
     }
   });
 
-  // 情节大纲没有文件（各章细纲梗概的汇总）：存回去时改了梗概的那一章细纲存一版，outline.md 自己没有历史。
-  test('情节大纲存回去：改了梗概的那一章细纲存一版旧的', async () => {
-    const plot = '.novelwarden/summaries/002-入镇.md';
-    t.write(plot, '---\nno: 2\ntitle: 入镇\n---\n\n# 第2章 入镇\n\n## 梗概\n\n旧的梗概。\n');
-    t.project.invalidate();
-    const doc = (await ws.read('.novelwarden/outline.md')).text;
-    await overwrite(ws, '.novelwarden/outline.md', doc.replace('旧的梗概。', '新的梗概。'));
-    assert.equal(snaps(t, plot).length, 1);
-    assert.match(snapText(t, plot, snaps(t, plot)[0]), /旧的梗概。/);
-    assert.match(t.read(plot), /新的梗概。/);
-    assert.equal(snaps(t, '.novelwarden/outline.md').length, 0);
-  });
-
   test('还不是小说工程（没有 .novelwarden/）的目录里不存，也不替作者建出历史目录', async () => {
     const d = makeTempDir('hist-noproject');
     dirs.push(d.dir);

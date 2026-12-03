@@ -63,11 +63,6 @@ before(async () => {
   t = await makeTempProject(bundle.project, { prefix: 'agentedit', title: '青云剑录' });
   project = t.project;
   const ws = new bundle.ws.Workspace(project);
-  await ws.write(
-    project.relPath(project.outlinePath),
-    { text: outlineOf(20, { title: '大纲', text: { 1: '林昭入宗。' } }) },
-    { mode: 'overwrite' }
-  );
   await ws.writePlot({
     no: 1,
     title: '夜入青云',
@@ -207,8 +202,8 @@ describe('改细纲之后，同号那一章的正文挂 ⟳', () => {
   });
 
   // 状态机据此说「重写第 1 章」而不是「定稿」。
-  test('状态机把这一章拉回「待写正文」', () => {
-    assert.equal(after_.stage, 'manuscript', after_.stage);
+  test('这一章仍是待同步状态', () => {
+    assert.equal(after_.stage, 'unsynced', after_.stage);
   });
 
   test('正文一个字都没动（编辑细纲不碰章节）', () => {
@@ -263,7 +258,7 @@ describe('改一份定稿过的细纲：正文挂 ⟳，这一章仍算定稿过
   });
 
   test('这一章不被拉回，仍是完成', () => {
-    assert.equal(after_.stage, 'done', after_.stage);
+    assert.equal(after_.stage, 'synced', after_.stage);
   });
 });
 

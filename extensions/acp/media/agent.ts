@@ -26,7 +26,6 @@ import type {
   SessionListItem,
   TurnPlanEntry,
 } from '../../../media/src/protocol';
-import { slashQuery } from '../../../media/src/view/commands';
 import { fmt } from '../../../media/src/view/format';
 import { toggleButtonMenu } from '../../../media/src/view/menu';
 import { placeAtPoint, visibleArea } from '../../../media/src/view/menuPlace';
@@ -991,6 +990,12 @@ function closeAgentCommands(): void {
   cmdPanel = null;
   cmdActive = 0;
   maybeById('agentCmdBtn')?.classList.remove('active');
+}
+
+/** 输入框以 `/` 开头且还没打空格时，返回 `/` 后面的过滤串；否则 null。 */
+function slashQuery(text: string): string | null {
+  const m = text.match(/^\/([^\s]*)$/);
+  return m ? m[1] : null;
 }
 
 function syncAgentCommandPalette(dom: AgentDom): void {

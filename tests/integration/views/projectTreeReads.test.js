@@ -146,7 +146,7 @@ describe('工程页刷新 · 读盘次数', () => {
   test('夹具的各层都齐了', async () => {
     const tree = await measure();
     assert.ok(
-      tree.plots.every((p) => p.stage === 'done'),
+      tree.plots.every((p) => p.stage === 'synced'),
       tree.plots.map((p) => `${p.no}:${p.stage}`).join('|')
     );
   });

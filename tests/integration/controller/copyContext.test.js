@@ -32,9 +32,8 @@ async function discuss(text, reply) {
     type: 'send',
     payload: {
       text,
-      stage: 'outline',
-      capability: 'discuss',
-      target: { kind: 'outline' },
+      mode: 'discuss',
+      target: { kind: 'book' },
       targetNo: 0,
       attachments: [],
       excludedIds: [],
@@ -96,9 +95,9 @@ describe('发出去的那份留在回复那一轮上', () => {
   });
 
   test('turnDone 只带 fullContext 标记，消息不跟着推', () => {
-    const done = posted.filter((m) => m.type === 'turnDone' && m.turn.role === 'assistant').at(-1).turn;
-    assert.equal(done.fullContext, true);
-    assert.equal(done.contextMessages, undefined);
+    const ctxMsg = posted.filter((m) => m.type === 'context').at(-1);
+    assert.equal(ctxMsg.fullContext, true);
+    assert.equal(ctxMsg.contextMessages, undefined);
     const system = fake.calls[1].find((m) => m.role === 'system').content;
     assert.ok(posted.every((m) => !JSON.stringify(m).includes(system)), '系统提示全文不该出现在推给前端的任何一条消息里');
   });

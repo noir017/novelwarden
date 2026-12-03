@@ -103,11 +103,12 @@ after(() => {
   if (t) cleanup(t.dir, bundle?.db);
 });
 
-function build(action, target, extra = {}) {
-  return bundle.builder.buildContext(t.project, { action, target, ask: '', targetWords: 1200, ...extra }, config());
+function build(mode, target, extra = {}) {
+  return bundle.builder.buildContext(t.project, { mode, target, ask: '', targetWords: 1200, ...extra }, config());
 }
 
-const WRITE = { stage: 'manuscript', capability: 'generate' };
+const WRITE = 'write';
+const DISCUSS = 'discuss';
 const ON_CHAPTER = { kind: 'manuscript', plotRelPath: PLOT };
 const lore = (b, title) => b.items.find((i) => i.kind === 'lore' && i.label === `设定 · ${title}`);
 const prompt = (b) => b.messages.map((m) => m.content).join('\n');
@@ -127,16 +128,8 @@ describe('正文阶段与续写：暗设不带', () => {
     assert.equal(lore(b, '青崖镇').note, '本章细纲的设定里有「青崖镇」');
   });
 
-  test('讨论正文也不带', async () => {
-    const b = await build({ stage: 'manuscript', capability: 'discuss' }, ON_CHAPTER);
-    assert.ok(!lore(b, '天机阁').text.includes(SECRET));
-    assert.ok(lore(b, '天机阁').note.endsWith(DROPPED));
-  });
-
-  test('续写那几轮也不带', async () => {
-    const b = await build(WRITE, ON_CHAPTER, {
-      step: { kind: 'continuation', tail: '他想起天机阁的规矩。', written: 300, recovery: false },
-    });
+  test('接着写也不带', async () => {
+    const b = await build(WRITE, ON_CHAPTER, { writeMode: 'continue' });
     assert.ok(!lore(b, '天机阁').text.includes(SECRET));
     assert.ok(!prompt(b).includes(SECRET));
   });
@@ -145,16 +138,16 @@ describe('正文阶段与续写：暗设不带', () => {
 describe('规划阶段：整条带全部，暗设标明读者还不知道', () => {
   const MARKED = `## 暗设（读者还不知道）\n\n${SECRET}`;
 
-  test('细纲：暗设挪到最后，标题换成统一的标记', async () => {
-    const b = await build({ stage: 'plot', capability: 'generate' }, { kind: 'plot', plotRelPath: PLOT });
+  test('自由讨论：暗设挪到最后，标题换成统一的标记', async () => {
+    const b = await build(DISCUSS, ON_CHAPTER);
     const item = lore(b, '天机阁');
     assert.ok(item.text.endsWith(`只卖消息，不杀人。\n\n${MARKED}`), item.text);
     assert.ok(!item.text.includes('暗设（未揭示）'), item.text);
     assert.ok(!item.note.includes('暗设没带'), item.note);
   });
 
-  test('大纲：作者点名的整条带，含暗设', async () => {
-    const b = await build({ stage: 'outline', capability: 'generate' }, { kind: 'outline' }, { ask: '天机阁的分舵' });
+  test('全书讨论：作者点名的整条带，含暗设', async () => {
+    const b = await build(DISCUSS, { kind: 'book' }, { ask: '天机阁的分舵' });
     assert.ok(lore(b, '天机阁').text.endsWith(MARKED), lore(b, '天机阁').text);
   });
 });
@@ -174,7 +167,7 @@ describe('@ 引用的设定条目', () => {
   });
 
   test('规划时原样带', async () => {
-    const b = await build({ stage: 'plot', capability: 'generate' }, { kind: 'plot', plotRelPath: PLOT }, {
+    const b = await build(DISCUSS, ON_CHAPTER, {
       attachments: [att('lore')],
     });
     assert.ok(attached(b).text.includes(`## 暗设（未揭示）\n\n${SECRET}`), attached(b).text);

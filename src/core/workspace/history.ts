@@ -240,9 +240,6 @@ export async function historyUnavailable(project: NovelProject, rel: string): Pr
   if (kind === 'other') {
     return '这份文件不是工程里的创作产物（章节、草稿、细纲、角色卡、设定、架构、文风、叙事线……），不存历史版本。';
   }
-  if (kind === 'outline') {
-    return '情节大纲没有文件，是各章细纲「梗概」的汇总：它自己不存历史版本。存回去时改了哪一章，那一章的细纲各自存了一版（打开那一章的细纲看「历史」）。';
-  }
   if (!(await isDir(project.novelDir))) {
     return '这个目录还不是小说工程（没有 .novelwarden/），不存历史版本。';
   }
@@ -360,9 +357,8 @@ async function snapshot(
   opts: SnapshotOptions
 ): Promise<SnapshotResult> {
   const normalized = normalizeRel(rel);
-  // 情节大纲没有文件（各章细纲梗概的汇总）：磁盘上残留的老 `outline.md` 不是现在的书，不存。
   const kind = normalized === undefined ? 'other' : kindOfPath(project, normalized).kind;
-  if (normalized === undefined || (kind === 'other' && !opts.anyKind) || kind === 'outline') {
+  if (normalized === undefined || (kind === 'other' && !opts.anyKind)) {
     return { skipped: 'notTracked' };
   }
   if (!(await isDir(project.novelDir))) {

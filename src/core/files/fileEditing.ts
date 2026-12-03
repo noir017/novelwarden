@@ -152,8 +152,7 @@ export async function writeFileFromEditor(
   const ws = new Workspace(NovelProject.open(root));
   if (!baseHash) {
     log.warn(`强制保存 ${relPath}（用户已确认覆盖磁盘版本）`);
-  } else if (!opts?.recreate && !ws.isOutline(relPath) && !(await exists(abs))) {
-    // 情节大纲本来就没有文件（各章细纲梗概的汇总），不算「磁盘上没有了」。
+  } else if (!opts?.recreate && !(await exists(abs))) {
     log.warn(`保存被拒：${relPath} 在磁盘上已经没有了`, '没有在原路径重建，交回前端问作者。');
     throw new FileGoneError(relPath);
   }

@@ -40,7 +40,7 @@ import { askCall } from './askCall';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { runTask } from '../runtime/progress';
-import { buildBookFacts, nextWritableChapterNo } from '../views/pipeline';
+import { nextWritableChapterNo } from '../views/pipeline';
 import { UnfiledLore, buildLoreIndex } from '../views/lore';
 import { normalizeLoreName } from '../model/loreFile';
 import { confirmDespiteGap } from './chapterGap';
@@ -330,14 +330,14 @@ async function deriveRest(
 /** 细纲齐了之后，其余几样各要做什么。零调用。 */
 async function planRest(project: NovelProject, through: number): Promise<DerivePlan> {
   project.invalidate();
-  const [facts, manifest, entries] = await Promise.all([
-    buildBookFacts(project),
+  const [characters, manifest, entries] = await Promise.all([
+    project.listCharacters(),
     project.readManifest(),
     project.listLore(),
   ]);
 
   let cards: DerivePlan['cards'];
-  if (!facts.settings.characters) {
+  if (characters.length === 0) {
     let min = DERIVE_CARD_MIN_APPEARANCES;
     let planned = await planCastCards(project, { minAppearances: min });
     if (planned.plans.length === 0) {

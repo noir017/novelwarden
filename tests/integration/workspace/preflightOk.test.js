@@ -71,12 +71,4 @@ describe('recordPreflightOk', () => {
     const to = await ws.writePlot({ ...plot, title: '夜渡' }, P8);
     assert.deepEqual(await okOf(to), [{ name: '李叔', reason: '回忆' }, { name: '沈秋', reason: '幻象' }]);
   });
-
-  test('重新生成这一章的细纲：丢掉', async () => {
-    t.project.invalidate();
-    const rel = (await t.project.getPlot(8)).relPath;
-    const empty = bundle.plotFile.emptyPlotSections();
-    await ws.write(rel, { artifact: { kind: 'plot', title: '夜渡', sections: { ...empty, 出场人物: '林昭、沈秋', 关键事件: '林昭在渡口又梦见沈秋', 看点: '船上没有人' } } }, { mode: 'overwrite', review: false });
-    assert.deepEqual(await okOf(rel), []);
-  });
 });

@@ -13,8 +13,6 @@ export type {
   ArchitectureRow,
   ArtifactKind,
   BookInspection,
-  BookView,
-  IdeaDefaults,
   ThreadLineView,
   ThreadsView,
   ThreadUnfiledView,
@@ -50,7 +48,6 @@ export type {
   LoreSummary,
   LoreThinEntry,
   LoreUnfiledEntry,
-  NextStepView,
   OutMessage,
   ProjectAction,
   ProjectPlotNode,
@@ -165,45 +162,25 @@ export type {
  * `model/pipeline.ts` 是纯类型 + 纯函数、**零 import**，打进浏览器产物是安全的。
  */
 export {
-  CAPABILITIES,
-  CAPABILITY_HINT,
-  CAPABILITY_LABEL,
   PLOT_STAGE_LABEL,
-  CREATION_STAGES,
-  DEFAULT_CAPABILITY,
-  STAGE_CAPABILITIES,
-  STAGE_LABEL,
-  STAGE_QUESTION,
+  WRITE_MODE_LABEL,
   chapterLabel,
   plotLabel,
   plotOfTarget,
-  settingOfTarget,
   SETTING_DOCS,
   SETTING_DOC_LABEL,
-  commandOf,
-  commandsFor,
-  labelOf,
-  outputKindOf,
   targetKey,
-  // 调用次数与批次切分：弹窗的实时说明与后端的确认框必须是同一个算法（第 4 条）。
-  CONFIG_CALLS,
-  PLOT_BATCH,
   describeCalls,
   // 「2980 / 3000 字 · 已达标」：气泡上那一行与落盘卡片是同一句（W7）。
   describeWriteLength,
   // 章节工作台工具条的按钮提示与主按钮报同一个调用次数（W6、D16）。
   ONE_CALL,
-  WRITE_CALLS,
   // 定稿：章节条与后端确认框同源（第 4 条）。
   FINALIZE_CALLS,
   // 设定名录：建条目、整合这一条的右键菜单与后端确认框同一个数。
   LORE_ENTRY_CALLS,
   // 写 1 次、转写 1 次（2026-10-25 起改成转写）：「记设定」右键菜单与后端确认框同一个数。
   TRANSCRIBED_CALLS,
-  // 完善设定：展开一条的右键菜单与后端问要求的那一句同一个数；单条设定目标的说法也同源。
-  LORE_EXPAND_CALLS,
-  // 完善设定三期：「全部展开」与后端确认框同一个数；写前提醒在弹窗与确认框里同一句。
-  loreExpandCalls,
   describeThinLore,
   // 叙事线：排线、判一章的调用次数，叙事线页签上的按钮提示与后端确认框同一个数（2026-10-25 起含转写）。
   THREAD_PLAN_CALLS,
@@ -215,10 +192,6 @@ export {
   // 节奏体检（2026-11-27）：工程页「叙事线」页签最上面那几行、总览悬停与写前检查同一句。
   describeRhythmIssue,
   describeTarget,
-  loreOfTarget,
-  // 续写大纲（2026-10-24）：工程页右键上的「续写（第 a–b 章）」与后端真续的那一段是同一个算法。
-  OUTLINE_TARGET,
-  outlineNextRange,
 } from '../../src/core/model/pipeline';
 
 /** 引文定位：与后端同源的归一化纯函数，打进浏览器产物是安全的。 */
@@ -281,17 +254,13 @@ export type {
   SelectedReplace,
 } from '../../src/core/model/textFind';
 export type {
-  BookStage,
   CallEstimate,
-  Capability,
-  CreationAction,
-  CreationStage,
+  ChatMode,
   CreationTarget,
-  NextStepPlan,
   PipelineProgress,
   PlotStage,
   SettingDoc,
-  StageCommand,
+  WriteMode,
 } from '../../src/core/model/pipeline';
 
 /**

@@ -1,19 +1,8 @@
 /**
- * 空状态（W12）：空分组写出接下来做什么，按钮直接可点。
- *
- * 两条口径：
- *
- * 1. **「下一步：」只说全书的那一步**（第 20 条：只推一个下一步）。文字取后端给的
- *    `tree.next.label`——那是对话页主按钮在全书那一档会给的同一句话，前端不自己判断。
- *    别处的空状态（角色、设定）只说「这里该放什么、从哪来」，不另起一个「下一步」。
- * 2. **按钮不直接花钱**，与「去生成」「去写这一章」同一个道理：小说配置开一句话弹窗、
- *    拆细纲开拆细纲弹窗（弹窗上写着调用次数），其余进入那一层（对话页的主按钮就是它）；
- *    提取角色卡、从正文生成设定走的是自带确认框的工程动作。花钱的那一下总在作者看得见
- *    次数的地方。
+ * 空状态：空分组给出直接可点的入门按钮，不直接调模型。
  */
 import { el as mk } from '../../dom';
-import type { CreationTarget, NextStepView, ProjectTree } from '../../protocol';
-import { openIdeaForm } from '../forms';
+import type { ProjectTree } from '../../protocol';
 import { vscode } from '../store';
 import { projectAction } from './actions';
 
@@ -39,38 +28,7 @@ function hintRow(text: string, buttons: HintButton[]): HTMLElement {
   return row;
 }
 
-function setTarget(target: CreationTarget): void {
-  vscode.postMessage({ type: 'setTarget', target });
-}
-
-/** 全书的下一步那一颗按钮做什么。 */
-function stepButton(step: NextStepView, tree: ProjectTree): HintButton {
-  if (step.form === 'idea') {
-    return { label: '去生成', title: '写一句话与规模，生成小说配置', run: () => openIdeaForm(step.formDefaults ?? tree.book) };
-  }
-  if (step.projectAction === 'deriveFromText') {
-    // 已经有正文：照正文整理。后端先弹框报调用次数，点这一下不花钱。
-    return { label: '补齐…', title: '照已写正文整理细纲、角色卡、架构与大纲；先报调用次数', run: () => projectAction('deriveFromText') };
-  }
-  if (step.projectAction === 'chapterGap') {
-    // 章号断了一截：说明框里列着缺哪几号、哪几号重复，不花钱。
-    return { label: '看看…', title: step.hint, run: () => projectAction('chapterGap') };
-  }
-  return { label: '去生成', title: '进入这一层：对话页的主按钮就是这一步', run: () => setTarget(step.target) };
-}
-
-/** 「下一步：生成全书走向」+ 一颗按钮。 */
-export function nextStepRow(step: NextStepView, tree: ProjectTree): HTMLElement {
-  const row = hintRow(`下一步：${step.label}`, [stepButton(step, tree)]);
-  row.classList.add('row-next-step');
-  return row;
-}
-
-/**
- * 章节组为空（2026-10-24 新手上手）：自己写的新建第 1 章（建完就打开，接着就能写），写好的书导入原稿。这两颗不是
- * 「下一步」——全书的下一步（对话页主按钮那一句）照旧在下面另起一行（第 20 条）；这里只是把右键菜单里那两项摆到
- * 明处。都不调模型：新建先问章名，导入先给作者看切出几章。
- */
+/** 章节组为空：新建第 1 章或导入原稿。都不调模型。 */
 export function chaptersEmptyRow(tree: ProjectTree): HTMLElement {
   return hintRow('还没有章节。自己写就新建一章，建好就打开；已经写好的书导入一本 txt，按章标题切成一章一份。', [
     {
@@ -91,37 +49,20 @@ function hasText(tree: ProjectTree): boolean {
   return tree.totalWords > 0;
 }
 
-/**
- * 角色组为空。
- *
- * - 全书的下一步正是角色图谱：就说它，按钮进入那一层。
- * - 已经有正文（老工程）：角色卡可以从正文里提取（自带确认框，写着调用次数）。
- * - 否则：说清角色卡从哪来——轮到角色图谱时「故事架构」那一组会给「去生成」。
- */
+/** 角色组为空。 */
 export function charactersEmptyRow(tree: ProjectTree): HTMLElement {
-  const next = tree.next;
-  if (next && next.target.kind === 'setting' && next.target.doc === 'characters') {
-    return nextStepRow(next, tree);
-  }
   if (hasText(tree)) {
     return hintRow('还没有角色卡。已经写过正文，可以从正文里把出场的人提取成角色卡。', [
       { label: '提取角色卡…', title: '通读选定的几章，一次建一批角色卡；动手前会告诉你调用几次', run: () => projectAction('extractCharacters') },
     ]);
   }
-  return hintRow('还没有角色卡。故事架构里的「角色图谱」会一次建好主角、盟友与对手；轮到它时，「概览」页的「故事架构」那一组会给「去生成」。', []);
+  return hintRow('还没有角色卡。可以手动新建角色卡，或在写完几章正文后从正文提取。', [
+    { label: '＋ 角色卡', title: '新建一张空白角色卡（不调模型）', run: () => projectAction('newCharacter') },
+  ]);
 }
 
-/**
- * 设定组为空。全书的下一步正是设定清单时就说它（同角色组），按钮进入那一层。否则不说「下一步」：
- * 设定条目是可选的，说清它放什么、往后从哪儿长出来——
- * 每章定稿时记下这一章出现了哪些设定，出现过却还没建条目的列在下面「出现过 · 未建条目」那一组。
- * 手建一条不调模型；有定稿过、还没记过设定的章（这个功能之前定稿的）时给「补记设定」（自带确认框）。
- */
+/** 设定组为空。 */
 export function loreEmptyRow(tree: ProjectTree): HTMLElement {
-  const next = tree.next;
-  if (next && next.target.kind === 'setting' && next.target.doc === 'lore') {
-    return nextStepRow(next, tree);
-  }
   const buttons: HintButton[] = [
     { label: '＋ 设定', title: '新建一条设定（不调模型）', run: () => projectAction('newLore') },
   ];

@@ -53,13 +53,11 @@ describe('rhythm.ts · 认看点的类型', () => {
     assert.equal(r.highlightGlyph([]), '');
   });
 
-  test('类型规矩那一句列出八种，排细纲与同步两份提示词都用它', () => {
+  test('类型规矩那一句列出八种，同步提示词用它', () => {
     for (const type of r.HIGHLIGHT_TYPES) {
       assert.ok(r.HIGHLIGHT_TYPE_RULE.includes(type), type);
     }
-    const prompts = loadModule('src/core/context/prompts.ts');
     const summarize = loadModule('src/core/features/summarizePrompt.ts');
-    assert.ok(prompts.blueprintFormat().includes(r.HIGHLIGHT_TYPE_RULE));
     assert.ok(summarize.SUMMARY_SYSTEM.includes(r.HIGHLIGHT_TYPE_RULE));
   });
 });

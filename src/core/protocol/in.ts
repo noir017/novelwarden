@@ -3,9 +3,9 @@ import type { ThinkingDepth } from '../model/thinking';
 import type { ContextDetail } from '../model/contextDetail';
 import type { CallChoice } from '../model/callChoice';
 import type {
-  Capability,
-  CreationStage,
+  ChatMode,
   CreationTarget,
+  WriteMode,
 } from '../model/pipeline';
 import type { SerializedProvider } from './out';
 import type { ParagraphStyle } from '../model/paragraphFormat';
@@ -17,28 +17,13 @@ export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history
 
 export interface SendPayload {
   text: string;
-  stage: CreationStage;
-  capability: Capability;
+  mode: ChatMode;
   target: CreationTarget;
   targetNo: number;
   /**
-   * 这一步覆盖的章号区间（主按钮「拆细纲（第 6–10 章）」「续写情节大纲（第 21–40 章）」
-   * 带过来的）。细纲给了区间就是一批（一次出几章，最多 5 章），大纲按它只写那一段。
-   *
-   * 从前这里还有一个 `targetWords`（输入框下面那个，默认 2000）。它和细纲里的
-   * `targetWords` 两处都能写，作者分不清哪个生效——现在只认细纲（W1）。
+   * 写正文的写法：`write`（新写）、`continue`（接着写并追加）、`rewrite`（隔离旧稿重写）。
    */
-  range?: { from: number; to: number };
-  /**
-   * 一句话弹窗带过来的规模（W4）。给了就是「从一句话生成小说配置」：作者那句话写进
-   * 「一句话」一节，总章数与每章字数以这里为准，`config.md` 已有内容时保留原文、追加生成。
-   */
-  setup?: { totalChapters: number; wordsPerChapter: number };
-  /**
-   * 写正文的写法（主按钮「接着写」「重写第 N 章」、章节工作台带过来的）。`continue` 只写新增的
-   * 那一段并追加；其余在这一章已有正文时整章重写、覆盖前审阅。不给就按磁盘定。
-   */
-  writeMode?: 'continue' | 'rewrite';
+  writeMode?: WriteMode;
   attachments: SerializedAttachment[];
   excludedIds: string[];
 }
@@ -130,18 +115,6 @@ export type InMessage =
    * 按下主按钮（切到它的正文层、按那种写法发一轮生成），`finalize` 走定稿。
    */
   | { type: 'chapterAction'; plotRelPath: string; action: ChapterAction }
-  /**
-   * 工程页「故事架构」那几行右键「重写…」：先问一句重写要求（可留空），再对那一件发一轮生成。
-   * 与 `setTarget` 分开——那条只是进入这一层（讨论），不花钱。
-   */
-  | { type: 'rewriteArchitecture'; target: CreationTarget }
-  /**
-   * 工程页设定条目、「待完善」那一行右键「展开…」（完善设定，2026-10-19）：先问一句要求（可留空），
-   * 再把对话页的目标换成这一条设定、发一轮生成（展开）——同 `rewriteArchitecture` 那条路。
-   * `relPath` 是已有条目；还没有条目时给 `name` 与 `category`（细纲「设定」一节里的名字与分类），
-   * 后端先按分类建空条目再展开。
-   */
-  | { type: 'expandLore'; relPath?: string; name?: string; category?: string }
   /**
    * 内置编辑器保存。`baseHash` 是乐观锁基线（不带 = 作者明确选了强制保存）。带了基线而磁盘上已经没有这个
    * 文件（被删、被改名）时**不在原路径重建**，回 `editorDiskGone`；作者答应重建之后才带 `recreate: true` 再发一次。
@@ -377,11 +350,6 @@ export type ProjectAction =
   | 'buildLore'
   /** 把定稿里的新内容并进条目：给了 `relPath`（条目）就整合那一条，没给就是挂 ＋N 的全部。 */
   | 'integrateLore'
-  /**
-   * 「待完善」组标题右键「全部展开」（完善设定三期）：只写空的、占位的与机器写的薄条目，作者写过的跳过；还没有条目的
-   * 先建空条目。动手前后端报调用次数。
-   */
-  | 'expandLoreAll'
   /** 按目录整理：模型出搬家清单，作者看过再搬（范围由后端问）。 */
   | 'organizeLore'
   | 'extractStyle'

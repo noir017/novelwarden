@@ -41,7 +41,7 @@ novelwarden mcp <工具名> [--<参数> <值> ...] [--project DIR] [--json] [--n
 
 Novelwarden 是作者本人的小说创作工具。这几个工具读写的是他此刻在 Novelwarden 里打开的那个小说工程。
 
-- 工程就是一堆 Markdown：.novelwarden/ 下是架构（config.md / premise.md）、情节大纲（outline.md——磁盘上没有这份文件，它是各章细纲「梗概」的汇总，读写照样认这个路径，写回时按章号拆进各章细纲）、细纲（summaries/ 下，一章一份，与正文同样的相对路径，如 summaries/上部/003-夜访.md；同步会照正文改它）；正文在 chapters/（可以分子目录）。先 list / read / search 看清楚再动手。
+- 工程就是一堆 Markdown：.novelwarden/ 下是架构（config.md / premise.md）、细纲（summaries/ 下，一章一份，与正文同样的相对路径，如 summaries/上部/003-夜访.md；同步会照正文改它）；正文在 chapters/（可以分子目录）。先 list / read / search 看清楚再动手。
 - 写文件用 write，改一段用 edit；同步与全文大纲在 summary，角色卡在 characters，设定条目（记设定、建条目、整合）在 lore，文风 / 叙事线在 extract，导入原稿与拆书在 book。这些是 Novelwarden 工程页上那些按钮背后的同一个函数。
 - 工具结果末尾有时附一段「# 当前工程」：那是当前工程的客观状态简报（已写进度、待同步章、上游变更、节奏提醒与待处理批注），内容变了才会再出现。
 - 动手的工具不等作者确认：途中的确认（预计调用几次模型、覆盖已有内容……）按缺省作答，每份文件改之前的那一版都会存下，作者可以在 Novelwarden 里撤销这一步。改了哪些文件、答了什么附在结果末尾，据此核对，不要重复同一个动作。
@@ -62,6 +62,6 @@ Novelwarden 是作者本人的小说创作工具。这几个工具读写的是�
 | `summary` | 写盘·调模型 | `action` | 同步与全文大纲。 |
 | `characters` | 写盘·调模型 | `action` | 角色卡。 |
 | `lore` | 写盘·调模型 | `action` | 设定条目（地点、势力、物品、概念……）。 |
-| `extract` | 写盘·调模型 | `action` | 从已写的正文或情节大纲里提炼一份参考材料。 |
+| `extract` | 写盘·调模型 | `action` | 从已写的正文、全书走向与各章细纲梗概里提炼一份参考材料。 |
 | `book` | 写盘·调模型 | `action` | 拆书：作者有写好的稿子要接上来，或想学别人的书怎么写。 |
 | `annotations` | 写盘 | `action` | 作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 讨论 / 其它，可以附一句说明。 |

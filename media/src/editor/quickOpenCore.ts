@@ -46,7 +46,6 @@ const KIND_ORDER: Record<QuickOpenKind, number> = { chapter: 0, character: 1, lo
 const DOC_BADGE: Record<QuickOpenDocKey, string> = {
   config: '架构',
   premise: '架构',
-  outline: '架构',
   style: '文档',
   threads: '叙事线',
   globalSummary: '文档',

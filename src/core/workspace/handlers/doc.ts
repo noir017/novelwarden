@@ -12,9 +12,7 @@
  * - 叙事线（`threads/<线名>.md`，一条线一个文件）只存意图与伏笔定义（机器只追加，逐章事件在各章细纲里，
  *   见 model/threadFile.ts），同样不在链上。
  *
- * 它们都没有对应的结构化产物，只走 `{text}` 那条路，所以这里什么都不用做。情节大纲从前也在这里（把 `outlineDoc`
- * 渲染成 `outline.md`）；现在它没有文件，是各章细纲梗概的汇总，读写由网关自己接住（`Workspace.writeOutline`），
- * 不经任何 handler。
+ * 它们只走 `{text}` 那条路，所以这里什么都不用做。
  */
 import { Handler } from './types';
 

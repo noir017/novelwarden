@@ -5,53 +5,17 @@ import { NovelConfig } from '../model/types';
 import { modelLabel, providerLabel } from '../model/providers';
 import { DEFAULT_THINKING_DEPTH } from '../model/thinking';
 import {
-  CreationTarget,
-} from '../model/pipeline';
-import {
-  NextStepPlan,
   SerializedAttachment,
   SerializedDigest,
   SerializedSession,
   SerializedTurn,
 } from '../protocol';
 
-/**
- * 流水线 → `deriveNextStep` 要的那几个事实。
- *
- * 实现在 [views/pipeline.ts](../views/pipeline.ts)：状态简报（`views/stateBrief.ts`）
- * 也要用它。这里保留转发，同包的调用点不必改。
- */
-export { factsOf } from '../views/pipeline';
-
-/**
- * 下一步落在哪个具体产物上。
- *
- * 单章的下一步只说「细纲层 / 正文层」，拼成 target 要知道那一章细纲的路径，
- * 而那是 I/O 层的事。全书级的下一步自己带着 target（架构、大纲），这里原样用它。
- */
-export function targetOf(step: NextStepPlan, plotRelPath: string): CreationTarget {
-  if (step.target) {
-    return step.target;
-  }
-  switch (step.stage) {
-    case 'setting':
-      return { kind: 'setting', doc: 'config' };
-    case 'outline':
-      return { kind: 'outline' };
-    case 'plot':
-      return { kind: 'plot', plotRelPath };
-    case 'manuscript':
-      return { kind: 'manuscript', plotRelPath };
-  }
-}
-
 export function serializeSession(s: ChatSession): SerializedSession {
   return {
     id: s.id,
     title: s.title,
     target: s.target,
-    stage: s.stage,
-    capability: s.capability,
     targetNo: s.targetNo,
     // 前端只回显，不猜默认值：缺席归一成「不思考」这件事在后端做一次。
     thinking: s.thinking ?? DEFAULT_THINKING_DEPTH,

@@ -42,11 +42,8 @@ async function setStyle(style) {
 async function bookView() {
   t.project.invalidate();
   const tree = await bundle.projectView.buildProjectTree(t.project);
-  const chat = await bundle.chat.bookNextStep({ project: t.project });
   return {
     configFilled: tree.architecture.find((r) => r.key === 'config').filled,
-    next: tree.next?.label,
-    chat: chat?.label,
     paragraphStyle: tree.paragraphStyle,
   };
 }
@@ -119,32 +116,13 @@ describe('setParagraphStyle：只改 config.md 的这一个键', () => {
     assert.equal(t.read(CONFIG), text);
   });
 
-  test('之后重写配置（生成链的落盘）把它带过去', async () => {
-    const ws = new bundle.workspace.Workspace(t.project);
-    await ws.write(
-      CONFIG,
-      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心卖点: '少年入宗。' }, config: { totalChapters: 40 } } },
-      { mode: 'overwrite', review: false }
-    );
-    const text = t.read(CONFIG);
-    assert.match(text, /^paragraphStyle: both$/m);
-    assert.match(text, /少年入宗。/);
-  });
-
-  test('setBreakOnPeriod：只改 config.md 的 breakOnPeriod，推送 state 与工程树，重写配置不丢', async () => {
+  test('setBreakOnPeriod：只改 config.md 的 breakOnPeriod，推送 state 与工程树', async () => {
     posted = [];
     await controller.handle({ type: 'setBreakOnPeriod', enabled: true });
     assert.match(t.read(CONFIG), /^breakOnPeriod: true$/m);
     assert.equal(t.read(CHAPTER), CHAPTER_TEXT);
     assert.equal(lastOf('state')?.state.breakOnPeriod, true);
     assert.equal(lastOf('project')?.tree.breakOnPeriod, true);
-    const ws = new bundle.workspace.Workspace(t.project);
-    await ws.write(
-      CONFIG,
-      { artifact: { kind: 'settingDoc', doc: 'config', sections: { 核心卖点: '少年入宗。' }, config: { totalChapters: 50 } } },
-      { mode: 'overwrite', review: false }
-    );
-    assert.match(t.read(CONFIG), /^breakOnPeriod: true$/m);
   });
 });
 
@@ -165,14 +143,6 @@ describe('setParagraphStyle：没有 config.md 时', () => {
     const view = await bookView();
     assert.equal(beforeView.configFilled, false);
     assert.equal(view.configFilled, false);
-  });
-
-  test('主按钮不变：工程页与对话页都还是同一步', async () => {
-    const view = await bookView();
-    assert.equal(view.next, beforeView.next);
-    assert.equal(view.chat, beforeView.chat);
-    assert.ok(view.next, '全书那一档有下一步');
-    assert.notEqual(view.next, '生成全书走向', '没有把配置当成填过而跳到下一件');
   });
 
   test('工程树带着新值', async () => {

@@ -57,7 +57,7 @@ describe('章节条', { skip: JSDOM_SKIP }, () => {
   });
 
   test('提示里写调用次数（与主按钮同一个数）', () => {
-    assert.match(btn('continue').title, /预计 1 次调用，最多 8 次/);
+    assert.match(btn('continue').title, /预计 1 次调用/);
     // 定稿 = 照正文更新细纲（人物处境就在细纲里）+ 叙事线 1–3 次（叙事线重做：认事件每次都跑）+ 故事时间；
     // 2026-10-25 起每次写完都转写一次、不合格重转一次。
     assert.match(btn('finalize').title, /预计 6–8 次调用，最多 12 次/);
@@ -75,18 +75,12 @@ describe('章节条', { skip: JSDOM_SKIP }, () => {
 
   test('开着第 4 章的细纲（还没有正文）：认得出是哪一章，只亮「写这一章」', () => {
     ui.post({ type: 'editorOpen', file: file('.novelwarden/summaries/004-北行.md', '# 第4章 北行') });
-    assert.equal(info(), '第 4 章《北行》 · 待写正文 · 还没有正文');
+    assert.equal(info(), '第 4 章《北行》 · 未写 · 还没有正文');
     assert.equal(btn('write').disabled, false);
     assert.equal(btn('continue').disabled, true);
     assert.equal(btn('finalize').disabled, true);
     ui.clickEl(btn('write'));
     assert.equal(ui.last('chapterAction').action, 'write');
-  });
-
-  test('第 5 章细纲只是骨架：写这一章不亮，提示说先排细纲', () => {
-    ui.post({ type: 'editorOpen', file: file('.novelwarden/summaries/005-赤星.md', '# 第5章 赤星') });
-    assert.equal(btn('write').disabled, true);
-    assert.match(btn('write').title, /先把这一章的细纲排好/);
   });
 
   test('开着第 3 章正文、细纲没开：「并排看细纲」开到第二块', () => {
@@ -108,6 +102,6 @@ describe('章节条', { skip: JSDOM_SKIP }, () => {
     tree.plots[2].wordCount = 3100;
     tree.plots[2].targetWords = 3000;
     ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex(tree.plots) });
-    assert.equal(info(), '第 3 章《夜访》 · 已完成 · 3100 / 3000 字');
+    assert.equal(info(), '第 3 章《夜访》 · 已同步 · 3100 / 3000 字');
   });
 });

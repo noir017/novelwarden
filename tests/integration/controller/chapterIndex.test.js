@@ -102,7 +102,7 @@ describe('chapterIndex：连上就推，哪个页签都推', () => {
     assert.equal(row.relPath, '.novelwarden/summaries/003-北行.md');
     assert.equal(row.targetWords, 3000);
     assert.equal(row.wordCount, 0);
-    assert.equal(row.label, '第 3 章《北行》');
+    assert.equal(row.label, '第 3 章 · 北行');
   });
 
   test('字段与工程树那一行一字不差', async () => {

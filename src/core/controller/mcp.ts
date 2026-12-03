@@ -38,7 +38,6 @@ import { activeTasks, runTask } from '../runtime/progress';
 import { describeError, scoped } from '../runtime/logger';
 import { AgentCall, newAgentCall, withAgentCall } from '../runtime/agentCall';
 import { AgentAnswer, AgentStepChanges, FileChange, hasChanges, normalizeAgentStep } from '../model/agentStep';
-import { outputKindOf } from '../model/pipeline';
 import { ChatTurn, TurnToolCall, makeTurnId, nowIso } from '../model/session';
 import { ChangeJournal, withJournal } from '../workspace/journal';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
@@ -465,9 +464,9 @@ async function adopt(
   if (!draft) {
     return undefined;
   }
-  const art = draft.artifact ? await describeArtifactOf(c, draft.raw, draft) : undefined;
+  const art = draft.mode === 'write' ? await describeArtifactOf(c, draft.raw, draft) : undefined;
   if (!art) {
-    return outputKindOf(draft.action) === 'artifact'
+    return draft.mode === 'write'
       ? { text: '没有落盘：生成内容为空或无法解析为有效产物。', summary: '未落盘' }
       : undefined;
   }

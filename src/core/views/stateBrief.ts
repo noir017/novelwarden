@@ -19,7 +19,6 @@ import { basename } from 'node:path';
 import {
   CreationTarget,
   chapterLabel,
-  describeTarget,
   describeRhythmIssue,
   plotOfTarget,
 } from '../model/pipeline';
@@ -104,16 +103,7 @@ export async function buildStateBrief(
 
 /** 不在某一章上时「当前目标」那一行：架构、大纲，或者一条设定（展开，完善设定 2026-10-19，带上它的路径）。 */
 function currentTargetLine(target: CreationTarget): string | undefined {
-  switch (target.kind) {
-    case 'setting':
-      return '当前目标：故事架构';
-    case 'outline':
-      return '当前目标：情节大纲';
-    case 'lore':
-      return `当前目标：${describeTarget(target)}（${target.relPath}）`;
-    default:
-      return undefined;
-  }
+  return target.kind === 'book' ? '当前目标：全书（自由讨论）' : undefined;
 }
 
 /**

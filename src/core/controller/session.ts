@@ -52,7 +52,6 @@ export async function newSession(c: ChatController, agentHarnessId?: string): Pr
   c.drafts.dropBySession(c.current.id);
   c.current = c.store.create({
     target: c.current.target,
-    stage: c.current.stage,
     targetNo: c.current.targetNo,
     thinking: c.current.thinking,
   });
@@ -136,7 +135,6 @@ export async function deleteSession(c: ChatController, id: string): Promise<void
   if (id === c.current.id) {
     c.current = c.store.create({
       target: c.current.target,
-      stage: c.current.stage,
       targetNo: c.current.targetNo,
       thinking: c.current.thinking,
     });

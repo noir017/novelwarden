@@ -14,7 +14,7 @@ import {
 } from '../features/characterCard';
 import { cleanCharacterAliases, mergeDuplicateCharacterCards } from '../features/characterMaintenance';
 import { extractCharacters, newCharacter, newLore } from '../features/characters';
-import { buildLoreEntries, expandLoreEntries, integrateLore, organizeLore } from '../features/lore';
+import { buildLoreEntries, integrateLore, organizeLore } from '../features/lore';
 import { recordLore } from '../features/loreRecord';
 import { extractStyle } from '../features/style';
 import { importManuscript } from '../features/importManuscript';
@@ -148,9 +148,6 @@ export async function projectAction(
       break;
     case 'integrateLore':
       await integrateLore(c.project, relPath ? [relPath] : undefined);
-      break;
-    case 'expandLoreAll':
-      await expandLoreEntries(c.project);
       break;
     case 'organizeLore':
       await organizeLore(c.project);

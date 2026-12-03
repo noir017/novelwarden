@@ -4,15 +4,13 @@ import { THIN_LORE_LABEL, buildLoreIndex, describeSpan, pendingChapters } from '
 import { loreBrief } from '../model/loreFile';
 import { listActiveFailures } from '../runtime/errorLog';
 import { scoped } from '../runtime/logger';
-import { hasContent, stripH1 } from '../model/markdown';
-import { BookConfig } from '../model/settingFile';
+import { stripH1 } from '../model/markdown';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
-import { BookFacts, BookStage, SETTING_DOCS, SETTING_DOC_LABEL, SettingDoc, chapterLabel, deriveBookNextStep, deriveBookStage } from '../model/pipeline';
+import { SETTING_DOCS, SETTING_DOC_LABEL, SettingDoc, chapterLabel } from '../model/pipeline';
 import { NovelProject } from '../model/project';
 import { PLOT_SECTION_KEYS, parsePlotFileName } from '../model/plotFile';
-import { isOutlineFilled, outlineCoverage } from '../model/outlineFile';
 import { stateOf } from '../model/castState';
-import { buildBookFacts, buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo } from './pipeline';
+import { buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo, nextWritableChapterNo } from './pipeline';
 import { chapterIndexEntryOf } from './chapterIndex';
 import { volumeOf } from './quickOpen';
 import { buildThreadsView, rhythmOf } from './threads';
@@ -33,8 +31,6 @@ import {
   ProjectNode,
   ProjectPlotNode,
   ProjectTree,
-  IdeaDefaults,
-  NextStepView,
   VolumeView,
 } from '../protocol';
 
@@ -61,7 +57,6 @@ const lastConflictSignature = new Map<string, string>();
  */
 export async function buildProjectTree(project: NovelProject): Promise<ProjectTree> {
   const styleGuidePath = project.relPath(project.stylePath);
-  const outlinePath = project.relPath(project.outlinePath);
   const globalSummaryPath = project.relPath(project.globalSummaryPath);
   const threadsPath = project.relPath(project.threadsDir);
   const chaptersRoot = project.relPath(project.chaptersDir);
@@ -97,9 +92,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       globalSummaryPath,
       threadsPath,
       threads: { lines: [], current: 0, through: 0, watch: { lines: [], foreshadowing: [], unplanted: [] } },
-      bookStage: 'setting',
       nextChapterNo: 1,
-      book: { idea: '', configHasContent: false, plotFilledNos: [] },
       paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
       breakOnPeriod: false,
     };
@@ -119,10 +112,14 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     // 分卷：章节根下的一级目录，空卷也要（刚建、还没放章的那一卷在页签上看得见）。
     project.listVolumes(),
   ]);
-  // 章节列表、细纲列表、manifest 与大纲原文都用流水线那一趟读到的同一份，
-  // 不再单独读一次。
-  const { rows, chapters, plots, manifest, outline } = pipelineIndex;
-  const book = await buildBookFacts(project, pipelineIndex, { characters, lore });
+  const { rows, chapters, plots, manifest } = pipelineIndex;
+  const settings = await project.settingFilled({
+    config: pipelineIndex.config,
+    chapters,
+    characters,
+    lore,
+  });
+  const nextChapterNo = nextWritableChapterNo(chapters);
 
   const plotsRoot = project.relPath(project.plotsDir);
   const plotRows: ProjectPlotNode[] = rows.map((p) => {
@@ -142,25 +139,16 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     };
   });
 
-  const coverage = outlineCoverage(outline);
   // 角色图谱、设定清单两行报的是条数：它们没有自己的文件，「填过」看的就是那一组里有没有东西。
-  // 设定清单在有正文的书上算填过（`isLoreListFilled`），一条都没有时照实说 0 条；没填过才说「待生成」。
   const counted: Partial<Record<SettingDoc, string>> = { characters: `${characters.length} 人`, lore: `${lore.length} 条` };
   const architecture: ArchitectureRow[] = [
     ...SETTING_DOCS.map((doc) => ({
       key: doc,
       label: SETTING_DOC_LABEL[doc],
       relPath: project.relPath(project.settingPath(doc)),
-      filled: book.settings[doc],
-      detail: doc === 'characters' || book.settings[doc] ? counted[doc] ?? '' : '待生成',
+      filled: settings[doc],
+      detail: counted[doc] ?? (settings[doc] ? '已填写' : '待填写'),
     })),
-    {
-      key: 'outline' as const,
-      label: '情节大纲',
-      relPath: outlinePath,
-      filled: isOutlineFilled(outline),
-      detail: isOutlineFilled(outline) ? `覆盖到第 ${coverage} 章` : '待生成',
-    },
   ];
 
   // 「处境截至第 3 章」：从同步过的细纲「状态变更」现算（model/castState.ts），卡上不存。
@@ -260,12 +248,6 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
   // 未解决的失败记录，一次查询拿全部（按 relPath 索引，各区共用一张表）。
   // 库不可用时是空对象——工程页照常渲染，只是没有感叹号。
   const failures = await listActiveFailures(project);
-  const bookStage = deriveBookStage(book);
-  // 空状态（W12）说的「下一步」：与对话页主按钮在全书那一档给的同一步。
-  const next = await bookStepView(bookStage, book, {
-    config: () => pipelineIndex.config,
-    plotPathOf: (no) => rows.find((r) => r.no === no)?.plot.relPath ?? project.plotPathOfNo(no),
-  });
   // 「新章落这里」与真正的落点同一个函数：接在最后一章之后的那一章落进哪个子目录。
   const after = rows.reduce((max, r) => Math.max(max, r.no), 0) + 1;
   const landing = (await project.subdirForNewChapter(after)).split('/')[0];
@@ -306,58 +288,10 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       // 节奏体检（2026-11-27）：细纲与章节用流水线那一趟读到的同一份。
       rhythm: rhythmOf(project, plots, chapters),
     }),
-    bookStage,
-    nextChapterNo: book.nextChapterNo,
-    ...(next ? { next } : {}),
-    book: {
-      ...ideaDefaultsOf(pipelineIndex.config, book.nextChapterNo - 1),
-      outlineCoverage: coverage > 0 ? coverage : undefined,
-      plotFilledNos: [...book.plotFilledNos],
-    },
+    nextChapterNo,
     paragraphStyle: pipelineIndex.config.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
     breakOnPeriod: pipelineIndex.config.breakOnPeriod ?? false,
   };
-}
-
-/** 一句话弹窗的默认值：`config.md` 里已经写了的那几样。 */
-export function ideaDefaultsOf(config: BookConfig, writtenThrough = 0): IdeaDefaults {
-  return {
-    idea: config.sections.一句话 ?? '',
-    totalChapters: config.totalChapters,
-    wordsPerChapter: config.wordsPerChapter,
-    configHasContent: Object.values(config.sections).some((v) => hasContent(v)),
-    ...(writtenThrough > 0 ? { writtenThrough } : {}),
-  };
-}
-
-/**
- * 全书那一档的下一步（生成架构 / 情节大纲 / 拆细纲），补上落点与弹窗默认值。
- *
- * 对话页的主按钮（`controller/chat.ts` 的 `bookNextStep`）与工程页的空状态（W12）共用
- * 这一份，两处说的是同一步、同一句话（第 20 条：只推一个下一步）。判据在纯函数层
- * （`deriveBookNextStep`），这里只补落点：
- *
- * - 架构、大纲两档：纯函数自己给了 target；小说配置那一步还要一句话弹窗的默认值。
- * - 拆细纲那一档：落在区间第一章的细纲上（已有空壳就用它，否则用它应该在的位置）。
- * - 在写、写完了：undefined——那时的下一步是单章状态机的事。
- */
-export async function bookStepView(
-  stage: BookStage,
-  facts: BookFacts,
-  at: { config(): BookConfig | Promise<BookConfig>; plotPathOf(no: number): string | Promise<string> }
-): Promise<NextStepView | undefined> {
-  const step = deriveBookNextStep(stage, facts);
-  if (!step) {
-    return undefined;
-  }
-  if (step.form === 'idea') {
-    return { ...step, target: step.target!, formDefaults: ideaDefaultsOf(await at.config()) };
-  }
-  if (step.target) {
-    return { ...step, target: step.target };
-  }
-  const no = step.range?.from ?? facts.nextChapterNo;
-  return { ...step, target: { kind: 'plot', plotRelPath: await at.plotPathOf(no) }, no };
 }
 
 /**
@@ -388,7 +322,6 @@ export async function buildPlotPipelineView(
     plotRelPath: p.plot.relPath,
     no: p.no,
     title: p.title,
-    outline: { covered: hasContent(plot?.sections.梗概), coverage: outlineCoverage(await project.readOutline()) },
     plot: p.plot,
     chapter: p.chapter,
     summary: p.summary,

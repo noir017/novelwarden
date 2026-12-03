@@ -20,7 +20,7 @@ import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { takeHead } from '../context/tokenizer';
 import { getHost, plainVerdict } from '../host';
 import { collectText } from '../llm/collect';
-import { CancelledError, StreamOptions } from '../llm/provider';
+import { StreamOptions } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { exists, hash, readText, sanitizeFileName, slugify, uniqueSlug } from '../model/fs';
@@ -28,12 +28,9 @@ import { parseMarkdown, stripH1 } from '../model/markdown';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import {
-  CreationTarget,
   LORE_ENTRY_ROUNDS,
-  LORE_EXPAND_BATCH_CALLS,
   describeCalls,
   loreEntryCalls,
-  loreExpandCalls,
   transcribedCalls,
 } from '../model/pipeline';
 import { NovelProject, renderLoreEntry } from '../model/project';
@@ -47,18 +44,12 @@ import { LoreFact, LoreRecord, UnfiledLore, buildLoreIndex } from '../views/lore
 import {
   MATERIAL_TOKENS,
   integrationWatermark,
-  loreBatchExpandable,
-  loreEntryAt,
   loreOwnedByMachine,
   recordsAbout,
 } from '../views/loreMaterial';
-import { createPlannedLoreAt } from '../generation/accept';
-import { loreExpandKnown } from '../generation/generate';
-import { ChainError, ChainResult, completeLoreExpand } from '../generation/structured';
-import { parseLoreExpansion } from './loreExpand';
 import { LORE_ENTRY_SYSTEM, LORE_ORGANIZE_SYSTEM, loreEntryJsonContract, loreOrganizeJsonContract } from './lorePrompt';
 import { extractJsonObject, stringArray, stripCodeFence, stripTrailingCommas, unique } from './parse';
-import { poolIO, poolTranscriber } from './poolIO';
+import { poolTranscriber } from './poolIO';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import { checkpointBefore } from './checkpoint';
 
@@ -551,272 +542,6 @@ async function integrateOne(
     }`
   );
   return true;
-}
-
-// ---------------------------------------------------------------- 批量展开（完善设定三期）
-
-/** 批量展开一条的结果。 */
-type ExpandOutcome =
-  | { written: true; children: string[] }
-  | { written: false; why: string };
-
-/**
- * 批量展开（完善设定三期，设计稿 §5）：把还只有一句话的设定照已排的细纲往前想细，**写完直接落盘，没有卡片**。
- *
- * - 范围：给了 `relPaths` 就是那几条（批量拆细纲「拆完展开本批新设定」）；没给就是「待完善」里的全部——还没有条目的
- *   先按细纲「设定」一节的分类建空条目（同单条「展开…」与细纲带出新设定，`createPlannedLoreAt`）。
- * - 只写 {@link loreBatchExpandable} 的（空的、占位的、机器写的薄条目）：作者写过的跳过，确认框与完成提示里都说出来
- *   （第 19 条批量那一面：不问、不覆盖）。跑的这几十秒里作者改了某一条，落盘前再认一遍，改过就不写。
- * - 同一份展开合同与装配（对话页单条设定那个目标，`poolIO`），每条写 1 次、转写 1 次（2026-10-25 起改成转写）；转写不合格
- *   重转一次、整理不出来重写一次，两样不叠加，合计上限 4 次（{@link LORE_EXPAND_BATCH_CALLS}）；被输出上限截断不重写。
- *   写下的记作机器写的（`bodyHash`），水位同整合、不往回退。
- * - 建议拆出的子条目照建空条目，**不在同一批里接着展开**；还没定的问题批量没处放，丢掉（要问题就单条展开）。
- * - 模型走「故事架构」档（设计稿 #12：展开是创作，和设定清单同一档），不带思考深度（第 26 条）。失败挂在那一条上（第 16 条）。
- *
- * `opts.lead`：确认框开头那句换成调用方的说法（拆细纲之后「第 1–5 章拆出了 3 条新设定」）。返回实际调了几次模型。
- */
-export async function expandLoreEntries(
-  project: NovelProject,
-  relPaths?: readonly string[],
-  opts: { lead?: string } = {}
-): Promise<number> {
-  const host = getHost();
-  const [entries, cards] = await Promise.all([project.listLore(), project.listCharacters()]);
-  let found: LoreEntry[];
-  let missing: { name: string; category: string }[] = [];
-  if (relPaths) {
-    found = relPaths.map((rel) => entries.find((e) => e.relPath === rel)).filter((e): e is LoreEntry => !!e);
-  } else {
-    const { thin } = await buildLoreIndex(project, { entries, cards }, { pending: false, thin: true });
-    found = thin.map((t) => entries.find((e) => e.relPath === t.relPath)).filter((e): e is LoreEntry => !!e);
-    missing = thin.filter((t) => !t.relPath).map((t) => ({ name: t.name, category: t.category }));
-  }
-  const ready = found.filter(loreBatchExpandable);
-  const authored = found.filter((e) => !loreBatchExpandable(e));
-  const n = ready.length + missing.length;
-  const authoredNote =
-    authored.length > 0
-      ? `跳过你写过的 ${authored.length} 条：${authored.slice(0, 10).map((e) => e.title).join('、')}${authored.length > 10 ? ' 等' : ''}` +
-        '（要展开就在那一条上右键「展开…」，先对比再写）。'
-      : '';
-  if (n === 0) {
-    host.toast(
-      authored.length > 0
-        ? `没有能直接展开的设定。${authoredNote}`
-        : relPaths
-          ? '这几条设定都不在了，或者已经写过内容。'
-          : '「待完善」里没有要展开的设定。'
-    );
-    return 0;
-  }
-
-  const lanes = Math.max(1, Math.min(readConfig().concurrency, n));
-  const names = [...ready.map((e) => e.title), ...missing.map((m) => m.name)];
-  const answer = await askCall({
-    message: `${opts.lead ?? ''}展开 ${n} 条设定：${describeCalls(loreExpandCalls(n))}。照已排的细纲把它们往前想细，写完直接落盘。`,
-    actions: ['开始展开'],
-    detail: [
-      `要展开的：${names.slice(0, 20).join('、')}${n > 20 ? ` 等 ${n} 条` : ''}`,
-      missing.length > 0 ? `其中 ${missing.length} 条还没有条目，先按细纲「设定」一节里的分类建空条目。` : '',
-      '只写还只有一句话、没有你的字的条目（空的、占位的、机器写的）；写下的记作机器写的，以后整合可以直接采纳。',
-      authoredNote,
-      '建议拆出的子条目建成空条目，不在这一批里接着展开；还没定的问题批量不留——要看问题就单条展开。',
-      lanes > 1 ? `最多 ${lanes} 条同时展开。` : '一条一条串行展开（并发数为 1）。',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    tasks: ['loreSynthesis', 'transcribe'],
-    contextDetail: true,
-  });
-  if (answer?.action !== '开始展开') {
-    log.info('作者取消了批量展开设定');
-    return 0;
-  }
-  return withCallChoice(answer.choice, async () => {
-    const config = readConfig();
-    const pool = await createModelPool({ task: 'loreSynthesis', concurrent: lanes > 1 });
-    if (!pool) {
-      log.error('没有可用的模型，批量展开设定中止');
-      return 0;
-    }
-
-    let calls = 0;
-    await runTask(
-      '展开设定',
-      async ({ signal, report }) => {
-        // 先存一个存档点（features/checkpoint.ts）：没有卡片、写完直接落盘，整本退得回去。
-        await checkpointBefore(project, `展开设定之前（${n} 条）`);
-        const startedAt = Date.now();
-        const targets = [...ready.map((e) => e.relPath)];
-        if (missing.length > 0) {
-          // 「待完善」里还没有条目的：先建空条目（名字这时已被别的条目或角色卡占了的不建，同细纲带出新设定）。
-          const made = await createPlannedLoreAt(
-            project,
-            new Workspace(project),
-            missing.map((m) => ({ name: m.name, category: m.category, note: '' }))
-          );
-          targets.push(...made.map((c) => c.relPath));
-          if (made.length < missing.length) {
-            log.info(`展开之前有 ${missing.length - made.length} 个名字没建空条目`, '名字已被别的条目或角色卡占了');
-          }
-        }
-        const total = targets.length;
-        let written = 0;
-        let failed = 0;
-        const skipped: string[] = [];
-        const children: string[] = [];
-        /** 失败记账等收尾时一起等完：完成提示出来时，红 ❗ 已经挂在那一条上了。 */
-        const records: Promise<void>[] = [];
-        await runPool(
-          targets,
-          lanes,
-          (rel) =>
-            expandOne(project, rel, pool, config, signal, () => {
-              calls++;
-            }),
-          {
-            signal,
-            onSettled: (result, rel, _i, done) => {
-              if (result.status === 'fulfilled') {
-                if (result.value.written) {
-                  written++;
-                  children.push(...result.value.children);
-                } else {
-                  skipped.push(result.value.why);
-                }
-              } else if (!(result.reason instanceof CancelledError) && !signal.aborted) {
-                failed++;
-                log.error(`设定 ${rel} 展开失败`, describeError(result.reason));
-                records.push(
-                  recordFailure(project, {
-                    scope: '设定',
-                    targetKind: 'lore',
-                    targetKey: rel,
-                    severity: 'error',
-                    op: 'expandLore',
-                    message: `展开失败：${describeError(result.reason)}`,
-                    detail: '批量展开，这一条没有改动。可以在这一条上右键「展开…」单条再试。',
-                  })
-                );
-              }
-              report({ message: `已展开 ${done}/${total} 条`, current: done, total });
-            },
-          }
-        );
-        await Promise.all(records);
-        project.invalidate();
-        if (signal.aborted) {
-          log.warn(`批量展开设定被取消，已写 ${written} 条`);
-          return;
-        }
-        const summary =
-          `展开 ${written} 条设定` +
-          (children.length > 0 ? `，新建子条目 ${children.length} 条：${children.join('、')}` : '') +
-          (skipped.length > 0 ? `，没写 ${skipped.length} 条（${skipped.join('；')}）` : '') +
-          (authored.length > 0 ? `，跳过你写过的 ${authored.length} 条` : '') +
-          (failed > 0 ? `，失败 ${failed} 条（详见日志页）` : '');
-        log.info('批量展开设定结束', `${summary}｜调用 ${calls} 次｜总耗时 ${elapsed(startedAt)}`);
-        host.toast(`${summary}。`);
-      },
-      { scope: '设定' }
-    );
-    return calls;
-  });
-}
-
-/**
- * 展开一条并落盘（批量那条路）。对话页那条路是 generation/generate.ts 的单条设定目标 + 卡片 + `acceptLoreEntries`；
- * 这里同一份装配与链，落盘按批量的规矩：落盘前按磁盘再认一遍——不在了、作者在这期间写了字的不写。
- */
-async function expandOne(
-  project: NovelProject,
-  relPath: string,
-  pool: ModelPool,
-  config: ReturnType<typeof readConfig>,
-  signal: AbortSignal,
-  onCall: () => void
-): Promise<ExpandOutcome> {
-  const target: CreationTarget = { kind: 'lore', relPath };
-  const known = await loreExpandKnown(project, target);
-  const label = `展开设定「${known.title}」`;
-  const io = poolIO(project, pool, config, signal, { action: { stage: 'setting', capability: 'generate' }, target, ask: '' });
-  // 转写也算一次调用（完成提示报的总数，第 4 条）。
-  const transcribe = io.chain.transcribe!;
-  const counted = {
-    ...io.chain,
-    call: (...args: Parameters<typeof io.chain.call>) => (onCall(), io.chain.call(...args)),
-    transcribe: (...args: Parameters<typeof transcribe>) => (onCall(), transcribe(...args)),
-  };
-  const messages = await counted.build({});
-  let result: ChainResult | undefined;
-  for (let attempt = 1; !result; attempt++) {
-    const first = await counted.call(messages, label);
-    try {
-      // 第二次是重写：转写不合格不再重转（LORE_EXPAND_BATCH_CALLS）。
-      result = await completeLoreExpand(first, { ...counted, messages }, known, { retranscribe: attempt === 1 });
-    } catch (err) {
-      // 只重写一次；重写连带转写一次，余量要够两次：第一次已经重转过的不再重写（两样不叠加）。
-      const again =
-        attempt === 1 &&
-        err instanceof ChainError &&
-        !signal.aborted &&
-        first.stop !== 'maxTokens' &&
-        io.calls() + 2 <= LORE_EXPAND_BATCH_CALLS.max;
-      if (!again) {
-        throw err;
-      }
-      log.warn(`${label}：${err.message}这一条重来一次`);
-    }
-  }
-  if (result.notes.length > 0) {
-    log.info(`${label}：${result.notes.length} 处说明`, result.notes.join('\n'));
-  }
-  const { entries: drafts } = parseLoreExpansion(result.raw, relPath);
-  const [main, ...children] = drafts;
-  if (!main || signal.aborted) {
-    throw new Error('展开解析不出来');
-  }
-  return serialize(async () => {
-    // 排到队之前文件可能已被别处改过，进队后再读一次才是当下的真相。
-    const [entries, cards] = await Promise.all([project.listLore(), project.listCharacters()]);
-    const { entry, exists: there } = await loreEntryAt(project, relPath, entries);
-    if (!there) {
-      return { written: false, why: `「${entry.title}」不在了` };
-    }
-    if (!loreBatchExpandable(entry)) {
-      return { written: false, why: `「${entry.title}」展开期间有人写了内容` };
-    }
-    const fresh = cleanLoreKeywords(entry.title, main.keywords, {
-      titles: [...entries.filter((e) => e.relPath !== relPath).map((e) => e.title), ...children.map((c) => c.title)],
-      people: cards.flatMap((c) => [c.name, ...c.aliases]),
-      recorded: known.recorded,
-    });
-    const body = main.body.trim();
-    const text = renderLoreEntry({
-      slug: entry.slug,
-      title: entry.title,
-      keywords: unique([...(entry.keywords.length > 0 ? entry.keywords : [entry.title]), ...fresh]),
-      brief: main.brief || entry.brief,
-      body,
-      // 同单条展开：只往前推不往回退。
-      updatedThrough: Math.max(entry.updatedThrough ?? 0, await integrationWatermark(project)),
-      bodyHash: hash(body),
-    });
-    const ws = new Workspace(project);
-    await ws.write(relPath, { text }, { mode: 'overwrite', review: false });
-    const made = await createPlannedLoreAt(
-      project,
-      ws,
-      children.map((c) => ({ name: c.title, category: c.category, note: c.brief }))
-    );
-    await clearFailures(project, 'lore', relPath, 'expandLore');
-    await clearFailures(project, 'lore', relPath, 'creation');
-    log.info(
-      `已展开设定「${entry.title}」`,
-      `${relPath}｜正文 ${body.length} 字｜批量，直接写${made.length > 0 ? `｜新建子条目 ${made.map((c) => c.name).join('、')}` : ''}`
-    );
-    return { written: true, children: made.map((c) => c.name) };
-  });
 }
 
 // ---------------------------------------------------------------- 按目录整理

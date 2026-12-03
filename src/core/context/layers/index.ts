@@ -1,19 +1,12 @@
 import { LayerId } from '../types';
 import {
   guidance,
-  outlineDoc,
   plotAhead,
-  plotList,
-  plotNext,
   plotPrev,
   plotSelf,
   settingForProse,
-  rosterDoc,
-  settingDocs,
-  structure,
 } from './artifacts';
 import {
-  chapterFull,
   chapterSoFar,
   characters,
   evidence,
@@ -21,14 +14,10 @@ import {
   lore,
   manuscriptFull,
   prevTail,
-  recentFacts,
-  revision,
   style,
   threads,
 } from './background';
 import { ask, attachments, history, system } from './dialog';
-import { loreMaterial, loreSelf } from './loreFocus';
-import { written } from './written';
 import type { LayerFn } from './assembly';
 
 export const LAYERS: Record<LayerId, LayerFn> = {
@@ -36,16 +25,10 @@ export const LAYERS: Record<LayerId, LayerFn> = {
   ask,
   attachments,
   history,
-  settingDocs,
   guidance,
   settingForProse,
-  rosterDoc,
-  outlineDoc,
-  structure,
-  plotList,
   plotSelf,
   plotPrev,
-  plotNext,
   plotAhead,
   chapterSoFar,
   style,
@@ -55,13 +38,7 @@ export const LAYERS: Record<LayerId, LayerFn> = {
   prevTail,
   manuscriptFull,
   evidence,
-  recentFacts,
   threads,
-  chapterFull,
-  revision,
-  written,
-  loreSelf,
-  loreMaterial,
 };
 
 export { resolveFocus } from './focus';
