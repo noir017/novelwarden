@@ -13,8 +13,8 @@ agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `
 | [grants.ts](grants.ts) | 一次性授权令牌：内存 `mint` / `verify`（常量时间）/ `revoke`，绑定工程根与托管 `sessionId` |
 | [http.ts](http.ts) | Streamable HTTP 传输：POST 回 JSON（`tools/call` 回 SSE 带进度保活）、会话头、DELETE、GET 405、Origin 校验。只用标准 `Request` / `Response` |
 | [nodeHttp.ts](nodeHttp.ts) | `node:http` 与标准 `Request` / `Response` 的轻量适配器（含 SSE 流式刷头、背压与断连取消），供 VS Code 等纯 Node 宿主接入 `McpHttpHandler` |
-| [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活），给 curl 与 CLI 用 |
-| [instructions.ts](instructions.ts) | `initialize` 回给客户端的使用说明（只说怎么用工具，不写领域知识） |
+| [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/guide`、`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活），给 curl 与 CLI 用 |
+| [instructions.ts](instructions.ts) | 外部 agent 单源使用指引（工作流、单源边界、文件格式与工具用法），供 MCP `initialize`、`GET /api/guide` 与 CLI 技能复用 |
 | [index.ts](index.ts) | `createNovelMcp` / `createNovelRest`：工具清单 + 说明 + 两种 HTTP 传输，壳只给「当前工程的执行端」 |
 
 执行端在 [controller/mcp.ts](../controller/mcp.ts)：一次调用落到一个工程上，落到哪个由壳决定（`backend(project)`）。

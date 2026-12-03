@@ -4,7 +4,8 @@
  * 与 [http.ts](http.ts)（JSON-RPC 2.0 Streamable HTTP）并行挂载，共用同一份 `ToolSpec[]` 与
  * `McpBackend`，给 curl、脚本和 CLI 直接调用：
  *
- * - `GET  /api/status[?project=DIR]`      → 已打开工程、默认工程与当前状态简报
+ * - `GET  /api/guide`                     → 工作流、单源规范与文件格式指引（同 MCP `instructions`）
+ * - `GET  /api/status[?project=DIR]`      → 已打开工程、默认工程、当前状态简报与使用指引
  * - `GET  /api/tools`                     → 全部工具清单（名称、说明、参数 schema、只读/写盘标记）
  * - `GET  /api/tools/:name`               → 单个工具的完整声明
  * - `POST /api/tools/:name[?project=DIR]` → 请求体为工具参数 JSON；`Accept: text/event-stream` 时走 SSE 保活，
@@ -38,6 +39,8 @@ export interface McpRestOptions {
   backend(project?: string): McpBackend | undefined | Promise<McpBackend | undefined>;
   /** 可选：当前打开的所有工程与默认工程（供 `GET /api/status` 返回）。 */
   projects?(): { open: string[]; default?: string };
+  /** 外部 agent 使用指引（同 MCP `initialize.instructions`），供 `GET /api/guide` 与 `GET /api/status` 返回。 */
+  instructions?: string;
   /** 浏览器发来的 `Origin` 认不认。不给就一律放过（测试用）。 */
   allowOrigin?(origin: string | null, req: Request): boolean;
   /** SSE 保活间隔，缺省 `HEARTBEAT_MS`（测试调小）。 */
@@ -63,6 +66,12 @@ export class McpRestHandler {
       return json({ ok: false, error: 'Not Found' }, 404);
     }
 
+    if (sub === '/guide') {
+      if (req.method !== 'GET') {
+        return methodNotAllowed('GET');
+      }
+      return json({ ok: true, instructions: this.opts.instructions ?? '' }, 200);
+    }
     if (sub === '/status') {
       if (req.method !== 'GET') {
         return methodNotAllowed('GET');
@@ -130,6 +139,7 @@ export class McpRestHandler {
         project: requested ?? updated.default ?? null,
         connected: !!backend,
         brief,
+        ...(this.opts.instructions ? { instructions: this.opts.instructions } : {}),
       },
       200
     );

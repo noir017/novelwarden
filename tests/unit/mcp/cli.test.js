@@ -122,21 +122,35 @@ describe('runMcpCli 对接 McpRestHandler', () => {
     return { run, calls, seenHeaders };
   }
 
-  test('status 与 tools 输出正常并带 Bearer 令牌', async () => {
+  test('status、tools 与 guide 输出正常并带 Bearer 令牌与指引入口提示', async () => {
     const h = harness({ token: 'secret-token-123456' });
     const st = await h.run(['status']);
     assert.equal(st.code, 0, st.err);
     assert.ok(st.out.includes('/books/demo'));
     assert.ok(st.out.includes('下一步：继续写'));
+    assert.ok(st.out.includes('novelwarden mcp guide'));
     assert.equal(h.seenHeaders[0], 'Bearer secret-token-123456');
 
     const tl = await h.run(['tools']);
     assert.equal(tl.code, 0, tl.err);
     assert.ok(tl.out.includes('generate'));
+    assert.ok(tl.out.includes('novelwarden mcp guide'));
 
     const one = await h.run(['tools', 'read']);
     assert.equal(one.code, 0, one.err);
     assert.ok(one.out.includes('read（只读）'));
+
+    const gd = await h.run(['guide']);
+    assert.equal(gd.code, 0, gd.err);
+    assert.equal(gd.out.trimEnd(), mcp.MCP_INSTRUCTIONS);
+
+    const gdJson = await h.run(['guide', '--json']);
+    assert.equal(gdJson.code, 0, gdJson.err);
+    assert.equal(JSON.parse(gdJson.out).instructions, mcp.MCP_INSTRUCTIONS);
+
+    const help = await h.run(['--help']);
+    assert.equal(help.code, 0, help.err);
+    assert.ok(help.out.includes('novelwarden mcp guide'));
   });
 
   test('SSE 与 --no-stream 调用、--data @file、工具报错返回非零退出码', async () => {

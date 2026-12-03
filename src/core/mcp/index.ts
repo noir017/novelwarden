@@ -49,6 +49,7 @@ export function createNovelRest(
   return new McpRestHandler({
     tools: NOVEL_TOOLS.map(specOf),
     backend,
+    instructions: MCP_INSTRUCTIONS,
     ...opts,
   });
 }

@@ -66,8 +66,22 @@ describe('HTTP REST /api/tools', () => {
   });
 });
 
+describe('HTTP REST /api/guide', () => {
+  test('GET /api/guide 返回与 MCP_INSTRUCTIONS 一致的指引，非 GET 回 405', async () => {
+    const h = makeRest();
+    const res = await h.handle(new Request('http://127.0.0.1:36800/api/guide'));
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.instructions, mcp.MCP_INSTRUCTIONS);
+
+    const bad = await h.handle(new Request('http://127.0.0.1:36800/api/guide', { method: 'POST' }));
+    assert.equal(bad.status, 405);
+  });
+});
+
 describe('HTTP REST /api/status', () => {
-  test('返回已打开工程与状态简报', async () => {
+  test('返回已打开工程、状态简报与指引', async () => {
     const fb = fakeBackend();
     const h = makeRest({
       backend: async () => fb.backend,
@@ -81,6 +95,7 @@ describe('HTTP REST /api/status', () => {
     assert.equal(body.project, '/books/a');
     assert.deepEqual(body.projects.open, ['/books/a', '/books/b']);
     assert.equal(body.brief, fb.brief);
+    assert.equal(body.instructions, mcp.MCP_INSTRUCTIONS);
   });
 
   test('没打开工程时 connected 为 false、brief 为 null', async () => {
