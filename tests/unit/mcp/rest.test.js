@@ -39,12 +39,12 @@ function makeRest({ backend, projects, allowOrigin, heartbeatMs } = {}) {
 }
 
 describe('HTTP REST /api/tools', () => {
-  test('GET /api/tools 列出十四个工具及只读/写盘标记', async () => {
+  test('GET /api/tools 列出十三个工具及只读/写盘标记', async () => {
     const h = makeRest();
     const res = await h.handle(new Request('http://127.0.0.1:36800/api/tools'));
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.tools.length, 14);
+    assert.equal(body.tools.length, 13);
     const byName = Object.fromEntries(body.tools.map((t) => [t.name, t]));
     assert.equal(byName.list.readOnly, true);
     assert.equal(byName.list.mutating, false);

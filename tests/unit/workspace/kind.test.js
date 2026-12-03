@@ -72,15 +72,15 @@ describe('kindOfPath · 固定单文件', () => {
     }
   });
 
-  // 写作技能：阶段绑定与本工程的技能目录，都在链外，没有创作阶段。
-  test('skills.json 与 skills/ 下的文件是技能，不带创作层与目标', () => {
+  // 旧工程留下的写作技能文件静默退化为 other，不崩溃不删除。
+  test('旧工程的 skills.json 与 skills/ 下的文件退化为 other，不带创作层与目标', () => {
     const kinds = ['.novelwarden/skills.json', '.novelwarden/skills/去AI味/SKILL.md', '.novelwarden/skills'].map(kindOf);
     assert.deepEqual(
       kinds.map((k) => [k.kind, k.stage, k.target]),
       [
-        ['skill', undefined, undefined],
-        ['skill', undefined, undefined],
-        ['skill', undefined, undefined],
+        ['other', undefined, undefined],
+        ['other', undefined, undefined],
+        ['other', undefined, undefined],
       ]
     );
   });

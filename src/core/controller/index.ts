@@ -9,7 +9,7 @@
  * - 跨层命令（chat.ts）：设定右键「展开…」、`/落定设定`、`/续写大纲` 临时把目标换过去，跑完经 `awayOf` /
  *   `returnTo` 回到原来的目标、阶段与能力（期间作者自己另选了目标就不动）。
  * - 其余按域分文件：写作体检 check.ts、全书查找替换 bookFind.ts（按请求叫停，同一时刻只有一次替换）、
- *   存档点 checkpoints.ts、设置 settings.ts、技能 skills.ts……
+ *   存档点 checkpoints.ts、设置 settings.ts……
  */
 import { listAttachmentChoices, selectionAttachmentOf } from '../files/attachments';
 import { readConfig, settingsContextDetail } from '../config';
@@ -83,7 +83,6 @@ import {
 } from './session';
 import { persist } from './persist';
 import { undoAgentStepFor, undoAgentTurnFor } from './mcp';
-import { bindSkillFrom, inspectSkillFrom, installSkillFrom, pushSkillsTo, uninstallSkillFrom } from './skills';
 import {
   describeProvider,
   serializeAttachment,
@@ -798,26 +797,6 @@ export class ChatController {
         await testConnection(this, msg.ref, msg.provider);
         return;
 
-      case 'requestSkills':
-        await pushSkillsTo(this, this);
-        return;
-
-      case 'inspectSkill':
-        await inspectSkillFrom(this, msg.url);
-        return;
-
-      case 'installSkill':
-        await installSkillFrom(this, this, msg.url);
-        return;
-
-      case 'uninstallSkill':
-        await uninstallSkillFrom(this, this, msg.id);
-        return;
-
-      case 'bindSkill':
-        await bindSkillFrom(this, this, msg.stage, msg.id);
-        return;
-
       case 'setParagraphStyle':
         await setParagraphStyle(this, msg.style);
         return;
@@ -1041,8 +1020,6 @@ export class ChatController {
       await this.pushSessions();
     } else if (this.tab === 'settings') {
       await pushSettings(this);
-      // 「技能」那一页每次都重扫：作者可能刚往 .novelwarden/skills/ 里放了一份。
-      await pushSkillsTo(this, this);
     } else if (this.tab === 'logs') {
       // 切到日志页时补一份全量；此后靠 sink 增量追加。
       this.post({ type: 'logs', entries: recentLogs() });

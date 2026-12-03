@@ -45,7 +45,6 @@ import { bindNextStepRunner, installNewSession, installRenamePlot, renderPipelin
 import { renderWorkbench, installWorkbench } from './workbench';
 import { installPrompt, renderPrompt } from './prompt';
 import { installSettings, renderSettings } from './settings';
-import { renderSkillInspection, renderSkills } from './settings/skills';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
 import { renderState, setBusy } from './state';
 import { restoreDraft, store, vscode } from './store';
@@ -236,14 +235,6 @@ onAnyMessage((rawMsg) => {
 
     case 'gitSync':
       renderGitSync(msg.status);
-      break;
-
-    case 'skills':
-      renderSkills(msg.view, msg.installed);
-      break;
-
-    case 'skillInspection':
-      renderSkillInspection(msg.url, msg.inspection, msg.error);
       break;
 
     case 'tasks':

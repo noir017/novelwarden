@@ -16,7 +16,6 @@
  * | 角色 / 设定 | 角色 / 设定 | 林晚 | 角色 › 配角 › 林晚 |
  * | 架构三件、情节大纲 | （不带） | 小说配置 / 情节大纲 | 故事架构 › 小说配置 |
  * | 文风指南、全文大纲、叙事线、敏感词表 | （不带） | 文风指南 / 全文大纲 / 叙事线 / 敏感词表 | 文风与摘要 › 文风指南 |
- * | 写作技能 | 技能 | 技能目录名 | 技能 › 名字 |
  * | 其他 | （不带） | 原文件名（扩展名留着） | 按目录一段一段 |
  */
 import * as path from 'node:path';
@@ -35,7 +34,6 @@ const AREA_LABEL = {
   character: '角色',
   lore: '设定',
   threads: '叙事线',
-  skill: '技能',
 } as const;
 
 /**
@@ -85,8 +83,6 @@ export function describeEditorFile(project: NovelProject, relPath: string): Edit
       return inArea(project.relPath(project.threadsDir), rel, AREA_LABEL.threads, AREA_LABEL.threads, plainLeaf(base));
     case 'sensitive':
       return fixed(rel, STYLE_GROUP, FIXED_DOC_LABEL.sensitive);
-    case 'skill':
-      return skillLabel(project, rel, base);
     default:
       return otherLabel(rel, base);
   }
@@ -115,18 +111,6 @@ function inArea(
 /** 固定的单文件：组名一段（点了定位到它所在的目录）+ 中文称呼。 */
 function fixed(rel: string, group: string, title: string): EditorFileLabel {
   return { tag: '', title, crumbs: [{ label: group, dir: parentOf(rel) }, { label: title }] };
-}
-
-function skillLabel(project: NovelProject, rel: string, base: string): EditorFileLabel {
-  const root = project.relPath(project.skillsDir);
-  if (!root || !rel.startsWith(`${root}/`)) {
-    // 阶段绑定那一份（`.novelwarden/skills.json`）。
-    return { tag: AREA_LABEL.skill, title: '技能绑定', crumbs: [{ label: AREA_LABEL.skill, dir: root }, { label: '技能绑定' }] };
-  }
-  // `skills/<名字>/SKILL.md` 叫那个名字；技能目录里别的文件叫自己的文件名。
-  const parts = rel.slice(root.length + 1).split('/');
-  const title = parts.length === 2 && /^skill\.md$/i.test(parts[1]) ? parts[0] : stem(base);
-  return inArea(root, rel, AREA_LABEL.skill, AREA_LABEL.skill, { title, crumb: title });
 }
 
 /** 认不出的文件：原文件名（扩展名留着——`project.json` 去掉扩展名就认不出了），目录一段一段。 */

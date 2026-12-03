@@ -63,8 +63,6 @@ export type ItemKind =
   /** 定稿过的细纲里关于这一条设定的记录（已经写进正文的，不能推翻），带章号。 */
   | 'loreRecord'
   | 'revision'
-  /** 这一阶段绑的写作技能：补充的写作方法，排在用户消息最前面。 */
-  | 'skill'
   /** 已写正文（拆书 A）：从作者已经写成的章里整理设定、大纲、细纲时要看的那几章。 */
   | 'written';
 
@@ -150,8 +148,6 @@ export type LayerId =
   /** 目标章自己的正文全文（审稿，五期）。 */
   | 'chapterFull'
   | 'revision'
-  /** 这一阶段绑的写作技能（`.novelwarden/skills.json`），整份带或整份不带。 */
-  | 'skill'
   /** 已写正文（拆书 A，`BuildRequest.derive`）：不是从正文整理时什么都不带。 */
   | 'written'
   /** 单条设定（展开）这一条现有的全部内容。目标不是单条设定时什么都不带。 */

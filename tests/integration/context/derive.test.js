@@ -66,8 +66,6 @@ before(async () => {
       连续性事实: '',
     }, [{ name: '林昭', aliases: [] }]);
   }
-  t.write('.novelwarden/skills/排法/SKILL.md', '---\nname: 排法\n---\n每章三个场景。\n');
-  t.write('.novelwarden/skills.json', JSON.stringify({ version: 1, bindings: { planning: 'project:排法' } }));
   t.project.invalidate();
 });
 
@@ -100,18 +98,15 @@ describe('derive · 平时不带', () => {
     }
     assert.match(user(outline), /一章一章推演这一段/);
     assert.match(user(plot), /商业网文节奏设计原则/);
-    // 平时规划阶段绑的技能照带。
-    assert.ok(setting.items.some((i) => i.kind === 'skill' && i.status === 'included'));
   });
 });
 
 describe('derive · 单件生成架构', () => {
-  test('已经写了正文：配置、全书走向自动照正文整理，写到第几章按连续有正文算；不带规划技能', async () => {
+  test('已经写了正文：配置、全书走向自动照正文整理，写到第几章按连续有正文算', async () => {
     for (const doc of ['config', 'premise']) {
       const b = await build({ action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc } });
       assert.ok(written(b).length > 0, doc);
       assert.ok(user(b).includes('从已写正文整理'), doc);
-      assert.ok(!b.items.some((i) => i.kind === 'skill' && i.status === 'included'), doc);
     }
   });
 

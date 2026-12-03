@@ -16,7 +16,6 @@ const path = require('path');
 const Module = require('module');
 const esbuild = require('esbuild');
 const { detectAddons } = require('../../scripts/detect-addons');
-const { embedSkills } = require('../../scripts/embed-skills');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -24,11 +23,8 @@ const ROOT = path.join(__dirname, '..', '..');
 const hasAcpAddon = fs.existsSync(path.join(ROOT, 'extensions', 'acp', 'addon.ts'));
 const ACP_SKIP = hasAcpAddon ? false : 'extensions/acp/ 不存在，跳过 ACP 扩展测试';
 
-// 内置写作技能是仓库里的目录，core 从一个生成文件里 import 它们（见 scripts/embed-skills.js）。
-// 单跑一条测试不经过 npm 的 pre 钩子，所以在这里生成；内容没变就不写。
-embedSkills({ quiet: true });
+// 单跑一条测试不经过 npm 的 pre 钩子，所以在这里探测扩展并生成注册表；内容没变就不写。
 detectAddons({ quiet: true });
-
 /** bundle 一次要几十毫秒，同一个进程内重复加载同一组入口时直接复用。 */
 const cache = new Map();
 

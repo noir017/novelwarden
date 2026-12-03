@@ -66,9 +66,6 @@ const REFUSED: Record<string, string> = {
   initProject: '初始化工程',
   newChapter: '直接新建章节文件',
   split: '拆分正文',
-  uninstall: '卸载技能',
-  uninstallSkill: '卸载技能',
-  deleteSkill: '卸载技能',
 };
 
 export function defineActionTool(def: ActionToolDef): ToolDef {

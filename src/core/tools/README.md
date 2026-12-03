@@ -60,11 +60,7 @@ intent: (args, project) => ({
 全在 `workspace/guard.ts`**。工具体里一行路径检查都没有；哪天要在这里写一段，
 说明绕过了网关，停下来重想（AGENTS 第 7 / 25 条）。
 
-**唯一的例外是 `skills install`**：它写的是工程外的我的技能库（`~/.novelwarden/skills/`），没有网关可走。
-所以路径不由 agent 给（固定落在 `<技能库>/<frontmatter 的 name>/SKILL.md`，名字过 `isSkillName`），
-只装检查过、重新下载核对过 hash 的那一份；装好由技能库报一笔（`noteExternal`），撤销那一步就是卸掉它。见 [skills/README.md](../skills/README.md)。
-
-## 十四个工具
+## 十三个工具
 
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
@@ -77,7 +73,6 @@ intent: (args, project) => ({
 | `lore` | 设定名录：`record`（单独记一章 / 补记还没记过的定稿章，只换细纲「设定」一节）`build`（给出现过、还没有条目的建条目）`integrate`（把定稿里的新内容并进条目）。**没有「按目录整理」**：它会搬文件，移动不给外部 agent（第 25 条） | `path` `name` |
 | `extract` | `style` `threads`（从情节大纲排出叙事线，与工程页「叙事线」页签的「从大纲排出」同一个函数）`threadsFromText`（从已写正文补记叙事线：定稿过、叙事线还没判的章逐章认事件，一条线都没有时先排线；与工程页「从正文补记」同一个函数，报回实际次数） | — |
 | `book` | `import` `derive` `learn` | `path` |
-| `skills` | `list` `inspect` `install` `bind` | `url` `id` `stage` |
 | `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句，缺省只列待处理的）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`reply`（回一句话，这一条变成「等你看」）。改正文仍用 `edit`（混进 old / new 的标记由它去掉）；不给删除批注 | `path` `id` `text` `status` |
 
 **怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数动作有意义，模型不必记
@@ -106,19 +101,6 @@ intent: (args, project) => ({
 `import` 会新建章节文件——与不给的「新建章节文件」不同，建的是作者那本 txt 里的章，切分结果先给作者看，
 同名不覆盖。要 `path` 的两个只认工程里的 txt（`features/bookText.ts` 的清单）：章节文件、隐藏目录、
 工程外的路径当场报错，不花钱。
-
-### 写作技能
-
-移植自 AI-Novel-Writer 的三个工具（`inspect_writing_skill` / `install_writing_skill` / `bind_writing_skill`），
-合成一个 `skills`——四件事共用 `url` / `id` / `stage`。多了一个 `list`：上游的模型在工具列表里就看得见
-内置技能，这里得有个地方查 id。
-
-| action | gate | 做什么 |
-|---|---|---|
-| `list` | `auto` | 内置 / 我的技能库 / 本工程的技能，一份一行，外加本工程每个阶段绑了哪份 |
-| `inspect` | `auto` | 下载来看，不安装、不写文件。回话里说清「元数据来自不受信任的第三方文档」 |
-| `install` | `mutating` | 装检查过的那一份。工具条上写明是哪一份、说明、正文开头 200 字；撤销就是卸掉 |
-| `bind` | `mutating` | 绑到本工程的某个阶段。改的是往后每一次生成的提示词；`skills.json` 改之前存一版，撤销得了 |
 
 ## 与 MCP 的对应
 

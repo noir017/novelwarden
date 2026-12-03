@@ -15,7 +15,6 @@ const assert = require('node:assert/strict');
 const { loadModule } = require('../../helpers/load');
 
 const m = loadModule('src/core/model/importText.ts');
-const skills = loadModule('src/core/model/writingSkill.ts');
 
 describe('importText · 解码', () => {
   test('UTF-8 照读、BOM 去掉、换行统一', () => {
@@ -176,26 +175,5 @@ describe('importText · 抽样、节选与统计', () => {
     assert.equal(m.roundedAverageWords([]), undefined);
     assert.equal(m.defaultTotalChapters(30), 100);
     assert.equal(m.defaultTotalChapters(120), 250);
-  });
-});
-
-describe('importText · 写法技能', () => {
-  test('名字合规、撞名加后缀', () => {
-    const name = m.referenceSkillName('诡秘之主 (精校版)', new Set());
-    assert.equal(name, '诡秘之主-精校版-写法');
-    assert.ok(skills.isSkillName(name));
-    assert.equal(m.referenceSkillName('诡秘之主 (精校版)', new Set([name])), `${name}-2`);
-    assert.equal(m.referenceSkillName('###', new Set()), '参考书-写法');
-    assert.ok(skills.isSkillName(m.referenceSkillName('长'.repeat(100), new Set())));
-  });
-
-  test('渲染出来的 SKILL.md 读得回来、阶段是规划、是兼容的', () => {
-    const raw = m.renderReferenceSkill({ name: '青云剑录-写法', bookTitle: '青云剑录', body: '## 章节结构\n\n每章两到三个场景。' });
-    const i = skills.inspectSkillMarkdown(raw, '青云剑录-写法');
-    assert.equal(i.name, '青云剑录-写法');
-    assert.equal(i.displayName, '《青云剑录》的写法');
-    assert.equal(i.stage, 'planning');
-    assert.equal(i.compatible, true);
-    assert.match(i.body, /每章两到三个场景/);
   });
 });

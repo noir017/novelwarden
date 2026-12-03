@@ -14,13 +14,6 @@ import {
   SettingsSink,
   testConnectionTo,
 } from '../../core/controller/settings';
-import {
-  bindSkillFrom,
-  inspectSkillFrom,
-  installSkillFrom,
-  pushSkillsTo,
-  uninstallSkillFrom,
-} from '../../core/controller/skills';
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
 import type { McpBackend, McpCallOrigin } from '../../core/mcp';
@@ -317,7 +310,6 @@ export class WorkspaceHub {
       return;
     }
     await pushSettingsTo(this.sinkOf(conn));
-    await pushSkillsTo(this.sinkOf(conn), {});
     conn.send({ type: 'logs', entries: recentLogs() });
     conn.send({ type: 'tasks', tasks: activeTasks(null) });
   }
@@ -408,7 +400,6 @@ export class WorkspaceHub {
         conn.send({ type: 'tab', tab: msg.tab });
         if (msg.tab === 'settings') {
           await pushSettingsTo(sink);
-          await pushSkillsTo(sink, {});
         } else if (msg.tab === 'logs') {
           conn.send({ type: 'logs', entries: recentLogs() });
         }
@@ -427,22 +418,6 @@ export class WorkspaceHub {
         if (!cancelTask(msg.id)) {
           conn.send({ type: 'tasks', tasks: activeTasks(null) });
         }
-        return true;
-      // 设置页「技能」：技能库与工程无关，空窗口也能看、能装、能卸；绑定要工程（bindSkillFrom 会说）。
-      case 'requestSkills':
-        await pushSkillsTo(sink, {});
-        return true;
-      case 'inspectSkill':
-        await inspectSkillFrom(sink, msg.url);
-        return true;
-      case 'installSkill':
-        await installSkillFrom(sink, {}, msg.url);
-        return true;
-      case 'uninstallSkill':
-        await uninstallSkillFrom(sink, {}, msg.id);
-        return true;
-      case 'bindSkill':
-        await bindSkillFrom(sink, {}, msg.stage, msg.id);
         return true;
       default:
         return false;
