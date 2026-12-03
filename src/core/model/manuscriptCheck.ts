@@ -116,6 +116,61 @@ export function describeSimiles(text: string): string {
     .join('、');
 }
 
+// ---------------------------------------------------------------- 分号 / 口语明喻 / 高频套话
+
+/** 全章分号合计上限：中文小说里高频分号往往意味着「A 要是……；可 B 真要……」的 AI 对仗辩论句。 */
+export const SEMICOLON_LIMIT = 2;
+
+/** 找出正文里每一处中文或英文分号（`；` / `;`）。 */
+export function locateSemicolons(text: string): TermHits[] {
+  return locateTerms(text, ['；', ';']);
+}
+
+/** 正文里分号一共出现几次。 */
+export function countSemicolons(text: string): number {
+  return locateSemicolons(text).reduce((n, h) => n + h.offsets.length, 0);
+}
+
+/** 口语惯性明喻（「像……一样 / 像……似的 / 像……般」）全章合计上限。 */
+export const COLLOQUIAL_SIMILE_LIMIT = 3;
+
+/** 找出正文里「像……一样 / 似的 / 一般 / 般」这类口语明喻片段（按出现顺序）。 */
+export function locateColloquialSimiles(text: string): { text: string; start: number; end: number }[] {
+  const out: { text: string; start: number; end: number }[] = [];
+  for (const m of (text ?? '').matchAll(/像[^，。！？；：、\n“”「」]{1,12}(?:一样|似的|一般|般)/gu)) {
+    out.push({ text: m[0], start: m.index!, end: m.index! + m[0].length });
+  }
+  return out;
+}
+
+/** 口语惯性明喻在正文里一共出现几次。 */
+export function countColloquialSimiles(text: string): number {
+  return locateColloquialSimiles(text).length;
+}
+
+/** 高频 AI 情绪标签与套话副词抽检表。 */
+export const CLICHE_WORDS = ['心里一沉', '脸色一沉', '心里一紧', '硬生生', '死死', '顿时', '不由得', '骤然'] as const;
+/** 高频套话全章合计上限。 */
+export const CLICHE_LIMIT = 3;
+
+/** 这几个高频套话各自出现在哪几处。 */
+export function locateCliches(text: string): TermHits[] {
+  return locateTerms(text, CLICHE_WORDS);
+}
+
+/** 高频套话在正文里一共出现几次。 */
+export function countCliches(text: string): number {
+  return locateCliches(text).reduce((n, h) => n + h.offsets.length, 0);
+}
+
+/** 「硬生生 2 次、心里一沉 1 次」——0 次的不列。 */
+export function describeCliches(text: string): string {
+  return locateCliches(text)
+    .filter((h) => h.offsets.length > 0)
+    .map((h) => `「${h.term}」${h.offsets.length} 次`)
+    .join('、');
+}
+
 /**
  * 对白段占比低于这个数时，续写那一轮提醒多让人物开口，写完记一条说明。人类网文三部 29–36%；
  * novel-test 百章修仙只有 10–14%，整章像旁白。

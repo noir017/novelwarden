@@ -1520,7 +1520,7 @@ describe('装配：四阶段配方', () => {
 
   test('契约的关键事件按发生顺序一条一件事，必填项只要至少一条', () => {
     const user = lastOf(pg);
-    assert.ok(user.includes('- 关键事件：一条一行、行首写「- 」，按发生的顺序一条一件事，3–6 条，合计 100–300 字'), user.slice(-2400));
+    assert.ok(user.includes('- 关键事件：一条一行、行首写「- 」，单章控制在 1–2 场重头戏 + 1 处过渡或收尾'), user.slice(-2400));
     assert.ok(user.includes('一个都不能少，哪一节没有内容就写「无」'), user.slice(-2400));
     assert.ok(user.includes('在关键事件末尾追加一条「容量冲突：…」'), user.slice(-3200));
   });

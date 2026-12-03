@@ -104,7 +104,7 @@ function reply(messages) {
         chapterNumber: no,
         title: ['停舟', '令牌', '夜访', '井', '名册'][no - 1] ?? `第${no}章`,
         synopsis: `第 ${no} 章林昭要弄清的一件事`,
-        characters: no === 4 ? ['林昭', '周老汉'] : ['林昭', '沈氏'],
+        characters: no === 3 ? ['林昭', '周老汉'] : ['林昭', '沈氏'],
         timePlace: '青崖镇，入夜',
         // 关键事件与定稿一样是一条一件事的数组（⚑B）。
         keyEvents: [`第 ${no} 章：林昭在镇上追查，残令照见一幕。`, '他为此付出代价。'],
@@ -112,9 +112,9 @@ function reply(messages) {
         highlights: [`第 ${no} 章结尾：又一个持令人不见了。`],
         foreshadowing: [],
         stateChange: '',
-        ...(no === 4 ? { newCharacters: [{ name: '周老汉', role: 'minor' }] } : {}),
-        // 设定名录：第 4 章引入一口古井（新设定，建空条目），也用到青崖镇（不是新的，不建）。
-        ...(no === 4
+        ...(no === 3 ? { newCharacters: [{ name: '周老汉', role: 'minor' }] } : {}),
+        // 设定名录：第 3 章引入一口古井（新设定，建空条目），也用到青崖镇（不是新的，不建）。
+        ...(no === 3
           ? {
               settings: [
                 { name: '古井', category: '地域/青崖', isNew: true, note: '镇北废宅里的枯井' },
@@ -230,7 +230,7 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
       '生成角色图谱',
       '生成设定清单',
       '生成情节大纲（第 1–20 章）',
-      '拆细纲（第 1–5 章）',
+      '拆细纲（第 1–3 章）',
     ]);
   });
 
@@ -289,23 +289,21 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     assert.equal(bundle.outlineFile.outlineCoverage(await project.readOutline()), 20);
   });
 
-  // 按远近带：本批第 1–5 章与前 10 章整条，本批之后的不带。
+  // 按远近带：本批第 1–3 章与前 10 章整条，本批之后的不带。
   test('细纲批次只带大纲里本批那几条，本批之后的不带', () => {
     const plots = userOf(7);
-    assert.ok(plots.includes('## 第1章：停舟\n林昭进镇，残令被李叔认出。') && plots.includes('## 第5章'), plots.slice(0, 4000));
-    assert.ok(!plots.includes('## 第6章') && !plots.includes('名册的存在被揭开'), plots.slice(0, 4000));
+    assert.ok(plots.includes('## 第1章：停舟\n林昭进镇，残令被李叔认出。') && plots.includes('## 第3章'), plots.slice(0, 4000));
+    assert.ok(!plots.includes('## 第4章') && !plots.includes('名册的存在被揭开'), plots.slice(0, 4000));
   });
 
   // 细纲与单章摘要并成一份之后落在 summaries/ 根下；钩子并进了「看点」，每章都该有一条。
-  test('第 1–5 章的细纲都落了盘：标题进文件名，目标字数取每章字数', async () => {
-    // 大纲是各章细纲梗概的汇总：第 6–20 章是续写大纲时建的空壳（只有梗概），看排过的那几份。
+  test('第 1–3 章的细纲都落了盘：标题进文件名，目标字数取每章字数', async () => {
+    // 大纲是各章细纲梗概的汇总：第 4–20 章是续写大纲时建的空壳（只有梗概），看排过的那几份。
     const plots = (await project.listPlots()).filter((p) => p.sections.关键事件.trim());
     assert.deepEqual(plots.map((p) => p.relPath), [
       '.novelwarden/summaries/001-停舟.md',
       '.novelwarden/summaries/002-令牌.md',
       '.novelwarden/summaries/003-夜访.md',
-      '.novelwarden/summaries/004-井.md',
-      '.novelwarden/summaries/005-名册.md',
     ]);
     assert.ok(plots.every((p) => p.targetWords === 3000 && p.sections.看点.trim()), JSON.stringify(plots.map((p) => p.targetWords)));
     // 关键事件落盘成一条一行，与定稿写出来的样子一致。
@@ -328,7 +326,7 @@ describe('二期验收：一句话 → 前 5 章细纲', () => {
     assert.equal((await project.listLore()).filter((e) => e.title === '青崖镇').length, 1);
     assert.ok(gates[5].detail.includes('会新建设定条目：古井'), gates[5].detail);
     assert.ok(!gates[5].detail.includes('青崖镇'), gates[5].detail);
-    assert.deepEqual((await project.getPlot(4)).lore, [
+    assert.deepEqual((await project.getPlot(3)).lore, [
       { name: '古井', category: '地域/青崖', note: '镇北废宅里的枯井' },
       { name: '青崖镇', category: '地域', note: '' },
     ]);

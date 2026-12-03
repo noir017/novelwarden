@@ -175,7 +175,7 @@ describe('大纲有了、还没有细纲', () => {
   });
 
   test('下一步是拆细纲，区间从第 1 章起', () => {
-    assert.ok(text.includes('拆细纲（第 1–5 章）'), text);
+    assert.ok(text.includes('拆细纲（第 1–3 章）'), text);
   });
 
   test('与全书状态机一字不差', () => {
@@ -293,7 +293,7 @@ describe('这一章定稿之后转去报全书的下一步', () => {
 
   // 第 2 章还没有细纲：全书下一步是从第 2 章起拆细纲。
   test('转去报的是全书的下一步（拆第 2 章起的细纲）', () => {
-    assert.ok(text.includes('拆细纲（第 2–6 章）'), text);
+    assert.ok(text.includes('拆细纲（第 2–4 章）'), text);
   });
 
   test('与全书状态机一字不差', () => {

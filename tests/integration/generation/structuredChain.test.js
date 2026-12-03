@@ -315,38 +315,38 @@ describe('细纲批次 · 截断对半拆', () => {
     writeOutline(t, OUTLINE);
     project.invalidate();
     fake.reset([
-      { text: batchOf(bp(1), bp(2)), stop: 'maxTokens' },
-      { text: batchOf(bp(1), bp(2, { characters: ['林昭', '苏晚'], newCharacters: [{ name: '苏晚', role: 'supporting', gender: '女' }] })), stop: 'end' },
-      { text: batchOf(bp(3), bp(4), bp(5)), stop: 'end' },
+      { text: batchOf(bp(1)), stop: 'maxTokens' },
+      { text: batchOf(bp(1, { characters: ['林昭', '苏晚'], newCharacters: [{ name: '苏晚', role: 'supporting', gender: '女' }] })), stop: 'end' },
+      { text: batchOf(bp(2), bp(3)), stop: 'end' },
     ]);
     onGate = async () => 'proceed';
-    r = await send({ stage: 'plot', capability: 'generate', target: PLOT_T(1), range: { from: 1, to: 5 } });
+    r = await send({ stage: 'plot', capability: 'generate', target: PLOT_T(1), range: { from: 1, to: 3 } });
   });
 
-  test('第一次截断 → 1–2 章、3–5 章各一次', () => {
+  test('第一次截断 → 第 1 章、2–3 章各一次', () => {
     assert.equal(fake.callCount(), 3);
-    assert.ok(userOf(1).includes('第 1–2 章') && userOf(2).includes('第 3–5 章'), `${userOf(1).slice(-300)}\n${userOf(2).slice(-300)}`);
+    assert.ok(userOf(1).includes('第 1 章') && userOf(2).includes('第 2–3 章'), `${userOf(1).slice(-300)}\n${userOf(2).slice(-300)}`);
   });
 
   // 后一半要接得上前一半——前一半还没落盘，前序细纲一览把它接在最后；关键事件一章一行，条与条之间用「；」接。
-  test('后一半看得见前一半刚排好的那两章', () => {
+  test('后一半看得见前一半刚排好的那一章', () => {
     assert.ok(
-      userOf(2).includes('第2章 第2章题（刚排好，还没写入文件）：第 2 章的关键事件：林昭在山门外踩点。；他翻墙进了后院，落在藏书阁门口。'),
+      userOf(2).includes('第1章 第1章题（刚排好，还没写入文件）：第 1 章的关键事件：林昭在山门外踩点。；他翻墙进了后院，落在藏书阁门口。'),
       userOf(2).slice(0, 3000)
     );
   });
 
-  test('卡片：落点是第 1–5 章，列出会新建的角色卡与降级说明', () => {
-    assert.ok(r.gate.title.includes('第 1–5 章 · 细纲'), r.gate.title);
+  test('卡片：落点是第 1–3 章，列出会新建的角色卡与降级说明', () => {
+    assert.ok(r.gate.title.includes('第 1–3 章 · 细纲'), r.gate.title);
     assert.ok(r.gate.detail.includes('会新建角色卡：苏晚'), r.gate.detail);
     assert.ok(r.gate.detail.includes('被输出上限截断，拆成两半重试'), r.gate.detail);
   });
 
   // 关键事件、看点都是一条一句的列表，落盘成 `- 一条` 一行，与定稿写出来的样子一致。
-  test('五份细纲都落盘：标题进文件名，目标字数取配置的每章字数', async () => {
-    // 第 6–20 章只有梗概（大纲排到了、细纲还没拆）：看排过的那几份。
+  test('三份细纲都落盘：标题进文件名，目标字数取配置的每章字数', async () => {
+    // 第 4–20 章只有梗概（大纲排到了、细纲还没拆）：看排过的那几份。
     const plots = (await project.listPlots()).filter((p) => p.sections.关键事件.trim());
-    assert.deepEqual(plots.map((p) => p.no), [1, 2, 3, 4, 5]);
+    assert.deepEqual(plots.map((p) => p.no), [1, 2, 3]);
     // 标题取大纲里那一条的（空壳上已经有了），不换成模型起的。
     assert.equal(plots[0].relPath, '.novelwarden/summaries/001-入局.md');
     assert.ok(plots.every((p) => p.targetWords === 400), JSON.stringify(plots.map((p) => p.targetWords)));
@@ -356,7 +356,7 @@ describe('细纲批次 · 截断对半拆', () => {
 
   test('新角色建了卡（D19），性别落在卡上', async () => {
     const su = (await project.listCharacters()).find((c) => c.name === '苏晚');
-    assert.ok(su && su.tags.includes('配角') && su.sections.身份.includes('第 2 章'), JSON.stringify(su));
+    assert.ok(su && su.tags.includes('配角') && su.sections.身份.includes('第 1 章'), JSON.stringify(su));
     assert.equal(su.gender, '女');
   });
 
@@ -372,9 +372,9 @@ describe('细纲批次 · 漏章 fail-closed', () => {
 
   before(async () => {
     before6 = (await project.listPlots()).length;
-    fake.reset([{ text: batchOf(bp(6), bp(7), bp(9), bp(10)), stop: 'end' }]);
+    fake.reset([{ text: batchOf(bp(6), bp(7)), stop: 'end' }]);
     onGate = async () => 'proceed';
-    r = await send({ stage: 'plot', capability: 'generate', target: PLOT_T(6), range: { from: 6, to: 10 } });
+    r = await send({ stage: 'plot', capability: 'generate', target: PLOT_T(6), range: { from: 6, to: 8 } });
   });
 
   test('报错说出漏了哪一章，不出卡片', () => {

@@ -268,3 +268,26 @@ describe('manuscriptCheck · 禁用词', () => {
     assert.equal(m.countSimiles('如同死水，好似梦境，恍如隔世，宛若新生。'), 4);
   });
 });
+
+describe('manuscriptCheck · 分号 / 口语明喻 / 高频套话', () => {
+  test('分号计数覆盖中英文分号', () => {
+    assert.equal(m.countSemicolons('主柱扛不住；可搬迁也走不出去；两边都是死;没退路。'), 3);
+    assert.equal(m.countSemicolons('没有分号。'), 0);
+  });
+
+  test('口语惯性明喻只抓「像……一样/似的/一般/般」', () => {
+    const text = '铜片像被看不见的线吊着一样，玻璃窗黑得像一面镜子似的，黑雾像打翻的浓墨般涌过来。她好像听见了脚步声。';
+    const hits = m.locateColloquialSimiles(text);
+    assert.deepEqual(
+      hits.map((h) => h.text),
+      ['像被看不见的线吊着一样', '像一面镜子似的', '像打翻的浓墨般']
+    );
+    assert.equal(m.countColloquialSimiles(text), 3);
+  });
+
+  test('高频套话计数与说明', () => {
+    const text = '她心里一沉，死死攥着撬棍，硬生生退了半步，心里一沉又觉得不对。';
+    assert.equal(m.countCliches(text), 4);
+    assert.equal(m.describeCliches(text), '「心里一沉」2 次、「硬生生」1 次、「死死」1 次');
+  });
+});
