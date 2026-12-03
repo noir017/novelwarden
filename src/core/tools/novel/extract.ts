@@ -13,7 +13,7 @@ import { backfillThreads } from '../../features/threadsBackfill';
 
 export const extractTool = defineActionTool({
   name: 'extract',
-  summary: '从已写的正文或情节大纲里提炼一份参考材料。',
+  summary: '从已写的正文、全书走向与各章细纲梗概里提炼一份参考材料。',
 
   params: {},
 
@@ -30,15 +30,15 @@ export const extractTool = defineActionTool({
       },
     },
     threads: {
-      label: '从情节大纲排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）',
+      label: '从全书走向与各章细纲梗概排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）',
       costly: true,
       async run(ctx) {
-        return countedBy(await generateThreads(ctx.project), '排叙事线', '情节大纲还是空的，没有可排的');
+        return countedBy(await generateThreads(ctx.project), '排叙事线', '全书走向与各章细纲梗概都还是空的，没有可排的');
       },
     },
     threadsFromText: {
       label:
-        '从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从情节大纲排一次）',
+        '从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从全书走向与各章细纲梗概排一次）',
       costly: true,
       async run(ctx) {
         return countedBy(await backfillThreads(ctx.project), '补记叙事线', '没有要补记的章（叙事线已经跟上同步进度，或还没有同步过的章）');

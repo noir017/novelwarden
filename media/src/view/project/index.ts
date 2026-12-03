@@ -5,7 +5,6 @@
  * 拿最近那份快照重画，不必往后端要一次数据。「设定」组的筛选也一样（loreFilter.ts）。
  */
 import { setHidden } from '../../dom';
-import { describeCalls, loreExpandCalls } from '../../protocol';
 import type { ProjectTree } from '../../protocol';
 import { formatWords } from '../format';
 import { el } from '../refs';
@@ -27,13 +26,11 @@ import {
   buildLoreUnfiledRows,
   buildPlotRows,
   buildVolumeRows,
-  continueOutlineItem,
   emptyRow,
   renderNodes,
 } from './rows';
-import { openIdeaForm } from '../forms';
 import { openCheckpoints } from '../checkpoints';
-import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow, nextStepRow } from './nextSteps';
+import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
 import { hideFailureTip, installFailureTip } from './errorTip';
 import {
@@ -92,12 +89,11 @@ function buildProjectPage(tree: ProjectTree): void {
   overview.appendChild(
     buildGroup('architecture', '故事架构', `${filled}/${tree.architecture.length}`, {
       extraItems: () => [
-        { label: tree.book.writtenThrough ? '照已写正文生成小说配置…' : '从一句话生成小说配置…', run: () => openIdeaForm(tree.book) },
         // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
         { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
         { sep: true },
       ],
-      build: () => buildArchitectureRows(tree.architecture, tree),
+      build: () => buildArchitectureRows(tree.architecture),
     })
   );
 
@@ -121,20 +117,13 @@ function buildProjectPage(tree: ProjectTree): void {
         // 零调用：全部章节拼成一份 txt，写到工程根下的「导出/<书名>.txt」，已有就覆盖（2026-10-24）。
         { label: '导出全文（txt）', run: () => projectAction('exportBook') },
         { sep: true },
-        // 续写大纲排在拆细纲前面：大纲排到哪，细纲才拆得到哪。它是对话页的一轮、一次一段（2026-10-24）。
-        continueOutlineItem(tree),
-        { sep: true },
       ],
       build: () => {
         const rows = tree.volumes.length > 0 ? buildVolumeRows(tree) : buildPlotRows(tree.plots, tree.nextChapterNo);
-        // 空分组与「下一章还没有细纲那一行」（拆细纲那一档）都写出全书的下一步（W12）。
-        // 有下一章那一行时它自己带「去写这一章」，不再多说一句。
-        // 空分组先摆「新建第 1 章」「导入原稿…」两颗（新手上手，2026-10-24）：编辑器为主，自己写或导进来是最常见的开头。
         if (tree.plots.length === 0) {
-          return [...rows, chaptersEmptyRow(tree), ...(tree.next ? [nextStepRow(tree.next, tree)] : [])];
+          return [...rows, chaptersEmptyRow(tree)];
         }
-        const hasNextRow = tree.plots.some((p) => p.no === tree.nextChapterNo);
-        return !hasNextRow && tree.next ? [...rows, nextStepRow(tree.next, tree)] : rows;
+        return rows;
       },
     })
   );
@@ -226,19 +215,8 @@ function buildProjectPage(tree: ProjectTree): void {
   // 标题右键「全部展开」（三期）：次数与后端确认框同一个数，只算批量会写的（作者写过的跳过，`authored`）。
   const thin = filterUnfiled(thinAll);
   if (thin.length > 0) {
-    const expandable = thinAll.filter((t) => !t.authored).length;
     lore.appendChild(
       buildGroup('loreThin', '待完善', `${thinAll.length} 个`, {
-        extraItems: () =>
-          expandable > 0
-            ? [
-                {
-                  label: `全部展开（${expandable} 条，${describeCalls(loreExpandCalls(expandable)).replace(/（.*）$/, '')}）`,
-                  run: () => projectAction('expandLoreAll'),
-                },
-                { sep: true },
-              ]
-            : [],
         build: () => buildLoreThinRows(thin),
       })
     );

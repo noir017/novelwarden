@@ -155,12 +155,4 @@ describe('threadsPrompt.ts · 强化（2026-11-27）', () => {
       assert.ok(THREAD_FIND_SYSTEM.includes(x), x);
     }
   });
-
-  test('排细纲：叙事线合同允许排强化（可选），转写合同的 type 多一个词', () => {
-    const prompts = loadModule('src/core/context/prompts.ts');
-    const format = prompts.blueprintFormat({ from: 5, to: 9 });
-    assert.ok(format.includes('是推进、关系、收束（这条线走完了）、埋、强化、收哪一种'), format);
-    const transcribe = JSON.stringify(prompts.blueprintTranscribeMessages('x', { from: 5, to: 9 }));
-    assert.ok(transcribe.includes('推进|关系|收束|埋|强化|收') && transcribe.includes('只在埋、强化、收时给'), transcribe.slice(0, 300));
-  });
 });

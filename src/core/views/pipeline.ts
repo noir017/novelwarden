@@ -31,11 +31,8 @@ import { pad3, sanitizeFileName } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { Plot, isPlotFilled, isPlotUpstreamStale, parsePlotFileName, plotContentHash } from '../model/plotFile';
 import { BookConfig } from '../model/settingFile';
-import { isOutlineFilled, outlineCoverage } from '../model/outlineFile';
 import {
-  BookFacts,
   ChapterGap,
-  NextStepFacts,
   PipelineFacts,
   PipelineProgress,
   PlotStage,
@@ -43,9 +40,8 @@ import {
   deriveStage,
   emptyFacts,
   isFallbackChapterTitle,
-  manuscriptRatio,
 } from '../model/pipeline';
-import { Chapter, CharacterCard, LoreEntry, ProjectManifest } from '../model/types';
+import { Chapter, ProjectManifest } from '../model/types';
 
 const log = scoped('流水线');
 
@@ -176,7 +172,6 @@ export interface PipelineIndex {
   plots: Plot[];
   chapters: Chapter[];
   manifest: ProjectManifest;
-  outline: string;
   config: BookConfig;
 }
 
@@ -189,10 +184,9 @@ export interface PipelineIndex {
  */
 export async function buildPipelineIndex(project: NovelProject): Promise<PipelineIndex> {
   const startedAt = Date.now();
-  const [plots, chapters, outline, manifest, config] = await Promise.all([
+  const [plots, chapters, manifest, config] = await Promise.all([
     project.listPlots(),
     project.listChapters(),
-    project.readOutline(),
     project.readManifest(),
     project.readBookConfig(),
   ]);
@@ -216,7 +210,7 @@ export async function buildPipelineIndex(project: NovelProject): Promise<Pipelin
     // 上游变更是「作者需要知道但不会主动去翻」的那类事，进日志才留得住。
     log.debug(`${stale.length} 章的上游产物有变更`, `${staleNos}｜耗时 ${Date.now() - startedAt}ms`);
   }
-  return { rows, byNo, plots, chapters, manifest, outline, config };
+  return { rows, byNo, plots, chapters, manifest, config };
 }
 
 /**
@@ -265,41 +259,6 @@ export async function chapterTargetOf(
 }
 
 /**
- * 全书状态机要的事实（`deriveBookStage` / `deriveBookNextStep`）。
- *
- * **只有这一份**：创作页的主按钮（controller/chat.ts）、工程页的全书阶段
- * （views/projectView.ts）与给外部 agent 的状态简报（views/stateBrief.ts）都吃它
- * ——各取各的，界面上的主按钮就会与 agent 说的下一步分叉（第 20 条）。
- */
-export async function buildBookFacts(
-  project: NovelProject,
-  index?: PipelineIndex,
-  known?: { characters?: CharacterCard[]; lore?: readonly LoreEntry[] }
-): Promise<BookFacts> {
-  const built = index ?? (await buildPipelineIndex(project));
-  // 配置与章节在索引里已经读过；角色卡、设定条目调用方手上有就用它的（工程页刷新时已经列过一遍）。
-  const settings = await project.settingFilled({
-    config: built.config,
-    chapters: built.chapters,
-    characters: known?.characters,
-    lore: known?.lore,
-  });
-  const nextChapterNo = nextWritableChapterNo(built.chapters);
-  const nextPlot = project.plotFor(nextChapterNo, built.plots, built.chapters);
-  const gap = chapterGapOf(built.chapters);
-  return {
-    settings,
-    outlineFilled: isOutlineFilled(built.outline),
-    outlineCoverage: outlineCoverage(built.outline),
-    totalChapters: built.config.totalChapters,
-    nextChapterNo,
-    ...(gap ? { gap } : {}),
-    nextPlotFilled: !!nextPlot && isPlotFilled(nextPlot.sections),
-    plotFilledNos: project.pairPlots(built.plots, built.chapters).filter((p) => isPlotFilled(p.sections)).map((p) => p.no),
-  };
-}
-
-/**
  * 下一个该写的章：从第 1 章起**连续**有正文（字数 > 0）的最大章号 + 1。
  *
  * 空文件不算写过：作者新建了一个空章节占位，主按钮仍该说「写这一章」。
@@ -333,26 +292,4 @@ export function duplicateChapterNos(chapters: Chapter[]): number[] {
     seen.set(c.order, (seen.get(c.order) ?? 0) + 1);
   }
   return [...seen].filter(([, n]) => n > 1).map(([no]) => no).sort((a, b) => a - b);
-}
-
-/**
- * 流水线 → `deriveNextStep` 要的那几个事实。
- *
- * **只有一份**：创作页的主按钮与 agent 每回合的状态注入都吃它。看着只是个字段
- * 搬运，其实带着一条判据——正文写到几成（`manuscriptRatio`，与 `deriveStage` 同源）。
- *
- * 参数写成结构类型而不是 `PlotPipeline`：数据层的 `PlotPipeline` 与线上的
- * `PlotPipelineView` 在这几个字段上同形，两处调用共用一份。
- */
-export function factsOf(p: {
-  no: number;
-  chapter: { words: number; targetWords?: number; upstreamStale: boolean };
-}): NextStepFacts {
-  const { words, targetWords, upstreamStale } = p.chapter;
-  return {
-    no: p.no,
-    words,
-    ratio: manuscriptRatio({ words, targetWords }),
-    upstreamStale,
-  };
 }

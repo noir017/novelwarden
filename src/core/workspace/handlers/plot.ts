@@ -48,31 +48,6 @@ import { writeOnDisk } from '../disk';
 
 export const plotHandler: Handler = {
   /**
-   * 七个小节换新，其余字段按上面的规矩合并。
-   *
-   * 细纲文件不存在时（拆细纲那一步新建）就用产物自己带的标题与目标字数。
-   */
-  async render(ctx: HandlerCtx, artifact) {
-    if (artifact.kind !== 'plot') {
-      throw new Error(`「${ctx.rel}」不接 ${artifact.kind} 产物`);
-    }
-    const current = await ctx.project.readPlot(ctx.rel);
-    return renderPlotFile({
-      no: current?.no ?? ctx.path.no ?? 0,
-      title: current?.title || artifact.title || '',
-      targetWords: current?.targetWords ?? artifact.targetWords,
-      upstreamHash: plotSynopsisHash(artifact.sections.梗概),
-      writtenFrom: current?.writtenFrom,
-      sourceHash: current?.sourceHash,
-      cast: current?.cast,
-      done: current?.done ?? false,
-      sections: artifact.sections,
-      // 「设定」一节不在七节里：产物带了就换新（重排的计划），没带就沿用磁盘那份。
-      lore: artifact.lore ?? current?.lore,
-    });
-  },
-
-  /**
    * 记账：把写下去的这一份梗概的指纹落进 frontmatter。
    *
    * `rewriteFrontmatter` 只改 `---` 之间那一段，**正文一个字节不动**——

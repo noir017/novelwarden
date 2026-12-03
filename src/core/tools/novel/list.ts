@@ -28,8 +28,7 @@ export const listTool: ToolDef = {
     '列出工程里某个目录的直接子项（不递归），带类型与字数。' +
     'path 是工程内相对路径、用正斜杠，留空则列工程根。' +
     '几个固定位置：小说配置、全书走向是 .novelwarden/config.md、premise.md，' +
-    '情节大纲是 .novelwarden/outline.md（磁盘上没有这份文件，list 列不出来：它是各章细纲「梗概」的汇总，read / write 照样认这个路径，' +
-    '写回时按章号拆进各章细纲），细纲在 .novelwarden/summaries/（一章一份，与正文同样的相对路径、扩展名 .md：' +
+    '细纲在 .novelwarden/summaries/（一章一份，与正文同样的相对路径、扩展名 .md：' +
     'chapters/上部/003-夜访.txt 的细纲是 .novelwarden/summaries/上部/003-夜访.md；同步会照正文改它），' +
     '正文在章节根目录（默认 chapters/，可以分子目录），' +
     '全文大纲是 .novelwarden/summaries/global.md，角色卡在 .novelwarden/characters/，设定在 .novelwarden/lore/，' +

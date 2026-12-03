@@ -119,7 +119,7 @@ describe('排叙事线 · 还没有情节大纲', () => {
     assert.equal(await bundle.threads.generateThreads(project), 0);
     assert.equal(fake.callCount(), 0);
     assert.equal(h.confirms.length, 0);
-    assert.ok(h.toasts.some((x) => x.includes('先排出情节大纲')), h.toasts.join('|'));
+    assert.ok(h.toasts.some((x) => x.includes('全书走向与各章细纲梗概都还是空的')), h.toasts.join('|'));
   });
 });
 
@@ -204,7 +204,7 @@ describe('排叙事线', () => {
 
   // 2026-10-25 起排线也转写：排 1 次、转写 1 次，转写不合格重转 1 次；转写那一档单列一行。模型直接给了 JSON 就不转（这里只调 1 次）。
   test('确认框报 2 次调用（最多 3 次）、哪一档、转写单列，已有的不动、主线已有就不再排', () => {
-    assert.ok(confirm.message.includes('要从情节大纲排出叙事线，预计 2 次调用，最多 3 次（排 1 次、转写模型照抄成 JSON 1 次'), confirm.message);
+    assert.ok(confirm.message.includes('要从全书走向与各章细纲梗概排出叙事线，预计 2 次调用，最多 3 次（排 1 次、转写模型照抄成 JSON 1 次'), confirm.message);
     assert.ok(confirm.call.tiers.join('\n').includes('同步 · 照正文更新细纲'), confirm.call.tiers.join('\n'));
     assert.ok((confirm.call.fixed ?? []).join('\n').includes('不跟这一次挑的模型'), JSON.stringify(confirm.call));
     assert.ok(confirm.detail.includes('已有的 1 条不会改动') && confirm.detail.includes('主线已经有了'), confirm.detail);

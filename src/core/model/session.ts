@@ -3,19 +3,11 @@ import * as path from 'node:path';
 import { exists, readText, writeText } from './fs';
 import { NovelProject, trashPathFor } from './project';
 import {
-  Capability,
-  CreationAction,
-  CreationStage,
+  ChatMode,
   CreationTarget,
-  DEFAULT_CAPABILITY,
   WriteMode,
-  capabilitiesOn,
-  isCapability,
-  isCreationStage,
   isWriteMode,
-  normalizeAction,
   normalizeTarget,
-  stageOfTarget,
 } from './pipeline';
 import { ThinkingDepth, isThinkingDepth } from './thinking';
 import type { AgentAnswer, AgentStepChanges, AgentStepUndo } from './agentStep';
@@ -290,20 +282,16 @@ export interface TurnToolCall {
  */
 export interface SessionDraft {
   id: string;
-  action: CreationAction;
+  mode: ChatMode;
   target: CreationTarget;
   /** 模型原样输出（正文层已过 `cleanOutput`）。 */
   raw: string;
-  /** 解析出的结构化产物。讨论（唯一的 text 类能力）没有。 */
-  artifact?: unknown;
-  /** 一句话形状描述，如「细纲 · 3/3 节」。 */
+  /** 一句话形状描述，如「正文 · 2400 字」。 */
   summary?: string;
   words: number;
   /** 推理模型的思考过程。不是正文，采纳时不取。 */
   reasoning?: string;
   createdAt: string;
-  /** 细纲批次 / 续写大纲的章号区间。采纳时按它解码与合并。 */
-  range?: { from: number; to: number };
   notes?: string[];
   calls?: number;
   /** 正文的写法。采纳时按它落盘（「接着写」追加，其余覆盖审阅）。 */
@@ -325,9 +313,6 @@ export interface ChatSession {
    * 换个话题，但**不强制新建会话**：作者可能正想拿这一章跟上一章比。
    */
   target: CreationTarget;
-  /** 当前阶段与能力。切阶段时能力回落到该阶段的默认值（一律 discuss）。 */
-  stage: CreationStage;
-  capability: Capability;
   /** 本会话默认写入的章号。目标章尚未落盘时用它定位「前文」边界。 */
   targetNo?: number;
   /**
@@ -458,22 +443,18 @@ export class SessionStore {
    */
   create(seed?: {
     target?: CreationTarget;
-    stage?: CreationStage;
     targetNo?: number;
     thinking?: ThinkingDepth;
     agent?: SessionAgent;
   }): ChatSession {
     const at = nowIso();
-    const target = seed?.target ?? { kind: 'outline' };
-    const stage = seed?.stage ?? stageOfTarget(target);
+    const target = seed?.target ?? { kind: 'book' };
     return {
       id: makeSessionId(),
       title: '新对话',
       createdAt: at,
       updatedAt: at,
       target,
-      stage,
-      capability: DEFAULT_CAPABILITY[stage],
       targetNo: seed?.targetNo,
       // 思考深度跟着继承：点「新对话」多半是换个话题接着做同样难的事，
       // 把它弹回「不思考」等于每次都要重新选一遍。
@@ -623,12 +604,6 @@ function normalize(id: string, raw: unknown): ChatSession {
   const o = (raw ?? {}) as Partial<ChatSession>;
   const at = typeof o.createdAt === 'string' ? o.createdAt : nowIso();
   const target = normalizeTarget(o.target);
-  // 阶段认不出、或该阶段（在这个目标上）不支持记下来的那个能力时，都回落到该阶段的默认值。
-  const stage: CreationStage = isCreationStage(o.stage) ? o.stage : stageOfTarget(target);
-  const capability: Capability =
-    isCapability(o.capability) && capabilitiesOn(stage, target).includes(o.capability)
-      ? o.capability
-      : DEFAULT_CAPABILITY[stage];
   const drafts = normalizeDrafts(o.drafts);
   const agent = normalizeSessionAgent(o.agent);
   return {
@@ -637,8 +612,6 @@ function normalize(id: string, raw: unknown): ChatSession {
     createdAt: at,
     updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : at,
     target,
-    stage,
-    capability,
     targetNo: typeof o.targetNo === 'number' ? o.targetNo : undefined,
     // 老会话里还有一个会话级的 `targetWords`（一期删掉的那个输入框）：不读，下次保存时自然消失。
     // 目标字数只认细纲的 `targetWords`，缺席取小说配置的每章字数。
@@ -701,21 +674,25 @@ function normalizeDrafts(raw: unknown): SessionDraft[] {
     if (!entry || typeof entry !== 'object') {
       continue;
     }
-    const o = entry as Partial<SessionDraft>;
+    const o = entry as Partial<SessionDraft> & { action?: { capability?: unknown } };
     if (typeof o.id !== 'string' || !o.id.trim()) {
       continue;
     }
+    const mode: ChatMode =
+      o.mode === 'write' || o.mode === 'discuss'
+        ? o.mode
+        : o.action?.capability === 'generate'
+          ? 'write'
+          : 'discuss';
     out.push({
       id: o.id,
-      action: normalizeAction(o.action),
+      mode,
       target: normalizeTarget(o.target),
       raw: typeof o.raw === 'string' ? o.raw : '',
-      artifact: o.artifact,
       summary: typeof o.summary === 'string' ? o.summary : undefined,
       words: typeof o.words === 'number' && Number.isFinite(o.words) ? o.words : 0,
       reasoning: typeof o.reasoning === 'string' ? o.reasoning : undefined,
       createdAt: typeof o.createdAt === 'string' ? o.createdAt : new Date(0).toISOString(),
-      range: normalizeRange(o.range),
       notes: Array.isArray(o.notes) ? o.notes.filter((n): n is string => typeof n === 'string') : undefined,
       calls: typeof o.calls === 'number' && Number.isFinite(o.calls) ? o.calls : undefined,
       writeMode: isWriteMode(o.writeMode) ? o.writeMode : undefined,

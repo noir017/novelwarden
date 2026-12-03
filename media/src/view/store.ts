@@ -7,6 +7,7 @@
  */
 import { DEFAULT_THINKING_DEPTH } from '../protocol';
 import type {
+  PlotPipelineView,
   SerializedAttachment,
   SerializedSession,
   ViewState,
@@ -24,6 +25,7 @@ export const vscode = acquireApi<PersistedDraft>();
 export const store: {
   state: ViewState | null;
   session: SerializedSession;
+  pipeline: PlotPipelineView | null;
   attachments: SerializedAttachment[];
   busy: boolean;
   /** 正在流式接收的那条消息 id。 */
@@ -42,17 +44,16 @@ export const store: {
   newProjectParent?: string;
 } = {
   state: null,
-  // 会话的初值与后端 `SessionStore.create()` 对齐：情节大纲 · 讨论。
+  // 会话的初值与后端 `SessionStore.create()` 对齐：全书自由讨论。
   // 它一定会被第一条 `session` 消息覆盖，这里只是让首帧有东西可画。
   session: {
     id: '',
     title: '',
-    target: { kind: 'outline' },
-    stage: 'outline',
-    capability: 'discuss',
+    target: { kind: 'book' },
     thinking: DEFAULT_THINKING_DEPTH,
     turns: [],
   },
+  pipeline: null,
   attachments: [],
   busy: false,
   streamingId: null,

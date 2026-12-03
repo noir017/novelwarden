@@ -42,7 +42,6 @@ import {
 import { isChapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from './chapterFile';
 import { Plot, isPlotFileName, parsePlotFile, parsePlotFileName, plotFileName } from './plotFile';
 import { loreCategoryOfSlug } from './loreFile';
-import { outlineEntriesOf, renderOutline, renderOutlineDoc } from './outlineFile';
 import {
   BookConfig,
   SETTING_FILE_DOCS,
@@ -222,15 +221,6 @@ export class NovelProject {
 
   get stylePath(): string {
     return path.join(this.novelDir, 'style.md');
-  }
-
-  /**
-   * 情节大纲的**身份**：磁盘上没有这份文件，大纲是各章细纲「梗概」的汇总（{@link readOutline}）；这个路径给编辑器标签、
-   * MCP 的读写与 `@` 引用认它，网关接住它的读写（docs/design/plans/2026-10-22-outline-from-plots.md）。老工程磁盘上若还有
-   * 一份 `outline.md`，不读、不动。
-   */
-  get outlinePath(): string {
-    return path.join(this.novelDir, 'outline.md');
   }
 
   /**
@@ -1310,19 +1300,6 @@ export class NovelProject {
   async styleGuideUntouched(): Promise<boolean> {
     const raw = (await readTextIfExists(this.stylePath).catch(() => undefined)) ?? '';
     return !raw.trim() || raw.replace(/\r\n/g, '\n').trim() === STYLE_TEMPLATE.trim();
-  }
-
-  /**
-   * 情节大纲：各章细纲（每个章号认下的那一份）里梗概非空的，一章一条拼起来（`## 第N章：标题` + 梗概）。没有标题行与说明——
-   * 装配器、状态机、排叙事线读的都是这一份。给编辑器的整份见 {@link readOutlineDoc}。
-   */
-  async readOutline(): Promise<string> {
-    return renderOutline(outlineEntriesOf(await this.listChapterPlots()));
-  }
-
-  /** 编辑器、覆盖审阅、MCP 读到的整份情节大纲：标题行、一段说明、一章一条。存盘时按章号拆回各章细纲（网关的 `writeOutline`）。 */
-  async readOutlineDoc(): Promise<string> {
-    return renderOutlineDoc(outlineEntriesOf(await this.listChapterPlots()));
   }
 }
 

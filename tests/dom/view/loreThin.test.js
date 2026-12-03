@@ -89,20 +89,14 @@ describe('「待完善」那一组', { skip: JSDOM_SKIP }, () => {
     assert.ok(!thinRow(ui, '天机阁').classList.contains('row-cast'));
   });
 
-  test('有条目的右键：打开、展开…、要用到的章、刷新', () => {
+  test('有条目的右键：打开、要用到的章、刷新', () => {
     const items = ui.itemsOf(ui.rightClick(thinRow(ui, '天机阁')));
-    assert.deepEqual(items, ['打开', EXPAND, '要用到：第 5 章', '刷新'], JSON.stringify(items));
-    ui.sent.length = 0;
-    ui.pick(ui.doc.querySelector('.ctx-menu'), EXPAND);
-    assert.deepEqual(expandSent(ui), { type: 'expandLore', relPath: `${LORE}/天机阁.md` });
+    assert.deepEqual(items, ['打开', '要用到：第 5 章', '刷新'], JSON.stringify(items));
   });
 
-  test('还没有条目的右键：展开带名字与分类（后端先按分类建空条目）', () => {
+  test('还没有条目的右键：要用到的章、刷新', () => {
     const items = ui.itemsOf(ui.rightClick(thinRow(ui, '九层楼')));
-    assert.deepEqual(items, [EXPAND, '要用到：第 4、6 章', '刷新'], JSON.stringify(items));
-    ui.sent.length = 0;
-    ui.pick(ui.doc.querySelector('.ctx-menu'), EXPAND);
-    assert.deepEqual(expandSent(ui), { type: 'expandLore', name: '九层楼', category: '地域/青崖' });
+    assert.deepEqual(items, ['要用到：第 4、6 章', '刷新'], JSON.stringify(items));
   });
 
   test('筛选框也筛它；一个都不匹配就整组不画', () => {
@@ -125,36 +119,5 @@ describe('「待完善」那一组', { skip: JSDOM_SKIP }, () => {
   test('没有待完善的时候整组不出现', () => {
     ui.post({ type: 'project', tree: thinTree({ loreThin: [] }) });
     assert.ok(!groupNames(ui).includes('待完善'), groupNames(ui).join('|'));
-  });
-});
-
-describe('设定行右键的「展开…」', { skip: JSDOM_SKIP }, () => {
-  let ui;
-
-  before(() => {
-    ui = mount();
-    ui.post({ type: 'project', tree: thinTree() });
-  });
-
-  test('没有待整合的那一条也有，发 expandLore 带路径', () => {
-    const items = ui.itemsOf(ui.rightClick(loreRow(ui, '天机阁')));
-    assert.ok(items.includes(EXPAND), JSON.stringify(items));
-    assert.ok(!items.some((i) => i.startsWith('整合这一条')), JSON.stringify(items));
-    for (const label of ['打开', '重命名', '移动到…', '删除（移到回收站）']) {
-      assert.ok(items.includes(label), JSON.stringify(items));
-    }
-    ui.sent.length = 0;
-    ui.pick(ui.doc.querySelector('.ctx-menu'), EXPAND);
-    assert.deepEqual(expandSent(ui), { type: 'expandLore', relPath: `${LORE}/天机阁.md` });
-  });
-
-  test('有待整合的那一条：「整合这一条」在前、「展开…」紧跟在后', () => {
-    const items = ui.itemsOf(ui.rightClick(loreRow(ui, '青崖镇')));
-    const integrate = items.findIndex((i) => i.startsWith('整合这一条'));
-    assert.ok(integrate >= 0, JSON.stringify(items));
-    assert.equal(items[integrate + 1], EXPAND, JSON.stringify(items));
-    ui.sent.length = 0;
-    ui.pick(ui.doc.querySelector('.ctx-menu'), EXPAND);
-    assert.deepEqual(expandSent(ui), { type: 'expandLore', relPath: `${LORE}/青崖镇.md` });
   });
 });

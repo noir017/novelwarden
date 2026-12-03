@@ -42,7 +42,6 @@ const AREA_LABEL = {
  * 架构三件用 `SETTING_DOC_LABEL`（同样三处共用）。
  */
 export const FIXED_DOC_LABEL = {
-  outline: '情节大纲',
   style: '文风指南',
   threads: '叙事线',
   globalSummary: '全文大纲',
@@ -72,8 +71,6 @@ export function describeEditorFile(project: NovelProject, relPath: string): Edit
       return inArea(project.relPath(project.loreDir), rel, AREA_LABEL.lore, AREA_LABEL.lore, plainLeaf(base));
     case 'setting':
       return fixed(rel, ARCHITECTURE, info.doc ? SETTING_DOC_LABEL[info.doc] : stem(base));
-    case 'outline':
-      return fixed(rel, ARCHITECTURE, FIXED_DOC_LABEL.outline);
     case 'style':
       return fixed(rel, STYLE_GROUP, FIXED_DOC_LABEL.style);
     case 'globalSummary':

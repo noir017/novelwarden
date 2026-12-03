@@ -1,32 +1,18 @@
 /**
- * `generation/generate.ts`：装配 → 调模型 → 解析 → 产出 Draft。
+ * Wave 3 极简单章生成核心集成测试（`generation/generate.ts`）：
  *
- * 这一层**一个字都不写磁盘**（落盘在 `workspace/`，且只在用户点了采纳之后），
- * 所以这里要钉住的是三件事：
- *
- * 1. **产出的 Draft 自带 artifact 与 summary**——从前生成一次要解析三次
- *    （生成时、后端画卡片时、采纳时），中间那次是多余的。
- * 2. **`cleanOutput` 只对正文层做**——那几条正则跑在 JSON 产物上会切坏结构。
- * 3. **失败挂在细纲上、成功清掉**（AGENTS 第 16 条），取消不算失败；架构与大纲没有
- *    归属的那一行，失败只进日志。
- *
- * 细纲与单章摘要并成一份之后是七节（梗概 / 出场人物 / 时间地点 / 关键事件 / 看点 /
- * 状态变更 / 连续性事实），落在 `summaries/`；架构层四件同属一个阶段，解析要看 target 才分得清。
+ * 1. `writeMode === 'rewrite'` 默认隔离旧稿（上下文绝对不包含旧正文）；
+ * 2. 单次流式生成（calls=1，不自动续写）+ 写后零模型确定性体检提示（`manuscriptCheck`）；
+ * 3. 手动 `continue` 接着写去重叠拼接（上下文带本章已写末尾，产出自动剥离重合与界面话术）；
+ * 4. 自由讨论（`discuss`）、取消与报错记账（不写盘）。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
-const { makeFakeHost, sleep } = require('../../helpers/fakeHost');
+const { makeFakeHost } = require('../../helpers/fakeHost');
 const { installFakeProvider } = require('../../helpers/fakeProvider');
 const { cleanup } = require('../../helpers/teardown');
-
-// 模型只答了七节里的三节：没写的小节留空，形状描述照实说「3/7 节」。
-const PLOT_JSON = JSON.stringify({
-  梗概: '林昭夜里摸进青云宗',
-  关键事件: '踩点、失手、翻墙；收在藏书阁门口。三拍推进。',
-  看点: '第三块令牌',
-});
 
 let bundle;
 let gen;
@@ -34,13 +20,18 @@ let h;
 let fake;
 let t;
 let project;
-
-/** `config.read()` 的返回值。 */
 let settings = {};
-/** 第 N 次调用该回什么。 */
-let replyFn = () => '';
-/** warn / error 级日志。 */
-const warns = [];
+let replyFn = () => ({ text: '', stop: 'end' });
+
+const P1 = '.novelwarden/summaries/001-夜入青云.md';
+const P2 = '.novelwarden/summaries/002-客栈.md';
+const P3 = '.novelwarden/summaries/003-夜访.md';
+const CH1 = 'chapters/001-夜入青云.txt';
+const CH2 = 'chapters/002-客栈.txt';
+
+const OLD_DRAFT_SENTINEL = '旧稿专属暗号：红灯笼挂在歪脖柳树上摇晃了整整一夜。';
+const CH1_TAIL =
+  '客栈的灯还亮着，沈氏坐在柜台后面拨算盘，看见他进门，手指停在半空，半晌才说了一句：“李叔来过，问你去了哪里，我说你出城收账去了。”林昭没有答话，把湿透的斗篷挂在门后，从灶上端下那碗早就凉了的姜汤，一口一口喝完，转身把门闩插紧。';
 
 function configure(extra = {}) {
   settings = {
@@ -50,11 +41,9 @@ function configure(extra = {}) {
     ...extra,
   };
   fake.calls.length = 0;
-  warns.length = 0;
   h.answers.length = 0;
 }
 
-/** 收一次生成的全部回调。 */
 function recorder() {
   const r = { deltas: [], reasoning: [], done: undefined, error: undefined, cancelled: false };
   return {
@@ -62,11 +51,21 @@ function recorder() {
     handlers: {
       onDelta: (d) => r.deltas.push(d),
       onReasoning: (d) => r.reasoning.push(d),
-      onDone: (full) => { r.done = full; },
-      onError: (m) => { r.error = m; },
-      onCancelled: () => { r.cancelled = true; },
+      onDone: (full) => {
+        r.done = full;
+      },
+      onError: (m) => {
+        r.error = m;
+      },
+      onCancelled: () => {
+        r.cancelled = true;
+      },
     },
   };
+}
+
+function messagesText(messages) {
+  return messages.map((m) => m.content).join('\n');
 }
 
 before(async () => {
@@ -77,505 +76,224 @@ before(async () => {
     registry: './src/core/llm/registry.ts',
     provider: './src/core/llm/provider.ts',
     generate: './src/core/generation/generate.ts',
-    plotFile: './src/core/model/plotFile.ts',
     errorLog: './src/core/runtime/errorLog.ts',
-    db: './src/core/runtime/db.ts',
-    logger: './src/core/runtime/logger.ts',
   });
-  gen = bundle.generate;
-
-  h = makeFakeHost({
-    name: 'standalone',
-    supportsVscodeLm: true,
-    settings: () => settings,
-    overrides: { reviewReplace: undefined },
-  });
+  h = makeFakeHost({ settings: () => settings });
   bundle.host.initHost(h.host);
-  bundle.logger.addLogSink((e) => {
-    if (e.level === 'warn' || e.level === 'error') {
-      warns.push(`${e.message} ${e.detail ?? ''}`);
-    }
-  });
+  gen = bundle.generate;
   fake = installFakeProvider(bundle.registry, {
-    reply: (messages, i) => replyFn(messages, i),
+    reply: (ctx) => replyFn(ctx),
     errors: { LlmError: bundle.provider.LlmError, CancelledError: bundle.provider.CancelledError },
   });
 
-  t = await makeTempProject(bundle.project, { prefix: 'generate', title: '青云剑录' });
+  t = await makeTempProject(bundle.project, { prefix: 'gen-wave3' });
   project = t.project;
-  const ws = new bundle.ws.Workspace(project);
-  await ws.writePlot({
-    no: 1,
-    title: '夜入青云',
-    upstreamHash: '',
-    done: false,
-    sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭进入宗门' },
-  });
-  await project.syncManifest();
+
+  t.write('.novelwarden/config.md', '# 小说配置\n\n## 规模\n- 总章数：30\n- 每章字数：400\n');
+  t.write('.novelwarden/style.md', '# 文风指南\n\n## 禁用词表\n「能量」\n');
+  t.write(
+    P1,
+    '---\nno: 1\n---\n# 第 1 章 · 夜入青云\n\n## 梗概\n林昭夜入青云宗。\n\n## 出场人物\n- 林昭\n\n## 关键事件\n- 翻墙进院\n'
+  );
+  t.write(
+    P2,
+    '---\nno: 2\ntargetWords: 400\n---\n# 第 2 章 · 客栈\n\n## 梗概\n林昭在客栈遇见沈氏。\n\n## 出场人物\n- 林昭\n- 沈氏\n\n## 关键事件\n- 林昭进客栈找沈氏对账\n'
+  );
+  t.write(
+    P3,
+    '---\nno: 3\n---\n# 第 3 章 · 夜访\n\n## 梗概\n韩铁匠在第三章首次登场。\n\n## 出场人物\n- 林昭\n- 韩铁匠\n\n## 关键事件\n- 韩铁匠在后院打铁\n'
+  );
+  t.write(CH1, `# 第 1 章 · 夜入青云\n\n${CH1_TAIL}\n`);
+  t.write(CH2, `# 第 2 章 · 客栈\n\n${OLD_DRAFT_SENTINEL}\n`);
+  project.invalidate();
 });
 
 after(() => {
-  if (t) cleanup(t.dir, bundle && bundle.db);
+  if (t) cleanup(t.dir);
 });
 
-const PLOT_TARGET = { kind: 'plot', plotRelPath: '.novelwarden/summaries/001-夜入青云.md' };
-
-describe('细纲层 · 产出 Draft', () => {
-  let out;
-  let rec;
-
-  before(async () => {
+describe('1. rewrite 模式默认隔离旧稿', () => {
+  test('显式 writeMode=rewrite 时上下文不含旧正文，只调 1 次模型且不改磁盘', async () => {
     configure();
-    replyFn = () => PLOT_JSON;
-    rec = recorder();
-    out = await gen.generate(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: '排一下这一章' },
-      rec.handlers,
-      { signal: new AbortController().signal }
-    );
-  });
-
-  test('调了一次模型', () => {
-    assert.equal(fake.calls.length, 1, `调了 ${fake.calls.length} 次`);
-  });
-
-  test('产出了 draft', () => {
-    assert.ok(out.draft, JSON.stringify(out));
-  });
-
-  test('draft 带 id', () => {
-    assert.ok(out.draft.id && typeof out.draft.id === 'string', out.draft.id);
-  });
-
-  test('draft 记下了 action 与 target', () => {
-    assert.equal(out.draft.action.capability, 'generate');
-    assert.equal(out.draft.target.plotRelPath, PLOT_TARGET.plotRelPath);
-  });
-
-  // 生成时就带上 artifact：从前要等前端拿到文本、后端再 parse 一次画卡片。
-  test('draft 自带解析好的产物', () => {
-    assert.equal(out.draft.artifact.kind, 'plot', JSON.stringify(out.draft.artifact));
-  });
-
-  // 章末钩子不单列了，模型写进「看点」的那一下原样落在看点里。
-  test('产物的看点在', () => {
-    assert.equal(out.draft.artifact.sections.看点, '第三块令牌');
-  });
-
-  test('draft 自带一句话形状描述', () => {
-    assert.equal(out.draft.summary, '细纲 · 3/7 节', out.draft.summary);
-  });
-
-  test('draft 记下字数', () => {
-    assert.ok(out.draft.words > 0, String(out.draft.words));
-  });
-
-  test('draft 带创建时间', () => {
-    assert.ok(!Number.isNaN(Date.parse(out.draft.createdAt)), out.draft.createdAt);
-  });
-
-  test('回调拿到了完整文本', () => {
-    assert.equal(rec.r.done, PLOT_JSON, rec.r.done);
-  });
-
-  test('装配结果一并回给调用方', () => {
-    assert.ok(out.built && out.built.messages.length > 0);
-  });
-
-  // 一个字都不写磁盘：落盘只在用户点了采纳之后（AGENTS 第 19 条）。
-  test('细纲没有被写过', async () => {
-    const plot = await project.readPlot(PLOT_TARGET.plotRelPath);
-    assert.ok(!bundle.plotFile.isPlotFilled(plot.sections), JSON.stringify(plot.sections));
-  });
-});
-
-describe('正文层 · cleanOutput 只在这一层跑', () => {
-  let manuscript;
-  let plotRaw;
-
-  before(async () => {
-    configure();
-    replyFn = () => '好的，以下是续写：\n\n## 第一章 灯下\n\n雨下了三天。';
-    const a = recorder();
-    manuscript = (
-      await gen.generate(
-        project,
-        {
-          action: { stage: 'manuscript', capability: 'generate' },
-          target: { kind: 'manuscript', plotRelPath: PLOT_TARGET.plotRelPath },
-          ask: '接着写',
-        },
-        a.handlers,
-        { signal: new AbortController().signal }
-      )
-    ).draft;
-
-    // 同一段文本走细纲层：那几条正则会把 JSON 的第一行剥掉，绝不能跑。
-    replyFn = () => `\`\`\`json\n${PLOT_JSON}\n\`\`\``;
-    const b = recorder();
-    plotRaw = (
-      await gen.generate(
-        project,
-        { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: 'x' },
-        b.handlers,
-        { signal: new AbortController().signal }
-      )
-    ).draft.raw;
-  });
-
-  test('正文剥掉了开场白', () => {
-    assert.ok(!manuscript.raw.includes('以下是续写'), manuscript.raw);
-  });
-
-  test('正文剥掉了章节标题', () => {
-    assert.ok(!manuscript.raw.includes('第一章 灯下'), manuscript.raw);
-  });
-
-  test('正文本身留着', () => {
-    assert.ok(manuscript.raw.includes('雨下了三天'), manuscript.raw);
-  });
-
-  // 正文直接落同号的章节——但那是采纳那一步的事。生成这一步一个字都不写。
-  test('正文层也不落盘：同号章节没被建出来', async () => {
-    project.invalidate();
-    assert.deepEqual((await project.listChapters()).map((c) => c.relPath), []);
-  });
-
-  // 关键：JSON 产物原样保留代码围栏，剥围栏是 `parseArtifact` 的活
-  // （`stripCodeFence`），在这里剥会把「去掉开场白」那几条正则用到 JSON 上。
-  test('JSON 产物不过 cleanOutput', () => {
-    assert.ok(plotRaw.startsWith('```json'), plotRaw.slice(0, 40));
-  });
-
-  test('围栏包着的 JSON 照样解析得出来', async () => {
-    const artifact = bundle.generate.parseDraftArtifact(
-      { stage: 'plot', capability: 'generate' },
-      plotRaw,
-      PLOT_TARGET
-    );
-    assert.equal(artifact.sections.看点, '第三块令牌', JSON.stringify(artifact));
-  });
-});
-
-/**
- * 架构四件同属一个阶段：**解析要看 target 才分得清是哪一件**——角色图谱产出的是
- * 一组角色卡，另外三件是一份文档。这是 `parseDraftArtifact` 多收一个 target 的原因。
- */
-describe('架构层 · 同一阶段的四件靠 target 分辨', () => {
-  const act = { stage: 'setting', capability: 'generate' };
-  const ROSTER = JSON.stringify({
-    characters: [
-      { name: '林昭', role: '主角', 身份: '火场里活下来的孤儿' },
-      { name: '沈青', role: '盟友', 身份: '客栈老板娘' },
-    ],
-  });
-  let roster;
-  let config;
-  let cardsAfter;
-
-  before(async () => {
-    configure();
-    replyFn = () => ROSTER;
-    roster = (
-      await gen.generate(
-        project,
-        { action: act, target: { kind: 'setting', doc: 'characters' }, ask: '排一下角色' },
-        recorder().handlers,
-        { signal: new AbortController().signal }
-      )
-    ).draft;
-    replyFn = () => '## 核心卖点\n\n林昭回青崖镇查火。\n\n## 全局要求\n\n不写上帝视角。';
-    config = (
-      await gen.generate(
-        project,
-        { action: act, target: { kind: 'setting', doc: 'config' }, ask: '展开这个脑洞' },
-        recorder().handlers,
-        { signal: new AbortController().signal }
-      )
-    ).draft;
-    cardsAfter = await project.listCharacters();
-  });
-
-  test('角色图谱解析成一组人', () => {
-    assert.equal(roster.artifact.kind, 'characterRoster', JSON.stringify(roster.artifact));
-    assert.equal(roster.summary, '角色图谱 · 2 人', roster.summary);
-  });
-
-  test('小说配置解析成一份文档', () => {
-    assert.equal(config.artifact.kind, 'settingDoc', JSON.stringify(config.artifact));
-    assert.equal(config.artifact.doc, 'config');
-    assert.equal(config.summary, '小说配置 · 2/4 节', config.summary);
-  });
-
-  // 同一段文本，target 不同解析出来就不同：采纳时重新解析也必须带上 target。
-  test('parseDraftArtifact 带上 target 才认得出角色图谱', () => {
-    const withTarget = gen.parseDraftArtifact(act, ROSTER, { kind: 'setting', doc: 'characters' });
-    assert.equal(withTarget.kind, 'characterRoster');
-  });
-
-  // 一个字都不写磁盘：角色卡要等作者在卡片上点了写入才建（第 19 条）。
-  test('生成角色图谱不建角色卡', () => {
-    assert.deepEqual(cardsAfter.map((c) => c.name), []);
-  });
-});
-
-describe('讨论类能力 · 没有可采纳的东西', () => {
-  let draft;
-
-  before(async () => {
-    configure();
-    replyFn = () => '我觉得这一章的冲突可以提前。';
-    const rec = recorder();
-    draft = (
-      await gen.generate(
-        project,
-        { action: { stage: 'plot', capability: 'discuss' }, target: PLOT_TARGET, ask: '你怎么看' },
-        rec.handlers,
-        { signal: new AbortController().signal }
-      )
-    ).draft;
-  });
-
-  test('仍然产出 draft（文本要留在气泡里）', () => {
-    assert.ok(draft, '讨论也该有 draft');
-  });
-
-  test('draft 没有 artifact', () => {
-    assert.equal(draft.artifact, undefined, JSON.stringify(draft.artifact));
-  });
-
-  test('draft 没有 summary', () => {
-    assert.equal(draft.summary, undefined, draft.summary);
-  });
-});
-
-describe('模型抛错', () => {
-  let rec;
-  let out;
-  let failures;
-
-  before(async () => {
-    configure();
-    fake.reset();
-    replyFn = () => {
-      throw new bundle.provider.LlmError('假装 429 限流');
-    };
-    rec = recorder();
-    out = await gen.generate(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: 'x' },
-      rec.handlers,
-      { signal: new AbortController().signal }
-    );
-    // recordFailure 是 fire-and-forget。
-    await sleep(50);
-    failures = await bundle.errorLog.listActiveFailures(project);
-  });
-
-  test('onError 被调用', () => {
-    assert.ok(rec.r.error && rec.r.error.includes('429'), rec.r.error);
-  });
-
-  test('没有产出 draft', () => {
-    assert.equal(out.draft, undefined, JSON.stringify(out.draft));
-  });
-
-  // 第 16 条：失败要留在出错的东西身上，toast 五秒就没了。
-  test('失败挂在细纲上', () => {
-    assert.ok(failures[PLOT_TARGET.plotRelPath], JSON.stringify(Object.keys(failures)));
-  });
-
-  test('失败进日志', () => {
-    assert.ok(warns.some((w) => w.includes('429')), warns.join('|'));
-  });
-});
-
-describe('成功要清掉失败标记', () => {
-  let failures;
-
-  before(async () => {
-    configure();
-    replyFn = () => PLOT_JSON;
-    const rec = recorder();
-    await gen.generate(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: 'x' },
-      rec.handlers,
-      { signal: new AbortController().signal }
-    );
-    await sleep(50);
-    failures = await bundle.errorLog.listActiveFailures(project);
-  });
-
-  // 修好了还挂着标记，用户会学会无视它。
-  test('细纲上的红标记没了', () => {
-    assert.ok(!failures[PLOT_TARGET.plotRelPath], JSON.stringify(failures));
-  });
-});
-
-/**
- * 失败挂在**细纲**上（工程页那一行）。架构与大纲没有归属的那一行——失败只进日志，
- * 不凭空挂到某一章头上。
- */
-describe('模型抛错 · 架构与大纲的失败只进日志', () => {
-  let rec;
-  let keysBefore;
-  let keysAfter;
-
-  before(async () => {
-    configure();
-    keysBefore = Object.keys(await bundle.errorLog.listActiveFailures(project)).sort();
-    replyFn = () => {
-      throw new bundle.provider.LlmError('假装 429 限流');
-    };
-    rec = recorder();
-    await gen.generate(
-      project,
-      { action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'premise' }, ask: 'x' },
-      rec.handlers,
-      { signal: new AbortController().signal }
-    );
-    await gen.generate(
-      project,
-      { action: { stage: 'outline', capability: 'generate' }, target: { kind: 'outline' }, ask: 'x' },
-      recorder().handlers,
-      { signal: new AbortController().signal }
-    );
-    await sleep(50);
-    keysAfter = Object.keys(await bundle.errorLog.listActiveFailures(project)).sort();
-  });
-
-  test('onError 被调用', () => {
-    assert.ok(rec.r.error && rec.r.error.includes('429'), rec.r.error);
-  });
-
-  test('不凭空挂到某一章上', () => {
-    assert.deepEqual(keysAfter, keysBefore);
-  });
-
-  test('失败进日志', () => {
-    assert.ok(warns.some((w) => w.includes('429')), warns.join('|'));
-  });
-});
-
-describe('取消', () => {
-  let rec;
-  let failures;
-
-  before(async () => {
-    configure();
-    replyFn = () => {
-      throw new bundle.provider.CancelledError();
-    };
-    rec = recorder();
-    const abort = new AbortController();
-    await gen.generate(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: 'x' },
-      rec.handlers,
-      { signal: abort.signal }
-    );
-    await sleep(50);
-    failures = await bundle.errorLog.listActiveFailures(project);
-  });
-
-  test('onCancelled 被调用', () => {
-    assert.ok(rec.r.cancelled);
-  });
-
-  test('取消不报错', () => {
-    assert.equal(rec.r.error, undefined, rec.r.error);
-  });
-
-  // 用户自己点的停止不是失败，挂个红标记只会让他以为出了问题。
-  test('取消不记失败', () => {
-    assert.ok(!failures[PLOT_TARGET.plotRelPath], JSON.stringify(failures));
-  });
-});
-
-describe('模型引用无效时不调模型', () => {
-  let rec;
-  let out;
-  let callsBefore;
-
-  before(async () => {
-    configure({ providers: [], models: [] });
-    callsBefore = fake.calls.length;
-    rec = recorder();
-    out = await gen.generate(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: PLOT_TARGET, ask: 'x' },
-      rec.handlers,
-      { signal: new AbortController().signal }
-    );
-  });
-
-  test('说明了原因', () => {
-    assert.ok(rec.r.error, '应当 onError');
-  });
-
-  test('没有调模型', () => {
-    assert.equal(fake.calls.length, callsBefore);
-  });
-
-  test('没有 draft 也没有 built', () => {
-    assert.equal(out.draft, undefined);
-    assert.equal(out.built, undefined);
-  });
-});
-
-describe('装配明细 · 降级与丢弃进 warn 日志', () => {
-  before(async () => {
-    // 预算压到最小，长附件必然被截断或丢弃。「不静默截断」要求它进日志。
-    configure({
-      providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 2000, maxOutputTokens: 500 }] }],
-      models: ['p/m'],
-    });
-    replyFn = () => PLOT_JSON;
-    const rec = recorder();
-    await gen.generate(
+    const newBody = '北风卷着碎雪扑在门板上，林昭推开客栈木门，一眼看见柜台后的沈氏。“账本呢？”他问。“在里屋。”沈氏答。';
+    replyFn = () => ({ text: newBody, stop: 'end' });
+    const { r, handlers } = recorder();
+    const res = await gen.generate(
       project,
       {
-        action: { stage: 'plot', capability: 'generate' },
-        target: PLOT_TARGET,
-        ask: 'x',
-        attachments: [{ id: 'big', kind: 'file', label: '大文件', text: '雨'.repeat(20000) }],
+        mode: 'write',
+        target: { kind: 'manuscript', plotRelPath: P2 },
+        writeMode: 'rewrite',
+        ask: '按紧张气氛重写',
       },
-      rec.handlers,
+      handlers,
       { signal: new AbortController().signal }
     );
+
+    assert.equal(fake.calls.length, 1);
+    const sent = messagesText(fake.calls[0]);
+    assert.ok(sent.includes('林昭进客栈找沈氏对账'), 'rewrite 上下文应包含本章细纲');
+    assert.ok(!sent.includes(OLD_DRAFT_SENTINEL), 'rewrite 上下文不应包含旧正文');
+    assert.ok(!sent.includes('本章已写正文'), 'rewrite 上下文不应带「本章已写正文」块');
+    assert.equal(res.draft.writeMode, 'rewrite');
+    assert.equal(res.draft.calls, 1);
+    assert.equal(r.done, newBody);
+    // 生成阶段不写盘
+    assert.ok(t.read(CH2).includes(OLD_DRAFT_SENTINEL));
   });
 
-  test('降级/丢弃的条目进了 warn 日志', () => {
-    assert.ok(warns.some((w) => w.includes('降级') || w.includes('丢弃')), warns.join('|'));
-  });
-
-  // 一次正文生成的 prompt 有十万字，进了缓冲会把此前所有日志挤没。
-  test('日志里没有 prompt 全文', () => {
-    assert.ok(!warns.some((w) => w.includes('雨雨雨雨雨雨雨雨雨雨')), warns.join('|').slice(0, 200));
+  test('已有正文且未指定 writeMode 时默认走 rewrite，同样隔离旧稿', async () => {
+    configure();
+    replyFn = () => ({ text: '“开门。”林昭敲了两下门板。', stop: 'end' });
+    const { handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      {
+        mode: 'write',
+        target: { kind: 'manuscript', plotRelPath: P2 },
+        ask: '',
+      },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+    assert.equal(res.draft.writeMode, 'rewrite');
+    const sent = messagesText(fake.calls[0]);
+    assert.ok(sent.includes('林昭进客栈找沈氏对账'));
+    assert.ok(!sent.includes(OLD_DRAFT_SENTINEL));
   });
 });
 
-describe('previewContext · 只装配不调模型', () => {
-  let built;
-  let callsBefore;
-
-  before(async () => {
+describe('2. 单次流式生成 + 写后零模型确定性体检（manuscriptCheck）', () => {
+  test('不到八成也不自动续写（calls=1），并产出完整确定性体检提示', async () => {
     configure();
-    callsBefore = fake.calls.length;
-    built = await gen.previewContext(project, {
-      action: { stage: 'plot', capability: 'generate' },
-      target: PLOT_TARGET,
-      ask: '预览一下',
-    });
+    // 故意触发：字数不足(<320)、maxTokens 截断、命中禁用词「能量」、比喻词超标、英文缩写、重演上一章结尾、提前登场（韩铁匠）
+    const body = [
+      CH1_TAIL,
+      '林昭觉得体内有一股能量，仿佛潮水，犹如利剑，宛如雷霆，如同烈火，他查了一下 GPS，还碰见了韩铁匠，于是转身',
+    ].join('\n\n');
+    replyFn = () => ({ text: body, stop: 'maxTokens' });
+    const { r, handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      {
+        mode: 'write',
+        target: { kind: 'manuscript', plotRelPath: P2 },
+        writeMode: 'rewrite',
+        ask: '',
+      },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+
+    // 严格单次调用，绝不自动续写
+    assert.equal(fake.calls.length, 1);
+    assert.equal(res.draft.calls, 1);
+    assert.equal(res.draft.length.rounds, 0);
+    assert.equal(res.draft.length.reached, false);
+    assert.ok(r.deltas.length >= 1);
+
+    const notes = res.draft.notes ?? [];
+    assert.ok(notes.some((n) => n.includes('撞上了长度上限')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('不到目标的八成')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('明显重合')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('命中禁用词') && n.includes('能量')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('比喻词偏多')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('英文缩写') && n.includes('GPS')), JSON.stringify(notes));
+    assert.ok(notes.some((n) => n.includes('韩铁匠')), JSON.stringify(notes));
+    assert.ok(res.draft.replay, '应记录重演片段');
   });
 
-  test('装出了消息', () => {
-    assert.ok(built.messages.length > 0);
+  test('结尾停在半句上且 stop=end 时提示停在半句上', async () => {
+    configure();
+    replyFn = () => ({ text: '“你去哪了？”沈氏压低声音，指尖敲在账本边上，正准备再问一句', stop: 'end' });
+    const { handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: P2 }, writeMode: 'rewrite', ask: '' },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+    assert.ok((res.draft.notes ?? []).some((n) => n.includes('结尾停在半句上')), JSON.stringify(res.draft.notes));
+  });
+});
+
+describe('3. 手动 continue 接着写去重叠拼接', () => {
+  const EXISTING_LONG = [
+    '雪下到半夜才停，青石巷子里结了一层薄冰。',
+    '林昭把残令揣进怀里，沿着河堤往回走，脚下的冰壳一踩就碎。客栈的灯还亮着，沈氏坐在柜台后面拨算盘，看见他进门，手指停在半空。',
+  ].join('\n\n');
+
+  test('上下文带本章已写正文，输出自动剥离 ≥48 字重叠与界面话术，总字数连已有一起算', async () => {
+    t.write(CH2, `# 第 2 章 · 客栈\n\n${EXISTING_LONG}\n`);
+    project.invalidate();
+    configure();
+
+    const overlap =
+      '沿着河堤往回走，脚下的冰壳一踩就碎。客栈的灯还亮着，沈氏坐在柜台后面拨算盘，看见他进门，手指停在半空。';
+    const fresh = '“账本我藏在米缸底下。”沈氏压低声音说道。\n\n林昭点头，反手闩上木门。';
+    replyFn = () => ({ text: `${overlap}\n\n${fresh}\n\n未完待续……`, stop: 'end' });
+
+    const { r, handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      {
+        mode: 'write',
+        target: { kind: 'manuscript', plotRelPath: P2 },
+        writeMode: 'continue',
+        ask: '',
+      },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+
+    assert.equal(fake.calls.length, 1);
+    const sent = messagesText(fake.calls[0]);
+    assert.ok(sent.includes('本章已写正文'), 'continue 上下文应带「本章已写正文」');
+    assert.ok(sent.includes('沿着河堤往回走'), 'continue 上下文应含已有正文末尾');
+
+    assert.equal(res.draft.writeMode, 'continue');
+    assert.equal(res.draft.raw, fresh);
+    assert.equal(r.done, fresh);
+    assert.ok(res.draft.summary.startsWith('接着写 · +'), res.draft.summary);
+    assert.ok(res.draft.length.words > res.draft.length.added, '总字数应包含已有正文');
+    // 续写模式不检查上一章重演
+    assert.equal(res.draft.replay, undefined);
+  });
+});
+
+describe('4. 自由讨论、取消与错误记账', () => {
+  test('discuss 模式不写盘、不跑正文体检', async () => {
+    configure();
+    replyFn = () => ({ text: '这一章可以先让沈氏试探林昭。', reasoning: '先分析冲突', stop: 'end' });
+    const { r, handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      { mode: 'discuss', target: { kind: 'book' }, ask: '第二章怎么开场？' },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+    assert.equal(res.draft.mode, 'discuss');
+    assert.equal(res.draft.calls, 1);
+    assert.equal(res.draft.notes, undefined);
+    assert.equal(res.draft.reasoning, '先分析冲突');
+    assert.equal(r.done, '这一章可以先让沈氏试探林昭。');
   });
 
-  test('一次模型都没调', () => {
-    assert.equal(fake.calls.length, callsBefore);
+  test('请求失败记录到 errorLog，取消不记错', async () => {
+    configure();
+    replyFn = () => {
+      throw new Error('upstream boom');
+    };
+    const { r, handlers } = recorder();
+    const res = await gen.generate(
+      project,
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: P2 }, writeMode: 'rewrite', ask: '' },
+      handlers,
+      { signal: new AbortController().signal }
+    );
+    assert.equal(res.draft, undefined);
+    assert.match(r.error, /upstream boom/);
+    const fail = await bundle.errorLog.activeFailure(project, 'chapter', P2, 'creation');
+    assert.ok(fail && fail.message.includes('upstream boom'), JSON.stringify(fail));
   });
 });

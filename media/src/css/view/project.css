@@ -360,7 +360,7 @@ button.project-tab.active {
  * 待定稿：正文写够了，等作者点一下定稿（照正文更新细纲）。用醒目一点的颜色——
  * 它是流水线上最容易被忘掉的一步，而后面几百章都靠定稿过的细纲记住这一章。
  */
-.row-stage.stage-finalize {
+.row-stage.stage-unsynced {
   color: var(--vscode-charts-blue, #4daafc);
   border-color: currentColor;
 }

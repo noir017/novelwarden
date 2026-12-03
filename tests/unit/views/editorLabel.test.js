@@ -116,10 +116,10 @@ describe('editorLabel · 有中文称呼的固定文件', () => {
     assert.equal(crumbs('.novelwarden/config.md'), '故事架构[.novelwarden] › 小说配置');
   });
 
-  test('全书走向、情节大纲；world.md 不再是架构文档', () => {
+  test('全书走向；world.md 与 outline.md 不再是架构文档', () => {
     assert.equal(describeFile('.novelwarden/premise.md').title, '全书走向');
     assert.notEqual(describeFile('.novelwarden/world.md').title, '世界观');
-    assert.equal(crumbs('.novelwarden/outline.md'), '故事架构[.novelwarden] › 情节大纲');
+    assert.notEqual(describeFile('.novelwarden/outline.md').title, '情节大纲');
   });
 
   test('文风指南、全文大纲归在文风与摘要（与工程页、「转到…」同一个叫法）', () => {

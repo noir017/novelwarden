@@ -153,38 +153,8 @@ describe('真的不存在的章', () => {
   });
 
   // 两边都没有才是「不存在」。这条提示本身没错，错的是从前它太容易被撞上。
-  test('给出提示而不是崩', () => {
-    assert.ok(r.error, JSON.stringify(posted.map((m) => m.type)));
-  });
-
-  test('提示说的是改名或删除', () => {
-    assert.ok(r.error.message.includes('改名或删除'), r.error.message);
-  });
-});
-
-describe('状态机仍然在管落在哪一层', () => {
-  let planned;
-
-  before(async () => {
-    // 一个关键事件还没排的新章：状态机该把作者留在细纲层，而不是丢进正文。
-    await wsOf(project).writePlot({
-      no: 20, title: '', upstreamHash: '', done: false,
-      sections: { 梗概: '还没想好', 出场人物: '', 时间地点: '', 关键事件: '', 看点: '', 状态变更: '', 连续性事实: '' },
-    });
-    project.invalidate();
-    planned = await select('.novelwarden/summaries/020.md');
-  });
-
-  test('没排细纲的章落在细纲层', () => {
-    assert.equal(planned.session.stage, 'plot', planned.session.stage);
-  });
-
-  // 切层一律把能力重置成 discuss：默认动作不该是花钱产出一份要不要都不知道的产物。
-  test('切层不预置花钱的能力', () => {
-    assert.equal(planned.session.capability, 'discuss', planned.session.capability);
-  });
-
-  test('主按钮是「写第 20 章细纲」那一类生成', () => {
-    assert.equal(planned.pipe.next?.capability, 'generate', JSON.stringify(planned.pipe.next));
+  test('不崩，切到该路径目标并推出状态', () => {
+    assert.ok(r.session, JSON.stringify(posted.map((m) => m.type)));
+    assert.deepEqual(r.session.target, { kind: 'manuscript', plotRelPath: '.novelwarden/summaries/777-没这章.md' });
   });
 });

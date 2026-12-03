@@ -222,7 +222,7 @@ describe('quickOpenCore › 标题、名字与别名', () => {
   test('设定标题、文档名都认', () => {
     assert.equal(first('示例').entry.kind, 'lore');
     assert.equal(first('大纲').entry.name, '情节大纲');
-    assert.equal(first('大纲').entry.badge, '架构');
+    assert.equal(first('大纲').entry.badge, '文档');
     assert.equal(first('文风').entry.badge, '文档');
     // 叙事线一条线一项，名字是线名，类型标记写「叙事线」。
     assert.equal(first('旧案').entry.badge, '叙事线');

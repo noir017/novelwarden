@@ -34,7 +34,6 @@ before(() => {
     project: './src/core/model/project.ts',
     fsm: './src/core/model/fs.ts',
     plotFile: './src/core/model/plotFile.ts',
-    outlineFile: './src/core/model/outlineFile.ts',
     bookFind: './src/core/views/bookFind.ts',
     bookReplace: './src/core/features/bookReplace.ts',
     history: './src/core/workspace/history.ts',
@@ -346,7 +345,7 @@ describe('features/bookReplace › 第 18 条：情节大纲（各章细纲的�
     assert.equal((await row(t, 1)).plot.upstreamStale, false);
     assert.equal((await row(t, 2)).plot.upstreamStale, false);
     t.project.invalidate();
-    assert.match(await t.project.readOutline(), /## 第1章：入宗\n林婉入宗/);
+    assert.match((await t.project.getPlot(1)).sections.梗概, /林婉入宗/);
   });
 });
 

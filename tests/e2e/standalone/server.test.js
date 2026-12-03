@@ -205,8 +205,8 @@ describe('MCP：外部 agent 的入口', () => {
     assert.equal(init.result.protocolVersion, '2025-06-18');
   });
 
-  test('列得出十四个工具', () => {
-    assert.equal(tools.result.tools.length, 14);
+  test('列得出十一个工具', () => {
+    assert.equal(tools.result.tools.length, 11);
   });
 
   test('只读调用落到当前打开的工程上，附带状态简报', () => {
@@ -408,11 +408,10 @@ describe('确认框：一个 action 一颗按钮，调模型之前那一问带�
   });
 });
 
-describe('选中一章 → 状态机决定落在哪一层', () => {
+describe('选中一章 → 切到单章目标并推状态', () => {
   let session;
   let pipe;
-  let outlinePipe;
-  let toasted;
+  let bookPipe;
 
   before(async () => {
     // 连上时后端推过一轮全量状态，里面就有一条 session。不清掉的话
@@ -422,37 +421,13 @@ describe('选中一章 → 状态机决定落在哪一层', () => {
     session = await conn.waitFor((m) => m.type === 'session', 'session');
     pipe = await conn.waitFor((m) => m.type === 'pipeline', 'pipeline');
 
-    // 全书大纲层没有「这一段的三层」，但一样要有工作区卡与下一步。
-    conn.send({ type: 'setTarget', target: { kind: 'outline' } });
-    await conn.waitFor((m) => m.type === 'session', 'session（大纲）');
-    outlinePipe = await conn.waitFor((m) => m.type === 'pipeline', 'pipeline（大纲）');
-
-    // 段刚被改名/删掉时不能让整条推送失败。
-    conn.send({ type: 'selectPlot', plotRelPath: '.novelwarden/summaries/不存在.md' });
-    toasted = await conn.waitFor((m) => m.type === 'toast', 'toast');
-  });
-
-  // sample-novel 的三章都写完、也定稿过了 → 状态机说「已完成」，这一章没有
-  // 下一步，于是落在**正文层**：那是这一章的终点，也是最可能回头改的一层
-  // （见 selectPlot 尾部那行）。
-  //
-  // 这条从前断言的是 `plot`，而那是个 bug 的回声：`selectPlot` 把一份 `Plot`
-  // 直接喂给了收 `{no, plot, chapter}` 的 `buildPlotPipeline`——`Plot` 恰好也有
-  // `no`，另外两个字段又是可选的，于是**类型检查过得去**，而 plot/chapter 全是
-  // undefined。每一章都按空事实推导，状态机于是永远答「待写细纲」。四层流水线
-  // 在这个入口上等于不存在，而这正是 selectPlot 存在的理由。
-  test('落到状态机算出的那一层', () => {
-    assert.equal(session.session.stage, 'manuscript');
-  });
-
-  // 切层一律把能力重置成 discuss：**默认动作不该是花钱产出一份要不要都不
-  // 知道的产物**（DEFAULT_CAPABILITY）。要跑哪一步由下面那个 next 推荐，
-  // 作者点主按钮才执行。
-  test('切层不预置花钱的能力', () => {
-    assert.equal(session.session.capability, 'discuss', session.session.capability);
+    conn.send({ type: 'setTarget', target: { kind: 'book' } });
+    await conn.waitFor((m) => m.type === 'session', 'session（全书）');
+    bookPipe = await conn.waitFor((m) => m.type === 'pipeline', 'pipeline（全书）');
   });
 
   test('目标指向那一段', () => {
+    assert.equal(session.session.target.kind, 'manuscript');
     assert.equal(session.session.target.plotRelPath, '.novelwarden/summaries/003-夜访.md');
   });
 
@@ -460,45 +435,12 @@ describe('选中一章 → 状态机决定落在哪一层', () => {
     assert.equal(pipe.pipeline?.no, 3);
   });
 
-  test('推来工作区卡', () => {
-    assert.ok(!!pipe.workbench, JSON.stringify(pipe.workbench));
+  test('已同步的章徽章是 synced', () => {
+    assert.equal(pipe.pipeline?.stage, 'synced', JSON.stringify(pipe.pipeline?.stage));
   });
 
-  test('工作区卡摊开这一层的产物', () => {
-    assert.ok(pipe.workbench.sections.length > 0 || !!pipe.workbench.empty,
-      JSON.stringify(pipe.workbench));
-  });
-
-  // **这一章做完了就转去问全书**：从前做完就沉默，作者得自己去找下一章。
-  // sample-novel 写到第 3 章，第 4 章《空匣》的细纲已经排好（计划，还没有正文），
-  // 于是全书的下一步落到第 4 章的单章状态机上：主按钮是「写第 4 章」，落点是那份细纲。
-  test('已完成的章，下一步转到全书的下一步', () => {
-    assert.equal(pipe.next?.label, '写第 4 章', JSON.stringify(pipe.next));
-  });
-
-  test('全书的下一步落在第 4 章的细纲上', () => {
-    assert.equal(pipe.next?.target?.plotRelPath, '.novelwarden/summaries/004-空匣.md', JSON.stringify(pipe.next));
-  });
-
-  // 写正文那一步按的是单章，不是一段区间。
-  test('写正文这一步不带区间', () => {
-    assert.equal(pipe.next?.range, undefined, JSON.stringify(pipe.next));
-  });
-
-  test('已完成的章徽章是已完成', () => {
-    assert.equal(pipe.pipeline?.stage, 'done', JSON.stringify(pipe.pipeline?.stage));
-  });
-
-  test('大纲层不带单章流水线', () => {
-    assert.equal(outlinePipe.pipeline, undefined);
-  });
-
-  test('大纲层仍有工作区卡', () => {
-    assert.equal(outlinePipe.workbench?.stage, 'outline');
-  });
-
-  test('选不存在的段给提示而非崩', () => {
-    assert.equal(toasted.level, 'error', JSON.stringify(toasted));
+  test('全书讨论不带单章流水线', () => {
+    assert.equal(bookPipe.pipeline, undefined);
   });
 });
 

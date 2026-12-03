@@ -33,13 +33,12 @@
  */
 import * as path from 'node:path';
 import { NovelProject } from '../model/project';
-import { CreationStage, CreationTarget, SettingDoc } from '../model/pipeline';
+import { CreationTarget, SettingDoc } from '../model/pipeline';
 import { parseChapterFileName } from '../model/chapterFile';
 import { parsePlotFileName } from '../model/plotFile';
 
 export type ArtifactKind =
   | 'setting'
-  | 'outline'
   | 'style'
   | 'globalSummary'
   /**
@@ -68,8 +67,6 @@ export interface PathKind {
   kind: ArtifactKind;
   /** 规范化后的相对路径（正斜杠）。越界时是 undefined，此时 kind 恒为 'other'。 */
   rel?: string;
-  /** 该路径对应的创作层。非创作产物为 undefined。 */
-  stage?: CreationStage;
   /** 该路径对应的创作目标，供 generate 直接用。 */
   target?: CreationTarget;
   /** 序号。章节与细纲的都是章号。 */
@@ -108,7 +105,6 @@ interface Dirs {
   lore: string;
   config: string;
   premise: string;
-  outline: string;
   style: string;
   globalSummary: string;
   threads: string;
@@ -125,7 +121,6 @@ function dirsOf(project: NovelProject): Dirs {
     lore: project.relPath(project.loreDir),
     config: project.relPath(project.configPath),
     premise: project.relPath(project.premisePath),
-    outline: project.relPath(project.outlinePath),
     style: project.relPath(project.stylePath),
     globalSummary: project.relPath(project.globalSummaryPath),
     threads: project.relPath(project.threadsDir),
@@ -168,11 +163,8 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   // ---- 固定单文件。必须排在目录判定之前。
   for (const doc of ['config', 'premise'] as const) {
     if (rel === d[doc]) {
-      return { kind: 'setting', rel, doc, stage: 'setting', target: { kind: 'setting', doc } };
+      return { kind: 'setting', rel, doc };
     }
-  }
-  if (rel === d.outline) {
-    return { kind: 'outline', rel, stage: 'outline', target: { kind: 'outline' } };
   }
   if (rel === d.style) {
     return { kind: 'style', rel };
@@ -206,8 +198,7 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
         kind: 'plot',
         rel,
         no: parsed.no,
-        stage: 'plot',
-        target: { kind: 'plot', plotRelPath: rel },
+        target: { kind: 'manuscript', plotRelPath: rel },
         plotRelPath: rel,
       };
     }
@@ -224,7 +215,7 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   const inLore = under(rel, d.lore);
   if (inLore !== undefined && inLore) {
     return isMd(inLore)
-      ? { kind: 'lore', rel, stage: 'setting', target: { kind: 'lore', relPath: rel } }
+      ? { kind: 'lore', rel }
       : { kind: 'other', rel };
   }
 
@@ -258,18 +249,10 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
  * 单条设定就是那一条条目自己的路径。
  */
 export function pathOfTarget(project: NovelProject, target: CreationTarget): string {
-  switch (target.kind) {
-    case 'setting':
-      return project.relPath(project.settingPath(target.doc));
-    case 'outline':
-      return project.relPath(project.outlinePath);
-    case 'plot':
-      return target.plotRelPath;
-    case 'lore':
-      return target.relPath;
-    case 'manuscript':
-      throw new Error('正文的落点要按章号去认同号的章节，请改用 views/pipeline.ts 的 chapterTargetOf。');
+  if (target.kind === 'manuscript') {
+    throw new Error('正文的落点要按章号去认同号的章节，请改用 views/pipeline.ts 的 chapterTargetOf。');
   }
+  return project.relPath(project.premisePath);
 }
 
 /**

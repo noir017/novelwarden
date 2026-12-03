@@ -70,7 +70,7 @@ const CH3 = 'chapters/003-夜访.md';
  */
 function req(ask, extra = {}) {
   return {
-    action: WRITE,
+    mode: 'write',
     target: { kind: 'manuscript', plotRelPath: PLOT4 },
     ask,
     ...extra,
@@ -129,7 +129,7 @@ before(async () => {
   p3Full = built.items.find((i) => i.id === 'manuscriptFull:3').tokens;
   // 整章正文放不下时降级成的那一块：第 3 章定稿过的细纲（有内容的那几节）。
   const p3Outline = bundle.render.renderPlotSections(await project.getPlot(3));
-  p3OutlineTokens = tokenizerMod.estimateTokens(`【第 3 章《夜访》 · 细纲】\n${p3Outline}`);
+  p3OutlineTokens = tokenizerMod.estimateTokens(`【第 3 章 · 夜访 · 细纲】\n${p3Outline}`);
 });
 
 after(() => vs.restore());
@@ -294,7 +294,7 @@ describe('装配：预算充裕（128k）', () => {
       assert.equal(byId.get(`plot:${p}`).kind, 'plotSummary');
       assert.equal(byId.get(`plot:${p}`).priority, 1);
     }
-    assert.ok(byId.get(`plot:${PLOT1}`).text.startsWith('【第 1 章《楔子》 · 上文】'), byId.get(`plot:${PLOT1}`).text.slice(0, 40));
+    assert.ok(byId.get(`plot:${PLOT1}`).text.startsWith('【第 1 章 · 楔子 · 上文】'), byId.get(`plot:${PLOT1}`).text.slice(0, 40));
   });
 
   test('写正文不带情节大纲', () => {
@@ -440,7 +440,7 @@ describe('装配：预算刚好放不下整章正文（应降级为细纲）', (
 
   // 第 3 章定稿过、对得上正文：不标「计划」。
   test('降级后内容确实是那一章定稿过的细纲', () => {
-    assert.ok(item.text.startsWith('【第 3 章《夜访》 · 细纲】\n## 梗概'), item.text.slice(0, 40));
+    assert.ok(item.text.startsWith('【第 3 章 · 夜访 · 细纲】\n## 梗概'), item.text.slice(0, 40));
   });
 
   test('降级后不含原文句子', () => {
@@ -489,13 +489,13 @@ describe('装配：降级成细纲时，「计划」只标没定稿过的章', (
   test('定稿之后正文又改过：不标「计划」', async () => {
     const item = await degradedP3((f) => f.write(CH3, `${f.read(CH3)}\n\n作者后来补的一句。\n`));
     assert.equal(item.status, 'degraded', item.note);
-    assert.ok(item.text.startsWith('【第 3 章《夜访》 · 细纲】\n'), item.text.slice(0, 40));
+    assert.ok(item.text.startsWith('【第 3 章 · 夜访 · 细纲】\n'), item.text.slice(0, 40));
   });
 
   test('从没定稿过：块头与说明都写明是计划', async () => {
     const item = await degradedP3((f) => f.write(PLOT3, f.read(PLOT3).replace(/^sourceHash: .*\r?\n/m, '')));
     assert.equal(item.status, 'degraded', item.note);
-    assert.ok(item.text.startsWith('【第 3 章《夜访》 · 细纲（计划，没定稿）】\n'), item.text.slice(0, 40));
+    assert.ok(item.text.startsWith('【第 3 章 · 夜访 · 细纲（计划，没定稿）】\n'), item.text.slice(0, 40));
     assert.match(item.note, /已降级为细纲（还没同步，是写之前的计划）$/);
   });
 });
@@ -642,40 +642,6 @@ describe('装配：provider 配额压缩', () => {
 
   test('用量不超压缩后预算', () => {
     assert.ok(clamped.usedTokens <= clamped.budget, `${clamped.usedTokens} / ${clamped.budget}`);
-  });
-});
-
-// ---------------------------------------------------------------------------
-
-describe('装配：带修改意见重写', () => {
-  let rev;
-  let rById;
-
-  before(async () => {
-    rev = await builderMod.buildContext(
-      project,
-      req(ASK, {
-        revision: { previousDraft: '上一版的正文内容，写得太文气了。', feedback: '对白改口语一些' },
-      }),
-      baseConfig
-    );
-    rById = ids(rev);
-  });
-
-  test('revision 条目已注入', () => {
-    assert.equal(rById.get('revision').status, 'included');
-  });
-
-  test('user 含修订要求段', () => {
-    assert.ok(rev.messages[1].content.includes('# 修订要求'));
-  });
-
-  test('user 含上一版草稿', () => {
-    assert.ok(rev.messages[1].content.includes('写得太文气了'));
-  });
-
-  test('user 含修改意见', () => {
-    assert.ok(rev.messages[1].content.includes('对白改口语一些'));
   });
 });
 
@@ -1126,7 +1092,7 @@ describe('装配：discuss 模式', () => {
   before(async () => {
     d = await builderMod.buildContext(
       project,
-      req('林昭这个人物到目前为止立住了吗？', { action: DISCUSS, targetWords: 2000 }),
+      req('林昭这个人物到目前为止立住了吗？', { mode: 'discuss', targetWords: 2000 }),
       baseConfig
     );
     last = d.messages[d.messages.length - 1].content;
@@ -1141,7 +1107,7 @@ describe('装配：discuss 模式', () => {
 
   // 发生什么由细纲定，正文层只管怎么写——讨论时也是这个身份。
   test('系统提示写明本层职责', () => {
-    assert.ok(d.messages[0].content.includes('发生什么不由你决定'), d.messages[0].content.slice(0, 200));
+    assert.ok(d.messages[0].content.includes('自由讨论这部小说'), d.messages[0].content.slice(0, 200));
   });
 
   test('discuss 不强制只输出正文', () => {
@@ -1149,19 +1115,19 @@ describe('装配：discuss 模式', () => {
   });
 
   test('discuss 禁止顺手改写产物', () => {
-    assert.ok(d.messages[0].content.includes('不要输出改写后的完整产物'));
+    assert.ok(d.messages[0].content.includes('不擅自输出整章成稿'));
   });
 
   test('末尾指令为「直接回答」', () => {
-    assert.ok(last.includes('请直接回答上面的问题'));
+    assert.ok(last.includes('请直接回复作者的问题或想法'));
   });
 
   test('discuss 忽略目标字数', () => {
     assert.ok(!last.includes('2000 字'));
   });
 
-  test('discuss 仍注入文风与角色', () => {
-    assert.ok(last.includes('# 文风指南') && last.includes('# 相关角色设定'));
+  test('discuss 仍注入角色', () => {
+    assert.ok(last.includes('# 相关角色设定'));
   });
 
   test('write 模式仍要求只输出正文', () => {
@@ -1186,434 +1152,6 @@ describe('装配：discuss 模式', () => {
  *   细纲与定稿是同一份文件，上文与前序细纲一览已经带了。
  * - **正文层**的 `plotSelf` 与文风指南都是 P0 force：细纲**就是**写正文的依据，
  *   文风是「读者感觉不到换人执笔」的唯一保障。
- */
-describe('装配：四阶段配方', () => {
-  let sc;
-  let sIds;
-  let sq;
-  let sqIds;
-  let sx;
-  let sxIds;
-  let sChars;
-  let sConfig;
-  let oc;
-  let oIds;
-  let og;
-  let pc;
-  let pIds;
-  let pg;
-  let mcSame;
-  let mc;
-  let mIds;
-  let squeezed;
-  let qIds;
-  const SETTING_IDS = ['setting:config', 'setting:premise'];
-  const tiny = { ...baseConfig, contextWindow: 3000, maxOutputTokens: 2000 };
-  const alive = (m, id) => m.has(id) && m.get(id).status !== 'dropped' && m.get(id).status !== 'excluded';
-  const fullTokens = (b) => b.items.filter((i) => i.kind === 'manuscriptFull').reduce((s, i) => s + i.tokens, 0);
-  const lastOf = (b) => b.messages[b.messages.length - 1].content;
-  const keysOf = (m, prefix) => [...m.keys()].filter((k) => k.startsWith(prefix));
-  const build = (request, cfg = baseConfig) => builderMod.buildContext(project, request, cfg);
-  const settingReq = (doc, extra = {}) => ({
-    action: { stage: 'setting', capability: 'generate' },
-    target: { kind: 'setting', doc },
-    ask: '前提要更狠一点。',
-    ...extra,
-  });
-
-  before(async () => {
-    // ------------------------------------------------------------ 架构阶段
-    sc = await build(settingReq('premise'));
-    sIds = ids(sc);
-    sq = await build(settingReq('premise'), tiny);
-    sqIds = ids(sq);
-    sx = await build(settingReq('premise', { excludedIds: ['setting:premise'] }));
-    sxIds = ids(sx);
-    sChars = await build(settingReq('characters', { ask: '' }));
-    sConfig = await build(settingReq('config', { ask: '悬疑武侠' }));
-
-    // ------------------------------------------------------------ 大纲阶段
-    oc = await build({
-      action: { stage: 'outline', capability: 'discuss' },
-      target: { kind: 'outline' },
-      ask: '第一幕的冲突升级够不够？',
-    });
-    oIds = ids(oc);
-    og = await build({
-      action: { stage: 'outline', capability: 'generate' },
-      target: { kind: 'outline' },
-      ask: '续写第二幕。',
-    });
-
-    // ------------------------------------------------------------ 细纲阶段
-    // 选第 2 章：它前后都有细纲，上文与下文两层才都有东西可装。
-    pc = await build({
-      action: { stage: 'plot', capability: 'discuss' },
-      target: { kind: 'plot', plotRelPath: PLOT2 },
-      ask: '这一章的节奏是不是太平？',
-    });
-    pIds = ids(pc);
-    pg = await build({
-      action: { stage: 'plot', capability: 'generate' },
-      target: { kind: 'plot', plotRelPath: PLOT2 },
-      ask: '沈氏的试探再狠一点。',
-      targetWords: 650,
-    });
-    // 同一个问题，正文阶段要为前几章的整章正文付钱，细纲阶段一个字都不付。
-    mcSame = await build({
-      action: WRITE,
-      target: { kind: 'manuscript', plotRelPath: PLOT2 },
-      ask: '这一章的节奏是不是太平？',
-    });
-
-    // ------------------------------------------------------------ 正文阶段
-    mc = await build({
-      action: WRITE,
-      target: { kind: 'manuscript', plotRelPath: PLOT3 },
-      ask: '多写一点雨停之后的静。',
-      targetWords: 1200,
-    });
-    mIds = ids(mc);
-    squeezed = await build({ action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT3 }, ask: '继续。' }, tiny);
-    qIds = ids(squeezed);
-  });
-
-  // ------------------------------------------------------------ 架构
-
-  test('架构阶段身份是网文策划编辑', () => {
-    assert.ok(sc.messages[0].content.includes('资深网文策划编辑'), sc.messages[0].content.slice(0, 40));
-  });
-
-  test('架构阶段说清不排章节、不写正文', () => {
-    assert.ok(sc.messages[0].content.includes('你不排章节，也不写正文'), sc.messages[0].content.slice(0, 400));
-  });
-
-  // ★ 这一层的全部依据。正在生成的那一件（前提）也照带：目标已有内容时，
-  //   那一版就是修改的底稿。
-  test('★ 架构两件都带上了', () => {
-    assert.ok(SETTING_IDS.every((id) => alive(sIds, id)), keysOf(sIds, 'setting:').join(','));
-  });
-
-  test('架构两件是 P0', () => {
-    assert.ok(SETTING_IDS.every((id) => sIds.get(id).priority === 0));
-  });
-
-  test('架构两件进了「# 故事架构」段', () => {
-    const user = lastOf(sc);
-    assert.ok(user.includes('# 故事架构') && user.includes('【全书走向】'), user.slice(0, 200));
-    assert.ok(user.includes('林昭带着一块残缺'), '全书走向的核心冲突应在里面');
-  });
-
-  test('架构阶段带上已有的角色', () => {
-    assert.ok(alive(sIds, 'character:林昭'), keysOf(sIds, 'character:').join(','));
-  });
-
-  test('架构阶段不带任何正文原文', () => {
-    assert.ok(
-      keysOf(sIds, 'manuscriptFull:').length === 0 && keysOf(sIds, 'prevTail:').length === 0,
-      [...sIds.keys()].join(',')
-    );
-  });
-
-  test('架构阶段也不带早前细纲与全文大纲（不被已经写出来的东西带着走）', () => {
-    assert.ok(keysOf(sIds, 'plotSummary:').length === 0 && !sIds.has('globalSummary'), [...sIds.keys()].join(','));
-  });
-
-  // ★ 预算紧到只剩强制项时它们必须仍然在：少了上一件，这一件就是凭空编的。
-  test('★ 预算极小时架构两件仍强制注入', () => {
-    assert.ok(
-      SETTING_IDS.every((id) => sqIds.get(id).status === 'included'),
-      JSON.stringify(SETTING_IDS.map((id) => sqIds.get(id)?.status))
-    );
-  });
-
-  test('预算极小时挤掉的是角色与大纲，且写明原因', () => {
-    const lost = sq.items.filter((i) => i.status === 'dropped');
-    assert.ok(lost.some((i) => i.kind === 'character') && lost.every((i) => i.note), JSON.stringify(lost.map((i) => i.id)));
-  });
-
-  // 一件一条：重写前提时作者可能不想让旧前提带偏模型。
-  test('架构文档一件一条，可以单独取消', () => {
-    assert.equal(sxIds.get('setting:premise').status, 'excluded');
-    assert.ok(!lastOf(sx).includes('【全书走向】') && lastOf(sx).includes('【小说配置】'));
-  });
-
-  test('输出契约按这一件的小节来', () => {
-    const user = lastOf(sc);
-    assert.ok(user.includes('「全书走向」') && user.includes('## 核心冲突') && user.includes('## 分卷走向'), user.slice(-500));
-  });
-
-  // 角色图谱分两步（上游 AI-Novel-Writer 的两段式）：第一步只出一张身份清单。
-  test('角色图谱第一步的契约是身份清单', () => {
-    const user = lastOf(sChars);
-    // 2026-10-25 起按格式写（一人一份「## 名字」），不写 JSON；JSON 合同挪给转写那一步。
-    assert.ok(user.includes('角色图谱') && user.includes('【身份清单格式】') && user.includes('- 叙事职责：'), user.slice(-600));
-    assert.ok(user.includes('不写 JSON') && !user.includes('{"slots"'), user.slice(-600));
-  });
-
-  // ★ 上游内置模板里的这段设计原则从来没发出去过（只发 taskGuidance）。这里补上。
-  test('★ 角色图谱带上设计原则：盟友、对手、避免脸谱化', () => {
-    const user = lastOf(sChars);
-    assert.ok(
-      user.includes('至少 1 位与主角有深度羁绊的盟友') && user.includes('至少 1 位与主角理念对立的竞争者') && user.includes('切忌脸谱化'),
-      user.slice(-1600)
-    );
-  });
-
-  // 「全局要求」会被每一章读一遍：逐章大纲写在这里是最贵的越界。
-  test('小说配置的契约禁止逐章列大纲', () => {
-    assert.ok(lastOf(sConfig).includes('不要逐章列大纲'), lastOf(sConfig).slice(-500));
-  });
-
-  test('架构阶段不写「只输出正文」', () => {
-    assert.ok(!sc.messages[0].content.includes('只输出正文'));
-  });
-
-  // ------------------------------------------------------------ 大纲
-
-  test('大纲阶段身份是长篇策划编辑', () => {
-    assert.ok(oc.messages[0].content.includes('资深长篇小说策划编辑'), oc.messages[0].content.slice(0, 40));
-  });
-
-  test('大纲阶段注入大纲（P0，按远近带）', () => {
-    assert.ok(alive(oIds, 'outlineDoc'));
-    assert.equal(oIds.get('outlineDoc').priority, 0);
-  });
-
-  test('大纲进了「# 情节大纲」段：没给区间时最后 10 条整条', () => {
-    const user = lastOf(oc);
-    assert.ok(user.includes('# 情节大纲') && user.includes('## 第1章：楔子\n林昭带着残缺的令牌进青崖镇'), user.slice(0, 400));
-  });
-
-  test('大纲阶段带架构两件（P0）', () => {
-    assert.ok(SETTING_IDS.every((id) => alive(oIds, id) && oIds.get(id).priority === 0), keysOf(oIds, 'setting:').join(','));
-  });
-
-  // 这是分阶段装配最直接的成本收益：讨论故事结构时不该读三章正文。
-  test('大纲阶段不带任何正文原文', () => {
-    assert.ok(keysOf(oIds, 'manuscriptFull:').length === 0, keysOf(oIds, 'manuscriptFull:').join(','));
-  });
-
-  // 续写到后面每一次都在为前面几十章付钱：大纲阶段不再带前面各章的细纲（2026-10-21），已经写过的由全文大纲交代。
-  test('大纲阶段不带各章细纲', () => {
-    assert.ok(![...oIds.values()].some((i) => i.kind === 'plotSummary' || i.kind === 'plot'), [...oIds.keys()].join(','));
-    assert.ok(alive(oIds, 'globalSummary'), [...oIds.keys()].join(','));
-  });
-
-  test('大纲阶段不写「只输出正文」', () => {
-    assert.ok(!oc.messages[0].content.includes('只输出正文'));
-  });
-
-  test('大纲的输出契约要求一章一条、写成提纲', () => {
-    const user = lastOf(og);
-    assert.ok(user.includes('「## 第N章：标题」') && user.includes('一章一条'), user.slice(-1600));
-    assert.ok(user.includes('写成提纲') && user.includes('不写描写、比喻、心理渲染和对白'), user.slice(-1600));
-  });
-
-  // ------------------------------------------------------------ 细纲
-
-  test('细纲阶段身份是剧情编剧', () => {
-    assert.ok(pc.messages[0].content.includes('剧情编剧'), pc.messages[0].content.slice(0, 24));
-  });
-
-  // ★ 一章一纲的落点：从前这一层禁止写画面、只许写抽象的因果链，跑出来的正文是
-  //   梗概体的流水账。现在「关键事件」可以写到具体场面。
-  test('★ 细纲可以写具体场面（不再禁止写画面）', () => {
-    const system = pc.messages[0].content;
-    assert.ok(system.includes('关键事件可以写具体场面'), system.slice(0, 500));
-    assert.ok(!system.includes('不写画面'), system.slice(0, 500));
-  });
-
-  test('但细纲仍然不是正文', () => {
-    assert.ok(pc.messages[0].content.includes('不是正文'), pc.messages[0].content.slice(0, 500));
-  });
-
-  test('细纲阶段注入本章细纲（P0）', () => {
-    assert.ok(alive(pIds, `plot:${PLOT2}`));
-    assert.equal(pIds.get(`plot:${PLOT2}`).priority, 0);
-  });
-
-  test('注入上一章细纲（上文）', () => {
-    assert.ok(alive(pIds, `plot:${PLOT1}`) && pIds.get(`plot:${PLOT1}`).label.includes('上文'), keysOf(pIds, 'plot:').join(','));
-  });
-
-  // ★ 少了它，改中间某一章时模型不知道后面已经排好了什么，收尾会与下一章的开头
-  //   撞车或断裂——「转折突兀」多半出在这里。
-  test('★ 注入下一章细纲（下文）', () => {
-    assert.ok(alive(pIds, `plot:${PLOT3}`) && pIds.get(`plot:${PLOT3}`).label.includes('下文'), keysOf(pIds, 'plot:').join(','));
-  });
-
-  // 前后章只注入几节：上文要「发生了什么、人物落在什么处境」，下文要「要去哪、要发生什么」。
-  test('上文给梗概、关键事件与状态变更', () => {
-    const text = pIds.get(`plot:${PLOT1}`).text;
-    assert.ok(text.includes('梗概：') && text.includes('关键事件：') && text.includes('状态变更：'), text);
-    // 关键事件是一条一行的列表：另起一行照原样列，第一条不挤在冒号后面。
-    assert.ok(text.includes('关键事件：\n- 林昭进入青崖镇，自称从「江那边」来。\n- 林昭以一块'), text);
-  });
-
-  test('上文不带那一章自己的账（看点、伏笔、出场人物）', () => {
-    const text = pIds.get(`plot:${PLOT1}`).text;
-    assert.ok(!text.includes('看点：') && !text.includes('新增伏笔：') && !text.includes('出场人物：'), text);
-  });
-
-  test('下文只给梗概与关键事件', () => {
-    const text = pIds.get(`plot:${PLOT3}`).text;
-    assert.ok(text.includes('梗概：') && text.includes('关键事件：') && !text.includes('状态变更：') && !text.includes('看点：'), text);
-  });
-
-  // `role` 删了：标题行只剩「第 N 章《标题》 · 细纲」。
-  test('三份细纲都进了「# 细纲」段，标题行不带 role', () => {
-    const user = lastOf(pc);
-    assert.ok(user.includes('# 细纲'), user.slice(-800));
-    assert.ok(
-      user.includes('【第 2 章《客栈里的女人》 · 细纲】\n## 梗概') &&
-        user.includes('【第 1 章《楔子》 · 上文】') &&
-        user.includes('【第 3 章《夜访》 · 下文】'),
-      user.slice(-1500)
-    );
-  });
-
-  // 单章：这一章的梗概在本章细纲里，前面拆过的章由上文与前序细纲一览带——大纲没有要另带的（2026-10-22）。
-  test('细纲单章不另带大纲（前面也没有还没拆的空壳）', () => {
-    assert.ok(!pIds.has('outlineDoc'), keysOf(pIds, 'outline').join(','));
-    assert.ok(!lastOf(pc).includes('# 情节大纲'), lastOf(pc).slice(0, 600));
-  });
-
-  // 细纲是从架构与大纲里拆出来的：设定四件在这一层也是 P0（总计划 §2.3）。
-  test('细纲阶段带架构两件（P0）', () => {
-    assert.ok(SETTING_IDS.every((id) => alive(pIds, id) && pIds.get(id).priority === 0), keysOf(pIds, 'setting:').join(','));
-  });
-
-  test('细纲阶段不带正文原文', () => {
-    assert.ok(keysOf(pIds, 'manuscriptFull:').length === 0, keysOf(pIds, 'manuscriptFull:').join(','));
-  });
-
-  // 细纲与定稿是同一份文件：前几章已经由上文（plotPrev）与前序细纲一览带了，同一份不带两遍。
-  test('细纲阶段不带早前细纲那一层', () => {
-    assert.equal(keysOf(pIds, 'plotSummary:').length, 0, keysOf(pIds, 'plotSummary:').join(','));
-    assert.ok(!lastOf(pc).includes('# 早前各章细纲'));
-  });
-
-  // 拆书的「补细纲」一步删了，细纲配方不再挂 `written`（已写正文）层。
-  test('细纲阶段不带已写正文', () => {
-    assert.equal(pc.items.filter((i) => i.kind === 'written').length, 0);
-  });
-
-  // 这里不比总量：示例工程一章才三四百字，省下的绝对值看不出来；
-  // 真实工程一章三千字 × 近两章，差的就是一个数量级。
-  test('正文阶段确实为整章正文花了 token', () => {
-    assert.ok(fullTokens(mcSame) > 0, String(fullTokens(mcSame)));
-  });
-
-  test('细纲阶段一个字的正文都不花', () => {
-    assert.equal(fullTokens(pc), 0);
-  });
-
-  // 单章也用批次格式的单章形式（第 22 条：两个入口契约一致），小标题对到细纲的七节（连续性事实除外）。
-  // 细纲试点（2026-10-25）：按小标题写自然语言，JSON 由转写模型照抄。原来的 foreshadowing 换成了叙事线那一节（叙事线二期，不进细纲）。
-  test('细纲的输出契约是按小标题写的单章形式，小标题对到七节', () => {
-    const user = lastOf(pg);
-    assert.ok(user.includes('写第 2 章的细纲：以「## 第2章：标题」开头（章号用阿拉伯数字）。'), user.slice(-2400));
-    assert.ok(user.includes('### 梗概') && user.includes('### 关键事件') && user.includes('### 叙事线'), user.slice(-1600));
-    assert.ok(!user.includes('{"blueprints"'), user.slice(-1600));
-  });
-
-  test('契约的关键事件按发生顺序一条一件事，必填项只要至少一条', () => {
-    const user = lastOf(pg);
-    assert.ok(user.includes('- 关键事件：一条一行、行首写「- 」，单章控制在 1–2 场重头戏 + 1 处过渡或收尾'), user.slice(-2400));
-    assert.ok(user.includes('一个都不能少，哪一节没有内容就写「无」'), user.slice(-2400));
-    assert.ok(user.includes('在关键事件末尾追加一条「容量冲突：…」'), user.slice(-3200));
-  });
-
-  // role 删了（上面的 JSON 形状里没有它；newCharacters 里那个 role 是角色定位，另一回事）。
-  test('契约不再要 purpose 与 suspenseHook', () => {
-    const user = lastOf(pg);
-    assert.ok(!user.includes('purpose') && !user.includes('suspenseHook'), user.slice(-1600));
-  });
-
-  // 章末钩子并进了「看点」：不单列，也不再逼每章都有一条（作者：单列的钩子反而带偏模型）。
-  test('契约的看点照摘要的写法，不强制每章一条章末钩子', () => {
-    const user = lastOf(pg);
-    assert.ok(user.includes('过渡章没有爽点就只写钩子'), user.slice(-1600));
-    assert.ok(!user.includes('每章都要有一条章末的钩子'), user.slice(-1600));
-  });
-
-  // 容量合同（上游 DC:131-142）：单章按细纲自己的目标字数算 ±20%。
-  test('给了目标字数时契约里有容量合同', () => {
-    assert.ok(lastOf(pg).includes('每章正文目标约 650 字，可接受范围 520–780 字'), lastOf(pg).slice(-2400));
-  });
-
-  // ------------------------------------------------------------ 正文
-
-  test('正文阶段仍带整章正文', () => {
-    assert.ok(keysOf(mIds, 'manuscriptFull:').length > 0, [...mIds.keys()].join(','));
-  });
-
-  // ★ 细纲**就是**写正文的依据——所以它是 P0 force。
-  //   少了它，模型手上只有文风与前文尾巴，会自己编一章出来。
-  test('★ 正文阶段带本章细纲', () => {
-    assert.ok(alive(mIds, `plot:${PLOT3}`), [...mIds.keys()].join(','));
-  });
-
-  test('正文阶段的本章细纲是 P0', () => {
-    assert.equal(mIds.get(`plot:${PLOT3}`).priority, 0);
-  });
-
-  // 预算紧到只剩强制项时它必须仍然在：没有细纲的正文是凭空编的。
-  test('预算极小时本章细纲仍强制注入', () => {
-    assert.equal(qIds.get(`plot:${PLOT3}`).status, 'included', JSON.stringify(qIds.get(`plot:${PLOT3}`)));
-  });
-
-  test('正文阶段文风指南升到 P0', () => {
-    assert.equal(mIds.get('style').priority, 0);
-  });
-
-  // ★ 另一条质量收益：文风指南不再与一段长对话抢预算。预算紧到只剩强制项时，
-  //   它必须仍然在——「读者感觉不到换人执笔」全靠它。
-  test('预算极小时文风指南仍强制注入', () => {
-    assert.equal(qIds.get('style').status, 'included');
-  });
-
-  test('预算极小时确实挤掉了别的东西', () => {
-    assert.ok(squeezed.items.some((i) => i.status === 'dropped'));
-  });
-
-  test('文风指南进了 user 段', () => {
-    assert.ok(squeezed.messages[1].content.includes('# 文风指南'));
-  });
-
-  // 本层产物紧挨着指令：模型对末尾的东西最敏感，这一章的细纲该在它读完前文之后、
-  // 读到「现在请你做什么」之前。
-  test('本章细纲在前文之后、补充要求之前', () => {
-    const user = lastOf(mc);
-    const [full, plot, askAt] = ['# 前文正文', '# 细纲', '# 这一章的补充要求'].map((h) => user.indexOf(h));
-    assert.ok(full >= 0 && full < plot && plot < askAt, `${full} / ${plot} / ${askAt}`);
-  });
-
-  // 篇幅只给一个大概，不给区间：字数够不够由续写链按磁盘数，不让模型在数字数上花心思。
-  test('目标字数写进系统提示与篇幅，只给大概', () => {
-    assert.ok(mc.messages[0].content.includes('篇幅约 1200 字，不必精确'), mc.messages[0].content);
-    assert.ok(lastOf(mc).includes('【本章篇幅】\n约 1200 字，不必精确'), lastOf(mc).slice(-600));
-    assert.ok(!/±\d+%/.test(lastOf(mc)));
-  });
-
-  // 五期补遗 §1.5：民国背景的书里冒出 PTSD。正文与前面几个阶段的系统提示都带这一条。
-  test('系统提示要求用词贴合年代（正文与细纲都有）', async () => {
-    assert.match(mc.messages[0].content, /用词贴合故事的年代与世界观.*PTSD/);
-    const plotCtx = await builderMod.buildContext(
-      project,
-      { action: { stage: 'plot', capability: 'generate' }, target: { kind: 'plot', plotRelPath: PLOT4 }, ask: '' },
-      baseConfig
-    );
-    assert.match(plotCtx.messages[0].content, /4\. 用词贴合故事的年代与世界观/);
-  });
-});
-
-// ---------------------------------------------------------------------------
-
-/**
- * 架构两件「填过的才带」：模板里的占位（`（待补充）`）不是内容，送进 prompt 等于
- * 告诉模型「世界观：（待补充）」。文件整个不在也只是少一条，**绝不抛**（第 1 条）。
  */
 describe('装配：架构文档填过的才带', () => {
   let fixture;
@@ -1676,13 +1214,13 @@ describe('装配：挑角色卡先看本章细纲的计划出场（D13）', () =
     // 第 2 章细纲计划出场：林昭、沈氏。作者这一句一个名字都没提。
     plain = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT2 }, ask: '接着写。' },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT2 }, ask: '接着写。' },
       baseConfig
     );
     pById = ids(plain);
     named = await builderMod.buildContext(
       project,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT2 }, ask: '李叔也要露一面。' },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT2 }, ask: '李叔也要露一面。' },
       baseConfig
     );
     nById = ids(named);
@@ -1722,9 +1260,6 @@ describe('装配：挑角色卡先看本章细纲的计划出场（D13）', () =
     assert.deepEqual(charIds(named).slice(0, 3), ['character:林昭', 'character:沈氏', 'character:李叔']);
   });
 
-  test('细纲层同样按计划出场挑', () => {
-    assert.ok(plotStage.get('character:沈氏').note.includes('本章细纲计划出场'), plotStage.get('character:沈氏').note);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1736,105 +1271,6 @@ describe('装配：挑角色卡先看本章细纲的计划出场（D13）', () =
  * 被由远及近截掉开头，而开头往往正是定调子的地方。这是本次唯一的按能力
  * 调整装配策略，所以单独钉一条。
  */
-describe('装配：落定细纲时历史保得住', () => {
-  const many = [];
-  for (let i = 1; i <= 40; i++) {
-    many.push({
-      id: `s${i}`,
-      role: i % 2 === 1 ? 'user' : 'assistant',
-      content: `第 ${i} 轮讨论的内容。`.repeat(60),
-      at: '2026-08-01T10:00:00Z',
-    });
-  }
-  const cfg = { ...baseConfig, contextWindow: 40000 };
-  let settle;
-  let generate;
-  const historyTokens = (b) =>
-    b.items
-      .filter((i) => i.kind === 'history' && (i.status === 'included' || i.status === 'degraded'))
-      .reduce((s, i) => s + i.tokens, 0);
-
-  before(async () => {
-    const base = {
-      target: { kind: 'plot', plotRelPath: PLOT3 },
-      ask: '按刚才讨论的落定。',
-      history: many,
-    };
-    settle = await builderMod.buildContext(
-      project,
-      { ...base, action: { stage: 'plot', capability: 'settle' } },
-      cfg
-    );
-    generate = await builderMod.buildContext(
-      project,
-      { ...base, action: { stage: 'plot', capability: 'generate' } },
-      cfg
-    );
-  });
-
-  test('落定时历史优先级抬到 P0', () => {
-    assert.equal(ids(settle).get('history:s40').priority, 0);
-  });
-
-  test('写细纲时历史仍是 P1', () => {
-    assert.equal(ids(generate).get('history:s40').priority, 1);
-  });
-
-  test('落定装进去的历史比写细纲多', () => {
-    assert.ok(
-      historyTokens(settle) > historyTokens(generate),
-      `settle=${historyTokens(settle)} generate=${historyTokens(generate)}`
-    );
-  });
-
-  test('落定的历史封顶是 60%', () => {
-    assert.ok(
-      historyTokens(settle) <= Math.floor(settle.budget * 0.6) + 5,
-      `${historyTokens(settle)} / ${settle.budget}`
-    );
-  });
-
-  test('写细纲的历史封顶仍是 30%', () => {
-    assert.ok(
-      historyTokens(generate) <= Math.floor(generate.budget * 0.3) + 5,
-      `${historyTokens(generate)} / ${generate.budget}`
-    );
-  });
-
-  // 不抬到 100%：大纲与本章细纲仍然要带，不然模型会把讨论里没提到的
-  // 既有设定重新发明一遍。
-  test('落定仍带上本章细纲', () => {
-    assert.notEqual(ids(settle).get(`plot:${PLOT3}`).status, 'dropped');
-  });
-
-  // 两条路产出的是同一种产物，所以**输出契约相同**；差别在系统提示里的
-  // 「以哪边为准」——一条从作者的描述出发，一条从刚发生过的讨论出发。
-  // 说不清这一点，模型会把两者混着编。
-  test('两条路的输出契约相同（产物是同一种）', () => {
-    const s = settle.messages[settle.messages.length - 1].content;
-    const g = generate.messages[generate.messages.length - 1].content;
-    assert.equal(s.slice(-400), g.slice(-400));
-  });
-
-  test('两条路的系统提示不同', () => {
-    assert.notEqual(settle.messages[0].content, generate.messages[0].content);
-  });
-
-  test('落定的系统提示说「以讨论里定下的为准」', () => {
-    assert.ok(settle.messages[0].content.includes('讨论'), settle.messages[0].content.slice(0, 600));
-  });
-
-  test('落定明说不要塞进被否掉的方案', () => {
-    assert.ok(settle.messages[0].content.includes('否掉'), settle.messages[0].content.slice(0, 600));
-  });
-
-  test('写细纲的系统提示说「按他说的产出」', () => {
-    assert.ok(generate.messages[0].content.includes('按他说的产出'), generate.messages[0].content.slice(0, 600));
-  });
-});
-
-// ---------------------------------------------------------------------------
-
 describe('工程页数据', () => {
   let tree;
   let plots;
@@ -1885,11 +1321,11 @@ describe('工程页数据', () => {
 
   // 示例工程第 1–3 章细纲、正文都在，细纲定稿过且对得上正文 → 已完成。
   test('定稿过且细纲与正文对得上的章 → 已完成', () => {
-    assert.ok(plots.slice(0, 3).every((p) => p.stage === 'done'), JSON.stringify(plots.map((p) => p.stage)));
+    assert.ok(plots.slice(0, 3).every((p) => p.stage === 'synced'), JSON.stringify(plots.map((p) => p.stage)));
   });
 
   test('第 4 章细纲排好了、还没写正文 → 待写', () => {
-    assert.equal(plots[3].stage, 'manuscript');
+    assert.equal(plots[3].stage, 'empty');
     assert.equal(plots[3].chapterPath, '');
   });
 
@@ -1934,17 +1370,13 @@ describe('工程页数据', () => {
   });
 
   // 架构五件与大纲都齐了、第 1–3 章写完，第 4 章细纲已经排好 → 全书下一步是写正文。
-  test('全书阶段是「写正文」', () => {
-    assert.equal(tree.bookStage, 'writing', tree.bookStage);
-  });
-
   test('下一个该写的是第 4 章', () => {
     assert.equal(tree.nextChapterNo, 4);
   });
 
-  // 「故事架构」组：四件文档 + 情节大纲，顺序即生成顺序。
-  test('故事架构组五行，顺序是 配置 → 全书走向 → 角色图谱 → 设定清单 → 大纲', () => {
-    assert.deepEqual(tree.architecture.map((r) => r.key), ['config', 'premise', 'characters', 'lore', 'outline']);
+  // 「故事架构」组：四件文档。
+  test('故事架构组四行，顺序是 配置 → 全书走向 → 角色图谱 → 设定清单', () => {
+    assert.deepEqual(tree.architecture.map((r) => r.key), ['config', 'premise', 'characters', 'lore']);
   });
 
   test('示例工程的故事架构 5/5 都填过', () => {
@@ -1961,11 +1393,6 @@ describe('工程页数据', () => {
     assert.equal(row.label, '设定清单');
     assert.equal(row.relPath, '.novelwarden/lore');
     assert.match(row.detail, /^\d+ 条$/);
-  });
-
-  test('情节大纲那一行报覆盖到第几章', () => {
-    const row = tree.architecture.find((r) => r.key === 'outline');
-    assert.equal(row.detail, '覆盖到第 10 章');
   });
 
   test('角色数与磁盘一致', () => {
@@ -2237,7 +1664,7 @@ describe('细纲的计划出场：装配时认别名，但不进出场统计（D
     p.invalidate();
     built4 = await builderMod.buildContext(
       p,
-      { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT4 }, ask: '写。' },
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT4 }, ask: '写。' },
       baseConfig
     );
     b4 = ids(built4);
@@ -2281,185 +1708,3 @@ describe('细纲的计划出场：装配时认别名，但不进出场统计（D
  * | 拆半后的后一半 | 看得见前一半刚排好、还没落盘的那几章 |
  * | 链里的后几步 | 角色详情带冻结清单；紧凑重建写明上次哪里不合格 |
  */
-describe('装配：二期的新层与移植的契约', () => {
-  const build = (request) => builderMod.buildContext(project, request, baseConfig);
-  const lastOf = (b) => b.messages[b.messages.length - 1].content;
-  const GEN = (stage) => ({ stage, capability: 'generate' });
-  let outline21;
-  let batch;
-  let bIds;
-  let split;
-  let details;
-  let compact;
-  let config;
-  let loreList;
-
-  before(async () => {
-    outline21 = await build({ action: GEN('outline'), target: { kind: 'outline' }, ask: '', range: { from: 11, to: 25 } });
-    batch = await build({
-      action: GEN('plot'),
-      target: { kind: 'plot', plotRelPath: PLOT4 },
-      ask: '',
-      range: { from: 4, to: 8 },
-    });
-    bIds = ids(batch);
-    // 排第 5–8 章那一批拆了半：前一半（第 5、6 章）刚排好、还没落盘，现在排后一半。
-    split = await build({
-      action: GEN('plot'),
-      target: { kind: 'plot', plotRelPath: '.novelwarden/summaries/007.md' },
-      ask: '',
-      range: { from: 7, to: 8 },
-      draftPlots: [
-        { no: 5, title: '第二块令牌', keyEvents: '- 林昭找到守卫的母亲。', highlights: '- 她说令牌共有五块。' },
-        { no: 6, title: '雨夜', keyEvents: '- 持牌人坠井。\n- 有人在井口捡到半截簪子。', highlights: '- 井边有沈氏的簪子。\n- 簪子是谁扔下的。' },
-      ],
-    });
-    details = await build({
-      action: GEN('setting'),
-      target: { kind: 'setting', doc: 'characters' },
-      ask: '',
-      step: { kind: 'rosterDetails', manifest: '- 林昭（主角，男）：背着旧案入宗', names: ['林昭'], done: '' },
-    });
-    compact = await build({
-      action: GEN('plot'),
-      target: { kind: 'plot', plotRelPath: PLOT4 },
-      ask: '',
-      range: { from: 4, to: 4 },
-      step: { kind: 'blueprintCompact', diagnostic: '「关键事件」那一节缺了或是空的' },
-    });
-    config = await build({
-      action: GEN('setting'),
-      target: { kind: 'setting', doc: 'config' },
-      ask: '一个从火里活下来的人回到起火的地方。',
-      setup: { totalChapters: 100, wordsPerChapter: 3000 },
-    });
-    loreList = await build({ action: GEN('setting'), target: { kind: 'setting', doc: 'lore' }, ask: '' });
-  });
-
-  // ------------------------------------------------------------ 结构指导
-
-  test('★ 大纲层带故事结构指导（P0 force），按 30 章算好区间', () => {
-    const item = ids(outline21).get('structure');
-    assert.ok(item && item.status === 'included' && item.priority === 0, JSON.stringify(item));
-    assert.ok(item.text.includes('第一幕 · 建置（第 1–6 章）') && item.text.includes('第三幕 · 高潮与结局（第 24–30 章）'), item.text);
-    assert.ok(lastOf(outline21).includes('# 故事结构指导'));
-  });
-
-  test('结构指导点明本批落在哪几段', () => {
-    assert.ok(ids(outline21).get('structure').text.includes('本次只写第 11–25 章，它们落在：第二幕'), ids(outline21).get('structure').text);
-  });
-
-  test('续写大纲：契约写明本次范围，前面的不许重写', () => {
-    const user = lastOf(outline21);
-    assert.ok(user.includes('本次必须写第 11–25 章的情节大纲（全书共 30 章）'), user.slice(-2000));
-    assert.ok(user.includes('第 1–10 章的大纲已在上面的「情节大纲」中给出（较早的只列了第一行）：不得重复、改写或复述'), user.slice(-2000));
-    assert.ok(user.includes('第 26 章以后本次不写'), user.slice(-2000));
-  });
-
-  test('没写总章数时不带结构指导，并在明细里说为什么', async () => {
-    const fixture = copyFixture('builder-nototal');
-    try {
-      const cfg = fs.readFileSync(path.join(fixture.dir, '.novelwarden/config.md'), 'utf8').replace(/^totalChapters: .*\r?\n/m, '');
-      fixture.write('.novelwarden/config.md', cfg);
-      const p = projectMod.NovelProject.open(fixture.dir);
-      const b = await builderMod.buildContext(p, { action: GEN('outline'), target: { kind: 'outline' }, ask: '' }, baseConfig);
-      const item = ids(b).get('structure');
-      assert.ok(item.status === 'dropped' && /总章数/.test(item.note), JSON.stringify(item));
-    } finally {
-      cleanup(fixture.dir);
-    }
-  });
-
-  // ------------------------------------------------------------ 角色图谱一览
-
-  test('设定清单那一件带角色图谱一览：一人一段，写明截短；处境从细纲现算', () => {
-    const roster = ids(loreList).get('roster');
-    assert.ok(roster && roster.status === 'included' && roster.priority === 0, JSON.stringify(roster));
-    assert.ok(roster.text.startsWith('【角色图谱】') && roster.text.includes('- 林昭') && roster.note, roster.text);
-    assert.match(roster.text, /此刻处境：第 \d+ 章之后：/);
-    assert.ok(lastOf(loreList).includes('# 故事架构'));
-  });
-
-  test('设定清单契约：世界规则、能力体系也在这里一条一条立，人不是设定', () => {
-    const user = lastOf(loreList);
-    assert.ok(['世界规则、能力体系（含金手指）', '一条只立一样具体的东西', '人不是设定'].every((k) => user.includes(k)), user.slice(-1400));
-  });
-
-  // ------------------------------------------------------------ 细纲批次
-
-  test('★ 批次没有「本章」：不带区间第一章的细纲，也不带上文细纲', () => {
-    assert.ok(!bIds.has(`plot:${PLOT4}`) && ![PLOT1, PLOT2, PLOT3].some((p) => bIds.has(`plot:${p}`)), [...bIds.keys()].join(','));
-  });
-
-  test('★ 前序细纲一览全包：最后几章带看点', () => {
-    const list = bIds.get('plotList');
-    assert.ok(list && list.status === 'included', JSON.stringify(list));
-    const lines = list.text.split('\n');
-    assert.equal(lines.length, 3);
-    assert.ok(lines.every((l) => l.includes('｜看点：')), list.text);
-    assert.ok(lines[2].includes('第3章 夜访：') && lines[2].includes('我娘手上有一块一模一样的牌子'), lines[2]);
-    // 定稿过的关键事件是一条一行的列表，一章一行时用「；」接起来。
-    assert.ok(lines[0].startsWith('第1章 楔子：林昭进入青崖镇，自称从「江那边」来。；林昭以一块残缺「崖」字的旧牌子代替过所。'), lines[0]);
-    assert.ok(lastOf(batch).includes('# 前序细纲一览（已生成的目录进度）'));
-  });
-
-  // 前面已经拆过的章前序细纲一览带了，大纲只带这一次要拆的（2026-10-22）：同一份细纲不带两遍。
-  test('批次只带大纲里这一批的条目：前面拆过的、之后的都不带', () => {
-    const item = bIds.get('outlineDoc');
-    assert.ok(item && item.text.includes('## 第4章：空匣') && item.text.includes('## 第8章：铁匠铺'), [...bIds.keys()].join(','));
-    assert.ok(!item.text.includes('第1章') && !item.text.includes('第3章') && !item.text.includes('第9章'), item.text);
-    assert.match(item.note, /只带这一次要拆的：已经拆过的章看前序细纲一览，第 8 章以后的不带/);
-  });
-
-  test('批次契约：覆盖第 4–8 章、容量按每章字数', () => {
-    const user = lastOf(batch);
-    assert.ok(user.includes('为接下来的第 4–8 章生成极其严密的「保姆级执行目录细纲」'), user.slice(-3000));
-    assert.ok(user.includes('写第 4–8 章的细纲：一章一份，按章号顺序'), user.slice(-3000));
-    assert.ok(user.includes('每章正文目标约 400 字，可接受范围 320–480 字'), user.slice(-3000));
-    // 第 4 章起已经过了黄金三章。
-    assert.ok(!user.includes('黄金三章法则') && user.includes('小高潮循环'), user.slice(-3000));
-  });
-
-  test('开篇那一批带黄金三章法则', async () => {
-    const first = await build({ action: GEN('plot'), target: { kind: 'plot', plotRelPath: PLOT1 }, ask: '', range: { from: 1, to: 5 } });
-    assert.ok(lastOf(first).includes('黄金三章法则') && lastOf(first).includes('这是全书开篇'), lastOf(first).slice(-3000));
-  });
-
-  test('拆半后的后一半看得见前一半刚排好、还没落盘的那几章', () => {
-    const list = ids(split).get('plotList').text;
-    assert.ok(list.includes('第5章 第二块令牌（刚排好，还没写入文件）') && list.includes('第6章 雨夜'), list);
-    // 最后三章（第 4、5、6 章）带看点：下一章要紧接着第 6 章往下排。
-    // 关键事件、看点都是一条一行的列表：一章一行时条与条之间用「；」接，不留「- 」。
-    assert.ok(list.includes('第6章 雨夜（刚排好，还没写入文件）：持牌人坠井。；有人在井口捡到半截簪子。｜看点：井边有沈氏的簪子。；簪子是谁扔下的。'), list);
-    assert.ok(!list.includes('- '), list);
-  });
-
-  // ------------------------------------------------------------ 链里的后几步
-
-  test('角色详情那一步带冻结清单与这一批的人，不写关系', () => {
-    const user = lastOf(details);
-    assert.ok(user.includes('【冻结身份与关系清单】\n- 林昭（主角，男）：背着旧案入宗') && user.includes('【本批要写详情的人】\n林昭'), user.slice(-1500));
-    // 2026-10-25 起按小标题写，不写 JSON。
-    assert.ok(user.includes('【角色详情格式】') && user.includes('不写 JSON') && !user.includes('{"entries"'), user.slice(-1500));
-    assert.ok(user.includes('不写人物关系——关系由冻结清单唯一生成'), user.slice(-800));
-  });
-
-  test('紧凑重建写明上次哪里不合格，只要这一章', () => {
-    const user = lastOf(compact);
-    assert.ok(user.includes('【上次输出不合格】「关键事件」那一节缺了或是空的') && user.includes('只写第 4 章这一章'), user.slice(-800));
-  });
-
-  // ------------------------------------------------------------ 小说配置
-
-  test('一句话弹窗发起的配置：已经写了正文就照正文整理，那句话是补充要求；规模按弹窗给的算，作者已有配置不许改写', () => {
-    const user = lastOf(config);
-    assert.ok(user.includes('# 已写正文') && user.includes('从已写正文整理'), user.slice(0, 4000));
-    assert.ok(user.includes('# 我的要求（最高优先级）') && user.includes('一个从火里活下来的人'), user.slice(-3500));
-    assert.ok(!user.includes('# 我的脑洞'), user.slice(-3500));
-    assert.ok(user.includes('计划总章数：100 章') && user.includes('全书总字数约：100 × 3000 = 300000 字'), user.slice(0, 4000));
-    assert.ok(user.includes('【作者已有配置】'), user.slice(-3500));
-    // 规模是作者定的：不让模型写（2026-10-25 起按格式写，原来是「totalChapters 若输出必须严格等于 100」）。
-    assert.ok(user.includes('【小说配置格式】') && !user.includes('## 规模'), user.slice(-1500));
-    assert.ok(config.messages[0].content.includes('擅长从简短灵感中提炼完整、一致且可执行的小说配置'), config.messages[0].content.slice(0, 200));
-  });
-});

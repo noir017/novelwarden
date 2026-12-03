@@ -25,7 +25,6 @@ import type {
   ChapterIndexEntry,
   PlotPipelineView,
   PlotSummaryView,
-  NextStepView,
   ProjectTree,
   SerializedDigest,
   SerializedSession,
@@ -59,16 +58,6 @@ export type OutMessage =
    */
   | { type: 'toolDelta'; turnId: string; callId: string; text: string; sessionId?: string }
   | { type: 'reasoning'; turnId: string; text: string }
-  /**
-   * 写正文的进度（W7）：第几轮（0 = 第一次调用，k = 自动续写第 k 轮）、这一章写到多少字了、
-   * 目标多少。流式期间约 300ms 一次。前端在流式气泡顶上画一条进度。
-   */
-  | { type: 'writeProgress'; turnId: string; round: number; words: number; target?: number }
-  /**
-   * 流式气泡退回到这一份文字：正文续写丢弃了一轮（被截断又没写出东西），那一轮已经流进
-   * 气泡里了，不退回去作者看着的是一段不会被写入的文字。
-   */
-  | { type: 'streamReset'; turnId: string; text: string }
   /**
    * agent 要调一个工具了。前端在气泡里挂一条折叠条。
    *
@@ -218,7 +207,6 @@ export type OutMessage =
   | {
       type: 'pipeline';
       pipeline?: PlotPipelineView;
-      next?: NextStepView;
       workbench: WorkbenchView;
     }
   | { type: 'settings'; settings: SettingsPayload; keys: Record<string, boolean>; ack?: 'saved' | 'rejected' }

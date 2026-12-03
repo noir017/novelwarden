@@ -96,15 +96,14 @@ describe('示例工程数据一致性', () => {
     assert.equal(config.structure, 'three_act');
   });
 
-  // 情节大纲没有文件：各章细纲梗概的汇总（docs/design/plans/2026-10-22-outline-from-plots.md）。第 5–10 章是只有梗概的空壳。
-  test('情节大纲是各章细纲梗概的汇总，覆盖到第 10 章；没有 outline.md', () => {
-    const outline = loadModule('src/core/model/outlineFile.ts');
+  // 没有独立的 outline.md；第 1–10 章细纲均有梗概，其中第 5–10 章只有梗概（未排关键事件）。
+  test('没有 outline.md；第 1–10 章细纲均有梗概', () => {
     const plotFile = loadModule('src/core/model/plotFile.ts');
     const plots = plotFiles().map((f) => plotFile.parsePlotFile(read(`.novelwarden/summaries/${f}`), `.novelwarden/summaries/${f}`));
-    assert.equal(outline.outlineCoverage(outline.renderOutline(outline.outlineEntriesOf(plots))), 10);
+    assert.equal(plots.length, 10);
     assert.ok(!fs.existsSync(path.join(SAMPLE, '.novelwarden/outline.md')));
-    for (const p of plots.filter((x) => x.no >= 5)) {
-      assert.ok(plotFile.isPlotStub(p), `第 ${p.no} 章是空壳`);
+    for (const p of plots) {
+      assert.ok(p.sections.梗概.trim().length > 0, `第 ${p.no} 章应有梗概`);
     }
   });
 

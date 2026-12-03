@@ -310,18 +310,6 @@ export function isPlotFilled(sections: PlotSections): boolean {
 }
 
 /**
- * 空壳：只有梗概（情节大纲里这一章那一条），别的几节都空、没记过设定、没定稿过——大纲排到了，细纲还没拆
- * （docs/design/plans/2026-10-22-outline-from-plots.md）。在汇总的大纲里删掉那一条时，只有空壳跟着进回收站。
- */
-export function isPlotStub(plot: Pick<Plot, 'sections' | 'lore' | 'sourceHash'>): boolean {
-  return (
-    !plot.sourceHash &&
-    !plot.lore?.length &&
-    PLOT_SECTION_KEYS.every((key) => key === '梗概' || !hasContent(plot.sections[key]))
-  );
-}
-
-/**
  * 梗概的指纹——细纲的上游（`upstreamHash`）。梗概空着给空串：没有上游就不记、不标脏（第 18a 条）。
  * 换行与行尾空白不算改动。
  */

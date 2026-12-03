@@ -96,14 +96,12 @@ async function listDocs(project: NovelProject): Promise<QuickOpenDoc[]> {
   const candidates: { key: QuickOpenDocKey; label: string; abs: string }[] = [
     { key: 'config', label: SETTING_DOC_LABEL.config, abs: project.configPath },
     { key: 'premise', label: SETTING_DOC_LABEL.premise, abs: project.premisePath },
-    // 称呼与内置编辑器的标签、面包屑共用一张表（`views/editorLabel.ts`），同一份文件不叫两个名字。
-    { key: 'outline', label: FIXED_DOC_LABEL.outline, abs: project.outlinePath },
     { key: 'style', label: FIXED_DOC_LABEL.style, abs: project.stylePath },
   ];
   const tail: { key: QuickOpenDocKey; label: string; abs: string }[] = [
     { key: 'globalSummary', label: FIXED_DOC_LABEL.globalSummary, abs: project.globalSummaryPath },
   ];
-  const present = await Promise.all([...candidates, ...tail].map((c) => (c.key === 'outline' ? true : exists(c.abs))));
+  const present = await Promise.all([...candidates, ...tail].map((c) => exists(c.abs)));
   const pick = (list: typeof candidates, offset: number): QuickOpenDoc[] =>
     list.filter((_, i) => present[offset + i]).map((c) => ({ key: c.key, label: c.label, path: project.relPath(c.abs) }));
   const threads: QuickOpenDoc[] = (await project.listThreadPaths()).map((rel) => ({

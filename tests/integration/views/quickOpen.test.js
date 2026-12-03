@@ -155,7 +155,6 @@ describe('views/quickOpen › 索引', () => {
       [
         ['config', '小说配置', '.novelwarden/config.md'],
         ['premise', '全书走向', '.novelwarden/premise.md'],
-        ['outline', '情节大纲', '.novelwarden/outline.md'],
         ['style', '文风指南', '.novelwarden/style.md'],
         ['threads', '林昭与沈青', '.novelwarden/threads/林昭与沈青.md'],
         ['threads', '主线', '.novelwarden/threads/主线.md'],

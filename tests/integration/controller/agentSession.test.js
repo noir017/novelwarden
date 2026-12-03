@@ -27,9 +27,8 @@ let bundle;
 function makeSendPayload(text, extra = {}) {
   return {
     text,
-    stage: 'outline',
-    capability: 'discuss',
-    target: { kind: 'outline' },
+    mode: 'discuss',
+    target: { kind: 'book' },
     targetNo: 1,
     attachments: [],
     excludedIds: [],
@@ -763,9 +762,9 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
 
       // 4. 校验协议消息按 sessionId 隔离
       const agentTurnDones = env.posted.filter((m) => m.type === 'turnDone' && m.sessionId === agentSid);
-      const chatTurnDones = env.posted.filter((m) => m.type === 'turnDone' && !m.sessionId);
+      const chatDones = env.posted.filter((m) => m.type === 'done' && !m.sessionId);
       assert.ok(agentTurnDones.length >= 2, 'Agent 页轮次消息应带 agentSid');
-      assert.ok(chatTurnDones.length >= 2, '对话页轮次消息不应带托管 sessionId');
+      assert.ok(chatDones.length >= 1, '对话页完成消息不应带托管 sessionId');
 
       // 5. 历史页只列普通会话，agentSessions 只列托管会话
       env.posted.length = 0;

@@ -129,7 +129,7 @@ async function setupManuscript() {
 function write13(t, extra = {}, request = {}) {
   return bundle.builder.buildContext(
     t.project,
-    { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(N + 1) }, ask: '', targetWords: 1200, ...request },
+    { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(N + 1) }, ask: '', targetWords: 1200, ...request },
     config(extra)
   );
 }
@@ -210,14 +210,6 @@ describe('上下文详细度 · 写第 13 章（前 12 章都定稿了）', () =
     assert.equal(live(built[3], 'thread').length, 5);
   });
 
-  test('续写那几轮的近章事实：「精简」最多 6 章', async () => {
-    const step = { kind: 'continuation', tail: '林昭往井边走。', written: 800, remaining: 400, recovery: false };
-    const cont = await write13(t, { contextDetail: 1 }, { step });
-    assert.equal(live(cont, 'facts').length, 6);
-    const contDefault = await write13(t, {}, { step });
-    assert.equal(live(contDefault, 'facts').length, 12);
-  });
-
   test('测试的单项覆盖叠在级别那一行上', async () => {
     const b = await write13(t, { contextDetail: 4, contextOverrides: { fullTextChapters: 0 } });
     assert.equal(live(b, 'manuscriptFull').length, 0);
@@ -244,62 +236,5 @@ describe('上下文详细度 · 历史封顶', () => {
     const big = await write13(t, { contextDetail: 4, contextWindow: 40000 }, { history: many });
     assert.ok(historyTokens(big) > Math.floor(big.budget * 0.3), `${historyTokens(big)} / ${big.budget}`);
     assert.ok(historyTokens(big) <= Math.floor(big.budget * 0.4) + 5, `${historyTokens(big)} / ${big.budget}`);
-  });
-
-  test('落定细纲不随级别：「精简」也照样能用到 15% 以上', async () => {
-    const settle = await bundle.builder.buildContext(
-      t.project,
-      { action: { stage: 'plot', capability: 'settle' }, target: { kind: 'plot', plotRelPath: PLOT(N + 1) }, ask: '', history: many },
-      config({ contextDetail: 1, contextWindow: 40000 })
-    );
-    assert.ok(historyTokens(settle) > Math.floor(settle.budget * 0.15), `${historyTokens(settle)} / ${settle.budget}`);
-  });
-});
-
-describe('上下文详细度 · 细纲阶段（第 36 章，前面 35 章、后面 2 章都排了细纲）', () => {
-  let t;
-  const built = {};
-  before(async () => {
-    t = await makeTempProject(bundle.project, { prefix: 'contextDetailPlot', title: '细纲测试' });
-    for (let no = 1; no <= 38; no++) {
-      t.write(PLOT(no), plotText(no));
-    }
-    t.project.invalidate();
-    for (const d of [1, 3, 4]) {
-      built[d] = await bundle.builder.buildContext(
-        t.project,
-        { action: { stage: 'plot', capability: 'generate' }, target: { kind: 'plot', plotRelPath: PLOT(36) }, ask: '' },
-        config({ contextDetail: d })
-      );
-    }
-  });
-  after(() => cleanup(t.dir, bundle.db));
-
-  /** 细纲条目的章号（`plot:<路径>`），本章自己除外。 */
-  const neighbours = (b) =>
-    b.items
-      .filter((i) => i.kind === 'plot' && i.status === 'included')
-      .map((i) => Number(/summaries\/(\d+)/.exec(i.id)?.[1]))
-      .filter((no) => no !== 36);
-
-  test('前后几章细纲：「精简」1 / 1，「详细」3 / 1，「完整」5 / 2', () => {
-    const count = (b) => {
-      const nos = neighbours(b);
-      return [nos.filter((n) => n < 36).length, nos.filter((n) => n > 36).length];
-    };
-    assert.deepEqual(count(built[1]), [1, 1]);
-    assert.deepEqual(count(built[3]), [3, 1]);
-    assert.deepEqual(count(built[4]), [5, 2]);
-  });
-
-  // 2026-10-24 一览单独一组数（10 / 20 / 30 / 不限），不再与大纲的中段共用 30 / 50 / 100 / 不限。
-  test('前序细纲一览：「精简」只带最近 10 章、「详细」30 章并说明；「完整」不限', () => {
-    const list = (b) => b.items.find((i) => i.id === 'plotList');
-    assert.match(list(built[1]).label, /（10 章）/);
-    assert.match(list(built[1]).note, /只带最近 10 章（上下文详细度「精简」）/);
-    assert.match(list(built[3]).label, /（30 章）/);
-    assert.match(list(built[3]).note, /只带最近 30 章（上下文详细度「详细」）/);
-    assert.match(list(built[4]).label, /（30 章）/);
-    assert.equal(list(built[4]).note, undefined);
   });
 });

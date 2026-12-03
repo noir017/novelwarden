@@ -124,7 +124,7 @@ after(() => {
 function build(no, extra = {}, detail = 3) {
   return bundle.builder.buildContext(
     t.project,
-    { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(no) }, ask: '', targetWords: 1200, ...extra },
+    { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(no) }, ask: '', targetWords: 1200, ...extra },
     config(detail)
   );
 }
@@ -235,93 +235,6 @@ describe('上限', () => {
   });
 });
 
-describe('排细纲', () => {
-  before(() => {
-    for (let i = 1; i <= 12; i++) {
-      t.write(`.novelwarden/lore/杂项/物件${i}.md`, entry(`物件${i}`, { brief: `第${i}件` }));
-    }
-    t.project.invalidate();
-  });
-  after(() => {
-    t.remove('.novelwarden/lore/杂项');
-    t.project.invalidate();
-  });
-
-  test('其余条目按出现章数列一览；超了上限的并成一条写明', async () => {
-    const b = await bundle.builder.buildContext(
-      t.project,
-      { action: PLAN, target: { kind: 'plot', plotRelPath: PLOT(5) }, ask: '' },
-      config(1)
-    );
-    const items = loreItems(b);
-    // 规划时先给分类表：分类就是目录、每本书自己的，新设定要从这里挑。
-    const categories = items.find((i) => i.id === 'lore:categories');
-    // 目录按拼音排（listFolders 的 zh-Hans-CN 排序）。
-    assert.equal(categories.text, '本书的设定分类：地域、信物、杂项、宗门、宗门/正道（新设定的 category 从这里挑）。');
-    // 精简：一句话最多 10 条。前两章（第 3、4 章只有第 3 章定稿）出现过的先占，
-    // 其余近 10 章出现过的在前、按这几章里出现的章数降序：青崖镇 2 章、后山已带、青云宗 1 章……
-    const lines = items.filter((i) => i.status === 'included' && i.id !== 'lore:categories');
-    assert.equal(lines.length, 10, items.map((i) => `${i.label}:${i.status}`).join(' '));
-    assert.equal(lines[0].label, '设定 · 后山');
-    assert.equal(lines[1].label, '设定 · 青崖镇');
-    assert.equal(lines[1].note, '已有设定（近 10 章出现 2 章，最近第 2 章）');
-    const rest = items.find((i) => i.id === 'lore:catalog');
-    assert.equal(rest.status, 'dropped');
-    assert.equal(rest.label, '设定 · 其余 7 条');
-    assert.ok(rest.note.includes('一句话的已带满 10 条'), rest.note);
-  });
-});
-
-// 2026-10-25 外部报告：写到第 83 章排细纲，一览前几十条全是开篇几十章里的高频词——从前一律按全书出现章数排。
-describe('排细纲 · 写到后面', () => {
-  let late;
-  before(async () => {
-    late = await makeTempProject(bundle.project, { prefix: 'loreLayerLate', title: '后面' });
-    const seen = { 湖泊: [1, 2, 3, 4, 5, 6, 7, 8], 街市: [1, 2, 3, 4, 5], 圣地: [22, 25], 戒律: [26], 暗号: [28] };
-    for (const name of Object.keys(seen)) {
-      late.write(`.novelwarden/lore/${name}.md`, entry(name, { brief: name }));
-    }
-    for (const no of [...new Set(Object.values(seen).flat())]) {
-      const names = Object.keys(seen).filter((name) => seen[name].includes(no));
-      late.write(`chapters/${pad3(no)}-第${no}章.md`, `# 第${no}章\n\n正文。\n`);
-      late.write(PLOT(no), plotText(no, { lore: names.map((n) => `- ${n}`).join('\n') }));
-    }
-    late.project.invalidate();
-  });
-  after(() => {
-    if (late) cleanup(late.dir);
-  });
-
-  const plan = (detail) =>
-    bundle.builder.buildContext(late.project, { action: PLAN, target: { kind: 'plot', plotRelPath: PLOT(30) }, ask: '' }, config(detail));
-
-  test('近几章（与角色图谱同一个数）出现过的在前，按这几章里出现的章数；更早的在后，按全书出现章数', async () => {
-    const lines = loreItems(await plan(1)).filter((i) => i.id !== 'lore:categories');
-    assert.deepEqual(
-      lines.map((i) => [i.label, i.note]),
-      [
-        ['设定 · 暗号', '第 28 章出现过'],
-        ['设定 · 圣地', '已有设定（近 10 章出现 2 章，最近第 25 章）'],
-        ['设定 · 戒律', '已有设定（近 10 章出现 1 章，最近第 26 章）'],
-        ['设定 · 湖泊', '已有设定（出现 8 章，近 10 章没出现）'],
-        ['设定 · 街市', '已有设定（出现 5 章，近 10 章没出现）'],
-      ]
-    );
-  });
-
-  test('「完整」那一级不限近几章：照旧按全书出现章数', async () => {
-    const lines = loreItems(await plan(4)).filter((i) => i.note?.startsWith('已有设定'));
-    assert.deepEqual(
-      lines.map((i) => [i.label, i.note]),
-      [
-        ['设定 · 湖泊', '已有设定（出现 8 章）'],
-        ['设定 · 街市', '已有设定（出现 5 章）'],
-      ]
-    );
-  });
-});
-
-// 2026-10-25 外部报告：「圣地秘境」一出现，汇总了各个秘境规则的「秘境」那一条就整条带进来，挤掉具体那几条。
 describe('关键词命中 · 最长匹配', () => {
   let p;
   before(async () => {
@@ -347,58 +260,3 @@ describe('关键词命中 · 最长匹配', () => {
   });
 });
 
-describe('续写那几轮', () => {
-  test('只带点名的与命中的（含已写的末尾），前几章的不带', async () => {
-    const b = await build(4, {
-      step: { kind: 'continuation', tail: '他想起了过所的事。', written: 300, recovery: false },
-    });
-    assert.deepEqual(
-      loreItems(b).map((i) => i.label),
-      ['设定 · 崖字令牌', '设定 · 青崖镇', '设定 · 过所']
-    );
-  });
-});
-
-/*
- * 架构那一层（设定名录第四期）：只有设定清单用得上设定。清单当规划看——分类表 + 已有条目
- * 一行一条（照用目录、照抄名字）；其余几件在设定之前，一条都不带。
- */
-describe('架构那一层', () => {
-  const setting = (doc, ask = '') =>
-    bundle.builder.buildContext(
-      t.project,
-      { action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc }, ask },
-      config(3)
-    );
-
-  test('设定清单：分类表 + 已有条目一行一条', async () => {
-    const items = loreItems(await setting('lore'));
-    assert.equal(items[0].id, 'lore:categories');
-    assert.equal(items[0].text, '本书的设定分类：地域、信物、宗门、宗门/正道（新设定的 category 从这里挑）。');
-    const lines = items.filter((i) => i.id !== 'lore:categories');
-    assert.deepEqual(lines.map((i) => i.label).sort(), ['设定 · 后山', '设定 · 过所', '设定 · 青崖镇', '设定 · 青云宗', '设定 · 崖字令牌'].sort());
-    assert.ok(lines.every((i) => i.text.startsWith('- ')), lines.map((i) => i.text).join('\n'));
-  });
-
-  test('配置、前提、角色图谱：一条都不带', async () => {
-    for (const doc of ['config', 'premise', 'characters']) {
-      assert.deepEqual(loreItems(await setting(doc, '青云宗')), [], doc);
-    }
-  });
-
-  test('设定清单：一条条目都没有也给分类表（空目录也算）', async () => {
-    const empty = await makeTempProject(bundle.project, { prefix: 'loreLayerEmpty', title: '空' });
-    try {
-      empty.write('.novelwarden/lore/宗门/.keep', '');
-      empty.project.invalidate();
-      const b = await bundle.builder.buildContext(
-        empty.project,
-        { action: { stage: 'setting', capability: 'generate' }, target: { kind: 'setting', doc: 'lore' }, ask: '' },
-        config(3)
-      );
-      assert.deepEqual(loreItems(b).map((i) => i.text), ['本书的设定分类：宗门（新设定的 category 从这里挑）。']);
-    } finally {
-      cleanup(empty.dir);
-    }
-  });
-});

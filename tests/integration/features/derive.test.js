@@ -129,7 +129,6 @@ before(() => {
     pipe: './src/core/views/pipeline.ts',
     lore: './src/core/views/lore.ts',
     pipeline: './src/core/model/pipeline.ts',
-    outlineFile: './src/core/model/outlineFile.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     db: './src/core/runtime/db.ts',
   });
@@ -256,11 +255,6 @@ describe('从已写正文补齐 · 全套', () => {
     assert.ok(t.has('.novelwarden/characters/林昭.md') && t.has('.novelwarden/characters/沈青.md'));
   });
 
-  test('大纲覆盖到已写的最后一章', async () => {
-    const facts = await bundle.pipe.buildBookFacts(t.project);
-    assert.equal(facts.outlineCoverage, 7);
-  });
-
   test('细纲落在 summaries/NNN-<章名>.md，一章一份', () => {
     const missing = [1, 2, 3, 4, 5, 6, 7].filter((no) => !t.has(PLOT(no)));
     assert.deepEqual(missing, []);
@@ -294,14 +288,14 @@ describe('从已写正文补齐 · 全套', () => {
       const row = await bundle.pipe.buildPlotPipeline(t.project, { no, plot });
       rows.push(`${row.stage}${row.chapter?.upstreamStale ? '⟳' : ''}`);
     }
-    assert.deepEqual(rows, Array(7).fill('done'));
+    assert.deepEqual(rows, Array(7).fill('synced'));
   });
 
-  test('情节大纲就是第一步整理出来的细纲的梗概：覆盖到第 7 章，没为它另调模型', async () => {
+  test('七章细纲都有梗概，没为大纲另调模型', async () => {
     assert.ok(!kinds().includes('outline'), kinds().join(','));
     t.project.invalidate();
-    const outline = bundle.outlineFile.parseOutline(await t.project.readOutline());
-    assert.deepEqual(outline.map((e) => e.no), [1, 2, 3, 4, 5, 6, 7]);
+    const plots = await t.project.listPlots();
+    assert.deepEqual(plots.filter((p) => p.sections.梗概.trim()).map((p) => p.no), [1, 2, 3, 4, 5, 6, 7]);
   });
 
   test('全文大纲更新到第 7 章', async () => {
@@ -561,8 +555,6 @@ describe('从已写正文补齐 · 取消与没有正文', () => {
     const chapters = await t.project.listChapters();
     assert.deepEqual(bundle.pipe.chapterGapOf(chapters), { from: 3, to: 4, later: 3, last: 7 });
     assert.deepEqual(bundle.pipe.duplicateChapterNos(chapters), [5]);
-    const facts = await bundle.pipe.buildBookFacts(t.project);
-    assert.equal(bundle.pipeline.deriveBookNextStep(bundle.pipeline.deriveBookStage(facts), facts).projectAction, 'chapterGap');
 
     const before = h.confirms.length;
     h.expect(undefined);

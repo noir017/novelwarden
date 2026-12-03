@@ -116,7 +116,6 @@ before(async () => {
     fs: './src/core/model/fs.ts',
     project: './src/core/model/project.ts',
     plotFile: './src/core/model/plotFile.ts',
-    outlineFile: './src/core/model/outlineFile.ts',
     pipe: './src/core/views/pipeline.ts',
     ws: './src/core/workspace/index.ts',
   });
@@ -152,18 +151,11 @@ describe('细纲 · 写入就记 upstreamHash（这一章梗概的指纹）', ()
     assert.notEqual(fm(rel, 'upstreamHash'), bundle.plotFile.plotContentHash(await project.readPlot(rel)));
   });
 
-  test('在情节大纲里改了这一章那一条：梗概换了、指纹没动，细纲挂 ⟳', async () => {
-    await editOutline((doc) => doc.replace('林昭进入青云宗。', '林昭进青云宗（改过）。'));
-    assert.ok(t.read(rel).includes('林昭进青云宗（改过）。'), t.read(rel));
-    assert.equal(fm(rel, 'upstreamHash'), synopsisHash('林昭进入青云宗。'));
-    assert.equal((await pipelineOf(12)).plot.upstreamStale, true);
-  });
-
   // **这是记账下沉修的那个缺陷**：改大纲之后作者在编辑器里改细纲，从前 upstreamHash
   // 不会跟着更新，那一章从此永远挂着一个洗不掉的 ⟳。
   test('之后直接 write 细纲文本，upstreamHash 跟着更新、不再挂 ⟳', async () => {
     const current = t.read(rel);
-    await ws.write(rel, { text: current.replace('翻过侧峰', '翻过后山') }, {
+    await ws.write(rel, { text: current.replace('林昭进入青云宗。', '林昭进青云宗（改过）。').replace('翻过侧峰', '翻过后山') }, {
       mode: 'overwrite',
       review: false,
     });
@@ -190,76 +182,6 @@ describe('细纲 · 写入就记 upstreamHash（这一章梗概的指纹）', ()
     for (const key of bundle.plotFile.PLOT_SECTION_KEYS) {
       assert.ok(text.includes(`## ${key}`), `缺「${key}」：${text}`);
     }
-  });
-});
-
-/**
- * 大纲是一段一段续写的，改的也往往只是其中一条。**只有那几章的细纲标脏**：
- * 从前按全书指纹算，改一句第二幕的走向就换来一屏 ⟳，作者很快学会无视它。
- */
-describe('细纲 · 大纲改了哪一条，只标脏那一章', () => {
-  let afterAppend;
-  let afterSecond;
-  let afterTitle;
-
-  before(async () => {
-    // 第 5、25 章排过细纲、记过梗概的指纹；第 50 章是手写的（没记指纹）。
-    await ws.writePlot(writable(5, '入局', { upstreamHash: synopsisHash('入局。'), sections: filled({ 梗概: '入局。' }) }));
-    await ws.writePlot(writable(25, '名册', { upstreamHash: synopsisHash('名册现世。'), sections: filled({ 梗概: '名册现世。' }) }));
-    await ws.writePlot(writable(50, '远方', { sections: filled({ 梗概: '远方的事。' }) }));
-    const staleOf = async () =>
-      Object.fromEntries(
-        await Promise.all([5, 25, 50].map(async (no) => [no, (await pipelineOf(no)).plot.upstreamStale]))
-      );
-
-    // 续写一段：第 41–60 章（第 50 章那一条也在里面），与采纳续写的那一段同一个合并（按章号换掉这一段）。
-    const append = outlineOf(60, { from: 41, heading: false, text: { 41: '火灾真相。' } });
-    await editOutline((doc) => bundle.outlineFile.mergeOutline(doc, append, { from: 41, to: 60 }));
-    afterAppend = await staleOf();
-
-    // 只改第 25 章那一条。
-    await editOutline((doc) => doc.replace('名册现世。', '名册被烧了一半。'));
-    afterSecond = await staleOf();
-
-    // 再改第 5 章的标题：标题不在上游指纹里。
-    await editOutline((doc) => doc.replace('## 第5章：入局', '## 第5章：回镇'));
-    afterTitle = await staleOf();
-  });
-
-  test('前提：第 50 章是手写的，没记上游指纹', () => {
-    assert.equal(fm('.novelwarden/summaries/050-远方.md', 'upstreamHash'), undefined);
-  });
-
-  test('续写新的一段，前面的细纲都不挂 ⟳', () => {
-    assert.equal(afterAppend[5], false, JSON.stringify(afterAppend));
-    assert.equal(afterAppend[25], false, JSON.stringify(afterAppend));
-  });
-
-  test('续写的那一段没有细纲的章建了只有梗概的空壳', async () => {
-    project.invalidate();
-    const plot = await project.getPlot(41);
-    assert.equal(plot.sections.梗概, '火灾真相。');
-    assert.ok(bundle.plotFile.isPlotStub(plot));
-  });
-
-  // 第 50 章没记过上游——和手写的一样，续写换了它的梗概也不凭空标脏（第 18a 条）。
-  test('手写的那一章，续写换了它的梗概也不标脏', () => {
-    assert.equal(afterAppend[50], false, JSON.stringify(afterAppend));
-    assert.ok(t.read('.novelwarden/summaries/050-远方.md').includes('第50章的事。'));
-  });
-
-  test('只改第 25 章那一条：第 25 章标脏', () => {
-    assert.equal(afterSecond[25], true, JSON.stringify(afterSecond));
-  });
-
-  test('只改第 25 章那一条：第 5 章不受牵连', () => {
-    assert.equal(afterSecond[5], false, JSON.stringify(afterSecond));
-  });
-
-  test('改了第 5 章的标题：只是改名（还没有正文，文件名跟着改），不标脏', () => {
-    assert.equal(afterTitle[5], false, JSON.stringify(afterTitle));
-    assert.ok(t.has('.novelwarden/summaries/005-回镇.md'));
-    assert.ok(!t.has('.novelwarden/summaries/005-入局.md'));
   });
 });
 
@@ -396,7 +318,7 @@ describe('正文 · 落盘时在细纲上记 writtenFrom', () => {
     });
 
     test('标脏的那一章流水线退回待写正文（重写）', () => {
-      assert.equal(stale.stage, 'manuscript', stale.stage);
+      assert.equal(stale.stage, 'unsynced', stale.stage);
     });
 
     test('照着新细纲重写并记账之后不再标脏', () => {
@@ -717,11 +639,11 @@ describe('定稿之后 · 改细纲正文挂 ⟳，改正文回到待定稿', ()
   });
 
   test('前置：正文够了还没定稿，停在待定稿', () => {
-    assert.equal(beforeFinalize.stage, 'finalize', beforeFinalize.stage);
+    assert.equal(beforeFinalize.stage, 'unsynced', beforeFinalize.stage);
   });
 
   test('定稿之后这一章写完了', () => {
-    assert.equal(done.stage, 'done', done.stage);
+    assert.equal(done.stage, 'synced', done.stage);
   });
 
   // writtenFrom 在定稿时刷成了更新后的指纹，刚改完的细纲不算「在正文之后改过」。
@@ -735,7 +657,7 @@ describe('定稿之后 · 改细纲正文挂 ⟳，改正文回到待定稿', ()
 
   // 定稿过的章不被拉回待写，只挂 ⟳（第 18 条）。
   test('定稿之后改细纲，这一章仍算写完', () => {
-    assert.equal(plotEdited.stage, 'done', plotEdited.stage);
+    assert.equal(plotEdited.stage, 'synced', plotEdited.stage);
   });
 
   test('重新定稿之后 ⟳ 消失', () => {
@@ -743,7 +665,7 @@ describe('定稿之后 · 改细纲正文挂 ⟳，改正文回到待定稿', ()
   });
 
   test('定稿之后改正文，回到待定稿', () => {
-    assert.equal(proseEdited.stage, 'finalize', proseEdited.stage);
+    assert.equal(proseEdited.stage, 'unsynced', proseEdited.stage);
   });
 
   test('定稿之后改正文，定稿标过期', () => {

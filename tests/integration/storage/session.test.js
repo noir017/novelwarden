@@ -124,15 +124,6 @@ describe('session.ts · SessionStore', () => {
       assert.equal(s.target.plotRelPath, '.novelwarden/summaries/004-夜访.md');
     });
 
-    test('阶段跟着目标走', () => {
-      assert.equal(s.stage, 'manuscript', s.stage);
-    });
-
-    // 默认能力永远是讨论——默认就花钱产出一份要不要都不知道的产物是不对的。
-    test('默认能力是讨论', () => {
-      assert.equal(s.capability, 'discuss', s.capability);
-    });
-
     test('新会话无轮次', () => {
       assert.equal(turnsAtCreate, 0);
     });
@@ -141,9 +132,8 @@ describe('session.ts · SessionStore', () => {
       assert.ok(notPersisted);
     });
 
-    test('无 seed 时落到全书大纲', () => {
-      assert.equal(blank.target.kind, 'outline');
-      assert.equal(blank.stage, 'outline');
+    test('无 seed 时落到全书讨论', () => {
+      assert.equal(blank.target.kind, 'book');
     });
 
     test('写入后文件存在', () => {
@@ -179,11 +169,6 @@ describe('session.ts · SessionStore', () => {
 
     test('读回创作目标', () => {
       assert.equal(back.target.plotRelPath, '.novelwarden/summaries/004-夜访.md');
-    });
-
-    test('读回阶段与能力', () => {
-      assert.equal(back.stage, 'manuscript');
-      assert.equal(back.capability, 'discuss');
     });
 
     test('读回三轮', () => {
@@ -379,33 +364,16 @@ describe('session.ts · SessionStore', () => {
     });
 
     // 序号 → 路径要读盘，而 normalize 是纯的；这一步由 controller 补。
-    test('旧会话回落到大纲', () => {
-      assert.equal(legacy.target.kind, 'outline', JSON.stringify(legacy.target));
+    test('旧会话回落到全书讨论', () => {
+      assert.equal(legacy.target.kind, 'book', JSON.stringify(legacy.target));
     });
 
     test('旧会话保留 targetNo 供 controller 还原', () => {
       assert.equal(legacy.targetNo, 7);
     });
 
-    test('旧会话有合法的阶段与能力', () => {
-      assert.equal(legacy.stage, 'outline');
-      assert.equal(legacy.capability, 'discuss');
-    });
-
-    test('认不出的 target 回落到大纲', () => {
-      assert.equal(weird.target.kind, 'outline');
-    });
-
-    test('认不出的阶段回落', () => {
-      assert.equal(weird.stage, 'outline');
-    });
-
-    test('认不出的能力回落到默认', () => {
-      assert.equal(weird.capability, 'discuss');
-    });
-
-    test('阶段不支持的能力回落', () => {
-      assert.equal(badcap.capability, 'discuss', badcap.capability);
+    test('认不出的 target 回落到全书讨论', () => {
+      assert.equal(weird.target.kind, 'book');
     });
 
     test('但目标本身保留', () => {

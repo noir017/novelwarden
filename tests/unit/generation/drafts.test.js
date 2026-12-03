@@ -26,10 +26,9 @@ let store;
 function makeDraft(over = {}) {
   return {
     id: 'd1',
-    action: { stage: 'plot', capability: 'generate' },
-    target: { kind: 'plot', plotRelPath: '.novelwarden/summaries/001-夜入青云.md' },
+    mode: 'write',
+    target: { kind: 'manuscript', plotRelPath: '.novelwarden/summaries/001-夜入青云.md' },
     raw: '{"关键事件":"进宗门"}',
-    artifact: { kind: 'plot', sections: { 梗概: '', 关键事件: '进宗门', 看点: '' } },
     summary: '细纲 · 1/8 节',
     words: 3,
     createdAt: '2026-08-15T10:00:00.000Z',
@@ -154,7 +153,7 @@ describe('随会话往返一趟', () => {
   });
 
   test('动作跟着一起回来了', () => {
-    assert.equal(reloaded.drafts[0].action.capability, 'generate');
+    assert.equal(reloaded.drafts[0].mode, 'write');
   });
 
   test('原文跟着一起回来了', () => {
@@ -252,7 +251,7 @@ describe('会话文件被手改坏', () => {
   // 其余字段按容错默认值补——归一化的 target 回落到全书大纲。
   test('坏字段按默认值补上', () => {
     const d9 = reloaded.drafts.find((d) => d.id === 'd9');
-    assert.equal(d9.target.kind, 'outline', JSON.stringify(d9.target));
+    assert.equal(d9.target.kind, 'book', JSON.stringify(d9.target));
     assert.equal(d9.raw, '', JSON.stringify(d9.raw));
   });
 

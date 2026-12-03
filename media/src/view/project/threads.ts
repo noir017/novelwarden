@@ -71,9 +71,9 @@ function canBackfill(tree: ProjectTree): boolean {
   return !!tree.threads.lag;
 }
 
-/** 有情节大纲才排得出线。 */
+/** 有全书走向或章节细纲就排得出线。 */
 function canPlan(tree: ProjectTree): boolean {
-  return tree.architecture.some((a) => a.key === 'outline' && a.filled);
+  return tree.architecture.some((a) => a.key === 'premise' && a.filled) || tree.plots.length > 0;
 }
 
 /** 没有线时「从大纲排出」，有了「从大纲补充」。 */

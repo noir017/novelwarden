@@ -57,7 +57,6 @@ before(async () => {
     project: './src/core/model/project.ts',
     ws: './src/core/workspace/index.ts',
     plotFile: './src/core/model/plotFile.ts',
-    outlineFile: './src/core/model/outlineFile.ts',
     model: './src/core/model/pipeline.ts',
     pipe: './src/core/views/pipeline.ts',
     workbench: './src/core/views/workbench.ts',
@@ -284,7 +283,7 @@ describe('数据层 · 老工程留下的文件', () => {
   // 「目标」「剧情脉络」都不是七节里的名字：如实说「待写细纲」，而不是假装排过。
   test('老四节细纲七节全空，算没排过', () => {
     assert.ok(!bundle.plotFile.isPlotFilled(old.sections), JSON.stringify(old.sections));
-    assert.equal(oldPipe.stage, 'plot', oldPipe.stage);
+    assert.equal(oldPipe.stage, 'empty', oldPipe.stage);
   });
 
   test('读一遍不改动那份文件', () => {
@@ -306,7 +305,7 @@ describe('数据层 · 老工程留下的文件', () => {
   });
 
   test('sourceHash 对得上正文：这一章算定稿过、写完了', () => {
-    assert.equal(oldSummaryPipe?.stage, 'done', JSON.stringify(oldSummaryPipe));
+    assert.equal(oldSummaryPipe?.stage, 'synced', JSON.stringify(oldSummaryPipe));
   });
 });
 
@@ -494,7 +493,7 @@ describe('新鲜度链', () => {
   });
 
   test('写够了、没定稿：待定稿', () => {
-    assert.equal(pWritten.stage, 'finalize', pWritten.stage);
+    assert.equal(pWritten.stage, 'unsynced', pWritten.stage);
   });
 
   test('改细纲后正文标脏', () => {
@@ -504,11 +503,11 @@ describe('新鲜度链', () => {
   // 从前正文在中转站，拆分就是闸口；现在没拆分这一步，细纲改了而作者还没认可过
   // 那份正文，下一步就该是拿新细纲重写。
   test('没定稿的章：细纲改了退回待写正文（重写）', () => {
-    assert.equal(pPlotChanged.stage, 'manuscript', pPlotChanged.stage);
+    assert.equal(pPlotChanged.stage, 'unsynced', pPlotChanged.stage);
   });
 
   test('定稿之后这一章写完了', () => {
-    assert.equal(pFinalized.stage, 'done', pFinalized.stage);
+    assert.equal(pFinalized.stage, 'synced', pFinalized.stage);
   });
 
   // 定稿把细纲改成了正文写成的样子，两者此刻是对得上的。
@@ -519,7 +518,7 @@ describe('新鲜度链', () => {
   // **定稿过的章不被拉回去**：那是作者已经认可的文字，把它标成「待写正文」是在撺掇他
   // 重写。工程页那一行仍会挂 ⟳ 提醒，够了。
   test('定稿过的章：细纲改了也不退回，只挂 ⟳', () => {
-    assert.equal(pEditedAfterFinalize.stage, 'done', pEditedAfterFinalize.stage);
+    assert.equal(pEditedAfterFinalize.stage, 'synced', pEditedAfterFinalize.stage);
     assert.equal(pEditedAfterFinalize.chapter.upstreamStale, true);
   });
 
@@ -528,7 +527,7 @@ describe('新鲜度链', () => {
   });
 
   test('定稿之后正文又改过：不再算写完', () => {
-    assert.notEqual(pProseChanged.stage, 'done');
+    assert.notEqual(pProseChanged.stage, 'synced');
   });
 
   // 只改 frontmatter 里的 status 不该让下游标脏——`plotContentHash` 只哈希
@@ -543,7 +542,7 @@ describe('新鲜度链', () => {
   // 作者手工宣布「这一章过了」：只允许向前覆盖推导值——定稿之后正文又改过也算。
   test('标了 done 的章算完成', async () => {
     const p = await build();
-    assert.equal(p.stage, 'done', p.stage);
+    assert.equal(p.stage, 'synced', p.stage);
   });
 });
 
@@ -616,7 +615,7 @@ describe('流水线索引', () => {
 
   // 老工程的章有字，于是是「待定稿」或「已完成」——不被倒回去要求补细纲。
   test('只有正文的章不被倒回去要求补细纲', () => {
-    assert.equal(index.byNo.get(25)?.stage, 'finalize', index.byNo.get(25)?.stage);
+    assert.equal(index.byNo.get(25)?.stage, 'unsynced', index.byNo.get(25)?.stage);
   });
 
   // 撞号时不猜、不崩：认路径排序第一份，两份都还在章节列表里，作者看得见冲突。
@@ -632,19 +631,9 @@ describe('流水线索引', () => {
 
   // 大纲、配置、manifest 与细纲列表只读一次，跟索引一起返回：工程树与出场索引接着用这一份
   // （出场索引只认其中定稿过的细纲）。
-  test('大纲与配置跟索引一起返回', async () => {
-    assert.equal(index.outline, await project.readOutline());
+  test('配置与细纲列表跟索引一起返回', () => {
     assert.equal(index.config.totalChapters, 60);
     assert.ok(index.plots && index.manifest, Object.keys(index).join(','));
-  });
-
-  // 单章不被倒回去要求补细纲，但**全书**是会被推回架构那一步的——这是有意的（D11）：
-  // 新链路写正文要读前提、角色与世界观，没有它们上下文就是空的。
-  // （从 volumeFlow.test.js「老工程照旧」挪过来，结论按一章一纲的口径改了。）
-  test('老工程：有正文、没有架构，全书被推回架构的第一件', async () => {
-    const facts = await bundle.pipe.buildBookFacts(project, index);
-    assert.equal(bundle.model.deriveBookStage(facts), 'setting');
-    assert.deepEqual(bundle.model.deriveBookNextStep('setting', facts)?.target, { kind: 'setting', doc: 'config' });
   });
 });
 
@@ -769,270 +758,6 @@ describe('流水线索引 · 撞号的日志不刷屏', () => {
 
   test('解开之后又撞号：重新记', () => {
     assert.deepEqual(afterAgain, [...afterMore, '第 90 章']);
-  });
-});
-
-/**
- * 全书状态机要的事实（`buildBookFacts`）。**只有这一份**：主按钮、工程页的全书阶段与
- * agent 的状态注入都吃它（第 20 条）。另起一个工程，从空白一步步推到「在写」。
- */
-describe('全书事实 · 从空工程一路推到在写', () => {
-  let p;
-  let pr;
-  const facts = async () => bundle.pipe.buildBookFacts(pr);
-  const stageOf = async () => bundle.model.deriveBookStage(await facts());
-  let empty;
-  let beforeLore;
-  let afterSettings;
-  let afterPlot;
-  let afterChapters;
-  let afterEmptyChapter;
-
-  before(async () => {
-    p = await makeTempProject(bundle.project, { prefix: 'bookfacts', title: '全书' });
-    dirs.push(p.dir);
-    pr = p.project;
-    empty = { facts: await facts(), stage: await stageOf() };
-
-    // 架构前四件与大纲（第 1–20 章）。
-    p.write('.novelwarden/config.md', '---\ntotalChapters: 30\nwordsPerChapter: 400\n---\n\n# 小说配置\n\n## 核心卖点\n\n回镇查火。\n');
-    p.write('.novelwarden/premise.md', '# 全书走向\n\n## 分卷走向\n\n回镇 → 被认出。\n');
-    p.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\n---\n\n# 林昭\n');
-    writeOutline(p, outlineOf(20, { title: '大纲' }));
-    pr.invalidate();
-    beforeLore = { facts: await facts(), stage: await stageOf() };
-
-    // 第四件设定清单：一条条目就算填过（与角色图谱一张卡就算同理）。
-    p.write('.novelwarden/lore/地域/青崖镇.md', '---\ntitle: 青崖镇\nkeywords: [青崖镇]\n---\n\n# 青崖镇\n');
-    pr.invalidate();
-    afterSettings = { facts: await facts(), stage: await stageOf() };
-
-    await wsOf(pr).writePlot(writable(1, '楔子'));
-    afterPlot = { facts: await facts(), stage: await stageOf() };
-
-    // 第 1、2、4 章有正文：下一个该写的是缺口第 3 章。
-    p.write('chapters/001-楔子.md', '# 楔子\n\n雨下了三天。\n');
-    p.write('chapters/002-入镇.md', '# 入镇\n\n他走进镇子。\n');
-    p.write('chapters/004-夜访.md', '# 夜访\n\n三更时分。\n');
-    pr.invalidate();
-    afterChapters = await facts();
-
-    // 空文件不算写过：作者建了一个空章节占位，主按钮仍该说「写这一章」。
-    p.write('chapters/003.md', '');
-    pr.invalidate();
-    afterEmptyChapter = await facts();
-  });
-
-  test('空工程：架构四件都没有，从「架构」开始', () => {
-    assert.deepEqual(empty.facts.settings, { config: false, premise: false, characters: false, lore: false });
-    assert.equal(empty.stage, 'setting');
-  });
-
-  // 初始化写的大纲模板只有一行 `>` 说明：那是脚手架，不是大纲。
-  test('空工程：大纲模板不算写过，覆盖到第 0 章', () => {
-    assert.equal(empty.facts.outlineFilled, false);
-    assert.equal(empty.facts.outlineCoverage, 0);
-  });
-
-  test('空工程：下一章是第 1 章，没有细纲', () => {
-    assert.equal(empty.facts.nextChapterNo, 1);
-    assert.equal(empty.facts.nextPlotFilled, false);
-  });
-
-  // 设定名录：大纲写在前面也不跳过——四件按顺序，角色图谱之后是设定清单。
-  test('前四件齐了、还没有设定条目：架构那一档推设定清单', () => {
-    assert.equal(beforeLore.facts.settings.lore, false);
-    assert.equal(beforeLore.stage, 'setting');
-    assert.deepEqual(bundle.model.deriveBookNextStep('setting', beforeLore.facts).target, { kind: 'setting', doc: 'lore' });
-  });
-
-  test('架构齐了：四件都认', () => {
-    assert.deepEqual(afterSettings.facts.settings, { config: true, premise: true, characters: true, lore: true });
-  });
-
-  test('大纲按章标题算覆盖到第几章', () => {
-    assert.equal(afterSettings.facts.outlineFilled, true);
-    assert.equal(afterSettings.facts.outlineCoverage, 20);
-  });
-
-  test('总章数取自 config.md', () => {
-    assert.equal(afterSettings.facts.totalChapters, 30);
-  });
-
-  test('架构与大纲齐了、第 1 章没有细纲：拆细纲', () => {
-    assert.equal(afterSettings.stage, 'plots');
-  });
-
-  test('第 1 章排好细纲：在写', () => {
-    assert.equal(afterPlot.facts.nextPlotFilled, true);
-    assert.equal(afterPlot.stage, 'writing');
-  });
-
-  // 连续才算：跳着写是作者的自由，但主按钮只推一个，推的应该是那个缺口。
-  test('第 1、2、4 章有正文时，下一个该写的是第 3 章', () => {
-    assert.equal(afterChapters.nextChapterNo, 3);
-  });
-
-  test('空章节文件不算写过', () => {
-    assert.equal(afterEmptyChapter.nextChapterNo, 3);
-  });
-
-  describe('chapterTargetOf · 正文该落在哪', () => {
-    test('同号章节已存在（哪怕是空文件）就用它', async () => {
-      await wsOf(pr).writePlot(writable(3, '夜渡'));
-      const dest = await bundle.pipe.chapterTargetOf(pr, '.novelwarden/summaries/003-夜渡.md');
-      assert.deepEqual({ exists: dest.exists, rel: dest.rel, no: dest.no }, { exists: true, rel: 'chapters/003.md', no: 3 });
-    });
-
-    test('还没有就是 chapters/NNN-<细纲标题>.txt', async () => {
-      await wsOf(pr).writePlot(writable(5, '客栈里的女人'));
-      const dest = await bundle.pipe.chapterTargetOf(pr, '.novelwarden/summaries/005-客栈里的女人.md');
-      assert.deepEqual(
-        { exists: dest.exists, rel: dest.rel, title: dest.title },
-        { exists: false, rel: 'chapters/005-客栈里的女人.txt', title: '客栈里的女人' }
-      );
-    });
-
-    test('细纲没有标题时落成纯序号名', async () => {
-      await wsOf(pr).writePlot(writable(6, ''));
-      const dest = await bundle.pipe.chapterTargetOf(pr, '.novelwarden/summaries/006.md');
-      assert.equal(dest.rel, 'chapters/006.txt');
-    });
-
-    test('认不出章号时抛错，而不是乱落', async () => {
-      await assert.rejects(() => bundle.pipe.chapterTargetOf(pr, '.novelwarden/summaries/没有号.md'), /认不出/);
-    });
-  });
-});
-
-describe('工作区卡', () => {
-  const plotRel = '.novelwarden/summaries/012-夜入青云.md';
-  let plotCard;
-  let ms;
-  let skeleton;
-  let gone;
-  let outline;
-  let premiseCard;
-  let rosterCard;
-
-  before(async () => {
-    const wb = (target) => bundle.workbench.buildWorkbench(project, target);
-
-    // 在情节大纲里改第 12 章那一条（大纲是各章梗概的汇总，存盘写回这一章细纲的梗概）：排过的细纲没跟，挂 ⟳。
-    const ws = wsOf(project);
-    const doc = (await ws.read('.novelwarden/outline.md')).text;
-    await ws.write('.novelwarden/outline.md', { text: doc.replace('夜入青云。', '夜入青云，被放走。') }, { mode: 'overwrite', review: false });
-    project.invalidate();
-
-    plotCard = await wb({ kind: 'plot', plotRelPath: plotRel });
-
-    // 正文层摊的是**本章细纲的各节**加篇幅：写正文时最常回头看的是「这一章要落实
-    // 哪几件事、看点落在哪」。正文本身上万字，塞进浮窗读不下去。
-    ms = await wb({ kind: 'manuscript', plotRelPath: plotRel });
-
-    // 「文件在但一节都没填」与「文件不在」对作者是同一件事：这一层还没做。
-    const bare = await wsOf(project).writePlot(writable(40, '空骨架', { sections: bundle.plotFile.emptyPlotSections() }));
-    skeleton = await wb({ kind: 'plot', plotRelPath: bare });
-
-    // 细纲刚被改名/删除时给一张说得清情况的空卡，而不是让整条推送失败。
-    gone = await wb({ kind: 'plot', plotRelPath: '.novelwarden/summaries/999-不存在.md' });
-    outline = await wb({ kind: 'outline' });
-    premiseCard = await wb({ kind: 'setting', doc: 'premise' });
-    rosterCard = await wb({ kind: 'setting', doc: 'characters' });
-  });
-
-  test('细纲卡摊开小节', () => {
-    assert.deepEqual(plotCard.sections.map((s) => s.key), ['梗概', '出场人物', '关键事件', '看点']);
-  });
-
-  test('细纲卡标题带章号', () => {
-    assert.ok(plotCard.title.includes('第 12 章'), plotCard.title);
-  });
-
-  test('细纲卡指向细纲文件', () => {
-    assert.equal(plotCard.relPath, plotRel);
-  });
-
-  // 刚在大纲里改过第 12 章那一条：作者正在看这一章，此刻正是告诉他的时候。
-  test('细纲卡说出大纲那一条变过', () => {
-    assert.ok(!!plotCard.warning, JSON.stringify(plotCard));
-  });
-
-  // 空小节不进卡片：卡片是给人看的，不是一张待填表格。
-  test('空小节不显示', () => {
-    assert.ok(
-      plotCard.sections.every((s) => s.text.trim() && s.text !== '（待补充）'),
-      JSON.stringify(plotCard.sections)
-    );
-  });
-
-  test('正文卡先报篇幅，再摊本章细纲', () => {
-    assert.deepEqual(ms.sections.map((s) => s.key), ['篇幅', '梗概', '出场人物', '关键事件', '看点']);
-  });
-
-  test('正文卡不摊正文全文', () => {
-    assert.ok(!ms.sections.some((s) => s.text.includes('雨雨雨雨')), JSON.stringify(ms.sections).slice(0, 200));
-  });
-
-  test('正文卡指向同号的章节', () => {
-    assert.equal(ms.relPath, 'chapters/012-夜入青云.md');
-  });
-
-  // 目标字数是状态机判「写够没有」的依据，卡片上必须看得见它。这一章的细纲写了 3000。
-  test('有目标字数时篇幅那一行报出它', () => {
-    const words = ms.sections.find((s) => s.key === '篇幅');
-    assert.ok(words && words.text.includes('3000'), JSON.stringify(ms.sections));
-  });
-
-  // 反过来：细纲与配置里都没写目标字数时，判据退化成「有正文就算写够」——
-  // 那也得说出来，否则作者看不懂它凭什么已经算完了。
-  test('没有目标字数时卡片说清判据', async () => {
-    t.write('.novelwarden/config.md', '---\ngenre: 武侠\n---\n\n# 小说配置\n');
-    project.invalidate();
-    const bare = await wsOf(project).writePlot(writable(41, '没写字数'));
-    const card = await bundle.workbench.buildWorkbench(project, { kind: 'manuscript', plotRelPath: bare });
-    assert.ok(card.sections.some((s) => s.key === '目标篇幅'), JSON.stringify(card.sections.map((s) => s.key)));
-  });
-
-  // 细纲没写就用 config.md 的每章字数。
-  test('细纲没写目标字数时按配置的每章字数算', async () => {
-    t.write('.novelwarden/config.md', '---\nwordsPerChapter: 2500\n---\n\n# 小说配置\n');
-    project.invalidate();
-    const card = await bundle.workbench.buildWorkbench(project, {
-      kind: 'manuscript', plotRelPath: '.novelwarden/summaries/041-没写字数.md',
-    });
-    assert.ok(card.sections.every((s) => s.key !== '目标篇幅'), JSON.stringify(card.sections));
-  });
-
-  // 上一组在定稿之后又改过这一章的细纲，而正文那一侧记的还是定稿时的指纹。
-  test('正文卡说出细纲在正文之后改过', () => {
-    assert.ok(!!ms.warning, JSON.stringify(ms));
-  });
-
-  test('空骨架细纲说「还没排细纲」', () => {
-    assert.ok(skeleton.sections.length === 0 && !!skeleton.empty, JSON.stringify(skeleton));
-  });
-
-  test('细纲不存在时给空卡而非抛', () => {
-    assert.ok(!!gone.empty, JSON.stringify(gone));
-  });
-
-  test('大纲卡指向 outline.md', () => {
-    assert.ok(outline.relPath.endsWith('outline.md'), outline.relPath);
-  });
-
-  test('架构卡报的是架构那一层', () => {
-    assert.equal(premiseCard.stage, 'setting');
-    assert.equal(premiseCard.relPath, '.novelwarden/premise.md');
-  });
-
-  // 空模板全是占位：卡片说「还没有」，不摊一张全是「（待补充）」的表。
-  test('只有模板的架构文档给空卡', () => {
-    assert.ok(premiseCard.sections.length === 0 && !!premiseCard.empty, JSON.stringify(premiseCard));
-  });
-
-  test('角色图谱卡指向角色目录', () => {
-    assert.equal(rosterCard.relPath, '.novelwarden/characters');
   });
 });
 

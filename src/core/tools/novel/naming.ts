@@ -21,8 +21,6 @@ export function describeForReview(path: PathKind, rel: string): string {
   switch (path.kind) {
     case 'setting':
       return path.doc ? SETTING_DOC_LABEL[path.doc] : '小说配置';
-    case 'outline':
-      return '情节大纲';
     case 'style':
       return '文风指南';
     case 'globalSummary':

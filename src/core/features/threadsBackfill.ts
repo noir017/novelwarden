@@ -25,7 +25,6 @@ import { ModelPool, createModelPool } from '../llm/pool';
 import { NovelProject } from '../model/project';
 import { Chapter } from '../model/types';
 import { CallEstimate, THREADS_JUDGE_CALLS, describeCalls, threadsBackfillCalls } from '../model/pipeline';
-import { isOutlineFilled } from '../model/outlineFile';
 import { describeChapterRuns, isThreadsJudged } from '../model/threadFile';
 import { withCallChoice } from '../runtime/callScope';
 import { elapsed, scoped } from '../runtime/logger';
@@ -33,7 +32,7 @@ import { runTask } from '../runtime/progress';
 import { askCall } from './askCall';
 import { checkpointBefore } from './checkpoint';
 import { judgeChapterThreads } from './finalizeSteps';
-import { PlanThreadsOutcome, ThreadsOutcome, describePlanned, planThreadsFromOutline } from './threads';
+import { PlanThreadsOutcome, ThreadsOutcome, describePlanned, hasThreadPlanSource, planThreadsFromOutline } from './threads';
 
 const log = scoped('叙事线');
 
@@ -99,7 +98,7 @@ export async function planThreadsBackfill(
     // 没定稿的只说水位之后、定稿到之前的：定稿到之后的是还没走到定稿那一步，不归补记管。
     ...unfinalized.filter((no) => no > mark.through && no < current).map((no) => ({ no, why: '还没同步' })),
   ].sort((a, b) => a.no - b.no);
-  const outlineReady = isOutlineFilled(await project.readOutline());
+  const outlineReady = await hasThreadPlanSource(project);
   const planFirst = fresh.length > 0 && book.threads.length === 0 && outlineReady;
   return { chapters: fresh, skipped, planFirst, through: mark.through, current, calls: threadsBackfillCalls(fresh.length, planFirst) };
 }

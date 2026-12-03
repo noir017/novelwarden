@@ -166,23 +166,6 @@ describe('工程页 · 叙事线页签', { skip: JSDOM_SKIP }, () => {
     ui.closeMenu();
   });
 
-  test('还没有情节大纲：不给按钮，空行说清先排大纲；右键也没有排线', () => {
-    const tree = sampleTree();
-    ui.post({
-      type: 'project',
-      tree: {
-        ...tree,
-        architecture: tree.architecture.map((a) => (a.key === 'outline' ? { ...a, filled: false } : a)),
-        threads: { lines: [], current: 0 },
-      },
-    });
-    assert.equal(headBtn(), null);
-    assert.match(panel().querySelector('.row-empty').textContent, /先排出情节大纲/);
-    const items = ui.itemsOf(ui.rightClick(panel()));
-    assert.ok(!items.some((x) => x.includes('叙事线')), JSON.stringify(items));
-    ui.closeMenu();
-  });
-
   // 2026-11-27 节奏体检：一处一行挂在线的上面（「还没判」那一句之下），最多 5 行，再多的并成一句。
   describe('节奏提醒', () => {
     const issue = (from, to) => ({ kind: 'dry', from, to, planned: false });

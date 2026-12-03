@@ -260,16 +260,8 @@ describe('空输入', { skip: JSDOM_SKIP }, () => {
     ui.doc.getElementById('input').value = '这一章节奏是不是太慢';
     ui.clickEl(ui.doc.getElementById('sendBtn'));
     assert.equal(sends(), 1, String(sends()));
-    assert.equal(ui.last('send').payload.capability, 'discuss', JSON.stringify(ui.last('send').payload));
+    assert.equal(ui.last('send').payload.mode, 'discuss', JSON.stringify(ui.last('send').payload));
     ui.post({ type: 'busy', value: false });
-  });
-
-  // 而 `/写细纲` 不需要作者再说什么——这一章该发生什么，大纲里覆盖它的那一节都写着。
-  test('生成类命令允许空输入', () => {
-    pickCommand('写细纲');
-    ui.clickEl(ui.doc.getElementById('sendBtn'));
-    assert.equal(sends(), 2, String(sends()));
-    assert.equal(ui.last('send').payload.capability, 'generate', JSON.stringify(ui.last('send').payload));
   });
 });
 

@@ -127,7 +127,7 @@ async function setup(prefix, n, summarized, opts = {}) {
 async function build(t, no, extra) {
   return bundle.builder.buildContext(
     t.project,
-    { action: WRITE, target: { kind: 'manuscript', plotRelPath: PLOT(no) }, ask: '', targetWords: 1200 },
+    { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(no) }, ask: '', targetWords: 1200 },
     config(extra)
   );
 }

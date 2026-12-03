@@ -18,7 +18,6 @@ const THINKING_LABEL_DISPLAY: Record<ThinkingDepth, string> = {
 };
 import type { ViewState } from '../protocol';
 import { registeredMediaAddons } from '../addons';
-import { setCommandsDisabled } from './commands';
 import { fmt } from './format';
 import { el } from './refs';
 import { hasWorkspace, store } from './store';
@@ -82,7 +81,7 @@ function renderTargetSelect(state: ViewState): void {
 
   const bookOpt = document.createElement('option');
   bookOpt.value = '0';
-  bookOpt.textContent = '全书（架构 · 大纲）';
+  bookOpt.textContent = '全书（自由讨论）';
   el.targetSelect.appendChild(bookOpt);
 
   if (state.plots.length > 0) {
@@ -195,8 +194,8 @@ export function syncBusyUI(): void {
   // 生成期间不给改名：改名会动这一章的路径，而正在跑的那一轮攥着旧路径，
   // 采纳时会写到一个已经不存在的地方去。
   el.renamePlotBtn.disabled = busy || locked;
-  // 主按钮与命令面板在生成期间都禁用：两者都会发起新的一轮。面板要是正开着
-  // 也一并收掉——一个点不动的候选列表挂在输入框上方只会挡住消息流。
-  el.nextStepBtn.disabled = busy || locked;
-  setCommandsDisabled(busy || locked);
+  // 写作动作条上的按钮在生成期间禁用。
+  for (const btn of el.writeActions.querySelectorAll<HTMLButtonElement>('button')) {
+    btn.disabled = busy || locked;
+  }
 }

@@ -42,7 +42,7 @@ import { addonAgentDisplayName, isAddonStreaming } from '../addons';
 import { linkBtn } from './buttons';
 import { countWords, fmt, timeLabel } from './format';
 import { toggleButtonMenu } from './menu';
-import { onSessionChanged } from './pipeline';
+import { renderChatBar } from './composer';
 import { el } from './refs';
 import { renderState, syncBusyUI, syncThinkingSelect } from './state';
 import { openPath, store, vscode } from './store';
@@ -131,7 +131,7 @@ export function renderSession(session: typeof store.session): void {
     renderState(store.state);
   }
   syncBusyUI();
-  onSessionChanged();
+  renderChatBar();
   // 切会话 / 重放整份：人是要看最新的，强制贴底。
   scrollToBottom(true);
 }

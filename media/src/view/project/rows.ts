@@ -11,7 +11,7 @@
  */
 import { el as mk } from '../../dom';
 import type { MenuItem } from '../../globals';
-import { FINALIZE_CALLS, LORE_ENTRY_CALLS, LORE_EXPAND_CALLS, OUTLINE_TARGET, PLOT_STAGE_LABEL, TRANSCRIBED_CALLS, describeCalls, labelOf, outlineNextRange } from '../../protocol';
+import { FINALIZE_CALLS, LORE_ENTRY_CALLS, PLOT_STAGE_LABEL, TRANSCRIBED_CALLS, describeCalls } from '../../protocol';
 import type {
   ArchitectureRow,
   CastConflictView,
@@ -29,16 +29,12 @@ import type {
 } from '../../protocol';
 import { linkBtn } from '../buttons';
 import { formatWords } from '../format';
-import { openIdeaForm } from '../forms';
 import { onContextMenu } from '../menu';
-import { setPendingCommand } from '../composer';
-import { showTab } from '../tabs';
-import { openPath, store, vscode } from '../store';
+import { openPath, vscode } from '../store';
 import {
   baseMenuItems,
   characterAction,
   entryItems,
-  expandLore,
   fileAction,
   newItemsIn,
   openDraft,
@@ -233,8 +229,8 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   );
   row.appendChild(label);
 
-  // 状态徽章：这一章现在该做哪一步。**已完成的不挂**——一列「已完成」只是噪声。
-  if (p.stage !== 'done') {
+  // 状态徽章：这一章现在的状态。**已同步的不挂**——一列「已同步」只是噪声。
+  if (p.stage !== 'synced') {
     const stage = mk('span', `row-stage stage-${p.stage}`, PLOT_STAGE_LABEL[p.stage]);
     stage.title = describeProgress(p);
     row.appendChild(stage);
@@ -281,19 +277,14 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
       // 这一行唯一「会切页」的动作，单独一段。
       { label: '进入这一章', run: () => vscode.postMessage({ type: 'selectPlot', plotRelPath: p.relPath }) },
       { sep: true },
-      // 两层入口。点哪一层就把创作页切到那一层——状态机给的是「该做的下一步」，
-      // 而作者常常要回头改上一层。
-      { label: `细纲（${pct(p.progress.plot)}）`, run: () => setTarget({ kind: 'plot', plotRelPath: p.plotPath }) },
-      {
-        label: `正文（${pct(p.progress.manuscript)}）`,
-        run: () => setTarget({ kind: 'manuscript', plotRelPath: p.plotPath }),
-      },
-      { sep: true }
     );
 
     // 重写、定稿、草稿都只对有正文的章成立——读的都是正文。
     if (written) {
-      items.push({ label: '重写正文', run: () => rewriteManuscript(p.plotPath) });
+      items.push({
+        label: '重写正文（隔离旧稿）',
+        run: () => vscode.postMessage({ type: 'chapterAction', plotRelPath: p.plotPath, action: 'rewrite' }),
+      });
       // 定稿 = 照正文更新细纲（带人物处境与连续性事实）+ 这一章在叙事线上发生了什么
       // （叙事线：认事件、归并）。调用次数与主按钮同源。后端先弹确认框挑这一次的模型。
       items.push({
@@ -419,7 +410,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
  * 扫一眼就知道从哪接着做，全组只有这一行有）。小说配置那一行直接打开一句话弹窗；
  * 其余几行进入那一层，真正花钱的那一下仍是对话页的主按钮（第 20 条：只推一个）。
  */
-function buildArchitectureRow(a: ArchitectureRow, isNext: boolean, tree?: ProjectTree): HTMLElement {
+function buildArchitectureRow(a: ArchitectureRow): HTMLElement {
   const row = mk('div', 'row row-plot row-architecture');
   row.style.paddingLeft = `${indentOf(0)}px`;
 
@@ -432,22 +423,17 @@ function buildArchitectureRow(a: ArchitectureRow, isNext: boolean, tree?: Projec
     row.appendChild(mark);
   }
 
-  const target: CreationTarget = a.key === 'outline' ? { kind: 'outline' } : { kind: 'setting', doc: a.key };
   // 没有自己文件的两件：它就是下面那一组。
   const group = GROUP_OF[a.key];
   const label = mk('span', 'row-label', a.label);
   label.title = !group
     ? a.relPath
-    : a.filled
-      ? `切到「${group.label}」页签；右键「讨论」或「重写…」`
-      : '进入这一层：对话页的主按钮就是生成它';
+    : `切到「${group.label}」页签`;
   label.addEventListener('click', (e) => {
     if (!group) {
       openPath(a.relPath, { preview: e.detail < 2 });
-    } else if (a.filled) {
-      revealGroup(group);
     } else {
-      setTarget(target);
+      revealGroup(group);
     }
   });
   row.appendChild(label);
@@ -456,79 +442,20 @@ function buildArchitectureRow(a: ArchitectureRow, isNext: boolean, tree?: Projec
     row.appendChild(mk('span', 'meta row-detail', a.detail));
   }
 
-  const idea = () => openIdeaForm(tree?.book);
-  const fromText = !!tree?.book.writtenThrough;
-  if (isNext) {
-    const go = mk('button', 'chip-btn row-go', '去生成');
-    go.title =
-      a.key === 'config'
-        ? fromText
-          ? '定好规模，照已写正文生成小说配置'
-          : '写一句话与规模，生成小说配置'
-        : '进入这一层：对话页的主按钮就是生成它';
-    go.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (a.key === 'config') {
-        idea();
-      } else {
-        setTarget(target);
-      }
-    });
-    row.appendChild(go);
-  }
-
   onContextMenu(row, () => [
-    ...(group ? [] : [{ label: '打开', run: () => openPath(a.relPath) }]),
-    ...(a.key === 'config' ? [{ label: fromText ? '照已写正文生成…' : '从一句话生成…', run: idea }] : []),
-    // 已填的：讨论只是进入这一层（不花钱），重写直接发一轮生成（先问一句要求，覆盖前照样对比）。
-    ...(a.filled
-      ? [
-          { label: '讨论', run: () => setTarget(target) },
-          { label: '重写…', run: () => vscode.postMessage({ type: 'rewriteArchitecture', target }) },
-        ]
-      : [{ label: '进入这一层（去生成）', run: () => setTarget(target) }]),
-    // 情节大纲往后排一段：已填的、没填的都给（没填就是从第 1 章排起）。
-    ...(a.key === 'outline' && tree ? [continueOutlineItem(tree)] : []),
+    ...(group
+      ? [{ label: `查看「${group.label}」页签`, run: () => revealGroup(group) }]
+      : [{ label: '打开', run: () => openPath(a.relPath) }]),
+    { label: '在对话页自由讨论', run: () => setTarget({ kind: 'book' }) },
     { sep: true },
     ...baseMenuItems(),
   ]);
   return row;
 }
 
-/**
- * 「续写大纲（第 a–b 章）」：工程页「情节大纲」那一行与「章节」组标题的右键里各一份（2026-10-24）。对话页输入框上方
- * 挂一枚「/续写大纲」，等作者写下要求（可留空）再点发送——与章节右键「重写正文」同一个路子，不自己开写，调用次数写在
- * 命令的提示里。它是跨层命令：会话停在哪一章都不动，跑完回到那里。区间与后端真续的那一段同一个算法（`outlineNextRange`）；
- * 已经排到全书最后一章时置灰。
- */
-export function continueOutlineItem(tree: ProjectTree): MenuItem {
-  const coverage = tree.book.outlineCoverage ?? 0;
-  const total = tree.book.totalChapters;
-  const { from, to } = outlineNextRange({ outlineFilled: coverage > 0, outlineCoverage: coverage, totalChapters: total });
-  if (total && from > total) {
-    return { label: `续写大纲（已排到第 ${coverage} 章，全书共 ${total} 章）`, disabled: true };
-  }
-  return {
-    label: `续写大纲（${from === to ? `第 ${from} 章` : `第 ${from}–${to} 章`}）`,
-    run: () => {
-      // 正在生成时不挂，免得那一轮完了一发送就续了（同「重写正文」）。
-      if (store.busy) {
-        return;
-      }
-      showTab('chat');
-      vscode.postMessage({ type: 'switchTab', tab: 'chat' });
-      setPendingCommand({ capability: 'generate', label: labelOf('outline', 'generate'), stage: 'outline', target: OUTLINE_TARGET });
-    },
-  };
-}
-
-/**
- * 「故事架构」组的全部行。顺序即生成顺序：每一件都吃前面几件——所以「去生成」
- * 只挂在第一件没填的那一行上。
- */
-export function buildArchitectureRows(rows: ArchitectureRow[], tree?: ProjectTree): HTMLElement[] {
-  const next = rows.findIndex((r) => !r.filled);
-  return rows.map((r, i) => buildArchitectureRow(r, i === next, tree));
+/** 「故事架构」组的全部行。 */
+export function buildArchitectureRows(rows: ArchitectureRow[]): HTMLElement[] {
+  return rows.map((r) => buildArchitectureRow(r));
 }
 
 /**
@@ -554,19 +481,6 @@ function pct(ratio: number): string {
 
 function setTarget(target: CreationTarget): void {
   vscode.postMessage({ type: 'setTarget', target });
-}
-
-/**
- * 章节右键「重写正文」：创作页切到这一章的正文层，输入框上方挂一枚「/重写正文」，等作者写下要求再点发送——
- * 不自己开写。正文已经有字，发出去的「写正文」后端就按重写走（`resolveWriteMode`），写完先对比再写入。
- */
-function rewriteManuscript(plotRelPath: string): void {
-  const target: CreationTarget = { kind: 'manuscript', plotRelPath };
-  setTarget(target);
-  // 正在生成时后端不切、说一句；这里也不挂，免得那一轮完了一发送就重写了别的章。
-  if (!store.busy) {
-    setPendingCommand({ capability: 'generate', label: '重写正文', stage: 'manuscript', target });
-  }
 }
 
 /**
@@ -692,19 +606,10 @@ function buildLoreRow(f: ProjectFile, depth: number, tree?: ProjectTree): HTMLEl
           },
         ]
       : []),
-    expandItem({ relPath: f.relPath }),
     { sep: true },
     ...entryItems(f.relPath),
   ]);
   return row;
-}
-
-/**
- * 「展开…」那一项（完善设定，2026-10-19）：往前想细一条设定——后端先问一句要求，再在对话页把目标换成这一条、
- * 发一轮生成，写好的照常上卡片、作者点了才落盘。次数写法同「建条目」「整合这一条」（第 4 条：动手前写明）。
- */
-function expandItem(target: Parameters<typeof expandLore>[0]): MenuItem {
-  return { label: `展开…（${describeCalls(LORE_EXPAND_CALLS).replace(/（.*）$/, '')}）`, run: () => expandLore(target) };
 }
 
 /**
@@ -754,7 +659,6 @@ function buildLoreThinRow(t: LoreThinEntry): HTMLElement {
 
   onContextMenu(row, () => [
     ...(t.relPath ? [{ label: '打开', run: () => openPath(t.relPath!) }, { sep: true as const }] : []),
-    expandItem(t.relPath ? { relPath: t.relPath } : { name: t.name, category: t.category }),
     { label: `要用到：第 ${t.chapters.join('、')} 章`, disabled: true },
     { sep: true },
     ...baseMenuItems(),

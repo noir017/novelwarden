@@ -258,16 +258,6 @@ describe('从已写正文补齐', () => {
 // ---------------------------------------------------------------- 其余几处
 
 describe('批量展开设定、立即同步、从正文补记叙事线', () => {
-  test('批量展开设定', async () => {
-    const t = await fresh('expand');
-    t.write('.novelwarden/lore/过所.md', '---\ntitle: 过所\nkeywords: [过所]\n---\n\n# 过所\n');
-    t.project.invalidate();
-    h.expect('开始展开');
-    await bundle.lore.expandLoreEntries(t.project, ['.novelwarden/lore/过所.md']);
-    assert.ok(h.confirms.some((c) => c.actions.includes('开始展开')), '这一条不算能展开的');
-    assert.deepEqual((await list(t)).map((x) => x.note), ['展开设定之前（1 条）']);
-  });
-
   test('立即同步', async () => {
     const t = await fresh('sync');
     t.write('chapters/001-入宗.md', `# 入宗\n\n${filler(300, 3)}\n`);

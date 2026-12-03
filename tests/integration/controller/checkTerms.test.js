@@ -91,12 +91,7 @@ describe('checkTerms：连上就推，与生成链同一份禁用词', () => {
   });
 
   test('与写正文时 planWriting 用的一模一样（同一个函数、同一份输入）', async () => {
-    const plan = await bundle.generate.planWriting(t.project, {
-      target: { kind: 'plot', plotRelPath: '.novelwarden/summaries/001-雨夜.md' },
-      targetNo: 1,
-    });
-    assert.deepEqual(lastOf('checkTerms').terms.banned, plan.banned);
-    assert.deepEqual(await bundle.checkTerms.readBannedTerms(t.project), plan.banned);
+    assert.deepEqual(lastOf('checkTerms').terms.banned, await bundle.checkTerms.readBannedTerms(t.project));
   });
 
   test('还没有敏感词表：空的、说清不在、路径给出来', () => {

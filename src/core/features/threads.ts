@@ -45,7 +45,6 @@ import { NovelProject } from '../model/project';
 import { CHARACTER_DETAIL_LIMITS, Chapter } from '../model/types';
 import { LlmProvider } from '../llm/provider';
 import { THREAD_PLAN_CALLS, describeCalls } from '../model/pipeline';
-import { isOutlineFilled, outlineBriefs } from '../model/outlineFile';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { hasContent } from '../model/markdown';
@@ -137,10 +136,39 @@ export interface PlanThreadsOutcome {
   cancelled?: boolean;
 }
 
+/** 从全书走向（premise.md）与各章细纲「梗概」汇总排叙事线的原料。两者都空返回 undefined。 */
+async function collectThreadPlanSource(
+  project: NovelProject
+): Promise<{ premiseText: string; synopsesFull: string; synopsesBrief: string } | undefined> {
+  const [premise, plots] = await Promise.all([project.readSettingDoc('premise'), project.listChapterPlots()]);
+  const premiseText = PREMISE_SECTION_KEYS.filter((k) => hasContent(premise.sections[k]))
+    .map((k) => `## ${k}\n${premise.sections[k].trim()}`)
+    .join('\n\n');
+  const withSynopsis = plots.filter((p) => hasContent(p.sections.梗概));
+  const synopsesFull = withSynopsis
+    .map((p) => `## 第${p.no}章${p.title ? `：${p.title}` : ''}\n${p.sections.梗概.trim()}`)
+    .join('\n\n');
+  const synopsesBrief = withSynopsis
+    .map((p) => {
+      const firstLine = p.sections.梗概.trim().split(/\r?\n/)[0]?.trim() ?? '';
+      return `- 第${p.no}章${p.title ? ` ${p.title}` : ''}：${firstLine}`;
+    })
+    .join('\n');
+  if (!premiseText && !synopsesFull) {
+    return undefined;
+  }
+  return { premiseText, synopsesFull, synopsesBrief };
+}
+
+/** 是否有可供排叙事线的原料（全书走向或至少一章细纲有梗概）。 */
+export async function hasThreadPlanSource(project: NovelProject): Promise<boolean> {
+  return (await collectThreadPlanSource(project)) !== undefined;
+}
+
 /**
- * 从情节大纲排叙事线：工程页按钮、agent 的 `extract threads` 与批量拆细纲开跑前（一条线都没有时）共用。**不弹框、
+ * 从全书走向与各章细纲梗概排叙事线：工程页按钮与 agent 的 `extract threads` 共用。**不弹框、
  * 不开任务、不抛**（取消单列）：确认与进度条归调用方；失败挂在叙事线目录上（第 16 条）。只新建线，同名跳过（第 19 条）。
- * 情节大纲是空的返回 error，不调模型。
+ * 两者都空返回 error，不调模型。
  */
 export async function planThreadsFromOutline(
   project: NovelProject,
@@ -149,18 +177,17 @@ export async function planThreadsFromOutline(
   report: (p: { message: string; current?: number; total?: number }) => void = () => {}
 ): Promise<PlanThreadsOutcome> {
   const out: PlanThreadsOutcome = { calls: 0, added: [], foreshadowing: 0, same: 0, bad: 0 };
-  const outline = (await project.readOutline()).trim();
-  if (!isOutlineFilled(outline)) {
-    return { ...out, error: '情节大纲还是空的' };
+  const source = await collectThreadPlanSource(project);
+  if (!source) {
+    return { ...out, error: '全书走向与各章细纲梗概都还是空的' };
   }
   const book = await project.readThreads();
   const rel = project.relPath(project.threadsDir);
   const config = readConfig();
   const outlineChars = contextLimitsOf(config).threadPlanOutlineChars;
 
-  report({ message: '读取设定与大纲', current: 0, total: 2 });
+  report({ message: '读取设定与细纲梗概', current: 0, total: 2 });
   const bookConfig = await project.readBookConfig();
-  const premise = await project.readSettingDoc('premise');
   const cards = await project.listCharacters();
 
   const parts: string[] = [];
@@ -174,11 +201,8 @@ export async function planThreadsFromOutline(
   if (hasContent(bookConfig.sections.一句话)) {
     parts.push(`【一句话】\n${bookConfig.sections.一句话.trim()}`);
   }
-  const premiseText = PREMISE_SECTION_KEYS.filter((k) => hasContent(premise.sections[k]))
-    .map((k) => `## ${k}\n${premise.sections[k].trim()}`)
-    .join('\n\n');
-  if (premiseText) {
-    parts.push(`【全书走向】\n${premiseText}`);
+  if (source.premiseText) {
+    parts.push(`【全书走向】\n${source.premiseText}`);
   }
   // 角色图谱：身份与关系，加上各人的「暗设」（读者还不知道的事）——排伏笔最好的原料：伏笔管什么时候、怎么揭开，
   // 暗设管真相是什么。排线是规划，暗设整份带（与装配器在架构 / 大纲 / 细纲时同一个口径，上限就是那一节的 120 字）。
@@ -198,17 +222,18 @@ export async function planThreadsFromOutline(
   if (roster) {
     parts.push(`【角色图谱】\n${roster}`);
   }
-  // 整份放得下带整份；放不下每章只带第一行（一章一条，第一行就是这一章的概要），还放不下才截。
-  let outlineText = outline;
-  if ([...outline].length > outlineChars) {
-    outlineText = outlineBriefs(outline);
-    log.warn('情节大纲太长，排叙事线时每章只带了第一行', `${[...outline].length} 字 → ${[...outlineText].length} 字`);
+  if (source.synopsesFull) {
+    let outlineText = source.synopsesFull;
+    if ([...outlineText].length > outlineChars) {
+      outlineText = source.synopsesBrief;
+      log.warn('各章梗概太长，排叙事线时每章只带了第一行', `${[...source.synopsesFull].length} 字 → ${[...outlineText].length} 字`);
+    }
+    const chars = [...outlineText];
+    if (chars.length > outlineChars) {
+      log.warn('各章梗概每章一行也放不下，排叙事线时只带了前面一截', `${chars.length} 字 → ${outlineChars} 字`);
+    }
+    parts.push(`【各章细纲梗概】\n${chars.length > outlineChars ? `${chars.slice(0, outlineChars).join('')}\n……（后面略）` : outlineText}`);
   }
-  const chars = [...outlineText];
-  if (chars.length > outlineChars) {
-    log.warn('情节大纲每章一行也放不下，排叙事线时只带了前面一截', `${chars.length} 字 → ${outlineChars} 字`);
-  }
-  parts.push(`【情节大纲】\n${chars.length > outlineChars ? `${chars.slice(0, outlineChars).join('')}\n……（后面略）` : outlineText}`);
   const knownFore = foreshadowNames(book);
   if (book.threads.length > 0) {
     parts.push(`【已有的叙事线（不要重复）】\n${book.threads.map(existingLine).join('\n')}`);
@@ -316,15 +341,15 @@ export async function planThreadsFromOutline(
  * 情节大纲时是 0）。
  */
 export async function generateThreads(project: NovelProject): Promise<number> {
-  if (!isOutlineFilled(await project.readOutline())) {
-    getHost().toast('情节大纲还是空的：先排出情节大纲，再从大纲排出叙事线。', 'error');
+  if (!(await hasThreadPlanSource(project))) {
+    getHost().toast('全书走向与各章细纲梗概都还是空的：先写全书走向或各章细纲，再排出叙事线。', 'error');
     return 0;
   }
   const { threads } = await project.readThreads();
   const rel = project.relPath(project.threadsDir);
   const hasMain = threads.some((t) => t.kind === '主线');
   const answer = await askCall({
-    message: `要从情节大纲排出叙事线，${describeCalls(THREAD_PLAN_CALLS)}。现在排？`,
+    message: `要从全书走向与各章细纲梗概排出叙事线，${describeCalls(THREAD_PLAN_CALLS)}。现在排？`,
     actions: ['开始排'],
     detail:
       `一次最多排 ${THREAD_PLAN_LIMIT} 条（主线 / 支线 / 感情线 / 人物线，主线全书一条），伏笔写在线下；一条线一个文件，放在 ${rel}/ 里，可以手改。` +
