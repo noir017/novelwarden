@@ -4,24 +4,24 @@
 
 | 目录 | 职责 |
 |---|---|
+| [addons/](addons/index.ts) | 可选扩展槽契约（`CoreAddon` / `ControllerAddon`）与构建期探测注册表（零静态依赖 `extensions/*`）。 |
 | [model/](model/README.md) | 数据层：数据结构、Markdown 解析、`NovelProject` 的领域查询、服务商配置、会话存储；写盘全在 `workspace/`。 |
 | [workspace/](workspace/README.md) | ★ **工程的唯一读写网关**（`list` / `read` / `write` / `edit` / `move` / `remove` / `search`）；新代码不许绕过 `guard.ts` 直接写盘。 |
-| [context/](context/README.md) | ★ 上下文装配：token 粗估与分层预算装配器 |
-| [generation/](generation/README.md) | ★ 创作的一次单步：`generate.ts` 无状态地装配 → 调模型 → `Draft`，`accept.ts` 落盘分派，`drafts.ts` 让没落盘的产物活过刷新。 |
-| [tools/](tools/README.md) | ★ **工具层**：契约、schema 校验、注册表与 `novel/` 的工具；没有删除 / 改名 / 移动。 |
-| [mcp/](mcp/README.md) | ★ **把工具端给外部 agent**：MCP 协议与 Streamable HTTP，执行端在 `controller/mcp.ts`；本项目不自带循环。 |
-| [acp/](acp/README.md) | **托管外部 ACP agent**：子进程 stdio JSON-RPC、内置/自定义配方与锁写盘策略、权限策略；零运行时依赖。 |
-| [features/](features/README.md) | 功能编排：批量流水线、定稿、叙事线、预检、全文大纲、角色卡、设定名录、文风、拆书。 |
+| [context/](context/README.md) | ★ 上下文装配：`write` / `discuss` 两套配方、token 粗估与分层预算装配器。 |
+| [generation/](generation/README.md) | ★ 极简单章生成：`generate.ts` 单次流式出稿、`continuation.ts` 确定性体检与手动续写拼接、`accept.ts` 仅正文落盘、`drafts.ts` 会话草稿存储。 |
+| [tools/](tools/README.md) | ★ **工具层**：契约、schema 校验、注册表与 `novel/` 的 11 个工具（无 `generate` / `pipeline`、无删除 / 改名 / 移动）。 |
+| [mcp/](mcp/README.md) | ★ **把工具端给外部 agent**：MCP 协议、Streamable HTTP 与 REST 接口，执行端在 `controller/mcp.ts`；本项目不自带循环。 |
+| [features/](features/README.md) | 功能编排：定稿与同步、叙事线、故事时间、全文大纲、角色卡、设定名录、文风、拆书（含 `derive` 补齐）、全书替换、批注、存档点。 |
 | [llm/](llm/README.md) | 模型接入：`LlmProvider` 接口、OpenAI / Anthropic 协议实现、provider 注册表 |
 | [files/](files/) | ★ 工程文件能力的交互流程（三区界限、输入框、提示文案、目录列举与 `@` 候选），落盘一律转调 `workspace/`。 |
-| [views/](views/README.md) | ★ 只读聚合与界面快照，只从磁盘取数、不写盘；`model/pipeline.ts` 是纯状态机，不迁入 `views/`。 |
+| [views/](views/README.md) | ★ 只读聚合与界面快照（工程树、客观工程简报、总览矩阵等），只从磁盘取数、不写盘；`model/pipeline.ts` 是零 I/O 纯函数，不迁入 `views/`。 |
 | [runtime/](runtime/README.md) | ★ 运行时设施：日志、SQLite 痕迹库、失败记录、长任务、有界并发；`logger.ts` 零依赖，依赖方向不可反转。 |
 
 依赖方向自上而下：`features/` / `generation/` → `context/` / `llm/` → `workspace/` → `model/`，反向不允许。`tools/` 坐在最上面（它调 `generation/`、`workspace/` 与 `features/`），**不认识 `controller/`**——反过来会成环。
 
 `mcp/` 只认 `tools/` 的契约（`ToolSpec`、`NOVEL_TOOLS`），tools 一行都不 import `mcp/` 与 `controller/`。绑在一起的是 `controller/mcp.ts`——它给工具绑好当前工程，占生成锁、在对话页挂 MCP 气泡，途中的确认替作者答掉、网关动每份文件之前存一版（改动账），作者在那一行上撤销这一步。这条边由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着。
 
-`acp/` 只认 `./`、`node:` 与 `../runtime/`，不直接依赖 `controller/` 或 `mcp/`；与会话控制器的接线在 `controller/agent.ts`，由壳通过 `ChatController.attachAgents` 注入（同样由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着）。
+托管外部 ACP agent 已剥离为独立可选扩展 [extensions/acp/](../../extensions/acp/core/README.md)，通过 `addons/` 扩展槽与构建期脚本 `scripts/detect-addons.js` 装配；核心模块零静态依赖 `extensions/*`（由 [tests/contract/layerBoundary.test.js](../../tests/contract/layerBoundary.test.js) 守着）。
 
 本目录根下只保留入口胶水与跨子目录契约：
 
@@ -33,10 +33,12 @@
 | [actions.ts](actions.ts) | 工程级交互流程（初始化、新建一章、粘进现成的一章、新建一本书），命令面板与网页共用。 |
 | [config.ts](config.ts) | `readConfig` / `readBudgetFallback` / `updateSettings`，数据源由宿主注入的 `ConfigStore` 提供。 |
 | [stores.ts](stores.ts) | 文件后端的配置/密钥存储（`~/.novelwarden/`），双壳共用。环境变量 `NOVELWARDEN_HOME` 能把它挪走：Android 壳的家目录是放书的公共目录，密钥指回 app 私有目录。 |
+| [choices.ts](choices.ts) | 工程页与 VS Code 命令共用的候选清单拼装（如更新角色卡带「＋N 章待读」）。 |
+| [watchPolicy.ts](watchPolicy.ts) | 文件监听过滤策略（VS Code glob 与独立版事件黑名单同源）。 |
 
 ## 已知约定
 
-- 本层**零 vscode 依赖**（双形态改造的前提）：弹窗/进度/文件监听等宿主能力全部经窄接口 `host.ts`。新代码不要增加对 `vscode` 的依赖，也不要依赖具体的视图/面板类型；完整改造背景见 `docs/design/plans` 的 standalone 改造计划。
+- 本层**零 vscode 依赖**（双形态改造的前提）：弹窗/进度/文件监听等宿主能力全部经窄接口 `host.ts`。新代码不要增加对 `vscode` 的依赖，也不要依赖具体的视图/面板类型；完整改造背景见 `docs/design/archive/plans/` 的 standalone 改造计划。
 - **长任务一律走 `runTask`，不要直接调 `getHost().progress`**：直调只有宿主自己的 UI 看得见（VS Code 的通知条 / 独立版什么都没有），网页上那条进度条与计时不会动，日志里也不会留下开始/结束与耗时。`runTask` 把这三件事一次做完，`report({ message, current, total })` 给了 `total` 前端才画得出进度条。并发跑时 `current` **只在一项真正结束时 +1**（`runPool` 的 `onSettled` 会把已完成数递给你），按启动数递增会让进度条冲到头然后干等。
 - **日志三条硬约束**（对应 `runtime/logger.ts` 的实现）：① 所有文本过 `redact`，API Key 绝不落进日志——它会被用户复制进 issue；② sink 抛异常只被吞掉，日志坏了不能带崩正事；③ 只记条数与字数，**绝不记 prompt / 正文全文**——一次正文生成的 prompt 有十万字，进了缓冲会把此前所有日志挤没（见 `features/creation.ts` 的 `logAssembly`）。
 - **降级与丢弃必须同时进日志**：「不静默截断」这条产品承诺过去只落在界面的上下文明细里，折叠着不点开就看不见。现在装配器的降级项、定稿与同步细纲跳过的章、超预算被截断的正文都会打一条 `warn`。新加截断逻辑时记得跟上。

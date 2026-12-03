@@ -59,14 +59,14 @@
 
 ### 收尾原因：`StopSignal`
 
-两家都把上游的收尾原因归一成 `StopSignal`（`end` / `maxTokens` / `other`），以 `stop` 事件交上去。用它的是正文续写链（[../generation/continuation.ts](../generation/continuation.ts)：`maxTokens` 往后接、`end` 说明这一章已经收了尾）与工程页批量（[../features/pipelineBatch.ts](../features/pipelineBatch.ts)：判断结构化输出是否被截断）。
+两家都把上游的收尾原因归一成 `StopSignal`（`end` / `maxTokens` / `other`），以 `stop` 事件交上去。单次正文生成（[../generation/generate.ts](../generation/generate.ts)）把收尾原因交给 [../generation/continuation.ts](../generation/continuation.ts) 的 `checkManuscriptNotes` 判断是否被截断并记入体检提示。
 
 - **上游不发就一个都不交**（`undefined` 意为「它没说」）。补一个默认值等于替它编一句话，而续写链会照着那句话决定回退还是往后接。
 - Anthropic 的 `stop_reason` 在 `message_delta` 上；认不出的值（`pause_turn`、`refusal`……）一律 `other`。Responses 那条路上 `response.completed` 报 `end`，`response.incomplete` 按 `incomplete_details.reason` 报 `maxTokens` 或 `other`。
 
 ## 模型池的五条规矩
 
-模型分为**三档**（快速 / 均衡 / 精标，见 [../model/tiers.ts](../model/tiers.ts)），每档各是一份有序清单。`createModelPool({ task })` 按任务所属的档取清单，把它变成一个能换人的池，但**只有工程页的后台任务**（补齐架构、批量拆细纲、批量写章与写完即审稿 / 定稿、同步细纲、全文大纲、角色卡、设定、文风、角色提取）以及经 MCP 接入的外部 agent 调生成工具时（只取首选，见 [../tools/novel/generate.ts](../tools/novel/generate.ts)）走它——对话页的单次生成（写正文、审稿、修稿……）与连接测试必须严格用用户选定的那个模型，中途换人会让文风断掉。
+模型分为**三档**（快速 / 均衡 / 精标，见 [../model/tiers.ts](../model/tiers.ts)），每档各是一份有序清单。`createModelPool({ task })` 按任务所属的档取清单，把它变成一个能换人的池，但**只有工程页的后台整理任务**（定稿与同步细纲、全文大纲、角色卡、设定、文风、角色提取、叙事线、故事时间、拆书补齐）走它——对话页的单章正文生成、自由讨论与连接测试必须严格用用户选定的那个模型，中途换人会让文风断掉。
 
 唯一的例外是**转写**（`transcribe`，2026-10-25 起，细纲试点之后推到全部结构化产物）：干活的模型按格式写自然语言，写完由「转写」那一档照抄成 JSON（[../features/transcribe.ts](../features/transcribe.ts)）。它不写内容，所以对话页也走它的池（[../features/poolIO.ts](../features/poolIO.ts) 的 `lazyTranscriber`，用到时才建；工程页任务用 `poolTranscriber`），`refsForTask` 也不给它换成确认框上钉的模型（作者定的：固定的转写模型）。那一档没配照第 1 条沿用默认模型；一个可用的模型都没有时退回干活那个模型转写，日志里说一声。缺省归快速档，温度 0、不带思考。
 

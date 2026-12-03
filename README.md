@@ -8,7 +8,7 @@ Novelwarden 做三件事：
 
 1. **小说编辑器**（核心）——专为长篇打造：双编辑区并排看正文与细纲、按书分段排版、码字统计、写作体检（禁用词/敏感词）、角色与设定名补全/高亮、批注、全书查找替换、乐观锁保存、历史版本与整本存档点。详见 [内置编辑器手册](docs/guide/editor.md)。
 2. **自动整理**——照你写下的正文自动维护四份档案：**每章细纲**、**角色卡**、**设定**、**剧情线与故事时间**。已写好的书导入后一键补齐；每写完一章点一下「同步」，档案自动跟进，且永不覆盖你手改过的内容。详见 [自动整理手册](docs/guide/auto-organize.md)。
-3. **AI 接着写与 Agent 协作**——可从一句话展开架构、大纲、细纲到正文，支持审稿修稿、写作技能、托管 ACP agent 与外部 MCP 调度。详见 [工程页与 AI 续写](docs/guide/project-and-writing.md)。
+3. **单章 AI 续写与外部 Agent 协作**——对话页提供自由讨论与极简单章正文生成（单次流式出稿、默认隔离旧稿重写、写后确定性体检）；多步规划与复杂协作通过外部 MCP Agent（11 个工程工具）或独立可选扩展 `extensions/acp/`（托管 ACP agent）完成。详见 [工程页与 AI 续写](docs/guide/project-and-writing.md)。
 
 ![编辑器：左边工程页按章列出同步状态与字数，中间是第 3 章正文（角色名、设定名标了底色），右边并排开着这一章的细纲](docs/screenshots/editor.png)
 
@@ -35,7 +35,7 @@ Novelwarden 做三件事：
 | [安装、部署与首次上手](docs/guide/getting-started.md) | 四种壳详细安装、Docker/HTTPS/MCP/ACP 容器配置与新手流程 |
 | [内置编辑器手册](docs/guide/editor.md) | 标签与双区、排版与批注、查找/全书替换、保存冲突、历史版本、存档点、外观专注、统计体检与名词补全 |
 | [自动整理手册](docs/guide/auto-organize.md) | 细纲、连续性事实、角色卡、设定名录、叙事线总览、故事时间与时间线总览 |
-| [工程页与 AI 续写](docs/guide/project-and-writing.md) | 工程页五页签操作、四层创作流水线、审稿修稿、写作技能与 Agent 协作 |
+| [工程页与 AI 续写](docs/guide/project-and-writing.md) | 工程页五页签操作、极简单章正文生成、外部 MCP 工具与可选 ACP 托管协作 |
 | [配置与目录结构](docs/guide/configuration.md) | 服务商与模型协议、模型分档与转写、上下文详细度、全部设置项与工程目录树 |
 | [旧工程迁移指南](docs/migration/single-source.md) | 旧格式工程手工迁移至单一真相源结构 |
 | [AGENTS.md](AGENTS.md) · [docs/CONSTRAINTS.md](docs/CONSTRAINTS.md) | 开发者/代理架构地图、常用命令与 1–29 条行为红线 |
@@ -85,7 +85,7 @@ Novelwarden 做三件事：
 |  | `Enter` | 替换当前这一处、跳到下一处 | 查找条的替换框里 |  |
 |  | `Ctrl` + `Shift` + `F` | 全书查找 | 哪里都行 |  |
 |  | `Ctrl` + `Shift` + `H` | 全书替换（光标进替换框） | 哪里都行 |  |
-| 名词补全 | `Alt` + `/` | 名词补全：列出角色名、地名这些名字 | 光标在编辑区里 | 只在正文、草稿、细纲、角色卡、设定、情节大纲、叙事线里 |
+| 名词补全 | `Alt` + `/` | 名词补全：列出角色名、地名这些名字 | 光标在编辑区里 | 只在正文、草稿、细纲、角色卡、设定、叙事线里 |
 |  | `↑` / `↓` | 选上一个 / 下一个名字 | 补全框开着时 |  |
 |  | `Enter` / `Tab` | 插入选中的名字 | 补全框开着时 | 边打边弹出来的框只认 Tab，回车照常换段 |
 | 视图 | `Ctrl` + `Shift` + `V` | 预览 / 编辑切换 | 编辑区里或页面上 | 只对 Markdown（.md）文件；别的文件照常是粘贴 |
@@ -120,9 +120,8 @@ npm run dist         # 编译独立版单文件可执行（dist/novelwarden）
 
 ## 致谢
 
-- [AI-Novel-Writer](https://github.com/EthanYoQ/AI-Novel-Writer)（GPL-3.0）：拆书与写作技能的做法移植自它
-- [Humanizer-zh](https://github.com/op7418/Humanizer-zh)、[fiction-humanizer-zh](https://github.com/deedeekong07-alt/fiction-humanizer-zh)（MIT）：内置「去 AI 味」的部分条目改写自它们
-- [jarvis-write](https://github.com/ynnyh/jarvis-write)（Apache-2.0）：`skills/writing/` 里的 32 份预设改编自它
+- [AI-Novel-Writer](https://github.com/EthanYoQ/AI-Novel-Writer)（GPL-3.0）：拆书与叙事线排线的做法参考自它
+- [Humanizer-zh](https://github.com/op7418/Humanizer-zh)、[fiction-humanizer-zh](https://github.com/deedeekong07-alt/fiction-humanizer-zh)（MIT）：写作体检禁用词与文风约束的部分条目参考自它们
 
 ## License
 

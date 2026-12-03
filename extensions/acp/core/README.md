@@ -1,10 +1,10 @@
-# core/acp — 托管外部 ACP agent
+# extensions/acp/core — 托管外部 ACP agent 核心
 
-通过子进程与 NDJSON stdio（ACP JSON-RPC 2.0）托管外部 agent，把本工程能力经 `novelwarden-project` MCP 注入给它，同时锁死原生写盘与执行。本模块零运行时依赖，只 import `./`、`node:` 与 `../runtime/`（由 [tests/contract/layerBoundary.test.js](../../../tests/contract/layerBoundary.test.js) 守着）。
+通过子进程与 NDJSON stdio（或远程 TCP，ACP JSON-RPC 2.0）托管外部 agent，把本工程能力经 `novelwarden-project` MCP 注入给它，同时锁死原生写盘与执行。本模块位于独立可选扩展 [extensions/acp/](../README.md) 下，零运行时依赖，只 import `./`、`node:` 与 `src/core/runtime/`（由 [tests/contract/layerBoundary.test.js](../../../tests/contract/layerBoundary.test.js) 守着）。
 
 | 文件 | 职责 |
 |---|---|
-| [types.ts](types.ts) | `acp/` 与 `controller/agent.ts` 之间的唯一契约类型与 `AgentStartError` |
+| [types.ts](types.ts) | `core/` 与 [../controller.ts](../controller.ts) 之间的唯一契约类型与 `AgentStartError` |
 | [jsonrpc.ts](jsonrpc.ts) | 双向 NDJSON JSON-RPC 2.0 传输、请求关联、断连收尾与坏报文容错 |
 | [process.ts](process.ts) | PATH / Windows PATHEXT 解析、`.cmd` 防注入垫片、环境变量白名单、4KB stderr 尾缓冲与进程树清理 |
 | [transport.ts](transport.ts) | 远程 TCP ACP 连接（每会话独立 socket、半关闭收尾）与握手 `_meta` 令牌读取 |
