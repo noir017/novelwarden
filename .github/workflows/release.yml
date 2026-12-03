@@ -2,7 +2,7 @@
 #
 # 与 app.yml 的分工：app.yml 是手动点的桌面壳构建（日常验证「还能编出来」），
 # 这个文件是**发版**时才跑的一条完整流水线——桌面安装包 + VS Code 扩展
-# .vsix + 独立版单文件可执行 + Android 安装包（调 android.yml），汇总成一个 GitHub Release 草稿；
+# .vsix + 独立版单文件可执行 + Android 安装包（调 android.yml），汇总并直接发布为正式 GitHub Release；
 # 另外调 docker.yml 往 GHCR 推独立版的 Docker 镜像。
 #
 # 版本号只记在仓库根 package.json 一处（tauri.conf.json 指过去，独立版编译时写进程序）。
@@ -202,8 +202,7 @@ jobs:
 
   # ── 4) Docker 镜像 ──────────────────────────────────────────────
   # 整条流程在 docker.yml 里（手动点也走它，自带测试闸门与冒烟），这里只给版本号。
-  # 和别的 job 并行，不拦 Release 草稿。注意镜像推上 GHCR 就公开了（:latest 也跟着动），
-  # 不等作者在 GitHub 上把草稿点成公开。
+  # 和别的 job 并行，不阻塞 Release 发布。镜像推上 GHCR 即更新 :X.Y.Z 与 :latest。
   docker:
     needs: version
     uses: ./.github/workflows/docker.yml
@@ -288,11 +287,12 @@ jobs:
           fi
           ls -lh out
 
-      # 一律先出草稿：作者在 GitHub 上看过产物再点公开。
+      # 直接发布为正式 Release，并自动生成基于提交记录的发布说明。
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           name: Novelwarden ${{ needs.version.outputs.tag }}
-          draft: true
+          draft: false
+          generate_release_notes: true
           files: out/*
           fail_on_unmatched_files: true

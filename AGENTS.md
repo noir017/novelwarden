@@ -66,4 +66,4 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 
 ## 提交与发版
 
-提交前缀 `feat/refactor/chore/docs`，正文可用中文，不提交 `dist/`。版本号**只记在根 `package.json`**（`tests/contract/version.test.js` 守着）。发版：`npm version patch|minor|major`（工作区要干净，先跑测试；不用带字母的预发布号）→ `git push --follow-tags`，tag 触发 `release.yml` 出 Release 草稿，作者看过再公开。
+提交前缀 `feat/refactor/chore/docs`，正文可用中文，不提交 `dist/`。版本号**只记在根 `package.json`**（`tests/contract/version.test.js` 守着）。发版：`npm version patch|minor|major`（工作区要干净，先跑测试；不用带字母的预发布号）→ `git push --follow-tags`，tag 触发 `release.yml` 直接发布正式 Release。
