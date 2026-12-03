@@ -4,6 +4,7 @@
  * 复用独立版服务的 `/api/*` HTTP 接口，无需 JSON-RPC 样板，零外部依赖：
  *
  * ```sh
+ * novelwarden mcp guide [--url URL] [--json]
  * novelwarden mcp status [--url URL] [--project DIR] [--json]
  * novelwarden mcp tools [name] [--url URL] [--json]
  * novelwarden mcp call <tool> [--arg k=v ...] [--data '<json>'|@file|-] [--<k> <v>] [--url URL] [--project DIR] [--json] [--no-stream]
@@ -22,7 +23,7 @@ export const URL_ENV = 'NOVELWARDEN_URL';
 export const PROJECT_ENV = 'NOVELWARDEN_PROJECT';
 
 export interface McpCliCommand {
-  kind: 'help' | 'status' | 'tools' | 'call' | 'stdio';
+  kind: 'help' | 'guide' | 'status' | 'tools' | 'call' | 'stdio';
   url: string;
   project?: string;
   json: boolean;
@@ -48,7 +49,10 @@ export interface McpCliDeps {
   signal?: AbortSignal;
 }
 
+const GUIDE_HINT = '提示：工作流、单源规范与文件格式见 novelwarden mcp guide';
+
 const HELP_TEXT = `用法：
+  novelwarden mcp guide [--url URL] [--json]               （工作流、单源规范与文件格式，首次接入必读）
   novelwarden mcp status [--url URL] [--project DIR] [--json]
   novelwarden mcp tools [工具名] [--url URL] [--json]
   novelwarden mcp call <工具名> [参数...] [--url URL] [--project DIR] [--json] [--no-stream]
@@ -179,6 +183,9 @@ export function parseMcpArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   if (!sub || sub === 'help') {
     return { kind: 'help', url, project, json, stream, args, fileArgs };
   }
+  if (sub === 'guide') {
+    return { kind: 'guide', url, project, json, stream, args, fileArgs };
+  }
   if (sub === 'status') {
     return { kind: 'status', url, project, json, stream, args, fileArgs };
   }
@@ -240,6 +247,22 @@ export async function runMcpCli(argv: string[], deps: McpCliDeps = {}): Promise<
   process.on('SIGTERM', onSignal);
 
   try {
+    if (cmd.kind === 'guide') {
+      const res = await fetchFn(`${cmd.url}${API_PREFIX}/guide`, { method: 'GET', headers, signal: ctrl.signal });
+      const body = await readJsonOrError(res);
+      if (!res.ok) {
+        stderr(`${formatHttpError(res.status, body)}\n`);
+        return 1;
+      }
+      if (cmd.json) {
+        stdout(`${JSON.stringify(body, null, 2)}\n`);
+        return 0;
+      }
+      const guide = typeof body.instructions === 'string' ? body.instructions : '';
+      stdout(guide ? `${guide.trimEnd()}\n` : '');
+      return 0;
+    }
+
     if (cmd.kind === 'status') {
       const target = withProject(`${cmd.url}${API_PREFIX}/status`, cmd.project);
       const res = await fetchFn(target, { method: 'GET', headers, signal: ctrl.signal });
@@ -494,6 +517,7 @@ function formatStatus(body: Record<string, unknown>): string {
   if (typeof body.brief === 'string' && body.brief) {
     lines.push('', body.brief);
   }
+  lines.push('', GUIDE_HINT);
   return `${lines.join('\n')}\n`;
 }
 
@@ -505,6 +529,7 @@ function formatToolList(body: Record<string, unknown>): string {
     const desc = String(t.description ?? '').split('\n')[0];
     return `${name.padEnd(12)} ${tag} ${desc}`;
   });
+  lines.push('', GUIDE_HINT);
   return `${lines.join('\n')}\n`;
 }
 
