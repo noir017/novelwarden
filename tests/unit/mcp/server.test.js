@@ -100,7 +100,7 @@ describe('initialize', () => {
     assert.equal(body.result.protocolVersion, '2025-03-26');
     assert.deepEqual(body.result.capabilities, { tools: { listChanged: false } });
     assert.equal(body.result.serverInfo.name, 'novelwarden');
-    assert.ok(body.result.instructions.includes('generate'), body.result.instructions);
+    assert.ok(body.result.instructions.includes('write'), body.result.instructions);
   });
 
   test('认不出的版本回我们最新的那个', async () => {
@@ -112,7 +112,7 @@ describe('initialize', () => {
 
 describe('tools/list', () => {
   let tools;
-  test('十三个工具，按模型看到的顺序', async () => {
+  test('十一个工具，按模型看到的顺序', async () => {
     const h = makeHandler({ backend: fakeBackend().backend });
     const sid = await open(h);
     const body = await (await post(h, rpc('tools/list'), { 'mcp-session-id': sid })).json();
@@ -121,10 +121,8 @@ describe('tools/list', () => {
       'list',
       'read',
       'search',
-      'generate',
       'write',
       'edit',
-      'pipeline',
       'summary',
       'characters',
       'lore',
@@ -139,26 +137,23 @@ describe('tools/list', () => {
     assert.ok(tools.read.inputSchema.properties.path, JSON.stringify(tools.read.inputSchema));
   });
 
-  // generate 的产出直接落盘（外部 agent 这条路不等人点），所以与 write 一样标有破坏性。
-  test('查询只读，生成与写盘有破坏性', () => {
+  test('查询只读，写盘有破坏性', () => {
     assert.equal(tools.read.annotations.readOnlyHint, true);
     assert.equal(tools.read.annotations.destructiveHint, false);
-    assert.equal(tools.generate.annotations.readOnlyHint, false);
-    assert.equal(tools.generate.annotations.destructiveHint, true);
     assert.equal(tools.write.annotations.readOnlyHint, false);
     assert.equal(tools.write.annotations.destructiveHint, true);
   });
 
   // 工具级的两个标记由动作表推出来：有一个动作调模型就 costly，有一个动作不是 auto 就 mutating。
   test('带 action 的工具：标记由动作表推出', () => {
-    for (const name of ['pipeline', 'summary', 'characters', 'lore', 'extract', 'book']) {
+    for (const name of ['summary', 'characters', 'lore', 'extract', 'book']) {
       assert.equal(tools[name].annotations.readOnlyHint, false, name);
       assert.equal(tools[name].annotations.destructiveHint, true, name);
     }
   });
 
   test('带 action 的工具：action 必填且是枚举', () => {
-    for (const name of ['pipeline', 'summary', 'characters', 'lore', 'extract', 'book']) {
+    for (const name of ['summary', 'characters', 'lore', 'extract', 'book']) {
       const schema = tools[name].inputSchema;
       assert.deepEqual(schema.required, ['action'], name);
       assert.ok(Array.isArray(schema.properties.action.enum), name);
@@ -168,7 +163,7 @@ describe('tools/list', () => {
   test('没打开工程也列得出来', async () => {
     const h = makeHandler({ backend: undefined });
     const body = await (await post(h, rpc('tools/list'))).json();
-    assert.equal(body.result.tools.length, 13);
+    assert.equal(body.result.tools.length, 11);
   });
 });
 

@@ -50,7 +50,6 @@ before(async () => {
     project: './src/core/model/project.ts',
     threads: './src/core/views/threads.ts',
     projectView: './src/core/views/projectView.ts',
-    preflight: './src/core/features/preflight.ts',
     pipeline: './src/core/model/pipeline.ts',
     stateBrief: './src/core/views/stateBrief.ts',
     db: './src/core/runtime/db.ts',
@@ -108,11 +107,6 @@ describe('views/threads · 节奏体检的取数', () => {
     const five = await bundle.threads.threadReminders(project, [5]);
     assert.deepEqual(five.reminders, [{ kind: 'rhythm', issue: DRY }]);
     assert.deepEqual((await bundle.threads.threadReminders(project, [6])).reminders, []);
-    const pre = await bundle.preflight.preflightChapter(project, 4);
-    assert.equal(
-      bundle.preflight.describeThreadNotes('本章', pre.threads, pre.judgedThrough, 4),
-      '节奏提醒：第 1–5 章只有钩子，没有兑现（含计划）。只是提醒，照写不拦。'
-    );
   });
 
   test('外部 agent：stateBrief 多一行节奏提醒，写明交给作者判断', async () => {

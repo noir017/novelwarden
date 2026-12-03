@@ -50,11 +50,6 @@ export interface PersistedSettings {
   concurrency?: number;
   /** 一次调用失败后，换模型重试的次数上限。 */
   fallbackAttempts?: number;
-  /**
-   * 写完正文删修饰。缺席 = 关：它是给 flash-lite 这类管不住修饰的模型准备的，强一些的模型（Hydrogen 实测）
-   * 一章只删得动约 1%，却要多调一次模型、按 1.2 倍篇幅写（见 docs/design/plans/2026-10-03-plain-prose.md）。
-   */
-  trimModifiers?: boolean;
   /** 独立版：已经开着工程时，打开另一个工程用新窗口。缺席 = 开。 */
   openInNewWindow?: boolean;
   /** @deprecated 旧版全局预算，仅作兼容兜底；设置页不再提供写入口。 */
@@ -155,7 +150,6 @@ export function readConfig(): NovelConfig {
     requestTimeoutMs: c.requestTimeoutMs ?? 300000,
     concurrency: clamp('并发请求数', c.concurrency, CONCURRENCY_RANGE),
     fallbackAttempts: clamp('换模型重试次数', c.fallbackAttempts, FALLBACK_RANGE),
-    trimModifiers: c.trimModifiers === true,
     openInNewWindow: c.openInNewWindow !== false,
   };
 }
@@ -349,7 +343,7 @@ function effectiveSettings(): PersistedSettings {
  * 不再读的键。「注入完整原文章数」「上一章结尾字数」并进了上下文详细度：设置页保存过一次的人，
  * 这两个数都已经写在文件里，分不清是不是手改的，所以一律不读，免得级别调了却被旧数字盖住。
  */
-const RETIRED_KEYS = ['recentChaptersFullText', 'prevChapterTailChars'];
+const RETIRED_KEYS = ['recentChaptersFullText', 'prevChapterTailChars', 'trimModifiers'];
 
 /** seedFromLegacy 原本吃 vscode 配置的分散键；这里接受扁平 raw。 */
 function seedFromLegacyRaw(c: PersistedSettings) {

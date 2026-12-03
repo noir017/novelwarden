@@ -51,7 +51,7 @@ const SETTINGS = {
     },
   ],
   models: ['p/a'],
-  tierModels: { balanced: ['p/a'] },
+  tierModels: { fast: ['p/a'] },
   contextDetail: 3,
   concurrency: 1,
 };
@@ -97,7 +97,7 @@ describe('确认框上的两个下拉框：照缺省点「开始排」', () => {
   });
 
   test('「按分档」下面一项活一行：剧情细纲交给均衡档', () => {
-    assert.deepEqual(call.tiers, ['剧情细纲 → 均衡档：p/a']);
+    assert.deepEqual(call.tiers, ['同步 · 照正文更新细纲 → 快速档：p/a']);
   });
 
   test('排叙事线看详细度：给了那个下拉框，缺省是设置那一级', () => {
@@ -134,7 +134,7 @@ describe('作者另挑了模型与级别', () => {
 
 describe('askCall 的缺省', () => {
   const ask = (extra = {}) =>
-    bundle.askCall.askCall({ message: '现在开始？', actions: ['开始'], tasks: ['plotOutline', 'plotOutline'], contextDetail: true, ...extra });
+    bundle.askCall.askCall({ message: '现在开始？', actions: ['开始'], tasks: ['plotSummary', 'plotSummary'], contextDetail: true, ...extra });
 
   test('嵌套的那一问跟着外面那一次；「按分档」那几行仍照分档说、同一项活只列一行', async () => {
     h.expect('开始');
@@ -142,7 +142,7 @@ describe('askCall 的缺省', () => {
     const { call } = h.confirms[0];
     assert.equal(call.model, 'p/b');
     assert.equal(call.contextDetail, 2);
-    assert.deepEqual(call.tiers, ['剧情细纲 → 均衡档：p/a']);
+    assert.deepEqual(call.tiers, ['同步 · 照正文更新细纲 → 快速档：p/a']);
     assert.equal(JSON.stringify(answer), JSON.stringify({ action: '开始', choice: { model: 'p/b', contextDetail: 2 } }));
   });
 

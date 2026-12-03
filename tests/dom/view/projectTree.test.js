@@ -888,8 +888,7 @@ describe('工程页的右键菜单', { skip: JSDOM_SKIP }, () => {
     plotHead = [...ui.doc.querySelectorAll('#projectBody .group-head')]
       .find((n) => n.querySelector('.group-name').textContent === '章节');
     plotGroupItems = ui.itemsOf(ui.rightClick(plotHead));
-    for (const label of ['新建细纲（接在最后一章之后）', '新建章节文件（直接粘正文用）', '新建卷…',
-      '批量拆细纲…', '批量写章…']) {
+    for (const label of ['新建细纲（接在最后一章之后）', '新建章节文件（直接粘正文用）', '新建卷…']) {
       assert.ok(plotGroupItems.includes(label), JSON.stringify(plotGroupItems));
     }
   });

@@ -50,14 +50,14 @@ describe('分档：这一次指定了模型', () => {
   const config = { models: ['p/a'], tierModels: { fast: [], balanced: ['p/a', 'p/c'], quality: [] }, taskTiers: {} };
 
   test('不钉：照档位', () => {
-    const picked = tiers.refsForTask(config, 'manuscript');
+    const picked = tiers.refsForTask(config, 'characterCard');
     assert.deepEqual(picked, { tier: 'balanced', refs: ['p/a', 'p/c'], inherited: false, pinned: false });
   });
 
   test('钉了：只有它，档位照记（日志用）', () => {
-    const picked = tiers.refsForTask({ ...config, pinnedModel: 'p/b' }, 'manuscript');
+    const picked = tiers.refsForTask({ ...config, pinnedModel: 'p/b' }, 'characterCard');
     assert.deepEqual(picked, { tier: 'balanced', refs: ['p/b'], inherited: false, pinned: true });
     assert.equal(tiers.describeTier(picked), '这一次指定');
-    assert.equal(tiers.describeTaskModels({ ...config, pinnedModel: 'p/b' }, 'manuscript'), '批量写正文 → 这一次指定：p/b');
+    assert.equal(tiers.describeTaskModels({ ...config, pinnedModel: 'p/b' }, 'characterCard'), '角色卡 · 更新 / 建卡 → 这一次指定：p/b');
   });
 });

@@ -55,10 +55,6 @@ export type LlmTask =
   | 'plotSummary'
   | 'globalSummaryStage'
   | 'globalSummaryMerge'
-  | 'setting'
-  | 'plotOutline'
-  | 'manuscript'
-  | 'review'
   | 'loreScan'
   | 'loreSynthesis'
   | 'characterCard'
@@ -70,10 +66,6 @@ export const LLM_TASKS: LlmTask[] = [
   'plotSummary',
   'globalSummaryStage',
   'globalSummaryMerge',
-  'setting',
-  'plotOutline',
-  'manuscript',
-  'review',
   'loreScan',
   'loreSynthesis',
   'characterCard',
@@ -87,10 +79,6 @@ export const TASK_LABEL: Record<LlmTask, string> = {
   plotSummary: '同步 · 照正文更新细纲',
   globalSummaryStage: '全文大纲 · 分批汇总',
   globalSummaryMerge: '全文大纲 · 最终合并',
-  setting: '故事架构',
-  plotOutline: '剧情细纲',
-  manuscript: '批量写正文',
-  review: '批量审稿',
   loreScan: '设定 · 记设定',
   loreSynthesis: '设定 · 建条目与整合',
   characterCard: '角色卡 · 更新 / 建卡',
@@ -104,17 +92,13 @@ export const TASK_HINT: Record<LlmTask, string> = {
   plotSummary: '一章一次调用，几十上百次；输入只有单章正文与它的细纲，输出是固定结构。批量同步时认叙事线事件、归并也走这一档',
   globalSummaryStage: '每批一次调用，批数多且各批独立',
   globalSummaryMerge: '全书只调一次，要跨几十万字取舍主线',
-  setting: '配置、全书走向、角色图谱、设定清单各一次（角色图谱、设定清单各分两步）；全书只跑一次，后面每一章都吃它',
-  plotOutline: '每批 5 章一次调用；要在大纲与前后章之间排出这几章的关键事件与看点，写歪了后面全歪。从情节大纲排叙事线也走这一档',
-  manuscript: '一章一次调用，是最烧 token 的活；文风与语气全看它',
-  review: '批量写章「写完即审稿」时一章一次；要逐字引正文、判细纲的每一项落实了没有，判错了作者会照着去改',
   loreScan: '单独记一章、补记老章节时一章一次：读正文，只记下出现了哪些设定（同步时顺手记的那份不走这一档）',
-  loreSynthesis: '建条目、整合每条一次，要合并同步过的章里的记录且不能推翻作者写的内容；按目录整理也走这一档',
+  loreSynthesis: '建条目、整合、展开每条一次，要合并同步过的章里的记录且不能推翻作者写的内容；按目录整理也走这一档',
   characterCard: '按出场章分批精炼，产物每次续写都注入上下文',
   extractCharacters: '一次调用定「谁是谁」，判错会污染整个角色体系',
   extractStyle: '一次调用，产出的文风指南每次续写都注入',
   transcribe:
-    '干活的模型按格式写自然语言（细纲、同步、叙事线、角色卡、设定、审稿……），写完由这一档照抄成 JSON：只搬不写，每段文字都得出自原文。每一步多一次调用；对话页与工程页都用它，确认框上为这一次换的模型不管它',
+    '干活的模型按格式写自然语言（细纲、同步、叙事线、角色卡、设定……），写完由这一档照抄成 JSON：只搬不写，每段文字都得出自原文。每一步多一次调用；对话页与工程页都用它，确认框上为这一次换的模型不管它',
 };
 
 /**
@@ -122,15 +106,6 @@ export const TASK_HINT: Record<LlmTask, string> = {
  *
  * 判据是「调用次数 × 单次难度」：次数多而单次简单的归快速档，
  * 次数少而一次定调的归精标档。作者可在设置页逐项改。
- *
- * 两处需要解释：
- *
- * - **细纲归均衡档**：它每批 5 章一次调用，量不算大，但决定这几章讲什么、怎么转，
- *   **写歪了那几章的正文整篇跟着歪**，而正文是最贵的一项。这一格省下来的钱
- *   会在下一格翻倍还回去。
- * - **批量写正文归均衡档**：它是量最大也最贵的一项，但正文的文风与语气直接
- *   决定成品质量，压到快速档等于用便宜模型写整本书。归均衡是折中——真要
- *   省钱或真要质量，作者在设置页改一格就行，而默认值不该替他做这个取舍。
  */
 export const DEFAULT_TASK_TIERS: Record<LlmTask, ModelTier> = {
   plotSummary: 'fast',
@@ -138,10 +113,6 @@ export const DEFAULT_TASK_TIERS: Record<LlmTask, ModelTier> = {
   loreScan: 'fast',
   loreSynthesis: 'balanced',
   characterCard: 'balanced',
-  setting: 'quality',
-  plotOutline: 'balanced',
-  manuscript: 'balanced',
-  review: 'balanced',
   globalSummaryMerge: 'quality',
   extractCharacters: 'quality',
   extractStyle: 'quality',

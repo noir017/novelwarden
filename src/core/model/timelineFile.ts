@@ -26,7 +26,7 @@
  * - **怎么手改都不崩**（第 1 条）：认不出的行原样留着，这一章当「没推」算；认不出的〔文中〕〔季节〕当没写。
  * - 纯函数、无 I/O：读在 `model/project.ts` 的 `readThreads`，写在网关（`Workspace.updatePlotSection`）。
  */
-import { QuoteIndex, indexText, normalizeQuote, quoteFound } from './review';
+import { QuoteIndex, indexText, normalizeQuote, quoteFound } from './quote';
 import { nearestSentence } from './continuity';
 
 /** 上下文里那一条的标签（context/layers/background.ts 登记、builder.ts 拿它单独成一节）。 */

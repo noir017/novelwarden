@@ -8,7 +8,7 @@ import { CancelledError } from '../../core/llm/provider';
 import { CallAnswer, CallChoice, CallPrompt, describeCallChoice, TIERED_LABEL } from '../../core/model/callChoice';
 import { CONTEXT_DETAIL_HINT, CONTEXT_DETAIL_LABEL, CONTEXT_DETAILS, ContextDetail } from '../../core/model/contextDetail';
 import { NovelProject } from '../../core/model/project';
-import { locateQuote } from '../../core/model/review';
+import { locateQuote } from '../../core/model/quote';
 import { Attachment } from '../../core/model/session';
 import { watchGlobs } from '../../core/watchPolicy';
 import { selectionAttachment } from './attachments';

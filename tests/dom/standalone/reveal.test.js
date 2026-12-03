@@ -11,36 +11,9 @@
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { mount, JSDOM_SKIP, MIRROR_LAYOUT, file, sampleTree, sampleChapterIndex } = require('../../helpers/dom');
+const { mount, JSDOM_SKIP, MIRROR_LAYOUT, file } = require('../../helpers/dom');
 
 const BODY = '# 入镇\n\n雨下了一整夜。林昭推开客栈的门，檐下的灯笼被风吹得直晃。\n\n沈氏在柜台后看着他，没说话。她把那块残令收进了袖中。\n';
-
-describe('章节条「审稿」', { skip: JSDOM_SKIP }, () => {
-  let ui;
-  const btn = () => ui.doc.getElementById('edChapterBar').querySelector('button[data-action="review"]');
-
-  before(() => {
-    ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: ['pointerCapture', 'confirm'] });
-    ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex() });
-  });
-
-  test('有正文的章：亮，提示里写调用次数，点了发 chapterAction', () => {
-    ui.post({ type: 'editorOpen', file: file('chapters/002-入镇.md', BODY) });
-    assert.equal(btn().disabled, false);
-    // 2026-10-25 起审稿多一次转写：审 1 次、转写 1 次，最多 7 次。
-    assert.match(btn().title, /只出报告，不改文件。预计 2 次调用，最多 7 次/);
-    ui.clickEl(btn());
-    const sent = ui.last('chapterAction');
-    assert.equal(sent.action, 'review');
-  });
-
-  test('没有正文的章：不亮', () => {
-    const tree = sampleTree();
-    const plot = tree.plots.find((p) => p.plotExists && !p.chapterPath);
-    ui.post({ type: 'editorOpen', file: file(plot.plotPath, '# 细纲') });
-    assert.equal(btn().disabled, true);
-  });
-});
 
 describe('点引文：编辑区选中那一句', { skip: JSDOM_SKIP }, () => {
   let ui;

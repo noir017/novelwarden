@@ -79,12 +79,12 @@ export function describeOutlineRewrite(plan: OutlineRewritePlan): string {
 /** 跑一遍。返回实际调了几次模型。 */
 export async function rewriteOutline(project: NovelProject, plan: OutlineRewritePlan, ask: string): Promise<number> {
   const config = readConfig();
-  const pool = await createModelPool({ task: 'plotOutline', concurrent: false });
+  const pool = await createModelPool({ task: 'plotSummary', concurrent: false });
   if (!pool) {
     log.error('没有可用的模型，重写情节大纲中止');
     return 0;
   }
-  log.info(`重写情节大纲${span(plan.batches[0]?.from ?? 1, plan.end)}，${plan.batches.length} 段`, describeTaskModels(config, 'plotOutline'));
+  log.info(`重写情节大纲${span(plan.batches[0]?.from ?? 1, plan.end)}，${plan.batches.length} 段`, describeTaskModels(config, 'plotSummary'));
   let calls = 0;
   await runTask(
     '重写情节大纲',

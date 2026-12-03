@@ -57,7 +57,7 @@ describe('章节条', { skip: JSDOM_SKIP }, () => {
   });
 
   test('提示里写调用次数（与主按钮同一个数）', () => {
-    assert.match(btn('continue').title, /预计 1–2 次调用，最多 9 次/);
+    assert.match(btn('continue').title, /预计 1 次调用，最多 8 次/);
     // 定稿 = 照正文更新细纲（人物处境就在细纲里）+ 叙事线 1–3 次（叙事线重做：认事件每次都跑）+ 故事时间；
     // 2026-10-25 起每次写完都转写一次、不合格重转一次。
     assert.match(btn('finalize').title, /预计 6–8 次调用，最多 12 次/);

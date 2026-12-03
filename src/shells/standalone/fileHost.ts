@@ -15,7 +15,7 @@ import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewVe
 import { CallAnswer, CallPrompt, normalizeCallChoice } from '../../core/model/callChoice';
 import { isChapterFileName } from '../../core/model/chapterFile';
 import { NovelProject } from '../../core/model/project';
-import { locateQuote } from '../../core/model/review';
+import { locateQuote } from '../../core/model/quote';
 import { Attachment } from '../../core/model/session';
 import { EditorFileCheck, EditorFileView, EditorOpenIntent, EditorPane, OutMessage } from '../../core/protocol';
 import { describeEditorFile } from '../../core/views/editorLabel';

@@ -53,14 +53,6 @@ import { NAME_MAX, PLAN_EVENT_LIMIT, UNFILED_NAME, planScope } from '../model/th
 import { HIGHLIGHT_TYPE_RULE, RHYTHM_LIMITS } from '../model/rhythm';
 import { LORE_ENTRY_LIMITS, LORE_HIDDEN_MARK, LORE_LINE_LIMITS, LORE_LIST_BODY_MAX } from '../model/loreFile';
 import {
-  FrozenGoal,
-  REVIEW_DESCRIPTION_MAX,
-  REVIEW_ITEMS_MAX,
-  REVIEW_QUOTE_MAX,
-  REVIEW_SUMMARY_MAX,
-  frozenGoalsList,
-} from '../model/review';
-import {
   BookConfig,
   GUIDANCE_MAX_CHARS,
   GUIDANCE_MAX_RULES,
@@ -101,8 +93,6 @@ export interface PromptFacts {
   writeMode?: WriteMode;
   /** 「接着写」时这一章已经有多少字（算「还差多少」）。续写那几轮由 `step.written` 给。 */
   written?: number;
-  /** 审稿时冻结的目标清单（审稿链交过来的那一份）。 */
-  reviewGoals?: FrozenGoal[];
   /**
    * 写正文时「本章不出场」的人：后五章细纲里排了、本章与前面各章都没排过的（五期补遗 §1.2）。
    * 装配器从 focus 算好交过来（model/manuscriptCheck.ts 的 `notYetOnStage`）。
@@ -170,8 +160,6 @@ const CAPABILITY_TASK: Record<Capability, string> = {
     '以讨论里定下的为准：**不要塞进讨论中被否掉的方案**，也不要临时发明谁都没提过的新走向。\n' +
     '讨论中悬而未决的地方，按最接近的结论写或留空，并在产物之外用一两句话说明哪几处还没定——' +
     '那正是作者接下来要接着聊的东西。',
-  // 审稿有自己的系统提示（`reviewSystemPrompt`），这一句只在认不出配方时兜底。
-  review: '审阅这一章正文，只报告有正文证据的客观问题，不改写正文。',
 };
 
 function ethosOf(stage: CreationStage, target?: CreationTarget): string | undefined {
@@ -195,12 +183,6 @@ function ethosOf(stage: CreationStage, target?: CreationTarget): string | undefi
 export function buildSystemPrompt(action: CreationAction, config: NovelConfig, facts: PromptFacts = {}): string {
   const { stage, capability } = action;
 
-  if (stage === 'manuscript' && capability === 'review') {
-    return REVIEW_SYSTEM_PROMPT;
-  }
-  if (stage === 'manuscript' && capability === 'generate' && facts.writeMode === 'revise') {
-    return REVISE_SYSTEM_PROMPT;
-  }
   if (stage === 'manuscript' && capability === 'generate') {
     return manuscriptSystemPrompt(config, facts);
   }
@@ -510,176 +492,6 @@ function executionCard(facts: PromptFacts): string | undefined {
   ].join('\n');
 }
 
-// ---------------------------------------------------------------- 审稿
-
-/**
- * 审稿的系统提示。移植自 AI-Novel-Writer `consistency_check` 模板的 systemRole、审查原则与检查维度
- * （PT:917-970）。维度里「前文」一词换成这边的装配给的是什么：前几章的连续性事实与上一章结尾。
- *
- * 多了一段「事实的优先级」：上游在每一段材料的标题上标「约束而非已发生事实」「非既定历史」
- * （RV:269-281），这里把同一件事说在一处——审稿最常见的误判就是拿计划当历史、拿设定当正文。
- */
-export const REVIEW_SYSTEM_PROMPT = [
-  '你是一位严谨的小说审稿编辑，正在审阅一部长篇中文小说刚写好的一章。依据文本证据检查连续性、因果、角色状态与设定冲突，区分客观问题和主观偏好。',
-  '',
-  '【审查原则】',
-  '1. 举证审查：只报告有明确文本证据的问题。每个问题必须逐字引用「待审正文」里的具体句子。',
-  '2. 宁缺毋滥：没有问题的维度可以省略；如需明确已检查，可以写一条「通过」。不要凑数量。',
-  '3. 只查一致性不评文笔：不报告风格偏好、文笔建议、创作建议。只报告可验证的事实矛盾。',
-  '4. 客观可验证：报出的每个问题必须能被第三方编辑复查确认。',
-  '',
-  '【检查维度】',
-  '1. 剧情连贯性：本章情节是否与前文（前几章的连续性事实、上一章结尾）有矛盾？前后文是否自相矛盾？',
-  '2. 剧情合理性：因果逻辑是否成立？人物动机是否合理？是否有常识性硬伤？',
-  '3. 角色状态：角色行为、能力、位置、情感是否与前几章「状态变更」里她此刻的处境一致？',
-  '4. 前后章节串联：伏笔、悬念是否连贯？是否出现未交代前因的突兀情节？是否把后续章节计划里的事提前写掉了？',
-  '5. 伏笔完整性：对照「没收的伏笔」，计划在本章收的写到没有？没到回收章的有没有提前揭开？是否有与已知伏笔体系冲突的新增设置？',
-  '',
-  '【事实的优先级】',
-  '- 待审正文、前几章的连续性事实、上一章结尾：已经发生的事。',
-  '- 角色设定、故事架构、全局要求、本章细纲：作者定下的约束，不是已经发生的事。',
-  '- 后续章节计划：还没有发生的事，只用来判断本章有没有提前写掉，不是本章应当写到的内容。',
-  '- 没收的伏笔：作者计划的埋与收，以及已经埋下、还没揭开的东西；没到回收章的不该在本章揭开。',
-  '',
-  '只出审稿报告，不改写正文，不输出修改后的章节。语言：简体中文。',
-].join('\n');
-
-/**
- * 审稿的输出契约：报告格式 + 目标逐项核对。移植自 `consistency_check` 的 systemSuffix（PT:917-970）
- * 与 `buildChapterGoalReviewPrompt`（`chapter-goal-review.ts:35-59`），两段原是分开拼的，这里合成一份。
- *
- * 2026-10-25 起改成转写：按「总评」「问题」「目标核对」三个小标题写，不写 JSON；引文用「」括出来，转写模型照抄成
- * JSON（{@link reviewJsonContract}，generation/review.ts）。各条要求照原来的 JSON 合同搬过来，只把字段名换成中文说法、
- * 枚举换成中文词（严重 / 建议 / 通过，已完成 / 未完成 / 待核实）。
- *
- * 比上游多说了一句「引文在正文里找不到的问题会被丢弃」：上游不校验普通问题的引文，这里校验
- * （model/review.ts），先告诉模型规矩，比事后丢掉它编的那几条划算。
- */
-function reviewContract(facts: PromptFacts): string {
-  const goals = facts.reviewGoals ?? [];
-  const lines: string[] = [];
-  if (facts.step?.kind === 'reviewRetry') {
-    lines.push(
-      facts.step.why === 'truncated'
-        ? '上一轮审稿输出因长度限制而中断，已被丢弃，不得引用或续接。请从头完成审稿任务，按下面的格式写完整；说明写精炼些。'
-        : `上一轮审稿输出未通过格式校验（${facts.step.reason ?? '格式不对'}），已被丢弃，不得引用或续接。请按下面的格式重新完成原始审稿任务。`,
-      ''
-    );
-  }
-  lines.push(
-    '【输出格式】',
-    '按「### 总评」「### 问题」「### 目标核对」三个小标题写审稿报告，不写 JSON。',
-    `- 总评：一句话总体评价，不超过 ${REVIEW_SUMMARY_MAX} 字。`,
-    `- 问题：一条一行、行首写「- 」，共 1–${REVIEW_ITEMS_MAX} 条。每条先写检查维度，括号里写严重程度，冒号后写说明；有引文的，最后写「原文：」，把待审正文里的那一句用「」括起来。`,
-    '- 严重程度只写这三个词之一：严重＝严重矛盾，强烈建议修复；建议＝轻微不一致，酌情修复；通过＝该维度通过，无问题。',
-    '- 不要求每个检查维度单列一条，不得为覆盖类别而凑「通过」，同一问题不得重复。',
-    `- 引文必须逐字摘自「待审正文」里的一句连续原文，不拼接、不改写、不省略中间的字；每句引文不超过 ${REVIEW_QUOTE_MAX} 字，每条说明不超过 ${REVIEW_DESCRIPTION_MAX} 字。引文只在「通过」时可省略。**引文在正文里找不到的问题会被丢弃。**`,
-    ''
-  );
-  if (goals.length === 0) {
-    lines.push('【本章目标逐项核对】本章细纲没有可核对的关键事件：「### 目标核对」下面只写「无」。', '');
-  } else {
-    lines.push(
-      '【本章目标逐项核对｜冻结清单】',
-      '在「### 目标核对」下逐项核对，不受「问题」条数的限制。冻结清单来自本章细纲的关键事件；按清单顺序一项一行：先写清单里的编号（g1、g2……），括号里写结论，冒号后逐个列出目标原文中的每个当章子动作及其判断，再汇总；最后写「证据：」，把待审正文里的原句一句一个「」括起来。不得删项、改写目标或自创编号。',
-      '结论只写这三个词之一：已完成、未完成、待核实。依次判断：',
-      '1. 先按原意区分当章行动与背景/未来约束；仅当目标要求达成约定时，本章达成约定即可，不要求提前执行。背景、梗概里的意图、未来计划不是已发生事实，也不自动变成到期行动。',
-      '2. 当章到期行动有明确延期、拒绝或相反结果的正文证据 → 未完成。准备/承诺不能代替要求现在完成的行动；部分完成不等于整项目标完成。',
-      '3. 全部到期动作有完成证据，或正文明确支持该项约束 → 已完成。',
-      '4. 仅未提及、无法判断或证据不足 → 待核实，不能以「没写到」断言「没发生」。例如要求归还借书，正文只写走进图书馆：应待核实，不能判未完成。',
-      '最后汇总所有子动作：任一未完成 → 未完成；否则任一待核实 → 待核实；仅全部完成 → 已完成。不得用多数已完成掩盖一个延期或不明子动作。',
-      '已完成、未完成都须待审正文的逐字证据；待核实可以写「证据：无」。不拼接或改写引文，不引用计划证明行动；引文存在不证明推断成立。不检查字数或强求背景细节。',
-      '冻结清单：',
-      frozenGoalsList(goals),
-      ''
-    );
-  }
-  lines.push(
-    '只写审稿报告本身：不要开场白、解释或思考过程，不用代码围栏，不写 JSON。',
-    '【格式示例】',
-    '### 总评',
-    '一句话总体评价',
-    '### 问题',
-    '- 剧情连贯性（通过）：未发现与前文矛盾',
-    '- 剧情合理性（严重）：问题描述。原文：「待审正文里的原句」',
-    '- 角色状态（建议）：轻微不一致说明。原文：「待审正文里的原句」',
-    '### 目标核对',
-    goals.length === 0 ? '无' : `- ${goals[0].id}（已完成）：逐个子动作的判断，再汇总。证据：「待审正文里的原句」`
-  );
-  return lines.join('\n');
-}
-
-/**
- * 审稿转写那一步的 JSON 合同（2026-10-25 起）：把审稿模型按 {@link reviewContract} 写的报告搬成原来那份
- * `{"summary","items","goalReviews"}`，形状与 model/review.ts 的 `parseReviewJson` 认的一致。只说每个字段从哪里取、
- * 中文词对到哪个代码，不说「审什么」；引文照抄，之后照旧由 `verifyReview` 拿正文核对。
- */
-export function reviewJsonContract(): string {
-  return [
-    '【审稿报告 JSON 合同】',
-    '只输出 {"summary":"…","items":[…],"goalReviews":[…]}：',
-    '- summary：「总评」一节那一句。',
-    '- items：「问题」一节，一条一项 {"category":"…","severity":"…","quote":"…","description":"…"}：category 是括号前面的检查维度（没写给 ""）；severity 按括号里的严重、建议、通过依次给 error、warning、pass；description 是冒号后面的说明，不含「原文：」那一段；quote 是「原文：」后面「」里的那一句，不带「」，没写原文的给 ""。',
-    '- goalReviews：「目标核对」一节，一项一项 {"id":"…","status":"…","description":"…","evidence":["…"]}：id 是行首的编号（g1、g2……）；status 按括号里的已完成、未完成、待核实依次给 completed、unmet、unknown；description 是冒号后面的判断，不含「证据：」那一段；evidence 是「证据：」后面每一个「」里的那一句，一句一项，不带「」。',
-    '- 写「无」或没有这一节的：文字给 ""，列表给 []。',
-    '- 文字一律从原文照抄：不改写、不总结、不润色，不补原文没有的，也不删原文写了的；引文（quote、evidence）一个字都不能改。category、severity、id、status 这几样按上面的对应关系填。',
-    '只输出一个可由 JSON.parse 读取的 JSON 对象，不要解释、Markdown 或代码围栏。',
-    '【JSON 形状】{"summary":"…","items":[{"category":"剧情合理性","severity":"error","quote":"…","description":"…"},{"category":"剧情连贯性","severity":"pass","quote":"","description":"…"}],"goalReviews":[{"id":"g1","status":"completed","description":"…","evidence":["…"]}]}',
-  ].join('\n');
-}
-
-// ---------------------------------------------------------------- 修稿
-
-/**
- * 修稿的系统提示。移植自 AI-Novel-Writer `refine_from_review` 的 systemRole（PT:1023-1055）
- * 与它末尾的输出要求。刻意**不带**写正文那一套（六条硬性要求、黄金第一章、去 AI 味禁令）：
- * 那些是在教它「写一章」，修稿要的是「只改这几处」，带上只会诱导它顺手重写。
- */
-export const REVISE_SYSTEM_PROMPT = [
-  '你是一位严谨的小说编辑。只依据人工确认的审稿意见进行必要修改，保留作者事实、角色声音和未被指出的有效内容。',
-  '',
-  '【格式】',
-  '- 所有对话使用中文双引号，不写剧本式对白。',
-  '- 段落与段落之间必须空一行，不要把多个段落挤成一大块。',
-  '- 只输出修复后的正文。不要输出章节标题、开场白、解释、修改说明或任何 Markdown 符号。',
-  '',
-  '语言：简体中文。',
-].join('\n');
-
-/**
- * 修稿的输出契约。修复原则四条逐字移植自 `refine_from_review`（PT:1040-1044），第 2 条补了一句
- * 「清单没指到的段落原样保留」——上游的「不要进行审稿报告未提及的润色」模型常读成「可以少润色」。
- * 第 5 条是这边的：修的时候别跟细纲、角色卡、后几章打架。
- *
- * 续写那几轮（被输出上限截断）换成「从已修订的末尾接着输出剩下的部分」，原则不变。
- */
-function reviseContract(facts: PromptFacts): string {
-  if (facts.step?.kind === 'continuation') {
-    return [
-      '上一轮修稿输出因长度限制而中断。请从上面「已修订正文（末尾）」的最后一句之后，接着输出修订后的剩余部分。',
-      '',
-      '【硬性要求】',
-      '- 只输出新增的修订正文，不要复述已经输出的部分，不要总结、解释或 Markdown。',
-      '- 剩余部分按同样的修复原则处理：清单指到的地方改，其余照「待修稿原文」原样保留。',
-      '- 从已修订正文末尾自然接下去，一直写到全章结束。',
-      '',
-      '现在接着输出。只输出正文。',
-    ].join('\n');
-  }
-  return [
-    '请根据上面「已确认纳入本次修稿的审稿项」，对「待修稿原文」进行**精准修复**。',
-    '',
-    '【修复原则】',
-    '1. 只修复清单中明确指出的问题，一条一条逐项解决。',
-    '2. 不要进行清单未提及的润色或改写：清单没有指到的段落原样保留，一字不改。',
-    '3. 保持原文的风格、节奏和字数体量。',
-    '4. 对每处修改保持最小变化原则——改得越少越好，只解决问题本身。',
-    '5. 修改不得与本章细纲、角色设定和前文事实冲突，也不要写进后续章节的事件。',
-    '',
-    '请直接输出修复后的全文章节正文。强制要求纯文本，严禁剧本式格式，【严禁】任何开场白、解释文字。段落与段落之间必须保留一个空行作为分隔。',
-  ].join('\n');
-}
-
 // ---------------------------------------------------------------- 规模与题材
 
 /** 这本书的规模：一句话弹窗给的优先，其次是 `config.md`。两者都没有就是 undefined。 */
@@ -724,9 +536,6 @@ export function buildOutputContract(action: CreationAction, facts: PromptFacts =
   if (outputKindOf(action) === 'text') {
     return '请直接回答上面的问题。若我要的是建议或分析，就给建议或分析，不必写成小说正文。';
   }
-  if (outputKindOf(action) === 'report') {
-    return reviewContract(facts);
-  }
 
   switch (action.stage) {
     case 'setting': {
@@ -755,7 +564,7 @@ export function buildOutputContract(action: CreationAction, facts: PromptFacts =
     case 'plot':
       return blueprintContract(facts);
     case 'manuscript':
-      return facts.writeMode === 'revise' ? reviseContract(facts) : manuscriptContract(facts);
+      return manuscriptContract(facts);
   }
 }
 
@@ -1462,13 +1271,6 @@ export function blueprintTranscribeMessages(
  * 一句话弹窗发起的配置生成，这一段就是作者的脑洞本身。
  */
 export function askHeading(action: CreationAction, facts: PromptFacts = {}): string {
-  if (action.capability === 'review') {
-    // 上游 `review_focus`：「作者要求重点检查的维度（如有，这些维度必须优先、深入检查）」。
-    return '# 作者要求重点检查的方面（如有，必须优先、深入检查）';
-  }
-  if (action.stage === 'manuscript' && action.capability === 'generate' && facts.writeMode === 'revise') {
-    return '# 作者补充的修稿指导（如有，最高优先级）';
-  }
   if (action.stage === 'manuscript' && action.capability === 'generate') {
     return '# 这一章的补充要求';
   }
@@ -1500,44 +1302,6 @@ export const RESTART_AFTER_TRUNCATION =
 export const RESTART_AFTER_INVALID =
   '上一轮输出没有按下面的格式写，整理不出来，已被丢弃，不得引用或在它上面修改。' +
   '从头完成原始任务，严格按格式完整写一份。不要解释，不用代码围栏。';
-
-/**
- * 删修饰那一次调用的两条消息（`generation/trim.ts`）。**不经装配器**，连文风指南都不带：实测带上
- * 「冷峻写实、节奏紧凑」一类的文风，模型把它当成多删的理由，删坏的句子反而多了（2026-10-03）。
- * `numbered` 是 `model/trimProse.ts` 的 `numberParagraphs` 编好号的正文。
- */
-export function trimMessages(numbered: string): ChatMessage[] {
-  return [
-    { role: 'system', content: '你是小说编辑，这一轮只做删减：从原文里删掉多余的修饰，一个字都不加、不换、不调语序。' },
-    {
-      role: 'user',
-      content: [
-        '下面是一章小说正文，每段前有编号。请删掉叙述里多余的修饰，让文字干净。',
-        '',
-        '【删什么】',
-        '1. 名词前堆的形容词：一个名词前最多留一个修饰语，留读者不知道、后面用得上的那个。「阴冷潮湿的垄沟」→「垄沟」；「沉重的荆棘鞭」→「荆棘鞭」。',
-        '2. 动词前的程度副词：毫不客气地、狠狠、死死、深深、疯狂、彻底、极其、格外、愈发、猛地、瞬间……能删就删。「狠狠碾压」→「碾压」。',
-        '3. 「那／这＋形容词＋的＋名词」里的形容词：「那肥硕的身躯」→「身躯」或连「那」一起删。',
-        '4. 挂件：「带着一股／透着一丝／夹杂着几分／弥漫着」后面的修饰，以及「一种……的」。',
-        '5. 同一件事说了两遍的那半句。',
-        '',
-        '【不许动】',
-        '- 引号「“”」里的对白，一个字都不动。',
-        '- 人名、地名、物名、数值、伤势、动作和情节；人物第一次出场时的外貌。',
-        '- 删完必须通顺：删了会不通的就不删。宁可少删。',
-        '',
-        '【示范】',
-        '原：钱执事那肥硕的身躯带着一股浓重的灵草香气压了过来。他一脸横肉，眼神中透着毫不掩饰的贪婪与厌恶。在他身后，两名杂役弟子紧随其后，手里拎着沉重的荆棘鞭。',
-        '删：钱执事带着灵草香气压了过来。他一脸横肉，眼神中透着贪婪与厌恶。在他身后，两名杂役弟子手里拎着荆棘鞭。',
-        '',
-        '【输出】',
-        '按原编号逐段输出删后的正文，格式「[编号] 正文」，段数和编号与原文一致，不要解释。',
-        '',
-        numbered,
-      ].join('\n'),
-    },
-  ];
-}
 
 /**
  * 「全局要求」不合格时只重写这一节。移植自 AC:1100-1114。其余配置作为上下文给它，

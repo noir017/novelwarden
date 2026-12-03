@@ -166,8 +166,8 @@ describe('从已写正文补齐 · 全套', () => {
   let calls;
   before(async () => {
     t = await fresh('derive-all');
-    // 先整理细纲 → 总章数 → 开始补齐
-    h.expect('先整理细纲', '100', '开始补齐');
+    // 先整理细纲 → 开始补齐（不再反推配置与全书走向，不问总章数）
+    h.expect('先整理细纲', '开始补齐');
     calls = await bundle.derive.deriveFromText(t.project);
   });
 
@@ -185,25 +185,16 @@ describe('从已写正文补齐 · 全套', () => {
     assert.match(h.confirms[0].detail, /细纲出来之后再算建卡与设定要调几次/);
   });
 
-  test('总章数没写就问一句，缺省 100', () => {
-    assert.equal(h.inputs.length, 1);
-    assert.equal(h.inputs[0].value, '100');
-    assert.equal(h.inputs[0].validate('3'), '填一个不小于 7 的整数');
-    assert.equal(h.inputs[0].validate('120'), undefined);
+  test('不再问总章数（不反推配置与全书走向）', () => {
+    assert.equal(h.inputs.length, 0);
   });
 
   test('第二次把其余几样一次列全，次数按细纲算准；不再另排细纲', () => {
-    // 2026-10-25 起结构化的每一次都多一次转写：配置 2（上限 5）+ 全书走向 1 + 两批卡 × 2（上限 × 3）+ 全文大纲 1（上限 5）
-    // + 叙事线：排线 2（上限 3）+ 7 章 × 2–4（上限 6）。
-    // 情节大纲不另外整理：它是各章细纲梗概的汇总，第一步整理出细纲它就齐了。
+    // 两批卡 × 2（上限 × 3）+ 全文大纲 1（上限 5）+ 叙事线：排线 2（上限 3）+ 7 章 × 2–4（上限 6）。
     assert.equal(
       h.confirms[1].message,
-      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、全文大纲、叙事线，预计 24–38 次调用，最多 62 次。现在补？'
+      '从已写正文补齐第 1–7 章：角色卡、全文大纲、叙事线，预计 21–35 次调用，最多 56 次。现在补？'
     );
-  });
-
-  test('第二次的说明：配置按总章数与已写的平均字数展开', () => {
-    assert.match(h.confirms[1].detail, /按 100 章 × \d+ 字展开/);
   });
 
   test('第二次的说明：建卡的人取细纲里出场 2 章以上的', () => {
@@ -224,14 +215,12 @@ describe('从已写正文补齐 · 全套', () => {
   });
 
   test('第二次的确认框列出用到的档：剧情细纲（大纲、排线）与定稿（全文大纲、叙事线）', () => {
-    assert.ok(h.confirms[1].call.tiers.length >= 4, JSON.stringify(h.confirms[1].call.tiers));
+    assert.ok(h.confirms[1].call.tiers.length >= 2, JSON.stringify(h.confirms[1].call.tiers));
   });
 
   test('按链路顺序一件一件来：叙事线排在最后，先排线、再按章号逐章认事件', () => {
     assert.deepEqual(kinds(), [
       ...Array(7).fill('plot'),
-      'config',
-      'premise',
       'card',
       'card',
       'global',
@@ -243,7 +232,7 @@ describe('从已写正文补齐 · 全套', () => {
   });
 
   test('返回实际次数', () => {
-    assert.equal(calls, 20);
+    assert.equal(calls, 18);
   });
 
   test('叙事线：排出的线里记下了七章的推进，水位推到第 7 章', async () => {
@@ -262,13 +251,8 @@ describe('从已写正文补齐 · 全套', () => {
   });
 
   // 设定清单不在补齐的件数里：有正文的书那一件本来就算填过。
-  test('架构几件都补上了；配置的规模按作者给的总章数与已写的平均字数', async () => {
+  test('角色卡都补上了；不动小说配置与全书走向', async () => {
     t.project.invalidate();
-    const facts = await bundle.pipe.buildBookFacts(t.project);
-    assert.deepEqual(facts.settings, { config: true, premise: true, characters: true, lore: true });
-    const book = await t.project.readBookConfig();
-    assert.equal(book.totalChapters, 100);
-    assert.ok(book.wordsPerChapter >= 100 && book.wordsPerChapter % 100 === 0, String(book.wordsPerChapter));
     assert.ok(t.has('.novelwarden/characters/林昭.md') && t.has('.novelwarden/characters/沈青.md'));
   });
 
@@ -320,22 +304,13 @@ describe('从已写正文补齐 · 全套', () => {
     assert.deepEqual(outline.map((e) => e.no), [1, 2, 3, 4, 5, 6, 7]);
   });
 
-  test('之后主按钮照常往后规划：续写第 8 章起的大纲', async () => {
-    t.project.invalidate();
-    const facts = await bundle.pipe.buildBookFacts(t.project);
-    const stage = bundle.pipeline.deriveBookStage(facts);
-    const step = bundle.pipeline.deriveBookNextStep(stage, facts);
-    assert.equal(step.label, '续写情节大纲（第 8–27 章）');
-    assert.equal(step.projectAction, undefined);
-  });
-
   test('全文大纲更新到第 7 章', async () => {
     assert.equal((await t.project.readManifest()).globalSummaryThrough, 7);
   });
 
   test('完成提示报出补了什么与次数', () => {
     assert.ok(
-      h.toasts.some((x) => x.includes('已从第 1–7 章补上：7 章细纲、') && x.includes('全文大纲、叙事线 7 章') && x.includes('调用 20 次')),
+      h.toasts.some((x) => x.includes('已从第 1–7 章补上：7 章细纲、') && x.includes('全文大纲、叙事线 7 章') && x.includes('调用 18 次')),
       h.toasts.join('|')
     );
   });
@@ -347,7 +322,7 @@ describe('从已写正文补齐 · 全套', () => {
     assert.equal(n, 0);
     assert.equal(fake.callCount(), 0);
     assert.equal(h.confirms.length, 0);
-    assert.ok(h.toasts.some((x) => x.includes('都已经有了')), h.toasts.join('|'));
+    assert.ok(h.toasts.some((x) => x.includes('都已经齐了')), h.toasts.join('|'));
   });
 });
 
@@ -362,25 +337,24 @@ describe('从已写正文补齐 · 设定条目（从名录建）', () => {
       { name: '山门', category: '地域', fact: '山门很高' },
       ...(no === 3 ? [{ name: '门外', category: '地域', fact: '' }] : []),
     ];
-    h.expect('先整理细纲', '100', '开始补齐');
+    h.expect('先整理细纲', '开始补齐');
     calls = await bundle.derive.deriveFromText(t.project);
     failures = await bundle.errorLog.listActiveFailures(t.project);
   });
 
   test('确认框把设定条目算进去：出现过的都建，每条写 1 次、转写 1 次，整理不出来的重写一次', () => {
-    // 配置 2（上限 5）+ 全书走向 1 + 两批卡 × 2（上限 × 3）+ 设定条目 2 × 2（上限 × 6）+ 全文大纲 1（上限 5）+ 叙事线 2（上限 3）+ 7 × 2–4（上限 6）
     assert.equal(
       h.confirms[1].message,
-      '从已写正文补齐第 1–7 章：小说配置、全书走向、角色卡、设定条目、全文大纲、叙事线，预计 28–42 次调用，最多 74 次。现在补？'
+      '从已写正文补齐第 1–7 章：角色卡、设定条目、全文大纲、叙事线，预计 25–39 次调用，最多 68 次。现在补？'
     );
     assert.match(h.confirms[1].detail, /设定条目：给山门、门外建条目（细纲里出现 1 章以上、还没有条目/);
     assert.match(h.confirms[1].detail, /只读同步过的细纲里提到它们的那几行，预计 4 次调用，最多 12 次/);
   });
 
   test('建卡之后、全文大纲之前建条目', () => {
-    assert.deepEqual(kinds().slice(0, 14), [...Array(7).fill('plot'), 'config', 'premise', 'card', 'card', 'lore', 'lore', 'global']);
+    assert.deepEqual(kinds().slice(0, 12), [...Array(7).fill('plot'), 'card', 'card', 'lore', 'lore', 'global']);
     // 后面是叙事线：排线 1 + 7 章各认事件 1。
-    assert.equal(calls, 14 + 1 + 7);
+    assert.equal(calls, 12 + 1 + 7);
   });
 
   test('条目建在名录给的分类目录里：标题、关键词、一句话、机器写的指纹、水位到最后一章定稿', async () => {
@@ -418,7 +392,7 @@ describe('从已写正文补齐 · 设定条目没建成也不停', () => {
     // 只有一章记过设定：门槛降到 1 章。
     loreOf = (no) => (no === 3 ? [{ name: '山门', category: '地域', fact: '' }] : []);
     replyFn = (messages) => (kindOf(messages) === 'lore' ? '不是 JSON' : defaultReply(messages));
-    h.expect('先整理细纲', '100', '开始补齐');
+    h.expect('先整理细纲', '开始补齐');
     await bundle.derive.deriveFromText(t.project);
     failures = await bundle.errorLog.listActiveFailures(t.project);
   });
@@ -447,7 +421,7 @@ describe('从已写正文补齐 · 叙事线补记停在半路也不算补齐失
     t = await fresh('derive-threads-stop');
     replyFn = (messages) =>
       kindOf(messages) === 'threads' && messages[messages.length - 1].content.includes('【第4章') ? '不是 JSON' : defaultReply(messages);
-    h.expect('先整理细纲', '100', '开始补齐');
+    h.expect('先整理细纲', '开始补齐');
     await bundle.derive.deriveFromText(t.project);
     failures = await bundle.errorLog.listActiveFailures(t.project);
   });
@@ -465,7 +439,6 @@ describe('从已写正文补齐 · 叙事线补记停在半路也不算补齐失
     const toast = h.toasts.find((x) => x.includes('已从第 1–7 章补上：'));
     assert.ok(toast && toast.includes('叙事线 3 章'), h.toasts.join('|'));
     assert.ok(toast.includes('第 4 章没判成') && toast.includes('后面 3 章没判'), toast);
-    assert.ok(toast.includes('接下来可以续写大纲'), toast);
   });
 });
 
@@ -537,13 +510,12 @@ describe('从已写正文补齐 · 一件失败就停', () => {
   let t;
   before(async () => {
     t = await fresh('derive-fail');
-    replyFn = (messages) => (kindOf(messages) === 'premise' ? '' : defaultReply(messages));
-    h.expect('先整理细纲', '100', '开始补齐');
+    replyFn = (messages) => (kindOf(messages) === 'card' ? '' : defaultReply(messages));
+    h.expect('先整理细纲', '开始补齐');
     await bundle.derive.deriveFromText(t.project);
   });
 
-  test('全书走向没整理成：不建卡、不更新全文大纲，也不排线、不补记叙事线', () => {
-    assert.ok(!kinds().includes('card'), kinds().join(','));
+  test('角色卡一张都没建成：不更新全文大纲，也不排线、不补记叙事线', () => {
     assert.ok(!kinds().includes('global'), kinds().join(','));
     assert.ok(!kinds().some((k) => k.startsWith('thread')), kinds().join(','));
   });
@@ -552,12 +524,9 @@ describe('从已写正文补齐 · 一件失败就停', () => {
     assert.ok(t.has(PLOT(1)));
   });
 
-  test('失败挂在全书走向上，提示说清停在哪、前面补上了什么', async () => {
-    const failures = await bundle.errorLog.listActiveFailures(t.project);
-    const onPremise = failures['.novelwarden/premise.md'] ?? [];
-    assert.ok(onPremise.some((f) => f.message.includes('全书走向')), JSON.stringify(failures));
+  test('提示说清停在哪、后面的已经停下', async () => {
     assert.ok(
-      h.toasts.some((x) => x.startsWith('error:') && x.includes('小说配置') && x.includes('全书走向没补上')),
+      h.toasts.some((x) => x.startsWith('error:') && x.includes('角色卡一张都没建成') && x.includes('后面的已经停下')),
       h.toasts.join('|')
     );
   });

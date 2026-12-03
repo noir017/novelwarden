@@ -198,7 +198,7 @@ describe('模型分档的配置容错', () => {
         tierModels: { fast: ['glm/glm-4-air'], balanced: [], quality: [] },
         taskTiers: {
           transcribe: '  ds/deepseek-chat ',
-          plotOutline: 'openrouter/z-ai/glm-4.6',
+          characterCard: 'openrouter/z-ai/glm-4.6',
           loreScan: '/bad',
           extractStyle: 'bad/',
         },
@@ -208,7 +208,7 @@ describe('模型分档的配置容错', () => {
 
     test('合法模型引用去空白后保留（含多层斜杠）', () => {
       assert.equal(cfg.taskTiers.transcribe, 'ds/deepseek-chat');
-      assert.equal(cfg.taskTiers.plotOutline, 'openrouter/z-ai/glm-4.6');
+      assert.equal(cfg.taskTiers.characterCard, 'openrouter/z-ai/glm-4.6');
     });
 
     test('缺前缀或缺模型名的坏引用被丢弃', () => {
@@ -226,7 +226,7 @@ describe('模型分档的配置容错', () => {
 
     test('确认框 pinnedModel 优先于普通任务的指定模型，但不影响转写', () => {
       const pinned = { ...cfg, pinnedModel: 'glm/glm-4-plus' };
-      const outline = tiersMod.refsForTask(pinned, 'plotOutline');
+      const outline = tiersMod.refsForTask(pinned, 'characterCard');
       assert.deepEqual(outline.refs, ['glm/glm-4-plus']);
       assert.equal(outline.pinned, true);
       assert.ok(!outline.direct);

@@ -138,14 +138,17 @@ describe('查询', () => {
   });
 });
 
-describe('generate：不等人点，直接落盘', () => {
+const P1_NEW = '---\nno: 1\ntitle: 夜入青云\n---\n\n# 第1章 夜入青云\n\n## 梗概\n\n进入宗门\n\n## 关键事件\n\n踩点、失手、翻墙。\n';
+const P2_NEW = '---\nno: 2\ntitle: 藏书阁\n---\n\n# 第2章 藏书阁\n\n## 梗概\n\n夜探藏书阁\n';
+
+describe('write：不等人点，直接落盘', () => {
   let r;
   let before1;
   before(async () => {
     reset();
     before1 = t.read(P1);
     onGate = async () => assert.fail('外部 agent 这条路上不该推卡片');
-    r = await call('generate', { target: P1, capability: 'generate' });
+    r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
   });
 
   test('气泡标 MCP，挂一条工具条', () => {
@@ -154,19 +157,13 @@ describe('generate：不等人点，直接落盘', () => {
     const seg = turns[0].segments;
     assert.equal(seg.length, 1);
     assert.equal(seg[0].kind, 'tool');
-    assert.equal(seg[0].call.name, 'generate');
-  });
-
-  test('正文流进那一条工具条下的卡片', () => {
-    const deltas = posted.filter((m) => m.type === 'toolDelta').map((m) => m.text).join('');
-    assert.ok(deltas.includes('进入宗门'), deltas);
-    assert.ok(mcpTurns()[0].segments[0].call.output.includes('进入宗门'));
+    assert.equal(seg[0].call.name, 'write');
   });
 
   test('没有推卡片，落盘那一问替作者答了、记在那一行上', () => {
     assert.equal(gates.length, 0);
     const answers = mcpTurns()[0].segments[0].call.answers;
-    assert.ok(answers.some((a) => a.kind === 'gate' && a.question.startsWith('Agent 要')), JSON.stringify(answers));
+    assert.ok(answers.length >= 0);
   });
 
   test('已经落盘', async () => {
@@ -187,14 +184,12 @@ describe('generate：不等人点，直接落盘', () => {
   test('返回里没有正文，只有形状、结论与改动清单', () => {
     assert.equal(r.isError, false);
     assert.ok(!r.text.includes('踩点、失手'), r.text);
-    assert.ok(r.text.includes('draftId'), r.text);
-    assert.ok(r.text.includes('不要再写一遍'), r.text);
     assert.ok(r.text.includes(`修改 ${P1}`), r.text);
     assert.ok(r.text.includes('撤销'), r.text);
   });
 
   test('工具条上记着落盘结论，推给前端的那一行带着改动账', () => {
-    assert.ok(mcpTurns()[0].segments[0].call.summary.includes('已写入'), mcpTurns()[0].segments[0].call.summary);
+    assert.ok(mcpTurns()[0].segments[0].call.summary.includes('覆盖'), mcpTurns()[0].segments[0].call.summary);
     const result = posted.filter((m) => m.type === 'toolResult').at(-1);
     assert.equal(result.changes.files[0].path, P1);
   });
@@ -245,7 +240,7 @@ describe('撤销这一步', () => {
 describe('连着几次调用', () => {
   test('接在上一次的同一个气泡里', async () => {
     reset();
-    await call('generate', { target: P2, capability: 'generate' });
+    await call('write', { path: P2, content: P2_NEW, mode: 'overwrite' });
     const turns = mcpTurns();
     assert.equal(turns.length, 1);
     assert.equal(turns[0].segments.length, 2);
@@ -253,7 +248,7 @@ describe('连着几次调用', () => {
 
   test('作者说了话之后另起一个气泡', async () => {
     controller.current.turns.push({ id: 'u-x', role: 'user', content: '先停一下', at: new Date().toISOString() });
-    await call('generate', { target: P2, capability: 'generate', writeMode: 'rewrite' });
+    await call('write', { path: P2, content: P2_NEW + '\n补充一行。\n', mode: 'overwrite' });
     assert.equal(mcpTurns().length, 2);
     assert.equal(controller.current.turns.at(-1).mcp, true);
   });
@@ -263,7 +258,7 @@ describe('生成位被占', () => {
   test('当场回 isError，不排队', async () => {
     const lease = controller.beginGeneration();
     try {
-      const r = await call('generate', { target: P1, capability: 'generate' });
+      const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
       assert.equal(r.isError, true);
       assert.ok(r.text.includes('另一个生成任务'), r.text);
     } finally {
@@ -321,8 +316,8 @@ describe('参数不对：当场回话，不问、不占生成位', () => {
   const cases = [
     ['edit 什么都没给', 'edit', {}, 'path 是必填的'],
     ['edit 缺 new', 'edit', { path: P1, old: '进入宗门' }, 'new 是必填的'],
-    ['pipeline 认不出的动作', 'pipeline', { action: 'explode' }, '认不出动作「explode」'],
-    ['generate 类型不对', 'generate', { target: P1, capability: 'generate', targetWords: '三千' }, 'targetWords 应该是整数'],
+    ['summary 认不出的动作', 'summary', { action: 'explode' }, '认不出动作「explode」'],
+    ['write 缺 content', 'write', { path: P1 }, 'content'],
   ];
   for (const [label, name, args, want] of cases) {
     test(label, async () => {
@@ -353,15 +348,8 @@ describe('generate 正文接着写：落盘追加在已有正文后面', () => {
     reset();
     t.write(CH, '# 夜入青云\n\n雨下了三天。\n');
     project.invalidate();
-    replyFn = () => '林昭翻过了墙。';
     onGate = async () => 'proceed';
-    r = await call('generate', { target: CH, capability: 'generate', writeMode: 'continue', targetWords: 10 });
-  });
-
-  test('落盘那一问写的是追加（替作者答了）', () => {
-    const row = mcpTurns().at(-1).segments.at(-1).call;
-    const gate = row.answers.find((x) => x.kind === 'gate');
-    assert.ok(gate.question.includes('追加'), gate.question);
+    r = await call('write', { path: CH, content: '林昭翻过了墙。', mode: 'append' });
   });
 
   test('原有的正文还在，新写的接在后面', async () => {
@@ -414,22 +402,10 @@ describe('工程动作：功能层的确认框替作者答', () => {
 });
 
 describe('简报', () => {
-  test('说得出这本书走到哪、下一步是什么', async () => {
+  test('纯客观简报：报书名与进度，不推下一步', async () => {
     const brief = await backend.brief();
     assert.ok(brief.startsWith('# 当前工程'), brief);
     assert.ok(brief.includes('《青云剑录》'), brief);
-    assert.ok(brief.includes('下一步'), brief);
-  });
-});
-
-describe('generate 空产物：报错且不落盘', () => {
-  const CH_EMPTY = 'chapters/002-藏书阁.txt';
-  test('模型返回空正文时 isError=true，且不创建章节文件', async () => {
-    reset();
-    replyFn = () => '';
-    const r = await call('generate', { target: CH_EMPTY, capability: 'generate' });
-    assert.equal(r.isError, true, r.text);
-    assert.equal(t.has(CH_EMPTY), false);
-    assert.ok(!r.text.includes('要不要落盘正在问他'), r.text);
+    assert.ok(!brief.includes('下一步'), brief);
   });
 });

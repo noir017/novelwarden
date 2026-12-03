@@ -33,7 +33,7 @@
  */
 import { sanitizeFileName } from './fs';
 import { SECTION_PLACEHOLDER, asString, hasContent, parseMarkdown, stringifyFrontmatter } from './markdown';
-import { indexText, normalizeQuote, quoteFound } from './review';
+import { indexText, normalizeQuote, quoteFound } from './quote';
 import { nearestSentence } from './continuity';
 import type { ThreadWatch } from './pipeline';
 import type { Timeline } from './timelineFile';

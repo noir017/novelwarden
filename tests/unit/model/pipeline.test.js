@@ -39,16 +39,10 @@ describe('pipeline.ts · Stage × Capability', () => {
     }
   });
 
-  test('能力是讨论 / 生成 / 落定 / 审稿（split 删了）', () => {
-    assert.deepEqual(pipeline.CAPABILITIES, ['discuss', 'generate', 'settle', 'review']);
+  test('能力是讨论 / 生成 / 落定（split / review 删了）', () => {
+    assert.deepEqual(pipeline.CAPABILITIES, ['discuss', 'generate', 'settle']);
     assert.equal(pipeline.isCapability('split'), false);
-  });
-
-  // 五期：审稿是正文层的可选动作，其余各层没有「这一章写得对不对」可查。
-  test('只有正文层能审稿', () => {
-    const withReview = pipeline.CREATION_STAGES.filter((s) => pipeline.STAGE_CAPABILITIES[s].includes('review'));
-    assert.deepEqual(withReview, ['manuscript']);
-    assert.equal(pipeline.isValidAction({ stage: 'plot', capability: 'review' }), false);
+    assert.equal(pipeline.isCapability('review'), false);
   });
 
   // 前端的按钮组直接读这张表，混进一个不存在的能力会渲染出一个点了什么都不会发生的按钮。
@@ -86,15 +80,14 @@ describe('pipeline.ts · Stage × Capability', () => {
     assert.equal(pipeline.isValidAction({ stage: 'outline', capability: 'split' }), false);
   });
 
-  test('命令面板不列讨论，每条都产出产物或报告', () => {
+  test('命令面板不列讨论，每条都产出产物', () => {
     for (const s of pipeline.CREATION_STAGES) {
       const cmds = pipeline.commandsFor(s);
       assert.ok(cmds.length > 0, s);
       assert.ok(cmds.every((c) => c.capability !== 'discuss'), s);
     }
     assert.deepEqual(pipeline.commandsFor('plot').map((c) => c.label), ['落定细纲', '写细纲', '续写大纲', '落定设定']);
-    assert.deepEqual(pipeline.commandsFor('manuscript').map((c) => c.label), ['写正文', '审稿', '续写大纲', '落定设定']);
-    assert.ok(pipeline.commandOf('manuscript', 'review').keys.includes('sg'));
+    assert.deepEqual(pipeline.commandsFor('manuscript').map((c) => c.label), ['写正文', '续写大纲', '落定设定']);
   });
 
   // 2026-10-24：停在一章上找不到续写大纲（回全书只有目标下拉框最上面那一项）。
@@ -162,25 +155,10 @@ describe('pipeline.ts · Stage × Capability', () => {
     assert.equal(pipeline.labelOf('setting', 'settle', { kind: 'setting', doc: 'lore' }), '落定设定');
   });
 
-  // 审稿报告不是可以落盘的产物：按「不是讨论就是产物」判断的地方会把它写进章节。
-  test('输出形态：讨论是文本，审稿是报告，其余是产物', () => {
+  test('输出形态：讨论是文本，其余是产物', () => {
     assert.equal(pipeline.outputKindOf({ stage: 'plot', capability: 'discuss' }), 'text');
     assert.equal(pipeline.outputKindOf({ stage: 'plot', capability: 'settle' }), 'artifact');
     assert.equal(pipeline.outputKindOf({ stage: 'setting', capability: 'generate' }), 'artifact');
-    assert.equal(pipeline.outputKindOf({ stage: 'manuscript', capability: 'review' }), 'report');
-  });
-
-  test('审稿、写前比对与修稿的调用次数（审稿与比对 2026-10-25 起多一次转写）', () => {
-    assert.equal(
-      pipeline.describeCalls(pipeline.REVIEW_CALLS),
-      '预计 2 次调用，最多 7 次（审 1 次、转写模型照抄成 JSON 1 次；被截断或不合格时重来，审最多再 2 次，转写不合格各重转 1 次）'
-    );
-    assert.equal(
-      pipeline.describeCalls(pipeline.PLOT_CHECK_CALLS),
-      '预计 0–2 次调用，最多 3 次（前面有同步过的章时，写之前比对一次细纲与既成事实、转写模型照抄成 JSON 1 次（没有矛盾不转）；转写不合格重转 1 次）'
-    );
-    assert.equal(pipeline.describeCalls(pipeline.REVISE_CALLS), '预计 1 次调用，最多 4 次（被输出上限截断时接着写，最多再续 3 轮）');
-    assert.equal(pipeline.isWriteMode('revise'), true);
   });
 });
 
@@ -1074,26 +1052,7 @@ describe('pipeline.ts · 全书状态推导', () => {
 
 // ---------------------------------------------------------------- 细纲批次与调用次数
 
-describe('pipeline.ts · 批量拆细纲的切分', () => {
-  test('跳过已有细纲的章，剩下的按连续段切、每批不超过 3 章', () => {
-    const plan = pipeline.planPlotBatches({ from: 1, to: 14, filledNos: [4, 5] });
-    assert.deepEqual(plan.skipped, [4, 5]);
-    assert.deepEqual(plan.chapters, [1, 2, 3, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-    // 第 4、5 章把区间断开：1–3 一批；6–14 再按 3 章切。
-    assert.deepEqual(plan.batches, [[1, 2, 3], [6, 7, 8], [9, 10, 11], [12, 13, 14]]);
-    // 四批各 2 次（写 1 次、转写 1 次）；上限每批 6n − 1 加总（17 × 4 = 68）。有叙事线时不排线。
-    assert.deepEqual(plan.calls, { low: 8, high: 8, max: 68 });
-  });
-
-  // 叙事线重做（设计稿 ⚑8）：一条线都没有时开拆之前先从情节大纲排一次；拆完不再排。2026-10-25 起排线也转写：排 1 次、转写 1 次，最多 3 次。
-  test('一条叙事线都没有：先排一次，加 THREAD_PLAN_CALLS（2 次，最多 3 次）；没有要拆的就不排', () => {
-    assert.deepEqual(pipeline.THREAD_PLAN_CALLS, { low: 2, high: 2, max: 3, why: '排 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次' });
-    const plan = pipeline.planPlotBatches({ from: 1, to: 14, filledNos: [4, 5], planThreads: true });
-    assert.deepEqual(plan.calls, { low: 10, high: 10, max: 71 });
-    const none = pipeline.planPlotBatches({ from: 7, to: 5, filledNos: [5, 6, 7], planThreads: true });
-    assert.deepEqual(none.calls, { low: 0, high: 0, max: 0 });
-  });
-
+describe('pipeline.ts · 调用次数', () => {
   // 2026-10-25 起叙事线判一章的几次都转写：认事件 / 归并各写 1 次、转写 1 次、不合格重转 1 次。
   test('叙事线判一章 2–4 次、最多 6 次；补记 n 章是 n 倍，先排线再加排线那一份', () => {
     const { low, high, max, why } = pipeline.THREADS_JUDGE_CALLS;
@@ -1101,14 +1060,6 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
     assert.ok(why.includes('每写一次转写模型照抄成 JSON 1 次，转写不合格重转 1 次'), why);
     assert.deepEqual(pipeline.threadsBackfillCalls(3, false), { low: 6, high: 12, max: 18 });
     assert.deepEqual(pipeline.threadsBackfillCalls(3, true), { low: 8, high: 14, max: 21 });
-  });
-
-  test('区间写反了照样认；全都排过时一批都没有', () => {
-    const plan = pipeline.planPlotBatches({ from: 7, to: 5, filledNos: [5, 6, 7] });
-    assert.equal(plan.from, 5);
-    assert.equal(plan.to, 7);
-    assert.deepEqual(plan.batches, []);
-    assert.deepEqual(plan.calls, { low: 0, high: 0, max: 0 });
   });
 
   test('调用次数的说法', () => {
@@ -1136,7 +1087,7 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
   });
 
   // D16：自动续写算进调用次数，动手之前写明上限。
-  test('写正文的三种下一步都报「1–2 次，最多 9 次」，并说清为什么', () => {
+  test('写正文的三种下一步都报「1 次，最多 8 次」，并说清为什么', () => {
     const f = { no: 3, words: 0, ratio: 0, upstreamStale: false };
     const steps = [
       pipeline.deriveNextStep('manuscript', f),
@@ -1146,8 +1097,8 @@ describe('pipeline.ts · 批量拆细纲的切分', () => {
     for (const s of steps) {
       assert.deepEqual(s.calls, pipeline.WRITE_CALLS);
     }
-    assert.equal(pipeline.WRITE_CALLS.max, 2 + pipeline.MAX_CONTINUE_ROUNDS);
-    assert.equal(pipeline.describeCalls(pipeline.WRITE_CALLS), '预计 1–2 次调用，最多 9 次（开着删修饰时写完再删 1 次；没写够时自动续写，最多再续 7 轮）');
+    assert.equal(pipeline.WRITE_CALLS.max, 1 + pipeline.MAX_CONTINUE_ROUNDS);
+    assert.equal(pipeline.describeCalls(pipeline.WRITE_CALLS), '预计 1 次调用，最多 8 次（没写够时自动续写，最多再续 7 轮）');
   });
 
   test('加总时不带原因（几件事的原因拼不成一句话）', () => {
@@ -1175,102 +1126,6 @@ describe('pipeline.ts · 写正文的写法', () => {
   test('isWriteMode 只认三种', () => {
     assert.ok(['write', 'continue', 'rewrite'].every(pipeline.isWriteMode));
     assert.ok(![undefined, 'append', '', 3].some(pipeline.isWriteMode));
-  });
-});
-
-// ---------------------------------------------------------------- 批量写章（四期，W9）
-
-describe('pipeline.ts · 批量写章的切分', () => {
-  const base = { mode: 'draft', writtenNos: [], plotFilledNos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] };
-
-  // 写前比对 2026-10-25 起多一次转写：比对 1 次、转写 1 次、重转 1 次。
-  test('只写正文：一章 1–2 次、最多 9 次，加写前比对 0–2 次、最多 3 次，按件加总', () => {
-    const plan = pipeline.planWriteBatch({ ...base, from: 1, to: 3 });
-    assert.deepEqual(plan.chapters, [1, 2, 3]);
-    assert.deepEqual(plan.plotBatches, []);
-    assert.deepEqual(plan.calls, { low: 3, high: 12, max: 36 });
-  });
-
-  test('写完即定稿：每章再加定稿的 6–8 次（最多 12 次）', () => {
-    const plan = pipeline.planWriteBatch({ ...base, mode: 'finalize', from: 1, to: 3 });
-    assert.deepEqual(plan.calls, { low: 21, high: 36, max: 72 });
-    assert.equal(plan.mode, 'finalize');
-    assert.equal(plan.review, false);
-  });
-
-  // 五期补遗 §4：审稿与定稿各算各的。2026-10-25 起审稿多一次转写：一章 2 次、最多 7 次（审 3 次、转写 4 次）。
-  test('写完即审稿：每章再加审稿的 2 次（最多 7 次）；与定稿叠加', () => {
-    const plan = pipeline.planWriteBatch({ ...base, review: true, from: 1, to: 3 });
-    assert.equal(plan.review, true);
-    assert.deepEqual(plan.calls, { low: 9, high: 18, max: 57 });
-    const both = pipeline.planWriteBatch({ ...base, mode: 'finalize', review: true, from: 1, to: 3 });
-    assert.deepEqual(both.calls, { low: 27, high: 42, max: 93 });
-  });
-
-  // 第 19 条批量那一面：已有产物的一律跳过，不问、不覆盖。
-  test('已有正文的章跳过，不断开区间', () => {
-    const plan = pipeline.planWriteBatch({ ...base, writtenNos: [2], from: 1, to: 4 });
-    assert.deepEqual(plan.skipped, [2]);
-    assert.deepEqual(plan.chapters, [1, 3, 4]);
-    assert.equal(plan.stopAt, undefined);
-  });
-
-  // 后面的章要接着它的结尾写：跳过一章没细纲的去写后面的，写出来接不上。
-  test('不给大纲覆盖：遇到第一章没有细纲的就在它前面收住', () => {
-    const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 4, 5], from: 1, to: 5 });
-    assert.deepEqual(plan.chapters, [1, 2]);
-    assert.equal(plan.stopAt, 3);
-  });
-
-  // 百章实验复盘：细纲一次拆完、看不到正文。大纲覆盖到的章写到时再拆。
-  test('边写边拆：大纲覆盖之内没细纲的章照写，连续的空白章每 3 章一批，拆细纲的调用算进去', () => {
-    const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 9], from: 1, to: 10, outlineCoverage: 20 });
-    assert.deepEqual(plan.chapters, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    assert.deepEqual(plan.plotBatches, [[3, 4, 5], [6, 7, 8], [10]]);
-    assert.equal(plan.stopAt, undefined);
-    const writing = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], from: 1, to: 10 }).calls;
-    // 三批细纲各 2 次（写 1 次、转写 1 次；上限 6n − 1）。边写边拆不排叙事线（叙事线重做：计划随细纲写进线里，不再拆完排一次）。
-    assert.deepEqual(plan.calls, { low: writing.low + 6, high: writing.high + 6, max: writing.max + 17 + 17 + 5 });
-  });
-
-  test('边写边拆：超出大纲覆盖的第一章在它前面收住', () => {
-    const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [1], from: 1, to: 6, outlineCoverage: 4 });
-    assert.deepEqual(plan.chapters, [1, 2, 3, 4]);
-    assert.deepEqual(plan.plotBatches, [[2, 3, 4]]);
-    assert.equal(plan.stopAt, 5);
-  });
-
-  test('边写边拆：已有正文的章把批断开', () => {
-    const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [], writtenNos: [3], from: 1, to: 5, outlineCoverage: 10 });
-    assert.deepEqual(plan.plotBatches, [[1, 2], [4, 5]]);
-  });
-
-  test('写完即定稿：全文大纲落后 10 章就在那一章定稿之后更新一次，各算 1 次；只写正文不更新', () => {
-    const filled = Array.from({ length: 30 }, (_, i) => i + 1);
-    const plan = pipeline.planWriteBatch({ ...base, mode: 'finalize', plotFilledNos: filled, writtenNos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], from: 11, to: 20, globalSummaryThrough: 3 });
-    assert.deepEqual(plan.globalSummaryAt, [13]);
-    const none = pipeline.planWriteBatch({ ...base, mode: 'finalize', plotFilledNos: filled, from: 11, to: 20, globalSummaryThrough: 10 });
-    assert.deepEqual(none.globalSummaryAt, [20]);
-    assert.equal(none.calls.low - pipeline.planWriteBatch({ ...base, mode: 'finalize', plotFilledNos: filled, from: 11, to: 20, globalSummaryThrough: 11 }).calls.low, 1);
-    assert.deepEqual(pipeline.planWriteBatch({ ...base, plotFilledNos: filled, from: 11, to: 20 }).globalSummaryAt, []);
-  });
-
-  test('一次最多 10 章；写满了就不再往后看细纲', () => {
-    const plan = pipeline.planWriteBatch({ ...base, plotFilledNos: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], from: 1, to: 20 });
-    assert.equal(plan.chapters.length, pipeline.WRITE_BATCH_MAX);
-    assert.equal(plan.stopAt, undefined, '第 11 章没细纲，但本来就写不到它');
-  });
-
-  test('区间写反了照样认；全写过时一章都没有、零调用', () => {
-    const plan = pipeline.planWriteBatch({ ...base, writtenNos: [3, 4], from: 4, to: 3 });
-    assert.equal(plan.from, 3);
-    assert.deepEqual(plan.chapters, []);
-    assert.deepEqual(plan.calls, { low: 0, high: 0, max: 0 });
-  });
-
-  test('isWriteBatchMode 只认两种', () => {
-    assert.ok(['draft', 'finalize'].every(pipeline.isWriteBatchMode));
-    assert.ok(![undefined, 'review', ''].some(pipeline.isWriteBatchMode));
   });
 });
 

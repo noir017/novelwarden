@@ -420,32 +420,6 @@ describe('threads 层 · 什么时候不带、审稿带什么', () => {
     const b = await build(5, { step: { kind: 'continuation', tail: '已写的末尾', written: 600, remaining: 600, recovery: false } });
     assert.deepEqual(threadItems(b), []);
   });
-
-  test('修稿不带', async () => {
-    const revise = await build(5, { writeMode: 'revise', revision: { previousDraft: '第5章的正文。', feedback: '改一处' } });
-    assert.deepEqual(threadItems(revise), []);
-  });
-
-  // 设计稿 ⚑5：审稿提示词里两条伏笔检查的材料从前是角色卡「未收伏笔」与细纲「新增伏笔」，都并进了叙事线。
-  test('审稿只带没收的伏笔：该收的在前，没到回收章的「不该揭开」，换个标题', async () => {
-    const review = await bundle.builder.buildContext(
-      t.project,
-      { action: REVIEW, target: { kind: 'manuscript', plotRelPath: PLOT(5) }, ask: '', reviewGoals: [] },
-      config()
-    );
-    assert.deepEqual(
-      threadItems(review).map((i) => i.text),
-      [
-        '- 提灯人（挂在「未归属的伏笔」· 已埋 · 已过第 4 章，还没收）是什么：院外提灯的人',
-        '- 沈青的旧伤（挂在「林昭与沈青」· 计划 · 本章计划收）',
-        '- 玉佩的来历（挂在「林昭与沈青」· 已埋 · 第 18 章前不该揭开）是什么：沈家旧物',
-      ]
-    );
-    assert.ok(threadItems(review).every((i) => i.label.startsWith('伏笔 · ')));
-    const user = userOf(review);
-    assert.ok(user.includes('# 没收的伏笔（审稿对照：计划在本章收的写到没有；没到回收章的有没有提前揭开）'), user.slice(0, 1500));
-    assert.ok(!user.includes('# 进行中的叙事线'));
-  });
 });
 
 // 叙事线二期（设计稿「二」）：拆细纲的 `plot` 配方也带 threads 层，按区间挑——批次时 `plot` 是空的、`no` 只是第一章，
@@ -644,8 +618,6 @@ describe('threads 层 · 故事时间（2026-10-24）', () => {
   });
 
   test('审稿不带；取消勾选就不进消息', async () => {
-    const review = await build(5, { action: REVIEW });
-    assert.deepEqual(storyTime(review), []);
     const [item] = storyTime(await build(5));
     const excluded = await build(5, { excludedIds: [item.id] });
     assert.equal(storyTime(excluded)[0].status, 'excluded');

@@ -71,10 +71,6 @@ export function renderSettings(
       node.value = String(settings[key as NumericField]);
     }
   }
-  const trim = maybeById<HTMLInputElement>(TRIM_FIELD);
-  if (trim) {
-    trim.checked = settings.trimModifiers === true;
-  }
   const newWindow = maybeById<HTMLInputElement>(NEW_WINDOW_FIELD);
   if (newWindow) {
     newWindow.checked = settings.openInNewWindow !== false;
@@ -92,8 +88,6 @@ export function renderSettings(
   }
 }
 
-/** 「写完正文删修饰」那个勾选框的 id。 */
-const TRIM_FIELD = 'setTrimModifiers';
 /** 「新窗口中打开项目」那个勾选框的 id。只有独立版的页面上有。 */
 const NEW_WINDOW_FIELD = 'setOpenInNewWindow';
 /** 「上下文详细度」下拉框与它下面那一行说明的 id。 */
@@ -141,7 +135,6 @@ function save(): void {
   for (const [key, id] of Object.entries(NUMERIC_FIELDS)) {
     settings[key as NumericField] = Number(byId<HTMLInputElement>(id).value);
   }
-  settings.trimModifiers = maybeById<HTMLInputElement>(TRIM_FIELD)?.checked === true;
   const detail = maybeById<HTMLSelectElement>(DETAIL_FIELD);
   settings.contextDetail = normalizeContextDetail(detail ? Number(detail.value) : undefined);
   const newWindow = maybeById<HTMLInputElement>(NEW_WINDOW_FIELD);
@@ -222,7 +215,6 @@ export function installSettings(): void {
   for (const id of Object.values(NUMERIC_FIELDS)) {
     maybeById(id)?.addEventListener('input', touch);
   }
-  maybeById(TRIM_FIELD)?.addEventListener('change', touch);
   maybeById(NEW_WINDOW_FIELD)?.addEventListener('change', touch);
   installDetailSelect();
 
