@@ -36,11 +36,9 @@ export type {
   WorkspaceRecent,
 } from './out';
 
+export type { AddonMessage } from '../addons/types';
+
 export type {
-  AgentElicitationCard,
-  AgentPermissionCard,
-  AgentSessionPhase,
-  AgentSessionStateView,
   ArchitectureRow,
   BookView,
   ChapterIndexEntry,

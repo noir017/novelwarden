@@ -14,7 +14,7 @@
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { loadBundle } = require('../../helpers/load');
+const { loadBundle, ACP_SKIP } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { makeSettings } = require('../../helpers/fakeProvider');
@@ -121,7 +121,7 @@ describe('批注：消息', () => {
     assert.deepEqual([item.quote, item.start, item.end], ['门开了。', 2, 6]);
   });
 
-  test('交给 Agent：有待处理批注的才挂附件、不重复挂；发送时生成带标记的全文', async () => {
+  test('交给 Agent：有待处理批注的才挂附件、不重复挂；发送时生成带标记的全文', { skip: ACP_SKIP }, async () => {
     posted = [];
     await controller.handle({ type: 'attachAnnotations', paths: [CH, 'chapters/没有批注.txt'] });
     await controller.handle({ type: 'attachAnnotations', paths: [CH] });
@@ -132,13 +132,14 @@ describe('批注：消息', () => {
     assert.match(pushed[0].items[0].label, /^批注 · .*夜访.*（1 条）$/);
 
     const notes = [];
-    const block = await controller.agents.attachmentToBlock(controller.agents.pending[0], notes);
+    const mgr = controller.addon('acp').manager;
+    const block = await mgr.attachmentToBlock(mgr.pending[0], notes);
     assert.equal(block.type, 'resource');
     assert.ok(block.text.includes('　　<a1>门开了。</a1>\n\n　　他缓缓抬起头。'), block.text);
     assert.match(block.text, /\[a1\] 删除 · 第 1 段/);
     assert.match(block.text, /annotations reply/);
     assert.deepEqual(notes, []);
-    controller.agents.pending = [];
+    mgr.pending = [];
   });
 
   test('回收站里的路径：回空的一份', async () => {

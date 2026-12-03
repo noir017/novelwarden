@@ -1,3 +1,4 @@
+import { addonMediaStyles, hasAddonCapability } from '../../core/addons';
 import {
   agentPane,
   chatPane,
@@ -47,8 +48,11 @@ export function standalonePage(root?: string, version = '0.0.0'): string {
     selectionFromEditor: false,
     nativeSettings: false,
     multiWindow: true,
-    hostedAgents: true,
+    hostedAgents: hasAddonCapability('hostedAgents'),
   };
+  const extraStyles = addonMediaStyles()
+    .map((name) => `<link href="/media/${name}" rel="stylesheet">`)
+    .join('\n');
   const bodyClass = root ? 'workbench' : 'workbench no-workspace';
   return `<!DOCTYPE html>
 <html lang="zh-CN" data-theme="dark">
@@ -57,7 +61,7 @@ export function standalonePage(root?: string, version = '0.0.0'): string {
 <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
 <meta name="theme-color" content="#181818">
 <link href="/media/view.css" rel="stylesheet">
-<link href="/media/standalone.css" rel="stylesheet">
+${extraStyles ? `${extraStyles}\n` : ''}<link href="/media/standalone.css" rel="stylesheet">
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
 <title>Novelwarden</title>
 </head>

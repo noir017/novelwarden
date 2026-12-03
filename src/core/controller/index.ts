@@ -39,12 +39,18 @@ import {
   normalizeTarget,
 } from '../model/pipeline';
 import {
+  AddonMessage,
   ChapterIndexEntry,
   InMessage,
   OutMessage,
   Tab,
   ViewState,
 } from '../protocol';
+import {
+  type AddonShellDeps,
+  type ControllerAddon,
+  createControllerAddons,
+} from '../addons';
 import { buildPlotSummaryView, buildProjectTree } from '../views/projectView';
 import { buildPipelineIndex } from '../views/pipeline';
 import { buildQuickOpenIndex } from '../views/quickOpen';
@@ -77,7 +83,6 @@ import {
 } from './session';
 import { persist } from './persist';
 import { undoAgentStepFor, undoAgentTurnFor } from './mcp';
-import { AgentDeps, AgentSessionManager } from './agent';
 import { bindSkillFrom, inspectSkillFrom, installSkillFrom, pushSkillsTo, uninstallSkillFrom } from './skills';
 import {
   describeProvider,
@@ -100,12 +105,11 @@ import { bookFind, bookReplace, cancelBookFind } from './bookFind';
 
 export { describeProvider } from './serialize';
 export { createMcpBackend } from './mcp';
-export type { AgentDeps } from './agent';
 
 /** Webview 宿主需要提供的能力。侧边栏与编辑器面板各实现一份。 */
 export interface ViewHost {
   readonly kind: 'sidebar' | 'editor';
-  post(message: OutMessage): void;
+  post(message: OutMessage | AddonMessage): void;
   reveal(): void;
 }
 
@@ -138,8 +142,8 @@ export class ChatController {
   readonly gitSync: GitSyncManager;
   /** @internal controller/ 同包用；壳不要读。 */
   readonly store: SessionStore;
-  /** @internal controller/ 同包用；壳不要读。 */
-  readonly agents: AgentSessionManager;
+  /** @internal 已启用的可选扩展控制器列表。 */
+  readonly addons: readonly ControllerAddon[];
   /**
    * 尚未采纳的产物。**并发控制与它无关**——那是 `currentAbort` 的活。
    * @internal controller/ 同包用；壳不要读。
@@ -192,8 +196,6 @@ export class ChatController {
   companion: 'plot' | 'draft' = 'plot';
   /** dispose 过了。异步挂载的订阅据此就地退订，不往死通道上挂。 */
   private disposed = false;
-  /** 首次 resendFullState 时从磁盘归页恢复两页当前会话（避免旧数据里托管会话留在对话页）。 */
-  private sessionsRestored = false;
   /**
    * 上一次推出去的章节索引（JSON）。`pushState` 每次都算一份（与目标下拉同一趟流水线索引，不多读盘），
    * 内容没变就不推——作者每存一次盘就跑一次 `pushState`，绝大多数时候章节的顺序、状态、字数都没动。
@@ -205,7 +207,7 @@ export class ChatController {
     this.workspace = new Workspace(project);
     this.store = new SessionStore(project);
     this.current = this.store.create();
-    this.agents = new AgentSessionManager(this);
+    this.addons = createControllerAddons(this);
     this.gitSync = new GitSyncManager(project, {
       isBusy: () => this.busy || activeTasks(project.root).length > 0,
       onStatus: (status) => this.post({ type: 'gitSync', status }),
@@ -249,9 +251,37 @@ export class ChatController {
     this.hosts.delete(host);
   }
 
-  /** 注入托管 ACP agent 运行时与本工程 MCP 端点提供器（壳在二期调用；未调用时托管功能不出现）。 */
-  attachAgents(deps: AgentDeps): void {
-    this.agents.attach(deps);
+  /** 按 id 取已挂载的可选扩展控制器（不存在时返回 undefined）。 */
+  addon<T extends ControllerAddon = ControllerAddon>(id: string): T | undefined {
+    return this.addons.find((a) => a.id === id) as T | undefined;
+  }
+
+  /** 壳向已注册的可选扩展注入运行时依赖（如本工程 MCP 端点提供器）。 */
+  attachAddons(deps: AddonShellDeps): void {
+    for (const addon of this.addons) {
+      addon.attach?.(deps);
+    }
+  }
+
+  /** 刷新全部已注册扩展的外部探测状态。 */
+  async refreshAddons(): Promise<void> {
+    for (const addon of this.addons) {
+      await addon.refresh?.();
+    }
+  }
+
+  /** 优雅关闭全部已注册扩展的后台资源（如等待子进程退出）。 */
+  async closeAddons(reason?: string): Promise<void> {
+    for (const addon of this.addons) {
+      await addon.closeAll?.(reason);
+    }
+  }
+
+  /** 同步释放全部已注册扩展的资源。 */
+  disposeAddons(): void {
+    for (const addon of this.addons) {
+      addon.dispose?.();
+    }
   }
 
   // ---------------------------------------------------------------- 并发控制
@@ -304,7 +334,7 @@ export class ChatController {
   dispose(): void {
     this.disposed = true;
     this.currentAbort?.abort(new CancelledError());
-    this.agents.dispose();
+    this.disposeAddons();
     this.gitSync.dispose();
     // 还在等回答的权限卡片：面板都没了，没人答得了它。
     cancelGates(this);
@@ -318,7 +348,7 @@ export class ChatController {
   }
 
   /** 广播给所有已挂载的宿主，两个视图始终一致。@internal 同包用。 */
-  post(message: OutMessage): void {
+  post(message: OutMessage | AddonMessage): void {
     for (const host of this.hosts) {
       host.post(message);
     }
@@ -331,7 +361,7 @@ export class ChatController {
 
   // ---------------------------------------------------------------- 消息入口
 
-  async handle(msg: InMessage): Promise<void> {
+  async handle(msg: InMessage | AddonMessage): Promise<void> {
     try {
       await this.dispatch(msg);
     } catch (err) {
@@ -346,35 +376,16 @@ export class ChatController {
     }
   }
 
-  /**
-   * 归页与旧数据兜底：
-   * - 对话页 `this.current` 永远只指普通会话；若因旧数据或迁移恰好是托管会话，将其归到 Agent 页，
-   *   对话页回落到最近的普通会话（没有就新建一个）。
-   * - 首次连接/刷新时若 Agent 页尚未选定会话且磁盘上已有托管会话，自动载入最近一条托管会话。
-   */
+  /** 首次连接/刷新前让各扩展完成会话归页与恢复，并兜底确保对话页不落到托管会话。 */
   async ensureSessionsRestored(): Promise<void> {
+    for (const addon of this.addons) {
+      await addon.restoreSessions?.();
+    }
     if (this.current.agent) {
-      const hosted = this.current;
-      if (!this.agents.current) {
-        this.agents.current = hosted;
-      }
       const list = await this.store.list();
       const latestNormal = list.find((s) => !s.agent);
       const loaded = latestNormal ? await this.store.read(latestNormal.id) : undefined;
       this.current = loaded && !loaded.agent ? loaded : this.store.create();
-    }
-    if (!this.sessionsRestored) {
-      this.sessionsRestored = true;
-      if (!this.agents.current) {
-        const list = await this.store.list();
-        const latestHosted = list.find((s) => Boolean(s.agent));
-        if (latestHosted) {
-          const loaded = this.agents.liveSession(latestHosted.id) ?? (await this.store.read(latestHosted.id));
-          if (loaded?.agent) {
-            this.agents.current = loaded;
-          }
-        }
-      }
     }
   }
 
@@ -393,23 +404,25 @@ export class ChatController {
     this.post({ type: 'session', session: serializeSession(this.current) });
     this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) });
     this.post({ type: 'busy', value: this.busy });
-    this.post({
-      type: 'agentSession',
-      session: this.agents.current ? serializeSession(this.agents.current) : null,
-    });
-    this.post({ type: 'agentAttachments', items: this.agents.pending.map(serializeAttachment) });
-    await this.pushAgentSessions();
     // 刷新页面时长任务多半还在跑，进度条必须立刻接上，别让人以为任务没了。
     this.post({ type: 'tasks', tasks: activeTasks(this.project.root) });
     // 还没答的权限卡片也要跟着回来：它挂在会话的气泡上（上面那条 session 已经
     // 把气泡带回来了），循环这会儿正卡在那里等回答。
     resendGates(this);
-    this.agents.resendForCurrent();
+    for (const addon of this.addons) {
+      await addon.resendFullState?.();
+    }
     this.post({ type: 'gitSync', status: this.gitSync.getStatus() });
     await this.pushTabData();
   }
 
-  async dispatch(msg: InMessage): Promise<void> {
+  async dispatch(rawMsg: InMessage | AddonMessage): Promise<void> {
+    for (const addon of this.addons) {
+      if (await addon.handleMessage?.(rawMsg)) {
+        return;
+      }
+    }
+    const msg = rawMsg as InMessage;
     switch (msg.type) {
       case 'ready':
         await this.resendFullState();
@@ -430,14 +443,6 @@ export class ChatController {
 
       case 'stop':
         this.stopGeneration();
-        return;
-
-      case 'agentSend':
-        await this.agents.send(msg);
-        return;
-
-      case 'agentStop':
-        this.agents.stop(msg.sessionId);
         return;
 
       case 'setTarget':
@@ -468,21 +473,12 @@ export class ChatController {
       }
 
       case 'deleteTurn': {
-        if (msg.sessionId && msg.sessionId === this.agents.currentId && this.agents.current) {
-          const idx = this.agents.current.turns.findIndex((t) => t.id === msg.turnId);
-          if (idx === -1) {
-            return;
+        if (msg.sessionId) {
+          for (const addon of this.addons) {
+            if (await addon.onDeleteTurn?.(msg.turnId, msg.sessionId)) {
+              return;
+            }
           }
-          const drop =
-            this.agents.current.turns[idx].role === 'user' &&
-            this.agents.current.turns[idx + 1]?.role === 'assistant'
-              ? 2
-              : 1;
-          this.agents.current.turns.splice(idx, drop);
-          await this.store.write(this.agents.current);
-          this.post({ type: 'agentSession', session: serializeSession(this.agents.current) });
-          await this.pushAgentSessions();
-          return;
         }
         const idx = this.current.turns.findIndex((t) => t.id === msg.turnId);
         if (idx === -1) {
@@ -534,11 +530,14 @@ export class ChatController {
         const choices = await listAttachmentChoices(this.project);
         const picked = await getHost().pick(choices, '引用到上下文');
         if (picked) {
-          if (msg.target === 'agent') {
-            this.agents.addAttachment(picked);
-          } else {
-            this.addAttachment(picked);
+          if (msg.target && msg.target !== 'chat') {
+            for (const addon of this.addons) {
+              if (addon.onAddAttachment?.(picked, msg.target)) {
+                return;
+              }
+            }
           }
+          this.addAttachment(picked);
         }
         return;
       }
@@ -553,11 +552,14 @@ export class ChatController {
           this.toast('没有可加入的文本。', 'error');
           return;
         }
-        if (msg.target === 'agent') {
-          this.agents.addAttachment(att);
-        } else {
-          this.addAttachment(att);
+        if (msg.target && msg.target !== 'chat') {
+          for (const addon of this.addons) {
+            if (addon.onAddAttachment?.(att, msg.target)) {
+              return;
+            }
+          }
         }
+        this.addAttachment(att);
         return;
       }
 
@@ -686,35 +688,6 @@ export class ChatController {
         await undoAgentTurnFor(this, msg);
         return;
 
-      case 'refreshAgents':
-        await this.agents.refreshHarnesses();
-        await this.pushState();
-        return;
-
-      case 'setAgentOption':
-        await this.agents.setOption(msg.optionId, msg.value, msg.sessionId);
-        return;
-
-      case 'closeAgentSession':
-        await this.agents.closeSession(msg.sessionId);
-        return;
-
-      case 'agentPermissionResult':
-        this.agents.resolvePermission(
-          msg.requestId,
-          msg.cancelled || !msg.optionId ? { cancelled: true } : { optionId: msg.optionId }
-        );
-        return;
-
-      case 'agentElicitationResult':
-        this.agents.resolveElicitation(
-          msg.requestId,
-          msg.action === 'accept'
-            ? { action: 'accept', content: msg.content ?? {} }
-            : { action: msg.action }
-        );
-        return;
-
       // 全书查找替换（controller/bookFind.ts）：查找与预览只读；替换经网关逐份写，完了 pushState。
       case 'bookFind':
         await bookFind(this, msg.requestId, msg.query);
@@ -775,10 +748,6 @@ export class ChatController {
 
       case 'annotationOp':
         await annotationOp(this, msg.requestId, msg.path, msg.op);
-        return;
-
-      case 'attachAnnotations':
-        await this.agents.attachAnnotations(msg.paths);
         return;
 
       case 'projectAction':
@@ -953,26 +922,25 @@ export class ChatController {
         : undefined;
 
     if (!initialized) {
-      return {
-        state: {
-          initialized: false,
-          plots: [],
-          nextNo: 1,
-          staleCount: 0,
-          model: config.model,
-          modelLabel: '',
-          models,
-          contextDetail: settingsContextDetail(),
-          contextWindow: 0,
-          maxOutputTokens: 0,
-          paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
-          breakOnPeriod: false,
-          agents: await this.agents.getHarnesses(),
-          chatSessionId: this.current.id,
-          agentSessionId: this.agents.currentId,
-        },
-        chapters: [],
+      const state: ViewState = {
+        initialized: false,
+        plots: [],
+        nextNo: 1,
+        staleCount: 0,
+        model: config.model,
+        modelLabel: '',
+        models,
+        contextDetail: settingsContextDetail(),
+        contextWindow: 0,
+        maxOutputTokens: 0,
+        paragraphStyle: DEFAULT_PARAGRAPH_STYLE,
+        breakOnPeriod: false,
+        chatSessionId: this.current.id,
       };
+      for (const addon of this.addons) {
+        await addon.enrichViewState?.(state);
+      }
+      return { state, chapters: [] };
     }
     // 目标下拉框：**一个章号一行**（细纲号 = 章号），顺序即时间线。
     // `relPath` 是那一章细纲的路径——还没有细纲时是它应该在的位置，选中它就是
@@ -985,31 +953,29 @@ export class ChatController {
       wordCount: p.chapter.words,
       relPath: p.plot.relPath,
     }));
-    return {
-      state: {
-        initialized: true,
-        plots: rows,
-        nextNo: await this.project.nextPlotNo(),
-        staleCount: (await this.project.staleChapters()).length,
-        model: config.model,
-        modelLabel: describeProvider(config),
-        // 只在解析失败时给出说明——正常情况下不要在输入框下方堆红字。
-        modelIssue:
-          lmOnlyIssue ?? (config.active ? undefined : describeModelIssue(config.providers, config.model)),
-        models,
-        contextDetail: settingsContextDetail(),
-        contextWindow: config.contextWindow,
-        maxOutputTokens: config.maxOutputTokens,
-        // 流水线索引那一趟已经读过 config.md，不另读。
-        paragraphStyle: book.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
-        breakOnPeriod: book.breakOnPeriod ?? false,
-        agents: await this.agents.getHarnesses(),
-        chatSessionId: this.current.id,
-        agentSessionId: this.agents.currentId,
-      },
-      chapters: chapterIndexOf(pipelineRows),
-      book,
+    const state: ViewState = {
+      initialized: true,
+      plots: rows,
+      nextNo: await this.project.nextPlotNo(),
+      staleCount: (await this.project.staleChapters()).length,
+      model: config.model,
+      modelLabel: describeProvider(config),
+      // 只在解析失败时给出说明——正常情况下不要在输入框下方堆红字。
+      modelIssue:
+        lmOnlyIssue ?? (config.active ? undefined : describeModelIssue(config.providers, config.model)),
+      models,
+      contextDetail: settingsContextDetail(),
+      contextWindow: config.contextWindow,
+      maxOutputTokens: config.maxOutputTokens,
+      // 流水线索引那一趟已经读过 config.md，不另读。
+      paragraphStyle: book.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
+      breakOnPeriod: book.breakOnPeriod ?? false,
+      chatSessionId: this.current.id,
     };
+    for (const addon of this.addons) {
+      await addon.enrichViewState?.(state);
+    }
+    return { state, chapters: chapterIndexOf(pipelineRows), book };
   }
 
   /**
@@ -1062,10 +1028,10 @@ export class ChatController {
    * @internal controller/ 同包用；壳不要读。
    */
   async pushTabData(): Promise<void> {
-    if (this.tab === 'agent') {
-      await this.pushAgentSessions();
-      this.agents.resendForCurrent();
-    } else if (this.tab === 'project') {
+    for (const addon of this.addons) {
+      await addon.pushTabData?.(this.tab);
+    }
+    if (this.tab === 'project') {
       await this.pushProject();
     } else if (this.tab === 'files') {
       // 资源管理器只重推前端说过它关心的那些目录；一个都没登记（刚切过来、
@@ -1104,34 +1070,6 @@ export class ChatController {
     });
   }
 
-  /** Agent 页会话切换列表：仅列托管会话，按更新时间倒序；新建尚未落盘的当前会话排在首位。 @internal */
-  async pushAgentSessions(): Promise<void> {
-    const disk = (await this.store.list()).filter((s) => Boolean(s.agent));
-    const currentId = this.agents.currentId;
-    const list = disk.map((s) => ({
-      id: s.id,
-      title: s.title,
-      updatedAt: s.updatedAt,
-      turnCount: s.turnCount,
-      preview: s.preview,
-      active: s.id === currentId,
-      ...(s.agent ? { agent: s.agent } : {}),
-    }));
-    const cur = this.agents.current;
-    if (cur?.agent && !list.some((s) => s.id === cur.id)) {
-      list.unshift({
-        id: cur.id,
-        title: cur.title,
-        updatedAt: cur.updatedAt,
-        turnCount: cur.turns.length,
-        preview: '',
-        active: true,
-        agent: cur.agent.harnessId,
-      });
-    }
-    this.post({ type: 'agentSessions', list });
-  }
-
   // ---------------------------------------------------------------- 附件
 
   /** @internal controller/ 同包用；壳不要读。 */
@@ -1150,9 +1088,14 @@ export class ChatController {
     if (!att) {
       return false;
     }
-    if (this.tab === 'agent') {
-      this.agents.addAttachment(att);
-    } else {
+    let handled = false;
+    for (const addon of this.addons) {
+      if (addon.onAddSelection?.(att, this.tab)) {
+        handled = true;
+        break;
+      }
+    }
+    if (!handled) {
       this.addAttachment(att);
     }
     for (const host of this.hosts) {

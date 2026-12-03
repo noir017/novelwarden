@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const { buildMedia, MEDIA_OUT_DIR } = require('./build-media');
+const { detectAddons } = require('./detect-addons');
 const { embedSkills } = require('./embed-skills');
 
 const ROOT = path.join(__dirname, '..');
@@ -37,10 +38,12 @@ const MIME = {
 
 async function main() {
   embedSkills();
+  const { cssEntries } = detectAddons({ quiet: true });
   await buildMedia({ quiet: true });
 
+  const extraBuilt = Object.keys(cssEntries).map((name) => `${name}.css`);
   const assets = [
-    ...built.map((name) => [name, path.join(MEDIA_OUT_DIR, name)]),
+    ...[...built, ...extraBuilt].map((name) => [name, path.join(MEDIA_OUT_DIR, name)]),
     ...staticFiles.map((name) => [name, path.join(STATIC_DIR, name)]),
   ];
 

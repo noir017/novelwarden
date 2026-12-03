@@ -19,6 +19,9 @@ import { startStandaloneServer } from '../../../src/shells/standalone/server';
 import { connect } from '../../helpers/ws.js';
 
 const REPO_ROOT = path.join(import.meta.dir, '..', '..', '..');
+const ACP_SKIP = fs.existsSync(path.join(REPO_ROOT, 'extensions', 'acp', 'addon.ts'))
+  ? false
+  : 'extensions/acp/ 不存在，跳过 ACP 端到端测试';
 const FAKE_AGENT = path.join(REPO_ROOT, 'tests', 'fixtures', 'fakeAcpAgent.js');
 const SAMPLE_NOVEL = path.join(REPO_ROOT, 'sample-novel');
 const GLOBAL_TOKEN = 'e2e-secret-novelwarden-token-987654';
@@ -98,7 +101,7 @@ async function waitForFileContent(file, pred, label, timeoutMs = 4000) {
   throw new Error(`等待文件超时：${label}`);
 }
 
-describe('独立版托管 ACP agent 端到端（Bun）', () => {
+describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () => {
   let tmpDir;
   let projectDir;
   let homeDir;

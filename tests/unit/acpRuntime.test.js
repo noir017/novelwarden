@@ -4,10 +4,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { ROOT, loadModule } = require('../helpers/load');
+const { ROOT, loadModule, hasAcpAddon, ACP_SKIP } = require('../helpers/load');
 
-const acp = loadModule('src/core/acp/index.ts');
-const sessionMod = loadModule('src/core/acp/session.ts');
+const acp = hasAcpAddon ? loadModule('extensions/acp/core/index.ts') : null;
+const sessionMod = hasAcpAddon ? loadModule('extensions/acp/core/session.ts') : null;
 
 const FAKE_AGENT = path.join(ROOT, 'tests', 'fixtures', 'fakeAcpAgent.js');
 
@@ -86,7 +86,7 @@ function makeHandlers(overrides = {}) {
   };
 }
 
-describe('ACP runtime: 握手、MCP 挑选与首轮系统提示', () => {
+describe('ACP runtime: 握手、MCP 挑选与首轮系统提示', { skip: ACP_SKIP }, () => {
   test('HTTP MCP 注入并可真实调通本地 HTTP MCP 服务，close 时 revoke', async () => {
     const tmp = makeTempDir();
     const recordFile = path.join(tmp, 'rec.json');
@@ -224,7 +224,7 @@ describe('ACP runtime: 握手、MCP 挑选与首轮系统提示', () => {
   });
 });
 
-describe('ACP runtime: 续会话与回放吞掉', () => {
+describe('ACP runtime: 续会话与回放吞掉', { skip: ACP_SKIP }, () => {
   test('loadSession 成功时吞掉回放期间全部 session/update，resumed=true', async () => {
     const tmp = makeTempDir();
     try {
@@ -286,7 +286,7 @@ describe('ACP runtime: 续会话与回放吞掉', () => {
   });
 });
 
-describe('ACP runtime: 权限策略、elicitation 与工具合并', () => {
+describe('ACP runtime: 权限策略、elicitation 与工具合并', { skip: ACP_SKIP }, () => {
   test('权限策略各分支（本工程 MCP / 只读 / 写盘拒绝 / 其他询问）与 elicitation', async () => {
     const tmp = makeTempDir();
     const recordFile = path.join(tmp, 'rec.json');
@@ -413,7 +413,7 @@ describe('ACP runtime: 权限策略、elicitation 与工具合并', () => {
   });
 });
 
-describe('ACP runtime: 选项归一、setOption、cancel、错误分类', () => {
+describe('ACP runtime: 选项归一、setOption、cancel、错误分类', { skip: ACP_SKIP }, () => {
   test('新版 configOptions + 旧版 modes/models 归一、setOption 与启动恢复失败 notice', async () => {
     const tmp = makeTempDir();
     const recordFile = path.join(tmp, 'rec.json');

@@ -10,7 +10,7 @@
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import * as path from 'node:path';
-import { PROJECT_MCP_NAME, type AgentMcpEndpoint } from '../../core/acp/types';
+import { PROJECT_MCP_NAME, type AddonMcpEndpoint } from '../../core/addons/types';
 import {
   MCP_PATH,
   McpGrantStore,
@@ -68,7 +68,7 @@ export class VscodeMcpServer {
    * 为指定托管会话颁发一枚授权令牌并返回 HTTP 形状的 MCP 端点。
    * 首次调用时懒启动本机 HTTP 服务；已 dispose 时返回 undefined。
    */
-  async endpoint(origin: McpCallOrigin): Promise<AgentMcpEndpoint | undefined> {
+  async endpoint(origin: McpCallOrigin): Promise<AddonMcpEndpoint | undefined> {
     if (this.disposed) {
       return undefined;
     }

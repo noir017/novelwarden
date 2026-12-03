@@ -6,10 +6,41 @@
  * - 额外 MCP 服务（http / stdio 两种形状）
  * - 运行参数（startTimeoutMs / idleMinutes / maxLive）
  */
-import { clear, el as mk, maybeById } from '../../dom';
-import type { AgentMcpServer, AgentsSettings } from '../../protocol';
-import { store, vscode } from '../store';
-import { defaultAgentsSettings, draft, touchAgents } from './draft';
+import { clear, el as mk, maybeById } from '../../../media/src/dom';
+import { vscode } from '../../../media/src/view/store';
+import { touch } from '../../../media/src/view/settings/draft';
+import type { AgentMcpServer } from '../core/types';
+import type { AgentsSettings } from '../config';
+import { stateAgents } from './state';
+
+function defaultAgentsSettings(): AgentsSettings {
+  return {
+    overrides: {},
+    custom: [],
+    startTimeoutMs: 60000,
+    idleMinutes: 15,
+    maxLive: 3,
+    extraMcpServers: [],
+  };
+}
+
+const draft: { agents: AgentsSettings; hasAgents: boolean } = {
+  agents: defaultAgentsSettings(),
+  hasAgents: false,
+};
+
+export function hasAgentsSettingsDraft(): boolean {
+  return draft.hasAgents;
+}
+
+export function setHasAgentsSettingsDraft(value: boolean): void {
+  draft.hasAgents = value;
+}
+
+function touchAgents(): void {
+  draft.hasAgents = true;
+  touch();
+}
 
 const BUILTIN_HARNESS_IDS = ['claude', 'codex', 'gemini', 'opencode', 'agy'] as const;
 
@@ -174,7 +205,7 @@ export function renderAgentHarnessList(): void {
     return;
   }
   clear(box);
-  const agents = store.state?.agents ?? [];
+  const agents = stateAgents();
   if (agents.length === 0) {
     box.appendChild(mk('div', 'hint', '当前未探测到托管 Agent，或此环境未启用托管 Agent。'));
     return;
@@ -231,7 +262,7 @@ function renderOverrides(): void {
 
   const customIds = new Set(draft.agents.custom.map((c) => c.id));
   const ids = new Set<string>(BUILTIN_HARNESS_IDS);
-  for (const h of store.state?.agents ?? []) {
+  for (const h of stateAgents()) {
     if (!h.custom) {
       ids.add(h.id);
     }
@@ -250,7 +281,7 @@ function renderOverrides(): void {
           (existing.args && existing.args.length > 0) ||
           (existing.env && Object.keys(existing.env).length > 0))
     );
-    const harnessName = store.state?.agents?.find((h) => h.id === id)?.name ?? id;
+    const harnessName = stateAgents().find((h) => h.id === id)?.name ?? id;
 
     const det = mk('details', 'agent-override-card');
     det.dataset.overrideId = id;

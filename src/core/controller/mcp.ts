@@ -29,6 +29,7 @@
  * 外部 agent**：它拿到的只有形状与 draftId（`tools/novel/generate.ts`）。
  */
 import type { ChatController } from './index';
+import type { AddonMcpTurnBinding } from '../addons/types';
 import type { McpBackend, McpCallResult } from '../mcp/server';
 import { createNovelTools } from '../tools/novel';
 import type { ToolRun } from '../tools/types';
@@ -94,12 +95,14 @@ async function callTool(
   origin?: McpCallOrigin,
   client?: string
 ): Promise<McpCallResult> {
-  // 带 origin 时按 sessionId 查托管轮次；不带 origin 时，若恰好只有一个外部工具（toolsVia='external'）的托管轮在跑，归入那一轮；否则落回对话页 MCP 气泡。
-  const managed = origin?.sessionId
-    ? c.agents.activeTurnFor(origin.sessionId)
-    : c.agents.soleExternalActiveTurn();
+  // 让已注册扩展按 origin（或启发式）认领当前托管轮次；未认领则落回对话页 MCP 气泡。
+  let managed: AddonMcpTurnBinding | undefined;
+  for (const addon of c.addons) {
+    managed = addon.resolveMcpTurn?.(origin);
+    if (managed) break;
+  }
   const session = managed?.session ?? c.current;
-  const isVisible = () => (managed ? c.agents.currentId === session.id : true);
+  const isVisible = () => (managed ? managed.isVisible() : true);
   const sidField = managed ? { sessionId: session.id } : {};
 
   const tools = createNovelTools({
@@ -108,7 +111,7 @@ async function callTool(
     drafts: c.drafts,
     sessionId: session.id,
     // 回复批注时署的名：托管 agent 用它的名字，外面连进来的用 MCP 客户端报的名字。
-    agentName: (managed && session.agent ? c.agents.harnessName(session.agent.harnessId) : client) || 'agent',
+    agentName: (managed?.agentName ?? client) || 'agent',
   });
   const intent = tools.intent(name, args);
 
@@ -253,7 +256,7 @@ async function callTool(
     await pushPipeline(c);
     if (isVisible()) {
       if (managed) {
-        c.post({ type: 'agentSession', session: serializeSession(session) });
+        managed.onSessionUpdated?.(session);
       } else {
         c.post({ type: 'session', session: serializeSession(c.current) });
       }
@@ -268,12 +271,10 @@ function findUndoTarget(
   sessionId?: string
 ): { session: ChatController['current']; turn: ChatTurn; isAgent: boolean } | undefined {
   if (sessionId) {
-    const agentSess =
-      c.agents.currentId === sessionId ? c.agents.current : c.agents.liveSession(sessionId);
-    if (agentSess) {
-      const turn = agentSess.turns.find((t) => t.id === turnId);
-      if (turn) {
-        return { session: agentSess, turn, isAgent: true };
+    for (const addon of c.addons) {
+      const hit = addon.findUndoTarget?.(turnId, sessionId);
+      if (hit) {
+        return { ...hit, isAgent: true };
       }
     }
   }
@@ -281,10 +282,10 @@ function findUndoTarget(
   if (chatTurn) {
     return { session: c.current, turn: chatTurn, isAgent: false };
   }
-  if (c.agents.current) {
-    const agentTurn = c.agents.current.turns.find((t) => t.id === turnId);
-    if (agentTurn) {
-      return { session: c.agents.current, turn: agentTurn, isAgent: true };
+  for (const addon of c.addons) {
+    const hit = addon.findUndoTarget?.(turnId);
+    if (hit) {
+      return { ...hit, isAgent: true };
     }
   }
   return undefined;

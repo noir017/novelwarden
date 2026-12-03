@@ -14,7 +14,7 @@ import type {
   AgentPermissionRequest,
 } from './types.js';
 import type { ToolProbe } from './harness.js';
-import { scoped } from '../runtime/logger.js';
+import { scoped } from '../../../src/core/runtime/logger.js';
 
 const log = scoped('ACP');
 

@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { ChatController, ViewHost } from '../../core/controller';
-import { InMessage, OutMessage } from '../../core/protocol';
+import { AddonMessage, InMessage, OutMessage } from '../../core/protocol';
 import { htmlFor, webviewOptions } from './webview';
 
 /**
@@ -25,7 +25,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, ViewHost {
     this.view = view;
     view.webview.options = webviewOptions(this.extensionUri);
     view.webview.html = htmlFor(view.webview, this.extensionUri);
-    view.webview.onDidReceiveMessage((msg: InMessage) => void this.controller.handle(msg));
+    view.webview.onDidReceiveMessage((msg: InMessage | AddonMessage) => void this.controller.handle(msg));
 
     this.controller.attach(this);
     view.onDidDispose(() => {
@@ -34,7 +34,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider, ViewHost {
     });
   }
 
-  post(message: OutMessage): void {
+  post(message: OutMessage | AddonMessage): void {
     void this.view?.webview.postMessage(message);
   }
 

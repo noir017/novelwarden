@@ -11,6 +11,7 @@
  * 对不上会直接编译不过。
  */
 import { el as mk } from '../dom';
+import { registeredMediaAddons } from '../addons';
 import { installComposer, payload, renderChips, runNextStep, setPendingCommand } from './composer';
 import { bindCommandPick } from './commands';
 import { renderSessions } from './history';
@@ -37,26 +38,6 @@ import {
   toolStripOf,
   upsertTurn,
 } from './messages';
-import {
-  appendAgentGenerated,
-  appendAgentText,
-  appendAgentToolCall,
-  applyAgentState,
-  installAgentPage,
-  onAgentNotice,
-  onAgentPlan,
-  onAgentThought,
-  onAgentUsage,
-  renderAgentChips,
-  renderAgentSession,
-  renderAgentSessions,
-  settleAgentToolCall,
-  settleAgentElicitation,
-  settleAgentPermission,
-  showAgentElicitation,
-  showAgentPermission,
-  upsertAgentTurn,
-} from './agent';
 import { settleGate, showGate } from './gate';
 import { applySummary, installProject, invalidateSummaries, renderProject } from './project';
 import { baseMenuItems } from './project/actions';
@@ -76,9 +57,9 @@ import { installFolderPicker } from './folderPicker';
 import { installForm } from './form';
 import { installCheckpoints, renderCheckpointDiff, renderCheckpoints } from './checkpoints';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
-import { onMessage } from '../vscodeApi';
+import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
-import type { SerializedToolCall } from '../protocol';
+import type { OutMessage, SerializedToolCall } from '../protocol';
 
 restoreDraft();
 exposeToast();
@@ -86,7 +67,9 @@ installMenus(baseMenuItems);
 installTabs();
 installComposer();
 installMessages();
-installAgentPage();
+for (const addon of registeredMediaAddons()) {
+  addon.install?.();
+}
 bindPayload(payload);
 // 主按钮走 composer 的发送路径（它管附件、草稿、busy）；`/` 面板挑中的命令
 // 变成待执行 chip。两条线都不在各自模块里另起一套发送逻辑。
@@ -107,7 +90,13 @@ installMobileNav();
 installWelcome();
 installFolderPicker();
 
-onMessage((msg) => {
+onAnyMessage((rawMsg) => {
+  for (const addon of registeredMediaAddons()) {
+    if (addon.onMessage?.(rawMsg)) {
+      return;
+    }
+  }
+  const msg = rawMsg as OutMessage;
   switch (msg.type) {
     case 'init':
     case 'state':
@@ -123,16 +112,8 @@ onMessage((msg) => {
       renderSession(msg.session);
       break;
 
-    case 'agentSession':
-      renderAgentSession(msg.session);
-      break;
-
     case 'sessions':
       renderSessions(msg.list);
-      break;
-
-    case 'agentSessions':
-      renderAgentSessions(msg.list);
       break;
 
     case 'project':
@@ -157,25 +138,12 @@ onMessage((msg) => {
       renderChips();
       break;
 
-    case 'agentAttachments':
-      store.agentAttachments = msg.items;
-      renderAgentChips();
-      break;
-
     case 'delta':
-      if (msg.sessionId) {
-        appendAgentText(msg.sessionId, msg.turnId, msg.text);
-        break;
-      }
       store.streamingId = msg.turnId;
       appendText(msg.turnId, msg.text);
       break;
 
     case 'toolDelta':
-      if (msg.sessionId) {
-        appendAgentGenerated(msg.sessionId, msg.turnId, msg.callId, msg.text);
-        break;
-      }
       appendGenerated(msg.turnId, msg.callId, msg.text);
       break;
 
@@ -193,20 +161,6 @@ onMessage((msg) => {
       break;
 
     case 'toolCall':
-      if (msg.sessionId) {
-        appendAgentToolCall(
-          msg.sessionId,
-          msg.turnId,
-          msg.callId,
-          msg.name,
-          msg.title ?? msg.name,
-          msg.detail,
-          msg.argsText,
-          msg.native,
-          msg.toolKind
-        );
-        break;
-      }
       appendToolCall(
         msg.turnId,
         msg.callId,
@@ -220,53 +174,7 @@ onMessage((msg) => {
       break;
 
     case 'toolResult':
-      if (msg.sessionId) {
-        settleAgentToolCall(msg.sessionId, msg.turnId, msg);
-        break;
-      }
       settleToolCall(msg.turnId, msg);
-      break;
-
-    case 'agentState':
-      applyAgentState(msg.state);
-      break;
-
-    case 'agentThought':
-      onAgentThought(msg.sessionId, msg.turnId, msg.text);
-      break;
-
-    case 'agentPlan':
-      onAgentPlan(msg.sessionId, msg.turnId, msg.entries);
-      break;
-
-    case 'agentUsage':
-      onAgentUsage(msg.sessionId, msg.turnId, msg.usage);
-      break;
-
-    case 'agentNotice':
-      onAgentNotice(msg.sessionId, msg.turnId, msg.level, msg.text);
-      break;
-
-    case 'agentPermission':
-      showAgentPermission(msg.request);
-      if (!isTabActive('agent')) {
-        toast('托管 Agent 正在等你确认，去 Agent 页看看。');
-      }
-      break;
-
-    case 'agentPermissionDone':
-      settleAgentPermission(msg.requestId, msg.optionId, msg.cancelled);
-      break;
-
-    case 'agentElicitation':
-      showAgentElicitation(msg.request);
-      if (!isTabActive('agent')) {
-        toast('托管 Agent 正在等你填写表单，去 Agent 页看看。');
-      }
-      break;
-
-    case 'agentElicitationDone':
-      settleAgentElicitation(msg.requestId, msg.action);
       break;
 
     // ---- 动手之前那一句问：卡片固定在输入框上方，不弹全局模态框
@@ -290,10 +198,6 @@ onMessage((msg) => {
       break;
 
     case 'turnDone':
-      if (msg.sessionId) {
-        upsertAgentTurn(msg.sessionId, msg.turn);
-        break;
-      }
       // 生成开始时控制器先插一条空回复，后续 delta 都挂在它上面。
       // 必须在这一刻就标成 streaming：否则气泡会以「可编辑」建出来，
       // 用户在生成途中的改动会被随后的 delta 追加和收尾重建冲掉。

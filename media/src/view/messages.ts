@@ -38,19 +38,69 @@ import type {
   SerializedTurn,
   TurnPlanEntry,
 } from '../protocol';
-import { formatAgentUsage, toolKindIcon, toolKindLabel } from './agent';
+import { addonAgentDisplayName, isAddonStreaming } from '../addons';
 import { linkBtn } from './buttons';
 import { countWords, fmt, timeLabel } from './format';
 import { toggleButtonMenu } from './menu';
 import { onSessionChanged } from './pipeline';
 import { el } from './refs';
 import { renderState, syncBusyUI, syncThinkingSelect } from './state';
-import { agentDisplayName, openPath, store, vscode } from './store';
+import { openPath, store, vscode } from './store';
 import { toast } from './toast';
 import type { SendPayload } from '../protocol';
 import { CONTEXT_DETAIL_LABEL, describeWriteLength, isContextDetail } from '../protocol';
 import { buildReviewCard } from './review';
 import { buildStepDetail, stepChip } from './agentStep';
+
+/** 流式 notice 的级别记录（`${turnId}\0${text}` → level），用于 turnDone 重建后保留 warn 醒目样式。 */
+const noticeLevels = new Map<string, 'info' | 'warn'>();
+
+const TOOL_KIND_META: Record<string, { icon: string; label: string }> = {
+  read: { icon: '📄', label: '读取' },
+  search: { icon: '🔍', label: '搜索' },
+  fetch: { icon: '🌐', label: '联网' },
+  web: { icon: '🌐', label: '联网' },
+  think: { icon: '💭', label: '思考' },
+  edit: { icon: '✏️', label: '编辑' },
+  write: { icon: '✏️', label: '写入' },
+  delete: { icon: '🗑️', label: '删除' },
+  move: { icon: '📦', label: '移动' },
+  execute: { icon: '⚙️', label: '执行' },
+};
+
+function toolKindIcon(toolKind?: string): string {
+  return (toolKind && TOOL_KIND_META[toolKind]?.icon) || '🔧';
+}
+
+function toolKindLabel(toolKind?: string): string {
+  return (toolKind && TOOL_KIND_META[toolKind]?.label) || toolKind || '原生工具';
+}
+
+function formatAgentUsage(usage?: AgentTurnUsage): string {
+  if (!usage) {
+    return '';
+  }
+  const parts: string[] = [];
+  if (usage.inputTokens !== undefined || usage.outputTokens !== undefined) {
+    const segs: string[] = [];
+    if (usage.inputTokens !== undefined) segs.push(`输入 ${fmt(usage.inputTokens)}`);
+    if (usage.outputTokens !== undefined) segs.push(`输出 ${fmt(usage.outputTokens)}`);
+    if (usage.totalTokens !== undefined) segs.push(`共 ${fmt(usage.totalTokens)}`);
+    parts.push(segs.join(' / '));
+  } else if (usage.totalTokens !== undefined) {
+    parts.push(`${fmt(usage.totalTokens)} token`);
+  }
+  if (usage.usedTokens !== undefined && usage.contextSize !== undefined && usage.contextSize > 0) {
+    parts.push(`上下文 ${fmt(usage.usedTokens)} / ${fmt(usage.contextSize)}`);
+  } else if (usage.usedTokens !== undefined) {
+    parts.push(`已用 ${fmt(usage.usedTokens)} token`);
+  }
+  if (usage.cost && Number.isFinite(usage.cost.amount)) {
+    const symbol = usage.cost.currency === 'USD' ? '$' : `${usage.cost.currency} `;
+    parts.push(`${symbol}${usage.cost.amount.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`);
+  }
+  return parts.join(' · ');
+}
 
 /** 由 composer.ts 注入：「重新生成」要带上输入框里当下的那套参数。 */
 let currentPayload: () => SendPayload = () => {
@@ -256,7 +306,7 @@ export function buildTurn(turn: SerializedTurn, opts?: { sessionId?: string }): 
     turn.role === 'user' ||
     turn.content ||
     turn.error ||
-    (opts?.sessionId ? store.agentStreamingId : store.streamingId) === turn.id
+    (opts?.sessionId ? isAddonStreaming(turn.id, opts.sessionId) : store.streamingId === turn.id)
   ) {
     // 空的 assistant 正文**只在这一轮正流着的时候**画：推理模型常常先想几十秒
     // 才吐第一个字，那段时间界面上得有个东西说「内容长在这儿」。已经结束、又
@@ -287,7 +337,7 @@ function buildHead(turn: SerializedTurn, sessionId?: string): HTMLElement {
     turn.role === 'user'
       ? '我'
       : turn.agent
-        ? agentDisplayName()
+        ? (addonAgentDisplayName() ?? '托管 Agent')
         : turn.mcp
           ? '外部 Agent'
           : turn.builtinAgent
@@ -347,7 +397,7 @@ function buildBody(turn: SerializedTurn, sessionId?: string): HTMLElement {
 
   // 结束后（turnDone 会重建这个节点）才放开就地编辑：结果可以改完再采纳。
   // 托管 agent 轮次（带 sessionId）不就地编辑。
-  const streaming = (sessionId ? store.agentStreamingId : store.streamingId) === turn.id;
+  const streaming = sessionId ? isAddonStreaming(turn.id, sessionId) : store.streamingId === turn.id;
   if (!sessionId && !turn.error && !streaming) {
     body.setAttribute('contenteditable', 'true');
     body.spellcheck = false;
@@ -972,7 +1022,7 @@ function buildAgentError(err: AgentTurnError): HTMLElement {
 function buildAgentNotices(turnId: string, notes: string[]): HTMLElement {
   const box = mk('div', 'agent-notices');
   for (const text of notes) {
-    const level = store.agentNoticeLevels.get(`${turnId}\0${text}`) ?? 'info';
+    const level = noticeLevels.get(`${turnId}\0${text}`) ?? 'info';
     box.appendChild(buildAgentNoticeItem(level, text));
   }
   return box;
@@ -998,7 +1048,7 @@ export function appendAgentNotice(
     toast(text, level === 'warn');
     return;
   }
-  store.agentNoticeLevels.set(`${turnId}\0${text}`, level);
+  noticeLevels.set(`${turnId}\0${text}`, level);
   const node = bubbleOf(turnId, container);
   if (!node) {
     toast(text, level === 'warn');

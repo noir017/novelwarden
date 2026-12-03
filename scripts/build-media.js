@@ -12,8 +12,10 @@
  *
  * 用法：node scripts/build-media.js [--watch]
  */
+const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
+const { detectAddons } = require('./detect-addons');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'media', 'src');
@@ -69,6 +71,16 @@ const COMMON = {
  */
 async function buildMedia(opts = {}) {
   const { watch = false, quiet = false } = opts;
+  const { cssEntries: addonCss, staleMediaFiles } = detectAddons({ quiet: true });
+  const cssEntries = { ...CSS_ENTRIES, ...addonCss };
+
+  // 清理已移除扩展遗留在 dist/media/ 下的旧产物，确保目录被删后不残留 acp.*。
+  for (const name of staleMediaFiles) {
+    const stalePath = path.join(OUT, name);
+    if (fs.existsSync(stalePath)) {
+      fs.unlinkSync(stalePath);
+    }
+  }
 
   const contexts = await Promise.all([
     esbuild.context({
@@ -81,7 +93,7 @@ async function buildMedia(opts = {}) {
     }),
     esbuild.context({
       ...COMMON,
-      entryPoints: CSS_ENTRIES,
+      entryPoints: cssEntries,
       banner: { css: `/* ${NOTICE} */` },
     }),
   ]);
@@ -96,7 +108,7 @@ async function buildMedia(opts = {}) {
     await Promise.all(contexts.map((ctx) => ctx.dispose()));
   }
   if (!quiet) {
-    const n = Object.keys(JS_ENTRIES).length + Object.keys(CSS_ENTRIES).length;
+    const n = Object.keys(JS_ENTRIES).length + Object.keys(cssEntries).length;
     console.log(`✓ 构建 dist/media/（${n} 个产物）`);
   }
 }

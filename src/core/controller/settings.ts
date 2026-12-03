@@ -1,14 +1,13 @@
 import type { ChatController } from './index';
 import {
-  normalizeAgentsSettings,
   normalizeModelList,
   normalizeTaskTiers,
   normalizeTierModels,
   promoteModel,
-  readAgentsSettings,
   updateSettings,
   readConfig,
 } from '../config';
+import { normalizeAddonSettings, readAddonSettings } from '../addons';
 import { describeTierConfig } from '../model/tiers';
 import { CONTEXT_DETAIL_LABEL, normalizeContextDetail } from '../model/contextDetail';
 import { apiKeyStatus, pruneApiKeys } from '../llm/registry';
@@ -17,7 +16,7 @@ import {
   normalizeProviders,
   resolveModelRef,
 } from '../model/providers';
-import { OutMessage, SerializedProvider, SettingsPayload } from '../protocol';
+import { AddonMessage, OutMessage, SerializedProvider, SettingsPayload } from '../protocol';
 import { testConnection as runConnectionTest } from '../features/creation';
 import { scoped } from '../runtime/logger';
 
@@ -25,7 +24,7 @@ const log = scoped('面板');
 
 /** 设置读写不依赖 NovelProject：空窗口也能打开设置页。 */
 export interface SettingsSink {
-  post(message: OutMessage): void;
+  post(message: OutMessage | AddonMessage): void;
   toast(message: string, level?: 'info' | 'error'): void;
 }
 
@@ -60,7 +59,7 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
       fallbackAttempts: cfg.fallbackAttempts,
       trimModifiers: cfg.trimModifiers,
       openInNewWindow: cfg.openInNewWindow,
-      agents: readAgentsSettings(),
+      ...readAddonSettings(),
     },
     keys: await apiKeyStatus(cfg.providers),
   });
@@ -108,7 +107,7 @@ export async function saveSettingsFrom(
     fallbackAttempts: s.fallbackAttempts,
     trimModifiers: s.trimModifiers === true,
     ...(typeof s.openInNewWindow === 'boolean' ? { openInNewWindow: s.openInNewWindow } : {}),
-    ...(s.agents !== undefined ? { agents: normalizeAgentsSettings(s.agents) } : {}),
+    ...normalizeAddonSettings(s as unknown as Record<string, unknown>),
   });
 
   // 删掉的服务商不该在钥匙串里留下孤儿 Key。

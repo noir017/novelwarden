@@ -402,7 +402,7 @@ async function handToAgent(copyOnly: boolean): Promise<void> {
     window.dispatchEvent(new CustomEvent('nf-agent-prefill', { detail }));
     if (detail.handled) {
       // 带标记的全文挂成附件（后端发送那一刻按磁盘生成）：托管 agent 第一轮就拿到全文，不用先调工具。
-      post({ type: 'attachAnnotations', paths: s.paths });
+      (post as (m: unknown) => void)({ type: 'attachAnnotations', paths: s.paths });
       closeAnnotationsPanel();
       return;
     }

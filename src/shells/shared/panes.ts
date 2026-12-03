@@ -377,7 +377,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <button class="settings-subtab" id="settingsTabContext" data-settings-tab="context" role="tab" aria-selected="false" aria-controls="settingsPanelContext">上下文管理</button>
     <button class="settings-subtab" id="settingsTabGeneral" data-settings-tab="general" role="tab" aria-selected="false" aria-controls="settingsPanelGeneral">通用</button>
     <button class="settings-subtab" id="settingsTabSkills" data-settings-tab="skills" role="tab" aria-selected="false" aria-controls="settingsPanelSkills">技能</button>
-    <button class="settings-subtab" id="settingsTabAgents" data-settings-tab="agents" role="tab" aria-selected="false" aria-controls="settingsPanelAgents">托管 Agent</button>
+${opts.hostedAgents ? '    <button class="settings-subtab" id="settingsTabAgents" data-settings-tab="agents" role="tab" aria-selected="false" aria-controls="settingsPanelAgents">托管 Agent</button>\n' : ''}  </div>
   </div>
 
   <div class="settings-panel active" id="settingsPanelModels" data-settings-panel="models" role="tabpanel" aria-labelledby="settingsTabModels">
@@ -494,7 +494,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <div class="hint" id="skillLibraryHint"></div>
     <div id="skillList"></div>
   </div>
-
+${opts.hostedAgents ? `
   <div class="settings-panel" id="settingsPanelAgents" data-settings-panel="agents" role="tabpanel" aria-labelledby="settingsTabAgents">
     <div class="pane-head">
       <span>已探测的托管 Agent</span>
@@ -536,7 +536,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
       <label class="field"><span>同时存活上限</span><input type="number" id="setAgentMaxLive" min="1" max="20" step="1"></label>
     </div>
   </div>
-
+` : ''}
   <div class="actions" id="settingsSaveRow">
     <button class="primary" id="saveSettingsBtn">保存设置</button>${nativeBtn}
   </div>

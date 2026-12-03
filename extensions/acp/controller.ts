@@ -10,7 +10,7 @@
  *   同一会话上一轮没结束不收下一句；它调的本工程 MCP 写盘工具经 `controller/mcp.ts` 逐次占生成锁并挂回这一轮。
  * - 权限与表单询问：变成对话页待答卡片，超时（缺省 10 分钟）或本轮被停掉时自动按拒绝 / 取消结算。
  */
-import type { ChatController } from './index';
+import type { ChatController } from '../../src/core/controller';
 import {
   AgentCommand,
   AgentElicitation,
@@ -27,9 +27,9 @@ import {
   AgentSessionHandle,
   AgentStartError,
   AgentToolsVia,
-} from '../acp/types';
-import { readAgentsSettings } from '../config';
-import { CancelledError } from '../llm/provider';
+} from './core/types';
+import { readAgentsSettings } from './config';
+import { CancelledError } from '../../src/core/llm/provider';
 import {
   AgentTurnError,
   Attachment,
@@ -40,22 +40,24 @@ import {
   makeTurnId,
   nowIso,
   turnPreview,
-} from '../model/session';
-import { ThinkingDepth } from '../model/thinking';
+} from '../../src/core/model/session';
+import { ThinkingDepth } from '../../src/core/model/thinking';
 import type {
   AgentElicitationCard,
   AgentPermissionCard,
   AgentSessionPhase,
   AgentSessionStateView,
+} from './protocol';
+import type {
   SerializedAttachment,
-} from '../protocol';
-import { describeError, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
-import { buildStateBrief } from '../views/stateBrief';
-import { annotatedViewOf, openAnnotationCount } from '../views/annotations';
-import { describeEditorFile } from '../views/editorLabel';
-import { persistSession } from './persist';
-import { serializeAttachment, serializeSession, serializeTurn } from './serialize';
+} from '../../src/core/protocol';
+import { describeError, scoped } from '../../src/core/runtime/logger';
+import { runTask } from '../../src/core/runtime/progress';
+import { buildStateBrief } from '../../src/core/views/stateBrief';
+import { annotatedViewOf, openAnnotationCount } from '../../src/core/views/annotations';
+import { describeEditorFile } from '../../src/core/views/editorLabel';
+import { persistSession } from '../../src/core/controller/persist';
+import { serializeAttachment, serializeSession, serializeTurn } from '../../src/core/controller/serialize';
 
 const log = scoped('Agent');
 

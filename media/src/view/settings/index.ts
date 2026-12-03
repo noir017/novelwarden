@@ -21,20 +21,12 @@ import type { NumericField } from './presets';
 import { bindOpenModal, renderProviders } from './providerList';
 import { installProviderModal, openProviderModal, refreshProviderModal } from './providerModal';
 import { installSkillsPanel, requestSkills } from './skills';
-import {
-  collectAgentsSettings,
-  installAgentsSettings,
-  renderAgentHarnessList,
-  renderAgentsSettings,
-  validateAgentsSettings,
-} from './agents';
 import { renderTaskTiers } from './taskTiers';
+import { registeredMediaAddons } from '../../addons';
 
 type SettingsCategory = 'models' | 'context' | 'general' | 'skills' | 'agents';
 
 const SETTINGS_CATEGORIES: readonly SettingsCategory[] = ['models', 'context', 'general', 'skills', 'agents'];
-
-export { renderAgentHarnessList };
 
 /** 页面上真有的那几页（「通用」只有独立版有），按显示顺序。 */
 function presentCategories(): SettingsCategory[] {
@@ -96,8 +88,9 @@ export function renderSettings(
   renderProviders();
   renderTaskTiers();
   refreshProviderModal();
-  draft.hasAgents = settings.agents !== undefined;
-  renderAgentsSettings(settings.agents);
+  for (const addon of registeredMediaAddons()) {
+    addon.renderSettings?.(settings);
+  }
 }
 
 /** 「写完正文删修饰」那个勾选框的 id。 */
@@ -161,14 +154,16 @@ function save(): void {
     toast(problem, true);
     return;
   }
-  if (draft.hasAgents) {
-    const agents = collectAgentsSettings();
-    const agentProblem = validateAgentsSettings(agents);
-    if (agentProblem) {
-      toast(agentProblem, true);
+  for (const addon of registeredMediaAddons()) {
+    const res = addon.collectSettings?.();
+    if (!res) continue;
+    if (res.error) {
+      toast(res.error, true);
       return;
     }
-    settings.agents = agents;
+    if (res.patch) {
+      Object.assign(settings, res.patch);
+    }
   }
 
   // 列表里指向已删模型的项要摘掉，而不是保存一串指向空气的引用；
@@ -222,7 +217,9 @@ export function installSettings(): void {
   installCategoryTabs();
   installAdvancedToggle();
   installSkillsPanel();
-  installAgentsSettings();
+  for (const addon of registeredMediaAddons()) {
+    addon.installSettings?.();
+  }
 
   for (const id of Object.values(NUMERIC_FIELDS)) {
     maybeById(id)?.addEventListener('input', touch);

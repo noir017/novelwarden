@@ -7,8 +7,7 @@ import { createBookAt } from '../../core/actions';
 import { inspectBookFile } from '../../core/features/importManuscript';
 import type { NovelProject } from '../../core/model/project';
 import { Workspace } from '../../core/workspace';
-import { createAcpRuntime, type AgentRuntime } from '../../core/acp';
-import { readAgentRuntimeConfig, readConfig } from '../../core/config';
+import { readConfig } from '../../core/config';
 import {
   pushSettingsTo,
   saveSettingsFrom,
@@ -25,7 +24,7 @@ import {
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
 import type { McpBackend, McpCallOrigin } from '../../core/mcp';
-import { InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
+import { AddonMessage, InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
@@ -53,15 +52,15 @@ export interface WorkspaceHubOptions {
   windowDir?: string;
   /** 没有窗口的工程多久之后关。测试注入。 */
   idleMs?: number;
-  /** 托管 ACP agent 运行时。缺省使用 `createAcpRuntime(() => readAgentRuntimeConfig())`。 */
-  agentRuntime?: AgentRuntime;
+  /** 托管 ACP agent 运行时覆盖。仅测试注入。 */
+  agentRuntime?: unknown;
   /** 托管 agent 空闲回收时长（毫秒）。仅测试注入，缺省读设置项 `idleMinutes`。 */
   agentIdleTimeoutMs?: number;
 }
 
 /** 一个网页窗口（一条 WebSocket）。 */
 export interface WindowConn {
-  send(msg: OutMessage): void;
+  send(msg: OutMessage | AddonMessage): void;
   /** 这个窗口开着的工程。空窗口没有。 */
   runtime?: Runtime;
   /** 空窗口自己的宿主：弹窗、toast 只回这个窗口。 */
@@ -103,7 +102,7 @@ export class WorkspaceHub {
   private readonly config: FileHost['config'];
   private readonly windowDir?: string;
   private readonly idleMs: number;
-  private readonly agentRuntime: AgentRuntime;
+  private readonly agentRuntime?: unknown;
   private readonly agentIdleTimeoutMs?: number;
   private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
 
@@ -111,7 +110,7 @@ export class WorkspaceHub {
     this.config = opts.config;
     this.windowDir = opts.windowDir;
     this.idleMs = opts.idleMs ?? IDLE_MS;
-    this.agentRuntime = opts.agentRuntime ?? createAcpRuntime(() => readAgentRuntimeConfig());
+    this.agentRuntime = opts.agentRuntime;
     this.agentIdleTimeoutMs = opts.agentIdleTimeoutMs;
   }
 
@@ -138,7 +137,7 @@ export class WorkspaceHub {
    * 一个窗口连上来。`requested` 是它网址上的 `?project=`：给了就开那个工程（已经开着就共用），
    * 没给就落到最近操作的那个工程上；都没有是空窗口。
    */
-  connect(send: (msg: OutMessage) => void, requested?: string): WindowConn {
+  connect(send: (msg: OutMessage | AddonMessage) => void, requested?: string): WindowConn {
     const host = new FileHost(this.config, send);
     const conn: WindowConn = { send, host, scope: { host }, ready: Promise.resolve() };
     this.conns.add(conn);
@@ -160,10 +159,11 @@ export class WorkspaceHub {
   }
 
   /** 网页发来的一条消息。 */
-  async receive(conn: WindowConn, msg: InMessage): Promise<void> {
+  async receive(conn: WindowConn, msg: InMessage | AddonMessage): Promise<void> {
     await conn.ready;
     if (msg.type === 'promptResult') {
-      (conn.runtime?.host ?? conn.host).prompts.resolve(msg.requestId, { value: msg.value, choice: msg.choice });
+      const p = msg as Extract<InMessage, { type: 'promptResult' }>;
+      (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
       return;
     }
     this.touch(conn);
@@ -325,7 +325,8 @@ export class WorkspaceHub {
   /**
    * 吃掉 Hub 自己的消息。true = 已处理，不要再交给 controller。
    */
-  async handle(conn: WindowConn, msg: InMessage): Promise<boolean> {
+  async handle(conn: WindowConn, rawMsg: InMessage | AddonMessage): Promise<boolean> {
+    const msg = rawMsg as InMessage;
     const rt = conn.runtime;
     const sink = this.sinkOf(conn);
     switch (msg.type) {
@@ -510,7 +511,7 @@ export class WorkspaceHub {
       conn.runtime = undefined;
     }
     for (const rt of [...this.runtimes.values()]) {
-      await rt.controller.agents.closeAll('服务关闭');
+      await rt.controller.closeAddons('服务关闭');
       this.teardown(rt);
     }
     rememberClosed(this.windowDir);
@@ -599,7 +600,7 @@ export class WorkspaceHub {
       return existing;
     }
     const clients = new Set<WindowConn>();
-    const broadcast = (msg: OutMessage): void => {
+    const broadcast = (msg: OutMessage | AddonMessage): void => {
       for (const c of clients) {
         c.send(msg);
       }
@@ -642,16 +643,22 @@ export class WorkspaceHub {
     });
   }
 
-  /** 服务已监听（可颁发 `/mcp` 端点）时挂载托管 ACP agent；未监听时不挂载，托管入口不出现。 */
+  /** 服务已监听（可颁发 `/mcp` 端点）时向已注册扩展注入端点；未监听时不挂载。 */
   private attachAgentsTo(rt: Runtime): void {
     if (!this.mcpEndpointProvider) {
       return;
     }
+    const acpOverride: Record<string, unknown> = {};
+    if (this.agentRuntime !== undefined) {
+      acpOverride.runtime = this.agentRuntime;
+    }
+    if (this.agentIdleTimeoutMs !== undefined) {
+      acpOverride.idleTimeoutMs = this.agentIdleTimeoutMs;
+    }
     runInScope(rt.scope, () => {
-      rt.controller.attachAgents({
-        runtime: this.agentRuntime,
+      rt.controller.attachAddons({
         mcpEndpoint: (origin) => this.mcpEndpointFor(rt.root, origin),
-        ...(this.agentIdleTimeoutMs !== undefined ? { idleTimeoutMs: this.agentIdleTimeoutMs } : {}),
+        ...(Object.keys(acpOverride).length > 0 ? { overrides: { acp: acpOverride } } : {}),
       });
     });
   }
@@ -737,7 +744,7 @@ export class WorkspaceHub {
   private async refreshAll(): Promise<void> {
     for (const rt of this.runtimes.values()) {
       await runInScope(rt.scope, async () => {
-        await rt.controller.agents.refreshHarnesses();
+        await rt.controller.refreshAddons();
         await rt.controller.pushState();
       });
     }

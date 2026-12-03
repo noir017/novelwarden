@@ -17,10 +17,9 @@ const THINKING_LABEL_DISPLAY: Record<ThinkingDepth, string> = {
   max: 'Max',
 };
 import type { ViewState } from '../protocol';
-import { onAgentViewStateUpdated } from './agent';
+import { registeredMediaAddons } from '../addons';
 import { setCommandsDisabled } from './commands';
 import { syncReviewCards } from './review';
-import { renderAgentHarnessList } from './settings';
 import { fmt } from './format';
 import { el } from './refs';
 import { hasWorkspace, store } from './store';
@@ -32,8 +31,9 @@ export function renderState(state: ViewState): void {
   // src/shells/shared/panes.ts 的 nativeSettings），前端不再认得环境。
   renderModelSelect(state);
   renderThinkingSelect();
-  renderAgentHarnessList();
-  onAgentViewStateUpdated();
+  for (const addon of registeredMediaAddons()) {
+    addon.onStateUpdated?.(state);
+  }
 
   el.input.disabled = !hasWorkspace();
   if (!hasWorkspace()) {

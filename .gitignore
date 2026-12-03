@@ -8,6 +8,8 @@ out/
 
 src/shells/standalone/mediaAssets.ts
 src/core/skills/builtin/embedded.ts
+src/core/addons/generated.ts
+media/src/addons/generated.ts
 sample-novel/.novelwarden/sessions
 sample-novel/.novelforge/sessions
 
