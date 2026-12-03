@@ -158,25 +158,25 @@ describe('拆细纲弹窗', { skip: JSDOM_SKIP }, () => {
     pickFromGroup(ui, '章节', '批量拆细纲…');
   });
 
-  // 下一可写章是第 4 章，缺省拆 5 章，不越过大纲覆盖（20）与总章数（30）。
-  test('缺省区间是下一可写章起 5 章', () => {
+  // 下一可写章是第 4 章，缺省拆 3 章，不越过大纲覆盖（20）与总章数（30）。
+  test('缺省区间是下一可写章起 3 章', () => {
     assert.ok(isOpen(ui));
     assert.equal(field(ui, 'from').value, '4');
-    assert.equal(field(ui, 'to').value, '8');
+    assert.equal(field(ui, 'to').value, '6');
   });
 
-  // 第 4 章排过细纲：跳过它，第 5–8 章一批。已经有叙事线，不先排线。与后端 planPlotBatches 同一个算法。
+  // 第 4 章排过细纲：跳过它，第 5–6 章一批。已经有叙事线，不先排线。与后端 planPlotBatches 同一个算法。
   test('实时说明：拆几章、跳过几章、分几批、预计与最多', () => {
-    assert.ok(note(ui).includes('要拆 4 章，分 1 批（每批最多 5 章），跳过已有细纲的 1 章'), note(ui));
-    assert.ok(note(ui).includes('预计 2 次调用，最多 23 次'), note(ui));
+    assert.ok(note(ui).includes('要拆 2 章，分 1 批（每批最多 3 章），跳过已有细纲的 1 章'), note(ui));
+    assert.ok(note(ui).includes('预计 2 次调用，最多 11 次'), note(ui));
     assert.ok(!note(ui).includes('叙事线'), note(ui));
   });
 
   test('改区间说明跟着变', () => {
     type(ui, 'from', 1);
     type(ui, 'to', 12);
-    // 第 1、3、4 章排过：2 一批，5–9 一批，10–12 一批。
-    assert.ok(note(ui).includes('要拆 9 章，分 3 批') && note(ui).includes('预计 6 次调用，最多 51 次'), note(ui));
+    // 第 1、3、4 章排过：2 一批，5–7 一批，8–10 一批，11–12 一批。
+    assert.ok(note(ui).includes('要拆 9 章，分 4 批') && note(ui).includes('预计 8 次调用，最多 50 次'), note(ui));
   });
 
   // 叙事线重做（设计稿 ⚑8）：一条线都没有时后端开拆之前先排一次，弹窗把它算进去（2026-10-25 起排 1 次、转写 1 次，最多 3 次）。
@@ -184,7 +184,7 @@ describe('拆细纲弹窗', { skip: JSDOM_SKIP }, () => {
     key(ui, ui.doc, 'Escape');
     ui.post({ type: 'project', tree: { ...sampleTree(), threads: { lines: [], current: 0 } } });
     pickFromGroup(ui, '章节', '批量拆细纲…');
-    assert.ok(note(ui).includes('预计 4 次调用，最多 26 次'), note(ui));
+    assert.ok(note(ui).includes('预计 4 次调用，最多 14 次'), note(ui));
     assert.ok(note(ui).includes('还没有叙事线：开拆之前先从情节大纲排一次（排 1 次、转写 1 次'), note(ui));
     key(ui, ui.doc, 'Escape');
     ui.post({ type: 'project', tree: sampleTree() });
