@@ -61,7 +61,6 @@ before(async () => {
     provider: './src/core/llm/provider.ts',
     controller: './src/core/controller/index.ts',
     plotFile: './src/core/model/plotFile.ts',
-    skills: './src/core/skills/index.ts',
     db: './src/core/runtime/db.ts',
     history: './src/core/workspace/history.ts',
   });
@@ -72,9 +71,6 @@ before(async () => {
   };
   h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
   bundle.host.initHost(h.host);
-  // 「我的技能库」指到临时目录：skills list 会列出它，不能读到跑测试那台机器上装过的技能。
-  home = makeTempDir('mcpSkillsHome');
-  bundle.skills.setUserSkillsDir(home.rel('skills'));
   installFakeProvider(bundle.registry, {
     reply: () => replyFn(),
     errors: { LlmError: bundle.provider.LlmError, CancelledError: bundle.provider.CancelledError },
@@ -112,8 +108,6 @@ before(async () => {
 });
 
 after(() => {
-  bundle?.skills.setUserSkillsDir(undefined);
-  if (home) fs.rmSync(home.dir, { recursive: true, force: true });
   controller?.dispose();
   if (t) cleanup(t.dir, bundle?.db);
 });
@@ -327,7 +321,6 @@ describe('参数不对：当场回话，不问、不占生成位', () => {
   const cases = [
     ['edit 什么都没给', 'edit', {}, 'path 是必填的'],
     ['edit 缺 new', 'edit', { path: P1, old: '进入宗门' }, 'new 是必填的'],
-    ['skills bind 缺 stage', 'skills', { action: 'bind', id: 'builtin:plain-prose' }, 'bind 需要参数：stage'],
     ['pipeline 认不出的动作', 'pipeline', { action: 'explode' }, '认不出动作「explode」'],
     ['generate 类型不对', 'generate', { target: P1, capability: 'generate', targetWords: '三千' }, 'targetWords 应该是整数'],
   ];
@@ -375,35 +368,6 @@ describe('generate 正文接着写：落盘追加在已有正文后面', () => {
     const text = t.read(CH);
     assert.ok(text.indexOf('雨下了三天') >= 0 && text.indexOf('林昭翻过了墙') > text.indexOf('雨下了三天'), text);
     assert.equal(r.isError, false, r.text);
-  });
-});
-
-// 动作工具的闸门按动作报：同一个 skills，list 是查询，bind 动手（不问，撤销得了）。
-describe('skills：按动作分闸门', () => {
-  test('list 是查询：照样列得出，不进对话页、不占生成位', async () => {
-    reset();
-    const turnsBefore = mcpTurns().length;
-    const r = await call('skills', { action: 'list' });
-    assert.equal(r.isError, false, r.text);
-    assert.ok(r.text.includes('builtin:plain-prose'), r.text);
-    assert.deepEqual(posted.filter((m) => ['toolCall', 'busy', 'turnDone', 'gate'].includes(m.type)), []);
-    assert.equal(mcpTurns().length, turnsBefore);
-  });
-
-  // 绑定改的是这个工程往后每一次生成的提示词：不问，skills.json 记成这一步新建的，撤销就搬进回收站。
-  test('bind 不问，直接写 skills.json；撤销把它搬进回收站', async () => {
-    reset();
-    onGate = async () => assert.fail('不该问作者');
-    const r = await call('skills', { action: 'bind', id: 'builtin:plain-prose', stage: 'drafting' });
-    assert.equal(gates.length, 0);
-    assert.equal(r.isError, false, r.text);
-    assert.equal(t.has('.novelwarden/skills.json'), true);
-    const turn = mcpTurns().at(-1);
-    const row = turn.segments.at(-1).call;
-    assert.deepEqual(row.changes.files.map((f) => [f.path, f.status]), [['.novelwarden/skills.json', 'created']]);
-    await controller.handle({ type: 'undoAgentStep', turnId: turn.id, callId: row.callId });
-    assert.equal(t.has('.novelwarden/skills.json'), false);
-    assert.ok(row.undone.summary.includes('搬进回收站 1 份'), row.undone.summary);
   });
 });
 

@@ -53,20 +53,14 @@ export const bookTool = defineActionTool({
       },
     },
     learn: {
-      label: '从一本参考书学写法：文风写进 style.md，结构与节奏写成一份「规划」阶段的写作技能（只学怎么写，不复述原书的情节与人名，原文不进工程）',
+      label: '从一本参考书学文风：归纳文风指南写进 style.md（只学怎么写，不复述原书的情节与人名，原文不进工程）',
       costly: true,
       uses: TXT,
       requires: TXT,
       async run(ctx, args) {
         const r = await learnFromReference(ctx.project, { path: String(args.path).trim() });
-        const made = [
-          r.style ? `文风写进了 ${r.style}` : '',
-          r.skill ? `写法写成了技能 ${r.skill.id}${r.skill.bound ? '，已绑到规划阶段' : '，没有绑'}` : '',
-        ]
-          .filter(Boolean)
-          .join('；');
-        return made
-          ? { text: `${made}。`, calls: r.calls }
+        return r.style
+          ? { text: `文风写进了 ${r.style}。`, calls: r.calls }
           : { text: '这一次什么都没写：没学成（见工程页提示），或者途中那一问被取消了（见结果末尾）。不要重试同一个动作——先问作者。', calls: r.calls };
       },
     },

@@ -37,7 +37,7 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 | `src/core/acp/` | 托管外部 ACP agent：子进程 JSON-RPC、锁写盘与权限策略 |
 | `src/core/views/` | 只读聚合与界面快照 |
 | `src/core/runtime/` | 日志、SQLite 痕迹库、失败记录、长任务、并发、`callScope.ts` |
-| `src/core/llm/` · `skills/` | 模型服务商；写作技能 |
+| `src/core/llm/` | 模型服务商 |
 | `src/shells/` | ★ 四个壳 + `shared/panes.ts`（pane DOM 唯一来源）与壳契约 |
 | `media/` | 前端原生 TS/CSS（源码 `media/src/`，产物 `dist/media/`） |
 | `tests/` · `scripts/` | 分类测试；构建与诊断脚本 |

@@ -2,7 +2,7 @@
 
 `list` / `read` / `write` / `edit` / `move` / `copy` / `mkdir` / `remove` / `search` 九个方法，加上领域写入器与字节原样退回 `restoreBytes`，是整个工程**唯一**允许写盘的地方（AGENTS 第 7 条）。`tests/contract/gatewayWrites.test.js` 逐文件守护，网关外新增写盘会直接标红。
 
-允许在网关之外写盘的仅限非创作产物：会话文件（`model/session.ts`，删除仍共用 `trashPathFor`）、新工程脚手架与 manifest（`model/project.ts`）、旧目录确认后改名迁移、工程 SQLite 痕迹库（第 17 条）、工程外全局配置（`~/.novelwarden/`）与我的技能库（`skills/library.ts`）。
+允许在网关之外写盘的仅限非创作产物：会话文件（`model/session.ts`，删除仍共用 `trashPathFor`）、新工程脚手架与 manifest（`model/project.ts`）、旧目录确认后改名迁移、工程 SQLite 痕迹库（第 17 条）与工程外全局配置（`~/.novelwarden/`）。
 
 ## 文件
 
@@ -50,7 +50,7 @@
 
 ### 种类与新鲜度指纹链（`kind.ts` · 第 9 / 10 / 18 条）
 
-- **种类**：`setting`、`outline`（虚拟路径）、`style`、`globalSummary`、`threads`（`threads/*.md`）、`skill`、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/` 判 `other` 但仍受 `isProtectedPath` 保护。
+- **种类**：`setting`、`outline`（虚拟路径）、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
 - **记账下沉与不变量（第 18 条）**：
   - 手写产物（无 `upstreamHash` / `writtenFrom`）永不标脏。
   - `plotContentHash` 只哈希小节，不含 frontmatter 与 `status: done`。
@@ -75,7 +75,7 @@
 | `restoreBytes` | 存档点按原字节退回，过守卫与乐观锁、跳过节流存历史、不跑 handler。 |
 | `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`）与草稿镜像；批量导入用 `deferAfter` 延后单次同步 manifest。 |
 | `writeExport` | 导出全文到 `导出/<书名>.txt`，豁免 2 MB 上限、不存历史不审阅，仍拦越界与禁写区。 |
-| `writeCharacter` / `writeLore` / `writeStyleGuide` / `writeGlobalSummary` / `writeSkillBindings` | 按各自 slug 或固定路径写入并存历史（`writeSkillBindings` 跳过覆盖审阅）。 |
+| `writeCharacter` / `writeLore` / `writeStyleGuide` / `writeGlobalSummary` | 按各自 slug 或固定路径写入并存历史。 |
 | `createThread` / `updateThread` | 新建叙事线（同名跳过，第 19/28 条）；外科式更新单条线或「未归属的伏笔」。 |
 | `setParagraphStyle` | 仅改 `config.md` frontmatter 的 `paragraphStyle`，带乐观锁、不弹覆盖审阅。 |
 | `initializeProject` | 建固定目录 → 经网关 `create` 写空模板（已有不动）→ 最后写 manifest。 |

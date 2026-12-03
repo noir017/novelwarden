@@ -5,16 +5,16 @@ const { loadModule } = require('../../helpers/load');
 const mod = () => loadModule('src/core/features/stylePrompt.ts');
 
 describe('stylePrompt.ts · 截断检查', () => {
-  test('写法技能写到一半：报出缺的小节', () => {
-    const { missingSections, REFERENCE_SKILL_SYSTEM } = mod();
-    const half = '## 章节结构\n\n- 一章两到三个场景。\n- **结尾停靠**：\n  1. 视觉峰值\n  2. 规则';
-    assert.deepEqual(missingSections(REFERENCE_SKILL_SYSTEM, half), [
-      '场景推进',
-      '钩子与悬念',
-      '节奏与爽点',
-      '信息投放',
-      '开篇写法',
-      '规划时怎么用',
+  test('参考书文风写到一半：报出缺的小节', () => {
+    const { missingSections, REFERENCE_STYLE_SYSTEM } = mod();
+    const half = '## 叙事视角\n\n第三人称限知。';
+    assert.deepEqual(missingSections(REFERENCE_STYLE_SYSTEM, half), [
+      '句式节奏',
+      '遣词特征',
+      '对白风格',
+      '描写偏好',
+      '修辞习惯',
+      '禁用清单',
     ]);
   });
 
@@ -72,10 +72,10 @@ describe('stylePrompt.ts · 不完整就重问', () => {
   });
 
   test('一直不完整：重问用完后报错，说明问了几次', async () => {
-    const { collectComplete, INCOMPLETE_RETRIES, REFERENCE_SKILL_SYSTEM } = mod();
+    const { collectComplete, INCOMPLETE_RETRIES, REFERENCE_STYLE_SYSTEM } = mod();
     let calls = 0;
     await assert.rejects(
-      collectComplete(REFERENCE_SKILL_SYSTEM, async () => (calls++, { text: '' }), { maxOut: 8000 }),
+      collectComplete(REFERENCE_STYLE_SYSTEM, async () => (calls++, { text: '' }), { maxOut: 8000 }),
       new RegExp(`回答是空的.*连问 ${INCOMPLETE_RETRIES + 1} 次`)
     );
     assert.equal(calls, INCOMPLETE_RETRIES + 1);

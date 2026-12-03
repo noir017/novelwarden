@@ -12,12 +12,11 @@
  *
  * 写回走网关的 `restoreBytes`（守卫照过、乐观锁带着那一步结束时的指纹、不跑记账——细纲 frontmatter 里的指纹跟着回到
  * 当时，第 18 条）；写回之前把现在这一份（agent 改完的）也存一版，备注「撤销 … 之前」，撤销本身也退得回来。`project.json`
- * 里的两个进度只在之后没再推过时放回去。工程外装进我的技能库的，从技能库卸载（进它自己的回收站）。动过章节就同步一次 manifest。
+ * 里的两个进度只在之后没再推过时放回去。动过章节就同步一次 manifest。
  */
 import { hash } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { describeError, scoped } from '../runtime/logger';
-import { uninstallUserSkill } from '../skills/library';
 import { Workspace, WsConflictError, WsError } from '../workspace';
 import { readSnapshotBytes, snapshotNow } from '../workspace/history';
 import { annotationFilesFirst } from '../workspace/annotationFollow';
@@ -122,16 +121,6 @@ export async function undoAgentStep(
     } catch (err) {
       log.warn('撤销时没能放回进度', describeError(err));
       out.marks = 'moved';
-    }
-  }
-  for (const ext of step.external ?? []) {
-    if (ext.kind === 'userSkill') {
-      try {
-        const dest = await uninstallUserSkill(ext.name);
-        out.external.push(dest ? `从我的技能库卸载了「${ext.name}」（搬进了技能库的回收站）` : `我的技能库里已经没有「${ext.name}」了`);
-      } catch (err) {
-        out.external.push(`没能卸载「${ext.name}」：${describeError(err)}`);
-      }
     }
   }
   if (chapters) {

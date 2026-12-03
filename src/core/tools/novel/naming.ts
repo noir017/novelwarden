@@ -29,8 +29,6 @@ export function describeForReview(path: PathKind, rel: string): string {
       return '全文大纲';
     case 'threads':
       return `叙事线 ${rel}`;
-    case 'skill':
-      return rel.endsWith('skills.json') ? '技能的阶段绑定' : `技能 ${rel}`;
     case 'sensitive':
       return '敏感词表';
     case 'annotation':
