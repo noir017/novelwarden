@@ -19,17 +19,27 @@
  * 2. **审阅放弃了这次写入 → 明说「没有落盘」**，让它别原地重试（重试同一个
  *    动作是最常见的烧钱方式）。
  * 3. **写失败 `recordFailure` 挂在对应细纲上，成功 `clearFailures`**（第 16 条）。
+ *
+ * ## 落盘之后的那一句体检提示
+ *
+ * 新建、整份覆盖一章正文之后，当场跑 `generation/chapterCheck.ts` 的五项硬伤（停在半句、禁用词、敏感词、提前登场、
+ * 重演上一章结尾，与 `check` 单章同一份）。**全过一个字都不加**；有命中在结果末尾附一行「体检提示：…」——只提示、不拦、
+ * 不回滚（写已经落了盘）。体检自己出了错也只当没查（第 1 条）。追加不查（只写了半截），`edit` 也不查。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { objectSchema, str } from '../schema';
 import { clip, describeForReview, describePath, resolveToolPath, text } from './naming';
-import { WsError, kindOfPath } from '../../workspace';
+import { WsError, kindOfPath, normalizeRel } from '../../workspace';
 import type { PathKind, WriteInput } from '../../workspace';
 import { clearFailures, recordFailure } from '../../runtime/errorLog';
 import { countWords } from '../../model/fs';
 import { asString, inspectFrontmatter } from '../../model/markdown';
-import { describeError } from '../../runtime/logger';
+import { describeError, scoped } from '../../runtime/logger';
 import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
+import type { NovelProject } from '../../model/project';
+import { chapterCheckMaterial, describeHardHits, hardHits } from '../../generation/chapterCheck';
+
+const log = scoped('MCP');
 
 /** 写入模式。与 `WriteOptions.mode` 同一套值，不另造名字。 */
 const MODES = ['create', 'overwrite', 'append'] as const;
@@ -37,6 +47,26 @@ type WriteMode = (typeof MODES)[number];
 
 /** 失败记录的 op。清记录时按它筛，两处必须一致。 */
 export const WRITE_OP = 'mcpWrite';
+
+/**
+ * 这一次 `write` 是不是**新建一章正文**：`mode` 是 create（缺省）、路径落在章节根下。是就回章号与规范化的路径，否则 undefined。
+ * MCP 执行端据此提醒「写前没查 brief」（`controller/mcp.ts`）。零 I/O。
+ */
+export function chapterCreateTarget(project: NovelProject, args: Record<string, unknown>): { no: number; rel: string } | undefined {
+  const mode = text(args.mode) || 'create';
+  const raw = text(args.path);
+  const rel = raw ? normalizeRel(resolveToolPath(project, raw)) : undefined;
+  if (mode !== 'create' || !rel) {
+    return undefined;
+  }
+  const kind = kindOfPath(project, rel);
+  return kind.kind === 'chapter' && kind.no !== undefined ? { no: kind.no, rel } : undefined;
+}
+
+/** 新建第 N 章正文、这一会话却没查过 `brief(chapter=N)` 时附在结果末尾的那一行。 */
+export function briefReminder(no: number): string {
+  return `提醒：这一会话还没查过 brief(chapter=${no})。写第 ${no} 章之前先看一眼写前简报（新鲜度、叙事线、人物处境、提前登场名单），这次已照常落盘。`;
+}
 
 export const writeTool: ToolDef = {
   name: 'write',
@@ -61,6 +91,7 @@ export const writeTool: ToolDef = {
     '把内容写进工程里的一份文件。path 是工程内相对路径、用正斜杠。' +
     'content 直接给要写入的文本。' +
     'mode=create 新建（目标已存在会报错，这是缺省），mode=overwrite 整份替换，mode=append 追加到末尾。' +
+    '写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。' +
     '写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。' +
     '删除、改名、移动没有对应的工具——那些由作者自己做。',
 
@@ -145,8 +176,12 @@ export const writeTool: ToolDef = {
       await clearFailure(ctx, path);
       const side = r.side && r.side.length > 0 ? `\n连带：${r.side.join('；')}` : '';
       const strippedNote = stripped > 0 ? `\n（content 里照抄进来的 ${stripped} 个批注标记已去掉，标记不是正文）` : '';
+      const checkNote =
+        path.kind === 'chapter' && path.no !== undefined && (mode === 'create' || mode === 'overwrite')
+          ? await hardCheckNote(ctx.project, path.no, body)
+          : '';
       return {
-        text: `已写入 ${r.rel}（${words} 字，${MODE_LABEL[mode]}）${side}${strippedNote}`,
+        text: `已写入 ${r.rel}（${words} 字，${MODE_LABEL[mode]}）${side}${strippedNote}${checkNote}`,
         display: { title: `write ${r.rel}`, detail: `${MODE_LABEL[mode]} · ${words} 字` },
       };
     } catch (err) {
@@ -162,6 +197,17 @@ const MODE_LABEL: Record<WriteMode, string> = {
   overwrite: '覆盖',
   append: '追加',
 };
+
+/** 五项硬伤：全过是空串，有命中是「\n体检提示：…」。体检出错只进日志（第 1 条：不连累已经落盘的这一次写）。 */
+async function hardCheckNote(project: NovelProject, no: number, body: string): Promise<string> {
+  try {
+    const hits = describeHardHits(hardHits(body, await chapterCheckMaterial(project, no)));
+    return hits.length > 0 ? `\n体检提示：${hits.join('；')}。（只是提示，已照常落盘；要改用 edit，细查用 check）` : '';
+  } catch (err) {
+    log.warn(`第 ${no} 章写后体检失败`, describeError(err));
+    return '';
+  }
+}
 
 /**
  * 异常 → 一句模型能照着改的话。

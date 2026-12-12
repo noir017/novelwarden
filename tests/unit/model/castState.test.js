@@ -62,3 +62,42 @@ describe('stateOf', () => {
     assert.equal(C.describeCastState(undefined), '');
   });
 });
+
+describe('sourcedStateOf：同步过的优先，注明来源', () => {
+  const src = (no, text, synced) => ({ no, sections: { 状态变更: text }, synced });
+  const plots = [
+    src(1, '- 林昭：进了青崖镇', true),
+    src(2, '- 林昭：在客栈落脚', true),
+    src(3, '- 林昭：左臂中刀（计划）', false),
+    src(4, '- 沈青：只在计划里写过', false),
+  ];
+
+  test('有同步过的就取同步过的那一章，标 finalized', () => {
+    const r = C.sourcedStateOf(['林昭'], plots, 3);
+    assert.deepEqual(r.best, { chapter: 2, text: '在客栈落脚', source: 'finalized' });
+    assert.equal(r.newerPlan, undefined);
+  });
+
+  test('比它更晚、还没同步的计划单列成 newerPlan，不顶掉同步过的', () => {
+    const r = C.sourcedStateOf(['林昭'], plots, 5);
+    assert.deepEqual(r.best, { chapter: 2, text: '在客栈落脚', source: 'finalized' });
+    assert.deepEqual(r.newerPlan, { chapter: 3, text: '左臂中刀（计划）', source: 'planned' });
+  });
+
+  test('同步过的一行都没写到她：退到计划，标 planned', () => {
+    const r = C.sourcedStateOf(['沈青'], plots, 9);
+    assert.deepEqual(r.best, { chapter: 4, text: '只在计划里写过', source: 'planned' });
+    assert.equal(r.newerPlan, undefined);
+  });
+
+  test('按 before 切片：第 before 章及以后的都看不见', () => {
+    assert.deepEqual(C.sourcedStateOf(['沈青'], plots, 4), {});
+    assert.deepEqual(C.sourcedStateOf(['林昭'], plots, 1), {});
+  });
+
+  test('describeSourcedState 写明「已同步 / 未同步计划」', () => {
+    assert.equal(C.describeSourcedState({ chapter: 2, text: '落脚', source: 'finalized' }), '第 2 章之后（已同步）：落脚');
+    assert.equal(C.describeSourcedState({ chapter: 3, text: '中刀', source: 'planned' }), '第 3 章之后（未同步计划）：中刀');
+    assert.equal(C.describeSourcedState(undefined), '');
+  });
+});

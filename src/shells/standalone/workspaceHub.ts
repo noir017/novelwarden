@@ -252,8 +252,8 @@ export class WorkspaceHub {
   private wrapBackend(rt: Runtime): McpBackend {
     const backend = createMcpBackend(rt.controller);
     return {
-      call: (name, args, signal, origin, client) =>
-        runInScope(rt.scope, () => backend.call(name, args, signal, origin, client)),
+      call: (name, args, signal, origin, client, memo) =>
+        runInScope(rt.scope, () => backend.call(name, args, signal, origin, client, memo)),
       brief: () => runInScope(rt.scope, () => backend.brief()),
     };
   }

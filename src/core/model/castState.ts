@@ -91,3 +91,45 @@ export function stateOf(names: readonly string[], plots: readonly StateSource[],
 export function describeCastState(state: CastState | undefined): string {
   return state ? `第 ${state.chapter} 章之后：${state.text}` : '';
 }
+
+/** 处境取自哪一种细纲：同步过的（`finalized`，正文写成之后照正文反推的实际）或还没同步的（`planned`，写之前的计划）。 */
+export type CastStateSource = 'finalized' | 'planned';
+
+/** 算处境的细纲，带它同步过没有（取数那一半判：有 `sourceHash`、正文还在）。 */
+export interface SyncedStateSource extends StateSource {
+  synced: boolean;
+}
+
+/** 带来源的处境。 */
+export interface SourcedCastState extends CastState {
+  source: CastStateSource;
+}
+
+/**
+ * 第 `before` 章开始时的处境，**同步过的优先**（第 14 条：定稿过的细纲才是真相）：
+ *
+ * - `best`：同步过的细纲里最近一章提到她的；同步过的一行都没提到她时，退到没同步的计划里最近那一章。
+ * - `newerPlan`：比 `best` 更晚、还没同步的计划里也写了她的处境（第 N−1 章写了没同步时最常见），单列出来，调用方决定说不说。
+ *
+ * 孤儿细纲由调用方先经 `pairPlots` 滤掉。纯函数，一行都没提到过她时两项都缺席。
+ */
+export function sourcedStateOf(
+  names: readonly string[],
+  plots: readonly SyncedStateSource[],
+  before: number
+): { best?: SourcedCastState; newerPlan?: SourcedCastState } {
+  const finalized = stateOf(names, plots.filter((p) => p.synced), before);
+  const planned = stateOf(names, plots.filter((p) => !p.synced), before);
+  if (finalized) {
+    return {
+      best: { ...finalized, source: 'finalized' },
+      ...(planned && planned.chapter > finalized.chapter ? { newerPlan: { ...planned, source: 'planned' } } : {}),
+    };
+  }
+  return planned ? { best: { ...planned, source: 'planned' } } : {};
+}
+
+/** 「第 5 章之后（已同步）：左臂骨折未愈」。 */
+export function describeSourcedState(state: SourcedCastState | undefined): string {
+  return state ? `第 ${state.chapter} 章之后（${state.source === 'finalized' ? '已同步' : '未同步计划'}）：${state.text}` : '';
+}

@@ -17,7 +17,7 @@ import { CancelledError, LlmProvider, StopSignal, TokenUsage } from '../llm/prov
 import { buildProvider, resolveProvider } from '../llm/registry';
 import { CONTEXT_DETAIL_LABEL } from '../model/contextDetail';
 import { countWords } from '../model/fs';
-import { NotYet, dropMentioned, notYetOnStage } from '../model/manuscriptCheck';
+import { NotYet } from '../model/manuscriptCheck';
 import {
   ChatMode,
   CreationTarget,
@@ -26,7 +26,7 @@ import {
   describeTarget,
   plotOfTarget,
 } from '../model/pipeline';
-import { Plot, isPlotFilled, parsePlotFileName } from '../model/plotFile';
+import { parsePlotFileName } from '../model/plotFile';
 import { NovelProject } from '../model/project';
 import { describeModelIssue, providerLabel, resolveModelRef } from '../model/providers';
 import { ThinkingDepth } from '../model/thinking';
@@ -34,6 +34,7 @@ import { NovelConfig } from '../model/types';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { readBannedTerms } from '../views/checkTerms';
+import { notYetFor } from './chapterCheck';
 import { checkManuscriptNotes, joinContinuation, lowerBound } from './continuation';
 
 const log = scoped('创作');
@@ -367,7 +368,7 @@ async function planWriting(
         })()
       : undefined;
 
-  const notYet = computeNotYet(plot, no, plots, cards);
+  const notYet = notYetFor(plot, no, plots, cards, PLOT_AHEAD);
   const targetWords = request.targetWords ?? plot?.targetWords ?? bookConfig.wordsPerChapter;
 
   return {
@@ -380,31 +381,4 @@ async function planWriting(
     notYet,
     banned,
   };
-}
-
-function computeNotYet(
-  selfPlot: Plot | undefined,
-  no: number | undefined,
-  plots: Plot[],
-  cards: { name: string; aliases: string[] }[]
-): NotYet[] {
-  if (no === undefined) {
-    return [];
-  }
-  const previous = plots.filter((p) => p.no < no).map((p) => ({ no: p.no, characters: p.characters ?? [] }));
-  const ahead = plots
-    .filter((p) => p.no > no && p.no <= no + PLOT_AHEAD && isPlotFilled(p.sections))
-    .map((p) => ({ no: p.no, characters: p.characters ?? [] }));
-  const raw = notYetOnStage({
-    self: selfPlot?.characters ?? [],
-    previous,
-    ahead,
-  });
-  const aliasMap = new Map(cards.map((c) => [c.name, c.aliases]));
-  const enriched: NotYet[] = raw.map((item) => ({
-    ...item,
-    aliases: aliasMap.get(item.name) ?? [],
-  }));
-  const selfText = selfPlot ? [selfPlot.title, ...Object.values(selfPlot.sections)].join('\n') : '';
-  return selfText ? dropMentioned(enriched, selfText) : enriched;
 }

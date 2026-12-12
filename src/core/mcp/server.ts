@@ -45,6 +45,12 @@ export interface McpCallOrigin {
   sessionId: string;
 }
 
+/**
+ * 一条 MCP 会话自己的小本子：执行端想跨调用记点什么（比如这一会话查过哪几章的写前简报）就记在这里，会话没了它也没了。
+ * 这一层只负责递过去，**不认识里面的键**（端口不认识具体工具）。客户端不带会话 id 时不给（每个请求一份新的，记了也白记）。
+ */
+export type McpSessionMemo = Map<string, unknown>;
+
 /** 单次 dispatch 的附加上下文（由传输层从授权令牌注入）。 */
 export interface McpDispatchContext {
   /** 宿主锁定的工程根；给出时优先于会话上的 `session.project`。 */
@@ -64,7 +70,9 @@ export interface McpBackend {
     signal: AbortSignal,
     origin?: McpCallOrigin,
     /** MCP 客户端在 `initialize` 里报的名字（`clientInfo.name`），没报是 undefined。回复批注时署这个名。 */
-    client?: string
+    client?: string,
+    /** 这条会话的小本子（{@link McpSessionMemo}）；没有会话 id 的请求不给。 */
+    memo?: McpSessionMemo
   ): Promise<McpCallResult>;
   /** 现在这本书走到哪了（第 20 条的那份简报）。 */
   brief(): Promise<string>;
@@ -129,6 +137,8 @@ export class McpSession {
   clientName = '';
   /** 客户端在地址上指定的工程（`?project=`），每次请求按地址刷新。 */
   project?: string;
+  /** 执行端跨调用的小本子（{@link McpSessionMemo}）。 */
+  readonly memo: McpSessionMemo = new Map();
 
   constructor(readonly id: string) {}
 
@@ -266,7 +276,14 @@ export class McpServer {
     session.inflight.set(id, ctrl);
     try {
       const origin = context?.origin;
-      const result = await backend.call(name, args, ctrl.signal, origin, session.clientName || undefined);
+      const result = await backend.call(
+        name,
+        args,
+        ctrl.signal,
+        origin,
+        session.clientName || undefined,
+        session.id ? session.memo : undefined
+      );
       // 带 origin 的调用来自托管 ACP 会话，状态简报由宿主每轮注入，此处不重复贴。
       const text = origin ? result.text : await this.withBrief(result.text, backend, session);
       return toCallResult({ ...result, text });

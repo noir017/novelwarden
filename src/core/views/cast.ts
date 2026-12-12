@@ -1,8 +1,9 @@
 import { buildIdentityGroups, IdentityChapter, RejectedLink } from '../model/identity';
 import { NovelProject } from '../model/project';
 import { Plot } from '../model/plotFile';
-import { CharacterCard, SummaryCast } from '../model/types';
+import { Chapter, CharacterCard, SummaryCast } from '../model/types';
 import { normalizeName, sanitizeAliases } from '../model/naming';
+import type { SyncedStateSource } from '../model/castState';
 
 /**
  * 出场人物索引：把各章**定稿过的**细纲里的 `cast` 反向聚合成「谁在哪几章出现过」。
@@ -40,6 +41,11 @@ export interface CastMember {
   plots: number[];
   /** 已建卡时给出那张卡；未建卡为 undefined。 */
   card?: CharacterCard;
+  /**
+   * 断档：参考章（{@link CastIndex.reference}）比最后一次出场晚几章（`reference − 最后一次出场`，最后一次就在参考章是 0）。
+   * 一次都没出场过时缺席。
+   */
+  gap?: number;
 }
 
 /** 两张卡抢同一个称呼。 */
@@ -69,6 +75,20 @@ export interface CastIndex {
   rejectedLinks: RejectedLink[];
   /** 参与统计的（定稿过的）细纲数。为 0 时上层不该显示「没有出场人物」——是还没定稿过。 */
   summaryCount: number;
+  /**
+   * 算断档的参考章：给了 `beforeNo` 是 `beforeNo − 1`（写第 N 章时「现在」是第 N−1 章，与叙事线的断线同一个口径），
+   * 不给是参与统计的定稿细纲里最大的章号。一份定稿都没有时缺席。
+   */
+  reference?: number;
+}
+
+/** {@link buildCastIndex} 的可选项。 */
+export interface CastIndexOptions {
+  /**
+   * 时间切片：只统计章号小于它的定稿细纲（补写、重写第 N 章时传 N，后面几章的出场不算进来——不剧透）。
+   * 不给就是全书。
+   */
+  beforeNo?: number;
 }
 
 /**
@@ -77,9 +97,16 @@ export interface CastIndex {
  * 细纲列表本身有缓存（`NovelProject.listPlots`）；`plots` 传进来就直接用——工程页刷新时
  * 流水线那一趟已经拿到这一份了。单独调用（角色卡维护等）不传即可。
  */
-export async function buildCastIndex(project: NovelProject, plots?: readonly Plot[]): Promise<CastIndex> {
+export async function buildCastIndex(
+  project: NovelProject,
+  plots?: readonly Plot[],
+  opts: CastIndexOptions = {}
+): Promise<CastIndex> {
   const cards = await project.listCharacters();
-  const finalized = finalizedPlots(project.pairPlots(plots ?? (await project.listPlots()), await project.listChapters()));
+  const before = opts.beforeNo !== undefined && Number.isFinite(opts.beforeNo) ? opts.beforeNo : undefined;
+  const finalized = finalizedPlots(
+    project.pairPlots(plots ?? (await project.listPlots()), await project.listChapters())
+  ).filter((p) => before === undefined || p.no < before);
 
   const { cardByName, conflicts } = indexCards(cards);
 
@@ -117,25 +144,42 @@ export async function buildCastIndex(project: NovelProject, plots?: readonly Plo
     }
   }
 
-  const known: CastMember[] = cards.map((card) => ({
-    name: card.name,
-    aliases: [...(aliasesOf.get(card.slug) ?? [])].filter(
-      (a) => a !== card.name && !card.aliases.includes(a)
-    ),
-    plots: sortedNos(plotsOf.get(card.slug)),
-    card,
-  }));
+  const reference =
+    before !== undefined ? before - 1 : finalized.length > 0 ? Math.max(...finalized.map((p) => p.no)) : undefined;
+  const gapOf = (nos: number[]): { gap?: number } =>
+    reference !== undefined && nos.length > 0 ? { gap: Math.max(0, reference - nos[nos.length - 1]) } : {};
+
+  const known: CastMember[] = cards.map((card) => {
+    const nos = sortedNos(plotsOf.get(card.slug));
+    return {
+      name: card.name,
+      aliases: [...(aliasesOf.get(card.slug) ?? [])].filter(
+        (a) => a !== card.name && !card.aliases.includes(a)
+      ),
+      plots: nos,
+      card,
+      ...gapOf(nos),
+    };
+  });
 
   const identity = buildIdentityGroups(orphanPlots);
   const unknown: CastMember[] = identity.groups.map((group) => ({
     name: group.primary,
     aliases: group.names.slice(1),
     plots: group.chapters,
+    ...gapOf(group.chapters),
   }));
   // 戏份重的排前面：作者要建的卡多半是这些。
   unknown.sort((a, b) => b.plots.length - a.plots.length || a.name.localeCompare(b.name, 'zh-Hans-CN'));
 
-  return { known, unknown, conflicts, rejectedLinks: identity.rejected, summaryCount: finalized.length };
+  return {
+    known,
+    unknown,
+    conflicts,
+    rejectedLinks: identity.rejected,
+    summaryCount: finalized.length,
+    ...(reference !== undefined ? { reference } : {}),
+  };
 }
 
 /**
@@ -146,6 +190,24 @@ export async function buildCastIndex(project: NovelProject, plots?: readonly Plo
 export function finalizedPlots(plots: readonly Plot[]): Plot[] {
   const seen = new Set<number>();
   return plots.filter((p) => p.sourceHash && !seen.has(p.no) && (seen.add(p.no), true));
+}
+
+/**
+ * 算人物处境的原料（model/castState.ts 的 `sourcedStateOf`）：每个章号认下的那一份细纲（`pairPlots`，孤儿不算），
+ * 带它同步过没有——有 `sourceHash`、正文还在（与叙事线总览、节奏体检的 `synced` 同一个口径）。纯函数。
+ */
+export function stateSourcesOf(
+  project: Pick<NovelProject, 'pairPlots'>,
+  plots: readonly Plot[],
+  chapters: readonly Chapter[]
+): (SyncedStateSource & { plot: Plot })[] {
+  const written = new Set(chapters.filter((c) => c.wordCount > 0).map((c) => c.order));
+  return project.pairPlots(plots, chapters).map((plot) => ({
+    no: plot.no,
+    sections: plot.sections,
+    synced: !!plot.sourceHash && written.has(plot.no),
+    plot,
+  }));
 }
 
 /**

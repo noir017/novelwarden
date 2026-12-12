@@ -4,6 +4,7 @@
  * | 工具 | 管什么 |
  * |---|---|
  * | `list` / `read` / `search` | 查：看目录、读文件、全文搜 |
+ * | `brief` / `check` / `impact` | 查：写前简报、确定性体检、改动影响面（只读、不花钱） |
  * | `write` / `edit` | 落盘：写一份文件、改一段文字 |
  * | `summary` | 定稿与全文大纲 |
  * | `characters` | 角色卡 |
@@ -11,7 +12,8 @@
  * | `book` | 拆书：导入原稿、从已写正文补齐、从参考书学写法 |
  * | `annotations` | 作者留的批注：列出来、回一句话（改正文仍用 `edit`） |
  *
- * 前五个是**薄包装**：`Workspace` 的读写网关。后六个是工程页按钮的口子（[actions.ts](actions.ts)），每个动作就是
+ * 读写五个是**薄包装**：`Workspace` 的读写网关；三个查询工具是 `views/` 与 `generation/chapterCheck.ts` 已有聚合的只读口子。
+ * 后六个是工程页按钮的口子（[actions.ts](actions.ts)），每个动作就是
  * 那颗按钮背后的同一个函数，途中的确认由调用方替作者答掉（`controller/mcp.ts`）。
  *
  * ## 怎么分才算合理
@@ -30,9 +32,12 @@ import type { ToolDef, ToolEnv } from '../types';
 import { ToolRegistry } from '../registry';
 import { annotationsTool } from './annotations';
 import { bookTool } from './book';
+import { briefTool } from './brief';
 import { charactersTool } from './characters';
+import { checkTool } from './check';
 import { editTool } from './edit';
 import { extractTool } from './extract';
+import { impactTool } from './impact';
 import { listTool } from './list';
 import { loreTool } from './lore';
 import { readTool } from './read';
@@ -43,9 +48,12 @@ import { writeTool } from './write';
 export {
   annotationsTool,
   bookTool,
+  briefTool,
   charactersTool,
+  checkTool,
   editTool,
   extractTool,
+  impactTool,
   listTool,
   loreTool,
   readTool,
@@ -56,12 +64,15 @@ export {
 
 /**
  * 全部工具。**顺序即模型看到的顺序**：读在前、写在后、工程动作最后，让它先形成
- * 「先看一眼再动手」的路径。
+ * 「先看一眼再动手」的路径（写前简报、体检、影响面紧跟在读三件之后）。
  */
 export const NOVEL_TOOLS: ToolDef[] = [
   listTool,
   readTool,
   searchTool,
+  briefTool,
+  checkTool,
+  impactTool,
   writeTool,
   editTool,
   summaryTool,

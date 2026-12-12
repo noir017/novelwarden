@@ -20,7 +20,7 @@ export type { McpGrant } from './grants';
 export { API_PREFIX, McpRestHandler } from './rest';
 export type { McpRestOptions, RestToolInfo } from './rest';
 export { McpServer, McpSession, PROTOCOL_VERSIONS } from './server';
-export type { McpBackend, McpCallOrigin, McpCallResult, McpDispatchContext } from './server';
+export type { McpBackend, McpCallOrigin, McpCallResult, McpDispatchContext, McpSessionMemo } from './server';
 export { MCP_INSTRUCTIONS } from './instructions';
 
 /** 挂在独立版服务上的路径。 */

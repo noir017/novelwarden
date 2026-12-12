@@ -11,7 +11,7 @@
 | [types.ts](types.ts) | ★ 契约。`ToolDef` / `ToolSpec` / `ToolContext` / `ToolResult` / `ToolIntent` / `ToolInvoker` |
 | [schema.ts](schema.ts) | 参数 schema 的写法与校验（描述怎么写、为什么必须扁平） |
 | [registry.ts](registry.ts) | ★ 一组 `ToolDef` + 一份环境 = 一个能被调用的工具集。执行、兜异常、记日志；`specOf` 给出对外的声明 |
-| [novel/](novel/index.ts) | Novelwarden 这套 11 个工具：读三件（`list` / `read` / `search`）、写两件（`write` / `edit`），以及六个工程动作工具（`actions.ts` 把一张动作表变成一个工具） |
+| [novel/](novel/index.ts) | Novelwarden 这套 14 个工具：读三件（`list` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`），以及六个工程动作工具（`actions.ts` 把一张动作表变成一个工具） |
 
 ## 谁绑、谁跑
 
@@ -21,7 +21,7 @@ mcp/server.ts ──McpBackend──▶ controller/mcp.ts   createNovelTools({pr
                                    └──────────invoke──────────▶ ToolRegistry ──run──▶ workspace / features
 ```
 
-`mcp/` 只认 `ToolSpec` 与 `NOVEL_TOOLS`，绑环境、占生成锁、替作者作答与记改动账都在 `controller/mcp.ts`。
+`mcp/` 只认 `ToolSpec` 与 `NOVEL_TOOLS`，绑环境、占生成锁、替作者作答与记改动账都在 `controller/mcp.ts`；「这一会话查过哪几章 `brief`、新建正文时要不要附一行软提醒」也在那里，记在 MCP 会话的小本子上（`McpSessionMemo`），判据用工具这边导出的 `briefedChapter` / `chapterCreateTarget`。
 反过来，**`tools/` 一行都不 import `mcp/` 与 `controller/`**。由
 [tests/contract/layerBoundary.test.js](../../../tests/contract/layerBoundary.test.js) 守着。
 
@@ -59,12 +59,15 @@ intent: (args, project) => ({
 全在 `workspace/guard.ts`**。工具体里一行路径检查都没有；哪天要在这里写一段，
 说明绕过了网关，停下来重想（AGENTS 第 7 / 25 条）。
 
-## 十一个工具
+## 十四个工具
 
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
 | `list` / `read` / `search` | 看目录、读文件、全文搜 | 各自的 |
-| `write` / `edit` | 写一份文件 / 改一段文字 | 各自的 |
+| `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、故事时间、叙事线与伏笔、人物处境与断档、连续性事实、本章设定、提前登场名单），按字数预算裁剪并写明省略 | `chapter` `characters` `sections` `includeEvidence` `maxChars` |
+| `check` | 确定性体检：给正文路径查五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡、撞名、断档） | `path` |
+| `impact` | 改一章 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `path` `after` `limit` |
+| `write` / `edit` | 写一份文件 / 改一段文字；`write` 新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | 各自的 |
 | `summary` | 定稿与全文大纲：`finalize`（照正文反向更新那一章的细纲，再认这一章在叙事线上发生了什么、推故事时间）`sync`（没定稿、或定稿后正文又改过的章逐章定稿）`rebuildGlobal`（从定稿过的细纲重建全文大纲） | `path` |
 | `characters` | `extract` `create` `createAll` `update` `rebuild` `updateAll` `rebuildAll` `cleanAliases` `mergeDuplicates` | `path` `name` |
 | `lore` | 设定名录：`record`（单独记一章 / 补记还没记过的定稿章，只换细纲「设定」一节）`build`（给出现过、还没有条目的建条目）`integrate`（把定稿里的新内容并进条目）。**没有「按目录整理」**：它会搬文件，移动不给外部 agent（第 25 条） | `path` `name` |

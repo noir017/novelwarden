@@ -1,0 +1,584 @@
+/**
+ * `brief` —— 写或重写第 N 章正文之前的必查简报。**只读、不花钱、不写盘**（第 4 / 18 条），一律按「第 N 章之前」切片：
+ * 补写、重写旧章时后面几章的事一概看不见（叙事线 `asOf`、处境 `sourcedStateOf(…, N)`、出场 `buildCastIndex(…, { beforeNo: N })`、
+ * 连续性事实 `finalizedFacts(N)`），档案（角色卡、设定条目）读到第 N 章以后的，标剧透警告、不摊内容。
+ *
+ * 七块，全部复用装配器与工程页已有的口径，不另造：
+ *
+ * | 块 | 来自 |
+ * |---|---|
+ * | 切片头与新鲜度 | `buildPipelineIndex`（细纲 / 正文状态、跳号、孤儿细纲、前面没同步的章） |
+ * | 故事时间 | `timeContextText(tl, N, 'write')`；第 1 章给 `config.md` 的历法与起点 |
+ * | 叙事线与伏笔 | `manuscriptThreads`（写正文挑线同一个函数），断线、逾期、本章要埋要收的置顶（`threadStateAt` / `foreshadowingOf` / `seedText`） |
+ * | 相关人物 | `sourcedStateOf`（同步过的优先）+ 断档（`CastMember.gap`）；不摊角色卡，「暗设」一个字都不出 |
+ * | 近期连续性事实 | `finalizedFacts(N)`：近 5 章全列，更早 10 章只列提到本章角色的；`includeEvidence` 时 `locateEvidence` 回正文取原文 |
+ * | 相关设定 | 本章细纲「设定」一节点名的：一句话（`loreBrief`，跳过暗设）与剧透提醒 |
+ * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
+ *
+ * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），放不下的整行丢、末尾「省略」一节
+ * 写明哪一块丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
+ */
+import type { ToolContext, ToolDef, ToolResult } from '../types';
+import { bool, int, objectSchema, str } from '../schema';
+import { text } from './naming';
+import { NovelProject } from '../../model/project';
+import { Plot } from '../../model/plotFile';
+import { Chapter, CharacterCard } from '../../model/types';
+import { describeSourcedState, sourcedStateOf } from '../../model/castState';
+import { locateEvidence } from '../../model/continuity';
+import { createLoreLookup, loreBrief } from '../../model/loreFile';
+import { sanitizeAliases } from '../../model/naming';
+import {
+  ThreadBook,
+  ThreadFileBase,
+  asOf,
+  foreshadowingOf,
+  isClosed,
+  isForeshadowClosed,
+  manuscriptThreads,
+  plannedFor,
+  seedText,
+  threadKey,
+  threadPlanSpan,
+  threadStateAt,
+  threadStatus,
+} from '../../model/threadFile';
+import { timeContextText } from '../../model/timelineFile';
+import { isLeadCard } from '../../context/layers/render';
+import { notYetFor } from '../../generation/chapterCheck';
+import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
+import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
+
+/** 字数预算：缺省、上限、下限。 */
+export const BRIEF_MAX_CHARS = 6000;
+export const BRIEF_CHARS_CAP = 12000;
+export const BRIEF_CHARS_FLOOR = 1000;
+/** 连续性事实：近几章全列、再往前几章只列提到本章角色的。 */
+export const BRIEF_RECENT_FACTS = 5;
+export const BRIEF_EARLIER_FACTS = 10;
+/** 缺省挑人时看前几章的出场。 */
+const PREV_CAST_CHAPTERS = 2;
+/** 出场几章以上算高频（给断档）。 */
+const FREQUENT_CHAPTERS = 3;
+/** 一行里引的处境、原文最多几个字。 */
+const STATE_CHARS = 120;
+const EVIDENCE_CHARS = 160;
+/** 「省略」一节先留出这么多字。 */
+const FOOTER_RESERVE = 260;
+
+/** 可裁的五块（`sections` 参数认的名字）。「禁止提前登场」跟着 `cast`。 */
+export const BRIEF_SECTIONS = ['time', 'threads', 'cast', 'facts', 'lore'] as const;
+type SectionKey = (typeof BRIEF_SECTIONS)[number];
+
+/** 一块：标题、按要紧排好的行；`designNote` 是按设计不列的说明（不是截断，也写进「省略」）。 */
+interface Block {
+  key: SectionKey | 'onstage';
+  title: string;
+  lines: string[];
+  designNote?: string;
+  /** 丢行时在「省略」里怎么说补查。 */
+  howTo: string;
+}
+
+/** 合法的章号参数：整数且 ≥ 1，否则 undefined。MCP 执行端记「这一会话查过哪几章」时也用它。 */
+export function briefedChapter(args: Record<string, unknown>): number | undefined {
+  const n = args.chapter;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 ? n : undefined;
+}
+
+export const briefTool: ToolDef = {
+  name: 'brief',
+  description:
+    '写或重写第 N 章正文之前必查的简报（只读、不花钱）：严格只看第 N 章之前的内容，补写旧章也不剧透。' +
+    '给出：新鲜度告警（前面有没同步或同步后改过的章、跳号）、故事时间、进行中的叙事线与伏笔' +
+    '（断线、逾期、本章计划埋或收的置顶，没到回收章的标「第 b 章前不要揭开」）、相关人物的处境（注明取自第几章、已同步还是未同步计划）与断档、' +
+    '近期连续性事实、本章细纲点名的设定、后文才登场不能提前露脸的人。' +
+    'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
+    `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给，cast 含提前登场名单）；` +
+    'includeEvidence=true 时每条连续性事实附正文原文段落；' +
+    `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的在末尾写明省略了什么、怎么补查。`,
+  parameters: objectSchema(
+    {
+      chapter: int('要写的章号（整数，≥ 1）。'),
+      characters: str('额外要看的人，逗号或顿号分隔。留空按本章细纲计划出场 + 前 2 章出场 + 主角。'),
+      sections: str(`只取这几块，逗号分隔：${BRIEF_SECTIONS.join(',')}。缺省全给。`),
+      includeEvidence: bool('连续性事实附正文原文段落（缺省 false，只给事实陈述）。'),
+      maxChars: int(`字数预算，缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}。`),
+    },
+    ['chapter']
+  ),
+
+  check(args) {
+    if (briefedChapter(args) === undefined) {
+      return 'chapter 要是 ≥ 1 的整数章号。';
+    }
+    const bad = parseSections(args.sections).bad;
+    if (bad.length > 0) {
+      return `sections 里不认识：${bad.join('、')}。可选的是：${BRIEF_SECTIONS.join(',')}。`;
+    }
+    return undefined;
+  },
+
+  async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    const no = briefedChapter(args);
+    if (no === undefined) {
+      return { text: '', error: 'chapter 要是 ≥ 1 的整数章号。' };
+    }
+    const { keys, bad } = parseSections(args.sections);
+    if (bad.length > 0) {
+      return { text: '', error: `sections 里不认识：${bad.join('、')}。可选的是：${BRIEF_SECTIONS.join(',')}。` };
+    }
+    const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
+    const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
+    const clamped = maxChars !== asked ? `maxChars=${asked} 超出范围，按 ${maxChars} 算` : '';
+    const out = await buildBrief(ctx.project, no, {
+      keys,
+      extra: splitNames(text(args.characters)),
+      evidence: args.includeEvidence === true,
+      maxChars,
+      ...(clamped ? { clamped } : {}),
+    });
+    return { text: out, display: { title: `brief 第 ${no} 章`, detail: `${out.length} 字` } };
+  },
+};
+
+/** 拼一份简报（工具体与测试共用）。 */
+export async function buildBrief(
+  project: NovelProject,
+  no: number,
+  opts: { keys: ReadonlySet<SectionKey>; extra: string[]; evidence: boolean; maxChars: number; clamped?: string }
+): Promise<string> {
+  const index = await buildPipelineIndex(project);
+  const { plots: allPlots, chapters } = index;
+  const plots = project.pairPlots(allPlots, chapters);
+  const plot = project.plotFor(no, allPlots, chapters);
+  const [cards, entries, book] = await Promise.all([project.listCharacters(), project.listLore(), project.readThreads()]);
+
+  const head = headLines(index, no, plot, allPlots);
+  const people = pickPeople(no, plot, plots, cards, opts.extra);
+  const blocks: Block[] = [];
+  if (opts.keys.has('time')) {
+    blocks.push(timeBlock(book, no, index));
+  }
+  if (opts.keys.has('threads')) {
+    blocks.push(threadsBlock(book, no, plot));
+  }
+  if (opts.keys.has('cast')) {
+    const castIndex = await buildCastIndex(project, allPlots, { beforeNo: no });
+    blocks.push(castBlock(no, people, stateSourcesOf(project, allPlots, chapters), castIndex));
+    blocks.push(onstageBlock(no, plot, plots, cards));
+  }
+  if (opts.keys.has('facts')) {
+    blocks.push(await factsBlock(project, no, people, chapters, opts.evidence));
+  }
+  if (opts.keys.has('lore')) {
+    blocks.push(loreBlock(no, plot, entries));
+  }
+  return render(head, blocks, opts.maxChars, opts.clamped);
+}
+
+// ---------------------------------------------------------------- 切片头
+
+function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, allPlots: readonly Plot[]): string[] {
+  const row = index.byNo.get(no);
+  const lines = [`# 第 ${no} 章写前简报（只看第 ${no} 章之前，防剧透）`];
+  const plotState = !plot
+    ? '还没有细纲'
+    : !row?.plot.filled
+      ? `${plot.relPath}（只有骨架，关键事件还空着）`
+      : `${plot.relPath}（${plot.sourceHash ? '已同步' : '计划'}）`;
+  const words = row?.chapter.exists ? row.chapter.words : 0;
+  const chapterState = words > 0 ? `已有 ${words} 字（${row?.summary.stale ? '待同步' : '已同步'}；这是重写，旧稿不必照抄）` : '未写';
+  lines.push(`目标：第 ${no} 章${plot?.title ? `《${plot.title}》` : ''}｜细纲：${plotState}｜正文：${chapterState}`);
+  if (!plot) {
+    lines.push(`第 ${no} 章还没有细纲：人物按前 ${PREV_CAST_CHAPTERS} 章出场与主角挑，叙事线与设定只按前文现状算。`);
+  }
+  const orphans = allPlots.filter((p) => p.no === no && p !== plot);
+  if (orphans.length > 0) {
+    lines.push(`⚠ 第 ${no} 章另有细纲没被认（正文改过名留下的孤儿，内容不作数）：${orphans.map((p) => p.relPath).join('、')}`);
+  }
+
+  const before = index.rows.filter((r) => r.no < no);
+  const prev = before[before.length - 1];
+  if (!prev) {
+    lines.push(no === 1 ? '这是第 1 章：前面没有内容。' : `第 ${no} 章之前一章都没有（细纲、正文都没有）。`);
+  } else {
+    const jump = prev.no < no - 1 ? `；第 ${prev.no + 1}${prev.no + 1 < no - 1 ? `–${no - 1}` : ''} 章不存在（跳号）` : '';
+    const state = prev.chapter.words > 0 ? (prev.summary.stale ? (prev.summary.exists ? '同步后正文又改过' : '正文没同步') : '已同步') : '还没写正文';
+    lines.push(`上一章：第 ${prev.no} 章${prev.title ? `《${prev.title}》` : ''}（${state}）${jump}`);
+    if (prev.chapter.words > 0 && prev.summary.stale) {
+      lines.push(
+        `⚠ 第 ${prev.no} 章${prev.summary.exists ? '同步之后正文又改过' : '正文还没同步'}：它的连续性事实不作数、人物处境按它的细纲${prev.summary.exists ? '旧快照' : '计划'}算。` +
+          `先 summary finalize 第 ${prev.no} 章再查更准。`
+      );
+    }
+  }
+  const stale = before.filter((r) => r !== prev && r.chapter.words > 0 && r.summary.stale).map((r) => r.no);
+  if (stale.length > 0) {
+    lines.push(`⚠ 更早还有 ${describeNos(stale)} 待同步：那几章的事实与处境可能是旧的（summary sync 可一并同步）。`);
+  }
+  return lines;
+}
+
+// ---------------------------------------------------------------- 故事时间
+
+function timeBlock(book: ThreadBook, no: number, index: PipelineIndex): Block {
+  const lines: string[] = [];
+  const tl = book.timeline;
+  const ctx = tl?.exists ? timeContextText(tl, no, 'write') : undefined;
+  if (ctx) {
+    lines.push(...ctx.split('\n').filter(Boolean));
+  }
+  if (no === 1 || !ctx) {
+    const calendar = index.config.calendar?.trim() || '简单历（缺省）';
+    const start = index.config.storyStart?.trim();
+    lines.push(`历法：${calendar}；故事起点（第 1 章那天）：${start || '没写'}（在 ${index.config.relPath} 的 frontmatter 里）`);
+    if (no > 1) {
+      lines.push('前面各章细纲还没记「故事时间」：本章的时间按「时间地点」一节与前文正文自己接。');
+    }
+  }
+  return { key: 'time', title: '故事时间', lines, howTo: 'brief sections=time 单独看' };
+}
+
+// ---------------------------------------------------------------- 叙事线与伏笔
+
+function threadsBlock(book: ThreadBook, no: number, plot: Plot | undefined): Block {
+  const alerts: string[] = [];
+  for (const full of book.threads) {
+    const t = asOf(full, no);
+    if (isClosed(threadStatus(t))) {
+      continue;
+    }
+    const st = threadStateAt(t, no - 1);
+    if (st.stalled) {
+      alerts.push(`⚠ 断线：「${t.name}」（${t.kind}）已 ${st.gap} 章没动（最近第 ${st.lastActive} 章）`);
+    }
+    if (st.overdue) {
+      alerts.push(`⚠ 逾期：「${t.name}」过了计划收束的第 ${threadPlanSpan(t).to} 章还没收束`);
+    }
+  }
+  const files: ThreadFileBase[] = [...book.threads, book.unfiled];
+  for (const file of files) {
+    for (const f of foreshadowingOf(asOf(file, no), no - 1, file.events)) {
+      if (!isForeshadowClosed(f.status) && f.overdue) {
+        alerts.push(`⚠ 伏笔〈${f.name}〉过了计划回收的第 ${f.resolveBy} 章还没收`);
+      }
+    }
+  }
+  for (const { line, event } of plannedFor(book, no)) {
+    if (!event.foreshadowing || (event.type !== '埋' && event.type !== '收' && event.type !== '强化')) {
+      continue;
+    }
+    const file = line ? book.threads.find((t) => threadKey(t.name) === threadKey(line)) : book.unfiled;
+    const def = file?.foreshadowing.find((f) => threadKey(f.name) === threadKey(event.foreshadowing!));
+    const seed = event.type === '收' && file ? seedText({ name: event.foreshadowing, what: def?.what ?? '' }, file.events) : '';
+    alerts.push(
+      `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}`
+    );
+  }
+  const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
+  const lines = [...alerts, ...manuscriptThreads(book, no, plotText).map((c) => c.line)];
+  return {
+    key: 'threads',
+    title: '叙事线与伏笔',
+    lines: lines.length > 0 ? lines : ['（没有进行中、与本章有关的叙事线）'],
+    howTo: 'brief sections=threads 单独看，或 read .novelwarden/threads/ 下的线文件',
+  };
+}
+
+// ---------------------------------------------------------------- 人物
+
+interface Person {
+  label: string;
+  names: string[];
+  card?: CharacterCard;
+  why: string[];
+}
+
+function pickPeople(no: number, plot: Plot | undefined, plots: readonly Plot[], cards: CharacterCard[], extra: string[]): Person[] {
+  const find = cardLookup(cards);
+  const out = new Map<string, Person>();
+  const add = (name: string, why: string, aliases: readonly string[] = []): void => {
+    if (!name.trim()) {
+      return;
+    }
+    const card = find({ name, aliases: [...aliases] });
+    const key = card ? `card:${card.slug}` : `name:${name.trim()}`;
+    const had = out.get(key);
+    if (had) {
+      if (!had.why.includes(why)) had.why.push(why);
+      return;
+    }
+    out.set(key, {
+      label: card?.name ?? name.trim(),
+      names: card ? [card.name, ...sanitizeAliases(card.aliases, card.name)] : [name.trim(), ...sanitizeAliases([...aliases], name)],
+      ...(card ? { card } : {}),
+      why: [why],
+    });
+  };
+  for (const name of extra) {
+    add(name, '你点名');
+  }
+  for (const name of plot?.characters ?? []) {
+    add(name, '本章细纲计划出场');
+  }
+  for (const p of plots.filter((x) => x.no < no).slice(-PREV_CAST_CHAPTERS).reverse()) {
+    if (p.sourceHash && p.cast.length > 0) {
+      for (const c of p.cast) add(c.name, `第 ${p.no} 章出场`, c.aliases);
+    } else {
+      for (const name of p.characters) add(name, `第 ${p.no} 章计划出场（未同步）`);
+    }
+  }
+  for (const card of cards.filter(isLeadCard)) {
+    add(card.name, '主角');
+  }
+  return [...out.values()];
+}
+
+function castBlock(
+  no: number,
+  people: Person[],
+  sources: ReturnType<typeof stateSourcesOf>,
+  index: CastIndex
+): Block {
+  const lines: string[] = [];
+  for (const p of people) {
+    const member = p.card
+      ? index.known.find((m) => m.card?.slug === p.card!.slug)
+      : index.unknown.find((m) => [m.name, ...m.aliases].some((n) => p.names.includes(n)));
+    const { best, newerPlan } = sourcedStateOf(p.names, sources, no);
+    const last = member?.plots[member.plots.length - 1];
+    const frequent = (p.card && isLeadCard(p.card)) || (member?.plots.length ?? 0) >= FREQUENT_CHAPTERS;
+    const seen =
+      last === undefined
+        ? p.card
+          ? '前文同步过的章里没出过场'
+          : '没有角色卡，前文同步过的章里也没出过场（本章新登场？）'
+        : `上次出场第 ${last} 章${frequent && member?.gap !== undefined ? `（断档 ${member.gap} 章）` : ''}`;
+    const state = best ? clip(describeSourcedState(best), STATE_CHARS) : '处境：前文细纲「状态变更」没写到';
+    lines.push(`- ${p.label}〔${p.why.join('；')}〕${state}。${seen}`);
+    const extra: string[] = [];
+    if (newerPlan) {
+      extra.push(`第 ${newerPlan.chapter} 章计划（未同步）另写：${clip(newerPlan.text, STATE_CHARS / 2)}`);
+    }
+    if (p.card && (p.card.updatedThrough ?? 0) >= no) {
+      extra.push(`⚠ 角色卡已读到第 ${p.card.updatedThrough} 章（不早于本章），卡上可能写着本章之后的事，别照搬`);
+    }
+    if (extra.length > 0) {
+      lines[lines.length - 1] += `\n  ${extra.join('；')}`;
+    }
+  }
+  return {
+    key: 'cast',
+    title: '相关人物（只给处境，不摊角色卡）',
+    lines: lines.length > 0 ? lines : ['（本章细纲没排人、前两章也没人出场，又没有标「主角」的卡：用 characters 参数点名）'],
+    howTo: 'brief characters=… 只看某几个人，或 read 角色卡（写正文时别照搬「暗设」）',
+  };
+}
+
+function onstageBlock(no: number, plot: Plot | undefined, plots: readonly Plot[], cards: CharacterCard[]): Block {
+  const list = notYetFor(plot, no, plots, cards);
+  return {
+    key: 'onstage',
+    title: '禁止提前登场（后文才首次出场）',
+    lines: list.length > 0 ? list.map((x) => `- ${x.name}（第 ${x.no} 章才登场）`) : ['（没有）'],
+    howTo: 'brief sections=cast 单独看',
+  };
+}
+
+// ---------------------------------------------------------------- 连续性事实
+
+async function factsBlock(
+  project: NovelProject,
+  no: number,
+  people: Person[],
+  chapters: readonly Chapter[],
+  evidence: boolean
+): Promise<Block> {
+  const all = await project.finalizedFacts(no);
+  const names = [...new Set(people.flatMap((p) => p.names))].filter((n) => n.trim().length >= 2);
+  const recentFrom = no - BRIEF_RECENT_FACTS;
+  const earlierFrom = recentFrom - BRIEF_EARLIER_FACTS;
+  const lines: string[] = [];
+  let unrelated = 0;
+  let older = 0;
+  for (const ch of [...all].reverse()) {
+    if (ch.no < earlierFrom) {
+      older += ch.facts.length;
+      continue;
+    }
+    const facts = ch.no >= recentFrom ? ch.facts : ch.facts.filter((f) => names.some((n) => f.statement.includes(n)));
+    unrelated += ch.facts.length - facts.length;
+    if (facts.length === 0) {
+      continue;
+    }
+    const chapter = evidence ? chapters.find((c) => c.order === ch.no && c.wordCount > 0) : undefined;
+    const body = chapter ? await project.readChapterText(chapter).catch(() => '') : '';
+    for (const f of facts) {
+      let line = `- 第 ${ch.no} 章：${f.statement}`;
+      if (evidence) {
+        const passage = f.evidence && body ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
+        line += `\n  原文：${passage ? clip(passage, EVIDENCE_CHARS) : '（正文里找不到这句证据，以事实为准）'}`;
+      }
+      lines.push(line);
+    }
+  }
+  const notes = [
+    unrelated > 0 ? `第 ${Math.max(1, earlierFrom)}–${recentFrom - 1} 章里与本章角色无关的 ${unrelated} 条` : '',
+    older > 0 ? `第 ${earlierFrom - 1} 章及更早的 ${older} 条` : '',
+  ].filter(Boolean);
+  return {
+    key: 'facts',
+    title: `近期连续性事实（近 ${BRIEF_RECENT_FACTS} 章全列，再往前 ${BRIEF_EARLIER_FACTS} 章只列涉及本章角色的）`,
+    lines: lines.length > 0 ? lines : ['（前面没有同步过、带连续性事实的章）'],
+    ...(notes.length > 0 ? { designNote: `连续性事实按设计没列：${notes.join('；')}（要查用 search 或 read 那几章的细纲）` } : {}),
+    howTo: 'brief sections=facts 单独看，或 read 对应章的细纲「连续性事实」',
+  };
+}
+
+// ---------------------------------------------------------------- 设定
+
+function loreBlock(no: number, plot: Plot | undefined, entries: Parameters<typeof createLoreLookup>[0]): Block {
+  const lookup = createLoreLookup(entries);
+  const lines: string[] = [];
+  for (const line of plot?.lore ?? []) {
+    const entry = lookup.find(line.name);
+    const plan = line.note ? `｜本章：${line.note}` : '';
+    if (!entry) {
+      lines.push(`- ${line.name}${line.category ? `〔${line.category}〕` : ''}：还没有条目${plan}`);
+      continue;
+    }
+    const spoiler =
+      entry.updatedThrough !== undefined && entry.updatedThrough >= no
+        ? `\n  ⚠ 条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事，别照搬`
+        : '';
+    lines.push(`- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${plan}${spoiler}`);
+  }
+  return {
+    key: 'lore',
+    title: '相关设定（本章细纲「设定」一节点名的）',
+    lines:
+      lines.length > 0
+        ? lines
+        : [plot?.lore === undefined ? '（本章细纲没有「设定」一节）' : '（本章细纲没点名设定）'],
+    howTo: 'brief sections=lore 单独看，或 read .novelwarden/lore/ 下的条目（写正文时别照搬「暗设」）',
+  };
+}
+
+// ---------------------------------------------------------------- 预算与渲染
+
+const PRIORITY: Block['key'][] = ['time', 'threads', 'cast', 'onstage', 'lore', 'facts'];
+
+function render(head: string[], blocks: Block[], maxChars: number, clamped?: string): string {
+  const headText = head.join('\n');
+  const ordered = [...blocks].sort((a, b) => PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key));
+  const titleCost = (b: Block) => b.title.length + 5;
+  const need = ordered.map((b) => titleCost(b) + b.lines.reduce((n, l) => n + l.length + 1, 0));
+  const total = Math.max(0, maxChars - headText.length - FOOTER_RESERVE);
+  const allot = waterFill(need, total);
+
+  const kept = ordered.map(() => [] as string[]);
+  const used = ordered.map(() => 0);
+  const fill = (i: number, cap: number): void => {
+    const b = ordered[i];
+    if (kept[i].length === 0 && used[i] === 0) {
+      used[i] = titleCost(b);
+    }
+    for (let k = kept[i].length; k < b.lines.length; k++) {
+      const cost = b.lines[k].length + 1;
+      if (used[i] + cost > cap) {
+        return;
+      }
+      kept[i].push(b.lines[k]);
+      used[i] += cost;
+    }
+  };
+  ordered.forEach((_, i) => fill(i, allot[i]));
+  // 整行放不下剩出来的零头，按优先级补给还有行没放下的块。
+  let spare = total - used.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < ordered.length && spare > 0; i++) {
+    if (kept[i].length < ordered[i].lines.length) {
+      const before = used[i];
+      fill(i, used[i] + spare);
+      spare -= used[i] - before;
+    }
+  }
+
+  const show = blocks.map((b) => ({ b, i: ordered.indexOf(b) }));
+  const parts = [headText];
+  const omitted: string[] = [];
+  for (const { b, i } of show) {
+    if (kept[i].length > 0) {
+      parts.push(`## ${b.title}\n${kept[i].join('\n')}`);
+    }
+    const lost = b.lines.length - kept[i].length;
+    if (lost > 0) {
+      omitted.push(`- ${b.title.replace(/（.*$/u, '')}：${lost} 条没放下（超出字数预算 ${maxChars}）；补查：${b.howTo}，或调大 maxChars`);
+    }
+    if (b.designNote) {
+      omitted.push(`- ${b.designNote}`);
+    }
+  }
+  if (clamped) {
+    omitted.unshift(`- ${clamped}`);
+  }
+  if (omitted.length > 0) {
+    parts.push(`## 省略\n${omitted.join('\n')}`);
+  }
+  return parts.join('\n\n');
+}
+
+/** 先满足需要少的，剩下的平分（max-min 公平）。 */
+function waterFill(need: number[], total: number): number[] {
+  const out = need.map(() => 0);
+  let left = total;
+  let open = need.map((_, i) => i);
+  while (open.length > 0) {
+    const share = Math.floor(left / open.length);
+    const small = open.filter((i) => need[i] <= share);
+    if (small.length === 0) {
+      open.forEach((i) => (out[i] = share));
+      break;
+    }
+    for (const i of small) {
+      out[i] = need[i];
+      left -= need[i];
+    }
+    open = open.filter((i) => need[i] > share);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 小工具
+
+function parseSections(raw: unknown): { keys: Set<SectionKey>; bad: string[] } {
+  const words = typeof raw === 'string' ? raw.split(/[,，、;；\s]+/u).map((s) => s.trim().toLowerCase()).filter(Boolean) : [];
+  if (words.length === 0) {
+    return { keys: new Set(BRIEF_SECTIONS), bad: [] };
+  }
+  const keys = new Set<SectionKey>();
+  const bad: string[] = [];
+  for (const w of words) {
+    if ((BRIEF_SECTIONS as readonly string[]).includes(w)) {
+      keys.add(w as SectionKey);
+    } else {
+      bad.push(w);
+    }
+  }
+  return { keys, bad };
+}
+
+function splitNames(raw: string): string[] {
+  return [...new Set(raw.split(/[,，、;；\n]+/u).map((s) => s.trim()).filter(Boolean))];
+}
+
+function describeNos(nos: number[], max = 6): string {
+  const head = nos.slice(0, max).join('、');
+  return nos.length > max ? `第 ${head} 章等 ${nos.length} 章` : `第 ${head} 章`;
+}
+
+function clip(value: string, max: number): string {
+  const one = value.replace(/\s+/g, ' ').trim();
+  const chars = Array.from(one);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : one;
+}

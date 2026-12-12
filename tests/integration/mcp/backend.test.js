@@ -16,6 +16,7 @@
  * | 参数不对 | 当场回 isError：不问、不占生成位、不进对话页 |
  * | 正文 writeMode=continue | 落盘那一问写追加，落盘接在已有正文后面 |
  * | 简报 | 与状态机同一句「下一步」 |
+ * | 写前简报的软提醒 | 新建一章正文、这一会话没查过那一章的 brief：照常落盘，末尾附一行；查过、覆盖、没有会话小本子都不提醒 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -407,5 +408,50 @@ describe('简报', () => {
     assert.ok(brief.startsWith('# 当前工程'), brief);
     assert.ok(brief.includes('《青云剑录》'), brief);
     assert.ok(!brief.includes('下一步'), brief);
+  });
+});
+
+describe('写前简报的软提醒', () => {
+  const callWith = (name, args, memo) => backend.call(name, args, signal(), undefined, undefined, memo);
+
+  test('没查过 brief 就新建第 N 章：照常落盘，末尾附一行提醒', async () => {
+    const memo = new Map();
+    const r = await callWith('write', { path: 'chapters/005-雨夜.txt', content: '雨下了一夜。' }, memo);
+    assert.equal(r.isError, false, r.text);
+    assert.ok(t.has('chapters/005-雨夜.txt'), '没落盘');
+    const last = r.text.trim().split('\n').pop();
+    assert.ok(last.includes('brief(chapter=5)'), r.text);
+  });
+
+  test('这一会话查过 brief(chapter=N)：不提醒', async () => {
+    const memo = new Map();
+    const b = await callWith('brief', { chapter: 6 }, memo);
+    assert.equal(b.isError, false, b.text);
+    const r = await callWith('write', { path: 'chapters/006-晴.txt', content: '天晴了。' }, memo);
+    assert.equal(r.isError, false, r.text);
+    assert.ok(!r.text.includes('brief(chapter='), r.text);
+  });
+
+  test('查的是别的章：照样提醒', async () => {
+    const memo = new Map();
+    await callWith('brief', { chapter: 6 }, memo);
+    const r = await callWith('write', { path: 'chapters/007-风.txt', content: '起风了。' }, memo);
+    assert.ok(r.text.includes('brief(chapter=7)'), r.text);
+  });
+
+  test('覆盖、写细纲、没有会话小本子（REST / CLI）：都不提醒', async () => {
+    const memo = new Map();
+    const over = await callWith('write', { path: 'chapters/005-雨夜.txt', content: '雨停了。', mode: 'overwrite' }, memo);
+    assert.ok(!over.text.includes('brief(chapter='), over.text);
+    const plot = await callWith('write', { path: '.novelwarden/summaries/008-雾.md', content: '## 梗概\n\n起雾\n' }, memo);
+    assert.ok(!plot.text.includes('brief(chapter='), plot.text);
+    const bare = await call('write', { path: 'chapters/009-雪.txt', content: '下雪了。' });
+    assert.ok(!bare.text.includes('brief(chapter='), bare.text);
+  });
+
+  test('新建失败（已存在）不提醒', async () => {
+    const r = await callWith('write', { path: 'chapters/009-雪.txt', content: '又下雪了。' }, new Map());
+    assert.equal(r.isError, true, r.text);
+    assert.ok(!r.text.includes('brief(chapter='), r.text);
   });
 });

@@ -27,11 +27,19 @@
  * 外部 agent 的调用挂在当前会话里一个标着 MCP 的气泡上，连着几次调用接在同一个气泡里，
  * 作者在中间说了话就另起一个。正文照旧流进那一条工具条下的卡片（`toolDelta`），**不回给
  * 外部 agent**：它拿到的只有形状与 draftId（`tools/novel/generate.ts`）。
+ *
+ * ## 写前简报的软提醒
+ *
+ * 这一条 MCP 会话查过哪几章的 `brief` 记在会话的小本子上（`McpSessionMemo`，会话没了就没了）。新建一章正文（`write`
+ * mode=create 落在章节根下）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
+ * 不拦、不重试；没有会话 id 的请求（REST、CLI）没有小本子，不提醒。
  */
 import type { ChatController } from './index';
 import type { AddonMcpTurnBinding } from '../addons/types';
-import type { McpBackend, McpCallResult } from '../mcp/server';
+import type { McpBackend, McpCallResult, McpSessionMemo } from '../mcp/server';
 import { createNovelTools } from '../tools/novel';
+import { briefedChapter } from '../tools/novel/brief';
+import { briefReminder, chapterCreateTarget } from '../tools/novel/write';
 import type { ToolRun } from '../tools/types';
 import { buildStateBrief } from '../views/stateBrief';
 import { activeTasks, runTask } from '../runtime/progress';
@@ -61,6 +69,8 @@ const QUESTION_LIMIT = 300;
 const ANSWER_DETAIL_LIMIT = 600;
 /** 回给 agent 的那份清单：改动、代答各列几条（其余说「另有 N 份」）。它每走一步都重烧一遍上下文。 */
 const AGENT_LIST_LIMIT = 8;
+/** 会话小本子上记「查过 brief 的章号」那一项的键。 */
+const BRIEFED_KEY = 'briefedChapters';
 
 /** MCP 调用来源（B 在 `mcp/server.ts` 给 `McpBackend.call` 加的可选第 4 参数）。 */
 export interface McpCallOrigin {
@@ -74,7 +84,8 @@ export interface OriginAwareMcpBackend extends McpBackend {
     args: Record<string, unknown>,
     signal: AbortSignal,
     origin?: McpCallOrigin,
-    client?: string
+    client?: string,
+    memo?: McpSessionMemo
   ): Promise<McpCallResult>;
 }
 
@@ -82,8 +93,19 @@ export interface OriginAwareMcpBackend extends McpBackend {
 export function createMcpBackend(c: ChatController): OriginAwareMcpBackend {
   return {
     brief: () => buildStateBrief(c.project, c.current.target),
-    call: (name, args, signal, origin, client) => callTool(c, name, args, signal, origin, client),
+    call: (name, args, signal, origin, client, memo) => callTool(c, name, args, signal, origin, client, memo),
   };
+}
+
+/** 这一会话查过 brief 的章号（小本子上那一项，没有就建）。 */
+function briefedChapters(memo: McpSessionMemo): Set<number> {
+  const had = memo.get(BRIEFED_KEY);
+  if (had instanceof Set) {
+    return had as Set<number>;
+  }
+  const fresh = new Set<number>();
+  memo.set(BRIEFED_KEY, fresh);
+  return fresh;
 }
 
 async function callTool(
@@ -92,7 +114,8 @@ async function callTool(
   args: Record<string, unknown>,
   signal: AbortSignal,
   origin?: McpCallOrigin,
-  client?: string
+  client?: string,
+  memo?: McpSessionMemo
 ): Promise<McpCallResult> {
   // 让已注册扩展按 origin（或启发式）认领当前托管轮次；未认领则落回对话页 MCP 气泡。
   let managed: AddonMcpTurnBinding | undefined;
@@ -118,6 +141,10 @@ async function callTool(
   // 注册表会回一句「没有叫 X 的工具，可用的是…」。
   if (!intent || intent.gate === 'auto') {
     const r = await tools.invoke(name, args, quietRun(signal));
+    const no = name === 'brief' && r.ok ? briefedChapter(args) : undefined;
+    if (memo && no !== undefined) {
+      briefedChapters(memo).add(no);
+    }
     return { text: r.text, isError: !r.ok };
   }
 
@@ -172,11 +199,16 @@ async function callTool(
 
   const call = newAgentCall();
   const journal = new ChangeJournal(c.project, `Agent：${intent.title} 之前`);
+  // 新建一章正文、这一会话又没查过那一章的 brief：落盘之后附一行提醒（见文件头）。
+  const created = name === 'write' && memo ? chapterCreateTarget(c.project, args) : undefined;
+  const remind = created && memo && !briefedChapters(memo).has(created.no) ? created : undefined;
+  let settled: AgentStepChanges | undefined;
   /** 结账（只结一次）：改动与代答记到那一行上，回一段给 agent 的清单。出错的那条路上也结——改了一半的也要退得回去。 */
   let ledger: string | undefined;
   const settle = async (): Promise<string> => {
     if (ledger === undefined) {
       const step: AgentStepChanges = { ...(await journal.finish()), ...(call.external.length > 0 ? { external: call.external } : {}) };
+      settled = step;
       recordStep(row, step, call);
       ledger = describeStepForAgent(step, call.answers);
       if (hasChanges(step)) {
@@ -224,7 +256,9 @@ async function callTool(
           elapsedMs: r.elapsedMs,
           text: r.text,
         });
-        const text = [r.text, note?.text, await settle()].filter(Boolean).join('\n\n');
+        const ledgerText = await settle();
+        const made = remind && r.ok && settled?.files.some((f) => f.status === 'created' && f.path === remind.rel);
+        const text = [r.text, note?.text, ledgerText, made ? briefReminder(remind.no) : ''].filter(Boolean).join('\n\n');
         return { text, isError: !r.ok };
       },
       { scope: 'MCP' }

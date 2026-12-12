@@ -32,8 +32,8 @@ function fakeBackend() {
     /** 给了就在调用里等它（测取消）。 */
     hold: undefined,
     backend: {
-      call: async (name, args, signal) => {
-        b.calls.push({ name, args, signal });
+      call: async (name, args, signal, origin, client, memo) => {
+        b.calls.push({ name, args, signal, memo });
         if (b.hold) {
           await b.hold(signal);
         }
@@ -112,7 +112,7 @@ describe('initialize', () => {
 
 describe('tools/list', () => {
   let tools;
-  test('十一个工具，按模型看到的顺序', async () => {
+  test('十四个工具，按模型看到的顺序', async () => {
     const h = makeHandler({ backend: fakeBackend().backend });
     const sid = await open(h);
     const body = await (await post(h, rpc('tools/list'), { 'mcp-session-id': sid })).json();
@@ -121,6 +121,9 @@ describe('tools/list', () => {
       'list',
       'read',
       'search',
+      'brief',
+      'check',
+      'impact',
       'write',
       'edit',
       'summary',
@@ -163,7 +166,7 @@ describe('tools/list', () => {
   test('没打开工程也列得出来', async () => {
     const h = makeHandler({ backend: undefined });
     const body = await (await post(h, rpc('tools/list'))).json();
-    assert.equal(body.result.tools.length, 11);
+    assert.equal(body.result.tools.length, 14);
   });
 });
 
@@ -438,5 +441,28 @@ describe('长调用走 SSE', () => {
     await res.body.cancel();
     await new Promise((r) => setTimeout(r, 5));
     assert.ok(aborted);
+  });
+});
+
+describe('会话小本子：执行端跨调用记事的地方', () => {
+  test('同一会话的几次调用拿到同一份；换会话是另一份', async () => {
+    const f = fakeBackend();
+    const h = makeHandler({ backend: f.backend });
+    const a = await open(h);
+    const b = await open(h);
+    await call(h, a, 'brief', { chapter: 1 });
+    await call(h, a, 'write', {});
+    await call(h, b, 'write', {});
+    const [m1, m2, m3] = f.calls.map((c) => c.memo);
+    assert.ok(m1 instanceof Map);
+    assert.equal(m1, m2);
+    assert.notEqual(m1, m3);
+  });
+
+  test('不带会话 id 的请求不给（记了也白记）', async () => {
+    const f = fakeBackend();
+    const h = makeHandler({ backend: f.backend });
+    await call(h, undefined, 'write', {});
+    assert.equal(f.calls[0].memo, undefined);
   });
 });
