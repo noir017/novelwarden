@@ -6,7 +6,8 @@
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | 手指选中 | 选区停稳之后才弹，按钮依次是批注、复制、剪切、粘贴；选区收拢就收 |
+ * | 手指选中 | 选区停稳之后才弹，按钮依次是批注、复制、剪切、粘贴、全选；选区收拢就收 |
+ * | 全选 | 选中整个文件、浮条留着且不再有「全选」 |
  * | 鼠标选中 | 不弹 |
  * | 批注 | 点了弹加批注的小框，批的是选中的那段 |
  * | 剪切 / 粘贴 | 剪切：选中的字没了、浮条收起；粘贴：剪贴板里的字换掉选中的 |
@@ -73,13 +74,27 @@ describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
     h.ui.post({ type: 'editorOpen', file: file(CH, TEXT, { kind: 'chapter' }) });
   });
 
-  test('手指选中：停稳了才弹，依次是批注、复制、剪切、粘贴；选区收拢就收', async () => {
+  test('手指选中：停稳了才弹，依次是批注、复制、剪切、粘贴、全选；选区收拢就收', async () => {
     const at = TEXT.indexOf('门开了');
     h.finger();
     h.select(at, at + 3);
     assert.equal(h.bar(), null, '选区还没停稳就弹了');
     await wait(SETTLE);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选']);
+    h.select(at, at);
+    assert.equal(h.bar(), null);
+  });
+
+  test('全选：选中整个文件，浮条留着且不再有「全选」', async () => {
+    const at = TEXT.indexOf('门开了');
+    h.finger();
+    h.select(at, at + 3);
+    await wait(SETTLE);
+    h.press('全选');
+    assert.equal(h.selected(), h.area().value);
     assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴']);
+    h.ui.doc.dispatchEvent(new h.ui.window.Event('selectionchange'));
+    assert.ok(h.bar(), '自己设的选区回来的 selectionchange 不该收起');
     h.select(at, at);
     assert.equal(h.bar(), null);
   });
@@ -135,7 +150,7 @@ describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
     const second = h.tap(at + 1);
     h.area().removeEventListener('click', spy);
     assert.equal(h.selected(), '他缓缓抬起头，眼中闪过一丝复杂。');
-    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴']);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选']);
     assert.deepEqual(reached, [first], '第二下不该再落到正文区上（会弹名词 / 批注浮窗）');
     assert.notEqual(second, first);
     // 自己设的选区回来的那一发 selectionchange 不收

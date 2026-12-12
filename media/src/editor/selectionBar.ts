@@ -1,6 +1,7 @@
 /**
  * 触屏的选字浮条（独立版内置编辑器）：手指在正文区选中一段字，选区停稳 {@link SETTLE_MS} 毫秒后，在它下面（下面放不下就上面）
- * 弹一排按钮——功能模块挂的在前（批注挂「批注」，`api.ts` 的 `addSelectionAction`），接着「复制｜剪切｜粘贴」（`clipboard.ts`）。
+ * 弹一排按钮——功能模块挂的在前（批注挂「批注」，`api.ts` 的 `addSelectionAction`），接着「复制｜剪切｜粘贴」（`clipboard.ts`），
+ * 没全选时末尾再挂「全选」（选中整个文件、浮条留着，好接着复制 / 剪切）。
  * **手指连点两下**某一段：选中这一整段（正文按工程的分段格式认，`focusCore.ts` 的 `paragraphRangeAt`；别的文件就是那一行；
  * 两头的空白不选），当场弹出来。手指长按正文我们的右键菜单不弹（`view/menu.ts`），系统选中一个词，浮条跟着出来。
  *
@@ -98,6 +99,9 @@ function show(pane: Pane): void {
     { label: '剪切', run: () => areaCut(pane) },
     { label: '粘贴', run: () => void areaPaste(pane) },
   ];
+  if (Math.min(area.selectionStart, area.selectionEnd) > 0 || Math.max(area.selectionStart, area.selectionEnd) < area.value.length) {
+    buttons.push({ label: '全选', run: () => selectAll(pane) });
+  }
   for (const b of buttons) {
     const btn = el('button', 'ed-selbar-btn', b.label);
     btn.type = 'button';
@@ -184,6 +188,14 @@ function selectParagraph(pane: Pane): boolean {
   area.setSelectionRange(range.start, range.end);
   show(pane);
   return true;
+}
+
+/** 全选整个文件并重新弹浮条（回来的那一发 selectionchange 与 `shown` 一致，不收）。 */
+function selectAll(pane: Pane): void {
+  const area = pane.area;
+  area.focus();
+  area.setSelectionRange(0, area.value.length);
+  show(pane);
 }
 
 /**
