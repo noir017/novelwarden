@@ -28,7 +28,7 @@ import { CallEstimate, describeCalls } from '../model/pipeline';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
 import { formatWordCount, pickBookText, readBookText } from './bookText';
@@ -47,7 +47,7 @@ export interface ReferenceOutcome {
 
 export async function learnFromReference(
   project: NovelProject,
-  opts: { path?: string } = {}
+  opts: { path?: string } & TaskRunOptions = {}
 ): Promise<ReferenceOutcome> {
   const where = await pickBookText(project, '从参考书学写法：选一本 txt', opts.path);
   if (!where) {
@@ -165,7 +165,7 @@ export async function learnFromReference(
         report({ message: '收尾', current: 1, total: 1 });
         log.info(`从《${book.title}》学写法结束`, `调用 ${outcome.calls} 次，用时 ${elapsed(startedAt)}`);
       },
-      { scope: '学写法' }
+      { scope: '学写法', signal: opts.signal }
     );
 
     const made = outcome.style ? [`文风写进了 ${outcome.style}`] : [];

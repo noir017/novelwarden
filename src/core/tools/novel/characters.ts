@@ -35,7 +35,7 @@ export const charactersTool = defineActionTool({
       label: '通读已写正文，提取主要角色写成角色卡',
       costly: true,
       async run(ctx) {
-        await extractCharacters(ctx.project);
+        await extractCharacters(ctx.project, { signal: ctx.signal });
         return handed('提取角色');
       },
     },
@@ -46,7 +46,7 @@ export const charactersTool = defineActionTool({
       requires: ['name'],
       async run(ctx, args) {
         const name = String(args.name).trim();
-        await createCardForCast(ctx.project, name);
+        await createCardForCast(ctx.project, name, { signal: ctx.signal });
         return handed(`「${name}」建卡`);
       },
     },
@@ -54,7 +54,7 @@ export const charactersTool = defineActionTool({
       label: '给同步过的章里所有还没有卡的出场人物建卡',
       costly: true,
       async run(ctx) {
-        await createCardsForAllCast(ctx.project);
+        await createCardsForAllCast(ctx.project, { signal: ctx.signal });
         return handed('批量建卡');
       },
     },
@@ -65,7 +65,7 @@ export const charactersTool = defineActionTool({
       requires: CARD,
       async run(ctx, args) {
         const rel = resolveToolPath(ctx.project, String(args.path));
-        await updateCharacterCard(ctx.project, rel, 'incremental');
+        await updateCharacterCard(ctx.project, rel, 'incremental', { signal: ctx.signal });
         return handed(`角色卡 ${rel} 增量更新`);
       },
     },
@@ -76,7 +76,7 @@ export const charactersTool = defineActionTool({
       requires: CARD,
       async run(ctx, args) {
         const rel = resolveToolPath(ctx.project, String(args.path));
-        await updateCharacterCard(ctx.project, rel, 'full');
+        await updateCharacterCard(ctx.project, rel, 'full', { signal: ctx.signal });
         return handed(`角色卡 ${rel} 重写`);
       },
     },
@@ -84,7 +84,7 @@ export const charactersTool = defineActionTool({
       label: '把所有角色卡按新出场的章增量更新一遍',
       costly: true,
       async run(ctx) {
-        await updateAllCharacterCards(ctx.project, 'incremental');
+        await updateAllCharacterCards(ctx.project, 'incremental', { signal: ctx.signal });
         return handed('全部角色卡增量更新');
       },
     },
@@ -92,7 +92,7 @@ export const charactersTool = defineActionTool({
       label: '按全部出场章重写所有角色卡',
       costly: true,
       async run(ctx) {
-        await updateAllCharacterCards(ctx.project, 'full');
+        await updateAllCharacterCards(ctx.project, 'full', { signal: ctx.signal });
         return handed('全部角色卡重写');
       },
     },
@@ -100,7 +100,7 @@ export const charactersTool = defineActionTool({
       label: '清理角色卡别名里的泛称与别人的名字（只改 aliases，正文不动）',
       costly: false,
       async run(ctx) {
-        await cleanCharacterAliases(ctx.project);
+        await cleanCharacterAliases(ctx.project, { signal: ctx.signal });
         return handed('别名清理');
       },
     },

@@ -14,7 +14,7 @@ import { collectText } from '../llm/collect';
 import { StreamOptions } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { NovelProject } from '../model/project';
@@ -240,7 +240,7 @@ export function parseLoreRecord(raw: string): LoreLine[] | undefined {
  * 工程页入口。给了 `relPath`（章节或细纲的路径）就记那一章；没给就**补记**全部还没记过设定
  * （细纲没有「设定」一节）的定稿章。动手之前报调用次数（第 4 条），串行，可取消。
  */
-export async function recordLore(project: NovelProject, relPath?: string): Promise<void> {
+export async function recordLore(project: NovelProject, relPath?: string, run: TaskRunOptions = {}): Promise<void> {
   const chapters = await project.listChapters();
   const host = getHost();
   let targets: Chapter[] = [];
@@ -351,7 +351,7 @@ export async function recordLore(project: NovelProject, relPath?: string): Promi
         log.info('记设定结束', `${summary}｜总耗时 ${elapsed(startedAt)}`);
         host.toast(`${summary}。`);
       },
-      { scope: '设定' }
+      { scope: '设定', signal: run.signal }
     );
   });
 }

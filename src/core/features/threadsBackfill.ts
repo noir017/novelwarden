@@ -28,7 +28,7 @@ import { CallEstimate, THREADS_JUDGE_CALLS, describeCalls, threadsBackfillCalls 
 import { describeChapterRuns, isThreadsJudged } from '../model/threadFile';
 import { withCallChoice } from '../runtime/callScope';
 import { elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { askCall } from './askCall';
 import { checkpointBefore } from './checkpoint';
 import { judgeChapterThreads } from './finalizeSteps';
@@ -233,7 +233,7 @@ export function describeBackfill(o: ThreadsBackfillOutcome, plan: Pick<ThreadsBa
  * 工程页「从正文补记」与 agent 的 `extract threadsFromText`：先问一句（章数与次数），再按章串行补记。返回实际调用次数（取消、没有
  * 要补的章时是 0）。
  */
-export async function backfillThreads(project: NovelProject): Promise<number> {
+export async function backfillThreads(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {
   const host = getHost();
   project.invalidate();
   const plan = await planThreadsBackfill(project);
@@ -297,7 +297,7 @@ export async function backfillThreads(project: NovelProject): Promise<number> {
         }
         host.toast(text, o.failed ? 'error' : 'info');
       },
-      { scope: '叙事线' }
+      { scope: '叙事线', signal: run.signal }
     );
     return calls;
   });

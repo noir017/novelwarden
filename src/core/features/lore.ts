@@ -37,7 +37,7 @@ import { NovelProject, renderLoreEntry } from '../model/project';
 import { Plot } from '../model/plotFile';
 import { LoreEntry } from '../model/types';
 import { LORE_ENTRY_LIMITS, cleanLoreKeywords, normalizeLoreCategory, normalizeLoreName, splitLoreHidden } from '../model/loreFile';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { Workspace } from '../workspace';
 import { finalizedPlots } from '../views/cast';
 import { LoreFact, LoreRecord, UnfiledLore, buildLoreIndex } from '../views/lore';
@@ -212,7 +212,7 @@ function jsonObject(raw: string): Record<string, unknown> | undefined {
  * 给名录里「出现过 · 未建条目」的名字建条目。给了 `names` 就建那几个；没给就建**出现过**的全部。
  * 每条写 1 次、转写 1 次（整理不出来的重写一次，`LORE_ENTRY_CALLS`），原料是定稿细纲里提到它的记录（不重读正文），新文件建在它的分类目录里（不存在就建）。
  */
-export async function buildLoreEntries(project: NovelProject, names?: readonly string[]): Promise<void> {
+export async function buildLoreEntries(project: NovelProject, names?: readonly string[], run: TaskRunOptions = {}): Promise<void> {
   const host = getHost();
   const index = await buildLoreIndex(project);
   const wanted = names?.map(normalizeLoreName).filter(Boolean);
@@ -259,7 +259,7 @@ export async function buildLoreEntries(project: NovelProject, names?: readonly s
         log.info('建条目结束', `${summary}｜总耗时 ${elapsed(startedAt)}`);
         host.toast(`${summary}。`);
       },
-      { scope: '设定' }
+      { scope: '设定', signal: run.signal }
     );
   });
 }
@@ -375,7 +375,7 @@ interface IntegratePlan {
  * 每条写 1 次、转写 1 次（整理不出来的重写一次）。水位推到 {@link integrationWatermark}，更晚的事实留到下次（它们照样作为
  * 尾巴带进上下文）。
  */
-export async function integrateLore(project: NovelProject, relPaths?: readonly string[]): Promise<void> {
+export async function integrateLore(project: NovelProject, relPaths?: readonly string[], run: TaskRunOptions = {}): Promise<void> {
   const host = getHost();
   const [index, through] = await Promise.all([buildLoreIndex(project), integrationWatermark(project)]);
   const plans: IntegratePlan[] = index.known
@@ -465,7 +465,7 @@ export async function integrateLore(project: NovelProject, relPaths?: readonly s
         log.info('整合设定结束', `${summary}｜总耗时 ${elapsed(startedAt)}`);
         host.toast(`${summary}。`);
       },
-      { scope: '设定' }
+      { scope: '设定', signal: run.signal }
     );
   });
 }

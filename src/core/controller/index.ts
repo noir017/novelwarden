@@ -158,6 +158,8 @@ export class ChatController {
    * 点了没反应」。
    */
   private currentAbort?: AbortController;
+  /** 占着生成位的是谁、从什么时候起（锁冲突时说给后来的人听，{@link generationHolder}）。与 `currentAbort` 同生同灭。 */
+  private holder?: { label: string; startedAt: number };
   /** 尚未落盘的附件（用户已经 @ 了，但还没发送）。@internal 同包用。 */
   pending: Attachment[] = [];
   /** @internal controller/ 同包用；壳不要读。 */
@@ -297,12 +299,13 @@ export class ChatController {
    * 在进行中」。
    * @internal controller/ 同包用；壳不要读。
    */
-  beginGeneration(): { signal: AbortSignal; abort: () => void; release: () => void } | undefined {
+  beginGeneration(label = '对话页的生成'): { signal: AbortSignal; abort: () => void; release: () => void } | undefined {
     if (this.currentAbort) {
       return undefined;
     }
     const abort = new AbortController();
     this.currentAbort = abort;
+    this.holder = { label, startedAt: Date.now() };
     return {
       signal: abort.signal,
       // 让占位方自己也能中断（agent 那条路要把 runTask 进度条上的「停止」
@@ -313,9 +316,18 @@ export class ChatController {
         // 刚开始的下一次取消掉。
         if (this.currentAbort === abort) {
           this.currentAbort = undefined;
+          this.holder = undefined;
         }
       },
     };
+  }
+
+  /**
+   * 生成位现在被谁占着、占了多久（{@link beginGeneration} 的 `label`）。没人占是 undefined。
+   * @internal controller/ 同包用；壳不要读。
+   */
+  generationHolder(): { label: string; elapsedMs: number } | undefined {
+    return this.currentAbort && this.holder ? { label: this.holder.label, elapsedMs: Date.now() - this.holder.startedAt } : undefined;
   }
 
   /** 用户点了停止。没有在跑的就什么也不做。 */
@@ -364,6 +376,7 @@ export class ChatController {
       // 不解的话这个面板从此发不出第二条消息，界面上只剩一句莫名其妙的
       // 「已有一个生成任务在进行中」。
       this.currentAbort = undefined;
+      this.holder = undefined;
       this.post({ type: 'busy', value: false });
       // 未被下层接住的异常一律进日志：toast 五秒就没了，日志页留得住。
       log.error(`处理消息 ${msg.type} 时出错：${describeError(err)}`, err);

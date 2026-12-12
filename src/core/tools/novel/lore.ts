@@ -31,7 +31,7 @@ export const loreTool = defineActionTool({
       uses: ['path'],
       async run(ctx, args) {
         const path = typeof args.path === 'string' && args.path.trim() ? resolveToolPath(ctx.project, args.path) : undefined;
-        await recordLore(ctx.project, path);
+        await recordLore(ctx.project, path, { signal: ctx.signal });
         return handed(path ? `${path} 记设定` : '补记设定');
       },
     },
@@ -41,7 +41,7 @@ export const loreTool = defineActionTool({
       uses: ['name'],
       async run(ctx, args) {
         const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : undefined;
-        await buildLoreEntries(ctx.project, name ? [name] : undefined);
+        await buildLoreEntries(ctx.project, name ? [name] : undefined, { signal: ctx.signal });
         return handed(name ? `「${name}」建条目` : '批量建条目');
       },
     },
@@ -51,7 +51,7 @@ export const loreTool = defineActionTool({
       uses: ['path'],
       async run(ctx, args) {
         const path = typeof args.path === 'string' && args.path.trim() ? resolveToolPath(ctx.project, args.path) : undefined;
-        await integrateLore(ctx.project, path ? [path] : undefined);
+        await integrateLore(ctx.project, path ? [path] : undefined, { signal: ctx.signal });
         return handed(path ? `设定 ${path} 整合` : '整合设定');
       },
     },

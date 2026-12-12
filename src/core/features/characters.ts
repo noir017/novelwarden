@@ -17,7 +17,7 @@ import { readConfig } from '../config';
 import { contextLimitsOf, takeLast } from '../model/contextDetail';
 import { resolveSectionDir } from '../files/fileOps';
 import { elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { readText, slugify, uniqueSlug } from '../model/fs';
 import { NovelProject, emptyCharacterSections, renderCharacterCard } from '../model/project';
 import { CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
@@ -46,7 +46,7 @@ const log = scoped('角色卡');
  * 关键约束：**绝不静默覆盖作者手写的角色卡**。已存在的角色一律经
  * 宿主审阅（插件开 diff 编辑器，独立版弹确认框）；新角色则直接创建。
  */
-export async function extractCharacters(project: NovelProject): Promise<void> {
+export async function extractCharacters(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const written = (await project.listChapters()).filter((c) => c.wordCount > 0);
   if (written.length === 0) {
     log.warn('还没有写过正文，无法提取角色');
@@ -77,11 +77,15 @@ export async function extractCharacters(project: NovelProject): Promise<void> {
     log.info('用户取消了提取角色');
     return;
   }
-  return withCallChoice(answer.choice, () => runExtract(project, picked));
+  return withCallChoice(answer.choice, () => runExtract(project, picked, run));
 }
 
 /** 问完之后：一次调用读选定的几章，建新卡、对比已有的。 */
-async function runExtract(project: NovelProject, picked: { no: number; title: string; chapter: Chapter }[]): Promise<void> {
+async function runExtract(
+  project: NovelProject,
+  picked: { no: number; title: string; chapter: Chapter }[],
+  run: TaskRunOptions
+): Promise<void> {
   // 确认框之后重新读：作者挑的模型与详细度在这之后才有（features/askCall.ts）。
   const config = readConfig();
   // 一批章节一次调用，谈不上并发；走池是为了拿到「首选失败就换模型」。
@@ -165,7 +169,7 @@ async function runExtract(project: NovelProject, picked: { no: number; title: st
       report({ message: '完成', current: 3, total: 3 });
       log.info('提取结束', `总耗时 ${elapsed(startedAt)}`);
     },
-    { scope: '角色卡' }
+    { scope: '角色卡', signal: run.signal }
   );
 }
 

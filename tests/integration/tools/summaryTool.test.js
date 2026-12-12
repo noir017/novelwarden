@@ -9,6 +9,8 @@
  * | 定稿调了几次、账上记几次 | 第 4 条：弹窗、账、回话三处的次数是同一个数 |
  * | 同步与重建的确认框照弹，作者取消就零调用 | 转发工程页那个动作，不给 agent 另开一条快路 |
  * | 越界路径给 error、不调模型 | 工程根之外的路径一律不认 |
+ * | sync 认 `limit`：只同步按章号最前面的几章，回话说还剩几章；limit 不是正整数、别的动作给 limit 当场报错 | 几十章一次同步跑十几分钟，客户端早超时了 |
+ * | 外层 `signal`（MCP 调用断链）一断，同步里的长任务跟着停，不留幽灵任务占着生成位 | 断链后任务照跑、锁不放，agent 再调什么都说「另一个任务在跑」 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,6 +27,8 @@ let h;
 let fake;
 let ctx;
 let reports;
+/** 每次调模型时先调一下（测断链：第一次调用时把外层 signal 断掉）。 */
+let onModelCall;
 
 const PLOT1 = '.novelwarden/summaries/001-夜入青云.md';
 const PLOT2 = '.novelwarden/summaries/002-藏书阁.md';
@@ -65,6 +69,7 @@ before(async () => {
     provider: './src/core/llm/provider.ts',
     tools: './src/core/tools/novel/index.ts',
     db: './src/core/runtime/db.ts',
+    progress: './src/core/runtime/progress.ts',
   });
   const settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
@@ -74,7 +79,10 @@ before(async () => {
   h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
   bundle.host.initHost(h.host);
   fake = installFakeProvider(bundle.registry, {
-    reply: () => SUMMARY_JSON,
+    reply: () => {
+      onModelCall?.();
+      return SUMMARY_JSON;
+    },
     errors: { LlmError: bundle.provider.LlmError, CancelledError: bundle.provider.CancelledError },
   });
 
@@ -240,8 +248,9 @@ describe('工具定义本身', () => {
     assert.equal(tool().mutating, true);
   });
 
-  test('参数只有 action 与 path', () => {
-    assert.deepEqual(Object.keys(tool().parameters.properties).sort(), ['action', 'path']);
+  test('参数只有 action、path 与 sync 的 limit', () => {
+    assert.deepEqual(Object.keys(tool().parameters.properties).sort(), ['action', 'limit', 'path']);
+    assert.equal(tool().parameters.properties.limit.type, 'integer');
     assert.deepEqual(tool().parameters.properties.action.enum, ['finalize', 'sync', 'rebuildGlobal']);
   });
 
@@ -259,5 +268,68 @@ describe('工具定义本身', () => {
     const intent = tool().intent({ action: 'finalize', path: PLOT1 });
     assert.equal(intent.gate, 'mutating');
     assert.ok(intent.detail.startsWith(PLOT1), intent.detail);
+  });
+});
+
+describe('sync：分批（limit）', () => {
+  const CH2 = 'chapters/002-藏书阁.md';
+  const CH3 = 'chapters/003-山门.md';
+
+  before(async () => {
+    // 第 1 章已同步；补上第 2、3 章的正文，两章都待同步。
+    t.write(CH2, '# 藏书阁\n\n林昭摸进藏书阁，翻到一卷残谱。\n');
+    t.write(CH3, '# 山门\n\n天亮时，林昭回到山门，守门弟子拦住了他。\n');
+    project.invalidate();
+    await project.syncManifest();
+  });
+
+  test('limit 不是正整数、别的动作给 limit：当场报错，不弹框不调模型', async () => {
+    resetCtx();
+    h.expect();
+    for (const limit of [0, -2, 1.5]) {
+      const r = await run({ action: 'sync', limit });
+      assert.ok(r.error && r.error.includes('limit 要是 ≥ 1 的整数'), JSON.stringify(r));
+    }
+    assert.equal((await run({ action: 'finalize', path: PLOT1, limit: 1 })).error, 'finalize 不认 limit，只有 sync 认。');
+    assert.equal(h.confirms.length, 0);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('工具说明提示分批传 limit 或逐章 finalize，避免客户端超时', () => {
+    assert.ok(tool().description.includes('分批传 limit'), tool().description);
+    assert.ok(tool().description.includes('逐章 finalize'), tool().description);
+    assert.ok(tool().description.includes('超时'), tool().description);
+  });
+
+  test('limit=1：只同步按章号最前面的那一章，框里说清分批，回话说还剩几章', async () => {
+    resetCtx();
+    h.expect('开始同步');
+    const r = await run({ action: 'sync', limit: 1 });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(
+      h.confirms[0].message.includes('有 2 章写了正文还没同步') && h.confirms[0].message.includes('这一次只同步按章号最前面的 1 章，其余 1 章留到下一次'),
+      h.confirms[0].message
+    );
+    project.invalidate();
+    const stale = (await project.staleChapters()).map((c) => c.order);
+    assert.deepEqual(stale, [3], '第 2 章同步了，第 3 章留着');
+    assert.ok(r.text.includes('还有 1 章待同步：再调一次 summary sync limit=1'), r.text);
+    assert.equal(ctx.usage.calls, fake.calls.length);
+  });
+
+  test('外层 signal 一断：同步的长任务跟着停（只调了第一章的那一次），任务表清空、不留幽灵任务', async () => {
+    resetCtx();
+    const outer = new AbortController();
+    ctx.signal = outer.signal;
+    onModelCall = () => outer.abort();
+    h.expect('开始同步');
+    try {
+      await run({ action: 'sync' });
+    } finally {
+      onModelCall = undefined;
+    }
+    // 没接上外层 signal 时，第 3 章会接着认叙事线、推故事时间（共 3 次）。
+    assert.equal(fake.calls.length, 1, String(fake.calls.length));
+    assert.equal(bundle.progress.activeTasks().length, 0);
   });
 });

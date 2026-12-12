@@ -5,7 +5,7 @@ import { createModelPool } from '../llm/pool';
 import { readConfig } from '../config';
 import { contextLimitsOf } from '../model/contextDetail';
 import { elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { NovelProject } from '../model/project';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
@@ -21,7 +21,7 @@ const log = scoped('文风');
  * 从样章提取文风指南，写入 .novelwarden/style.md。
  * 挑完样章先弹确认框报次数、挑模型；要覆盖时那颗按钮是「覆盖」——style.md 常被作者手工调过。
  */
-export async function extractStyle(project: NovelProject): Promise<void> {
+export async function extractStyle(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   // 样章取自**发布章节**：文风是从成稿里看出来的，而成稿在 chapters/。
   // 老工程（只有 chapters/、从没用过本工具）因此天然可用。
   const written = (await project.listChapters()).filter((c) => c.wordCount > 0);
@@ -148,7 +148,7 @@ export async function extractStyle(project: NovelProject): Promise<void> {
         getHost().toast('文风指南已生成，建议人工过一遍再用。');
         await getHost().openFile(project.relPath(project.stylePath));
       },
-      { scope: '文风' }
+      { scope: '文风', signal: run.signal }
     );
   });
 }

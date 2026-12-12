@@ -232,3 +232,84 @@ describe('长任务：并发', () => {
     assert.equal(progress.activeTasks().length, 0);
   });
 });
+
+/** 数一个 signal 上挂了几个、摘了几个 abort 监听（外层信号往往比任务活得久，漏摘就是每跑一次多挂一个闭包）。 */
+function countListeners(signal) {
+  const live = new Set();
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = (type, fn, opts) => {
+    if (type === 'abort') live.add(fn);
+    add(type, fn, opts);
+  };
+  signal.removeEventListener = (type, fn, opts) => {
+    if (type === 'abort') live.delete(fn);
+    remove(type, fn, opts);
+  };
+  return live;
+}
+
+describe('长任务：外层信号（MCP 调用断链、对话页停止）', () => {
+  test('外层中途 abort：任务体的 signal 跟着断，原因是 CancelledError；结束后摘掉监听', async () => {
+    const outer = new AbortController();
+    const live = countListeners(outer.signal);
+    let seen;
+    await progress.runTask(
+      '同步章节细纲',
+      async ({ signal }) => {
+        assert.equal(signal.aborted, false);
+        assert.equal(live.size, 1, '跑着时挂着一个监听');
+        outer.abort();
+        seen = { aborted: signal.aborted, reason: signal.reason?.name };
+      },
+      { signal: outer.signal }
+    );
+    assert.deepEqual(seen, { aborted: true, reason: 'CancelledError' });
+    assert.equal(live.size, 0, '结束后监听摘干净了');
+    assert.equal(progress.activeTasks().length, 0);
+  });
+
+  test('外层动手前就断了：任务一开跑就是 aborted', async () => {
+    const outer = new AbortController();
+    outer.abort();
+    let aborted;
+    await progress.runTask('重建全文大纲', async ({ signal }) => {
+      aborted = signal.aborted;
+    }, { signal: outer.signal });
+    assert.equal(aborted, true);
+  });
+
+  test('正常跑完：监听摘掉，之后外层再断也不碰已经结束的任务', async () => {
+    const outer = new AbortController();
+    const live = countListeners(outer.signal);
+    let inner;
+    await progress.runTask('提取文风指南', async ({ signal }) => {
+      inner = signal;
+    }, { signal: outer.signal });
+    assert.equal(live.size, 0);
+    logger.clearLogs();
+    outer.abort();
+    assert.equal(inner.aborted, false, '结束了的任务不再被外层取消');
+    assert.ok(!logger.recentLogs().some((e) => e.message.includes('一并取消')), JSON.stringify(logger.recentLogs()));
+  });
+
+  test('任务抛异常也摘监听', async () => {
+    const outer = new AbortController();
+    const live = countListeners(outer.signal);
+    await assert.rejects(progress.runTask('会失败的任务', async () => {
+      throw new Error('炸了');
+    }, { signal: outer.signal }));
+    assert.equal(live.size, 0);
+  });
+
+  test('不给外层信号照旧（宿主取消、进度条停止两条来源不受影响）', async () => {
+    let id;
+    let aborted;
+    await progress.runTask('可取消任务', async ({ signal }) => {
+      id = progress.activeTasks()[0].id;
+      progress.cancelTask(id);
+      aborted = signal.aborted;
+    });
+    assert.equal(aborted, true);
+  });
+});

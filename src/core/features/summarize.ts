@@ -24,7 +24,7 @@ import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { pickSections } from '../model/markdown';
 import { readConfig } from '../config';
 import { describeError, elapsed, formatDuration, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
 import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
@@ -370,27 +370,37 @@ async function knownNamesHint(project: NovelProject): Promise<string> {
  * 再提醒，只能逐章重新定稿去补。中途取消时，细纲已经更新、这两步还没走到的章挂黄 ❗（第 16 条：部分完成）。
  *
  * 返回**实际调用了几次模型**（取消或无事可做时是 0）——MCP 的 `summary` 工具拿它记账。
+ *
+ * `limit`：这一次最多同步几章（按章号取最前面的几章，缺省不限）。外部 agent 分批同步用：一次几十章跑上十几分钟，MCP 客户端早就超时断链了。
+ * `signal`：外层的取消（MCP 调用断链、对话页点停止），透传给 `runTask`。
  */
-export async function syncSummaries(project: NovelProject): Promise<number> {
+export async function syncSummaries(project: NovelProject, opts: TaskRunOptions & { limit?: number } = {}): Promise<number> {
   log.info('开始检查哪些章还没同步');
   const scanStart = Date.now();
-  const stale = await project.staleChapters();
+  const allStale = [...(await project.staleChapters())].sort((a, b) => a.order - b.order);
   const total = (await project.listChapters()).length;
   log.info(
-    `检查完成：${total} 章中有 ${stale.length} 章没同步或同步后正文改过`,
-    `耗时 ${elapsed(scanStart)}${stale.length > 0 ? `｜待同步：${describeNos(stale)}` : ''}`
+    `检查完成：${total} 章中有 ${allStale.length} 章没同步或同步后正文改过`,
+    `耗时 ${elapsed(scanStart)}${allStale.length > 0 ? `｜待同步：${describeNos(allStale)}` : ''}`
   );
 
-  if (stale.length === 0) {
+  if (allStale.length === 0) {
     getHost().toast('所有写了正文的章都已同步，细纲与正文对得上。');
     return 0;
   }
 
+  const limit = opts.limit !== undefined && Number.isInteger(opts.limit) && opts.limit >= 1 ? opts.limit : undefined;
+  const stale = limit !== undefined ? allStale.slice(0, limit) : allStale;
+  const rest = allStale.length - stale.length;
+  const batchNote = rest > 0 ? `这一次只同步按章号最前面的 ${stale.length} 章，其余 ${rest} 章留到下一次。` : '';
+  if (rest > 0) {
+    log.info(`分批同步：这一次 ${stale.length} 章，留 ${rest} 章`, `这一次：${describeNos(stale)}`);
+  }
   const lanes = Math.min(readConfig().concurrency, stale.length);
   const each = FINALIZE_CALLS;
   const calls: CallEstimate = { low: stale.length * each.low, high: stale.length * each.high, max: stale.length * each.max };
   const answer = await askCall({
-    message: `有 ${stale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。现在同步？`,
+    message: `有 ${allStale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${batchNote}${describeCalls(calls)}。现在同步？`,
     actions: ['开始同步'],
     detail:
       `每章 ${each.low}–${each.high} 次（${each.why}）。\n` +
@@ -474,7 +484,7 @@ export async function syncSummaries(project: NovelProject): Promise<number> {
           getHost().toast(`已同步 ${okCount} 章：细纲照正文更新；${describeSynced(results)}。`);
         }
       },
-      { scope: '同步' }
+      { scope: '同步', signal: opts.signal }
     );
     return used;
   });
@@ -798,7 +808,7 @@ async function collectDigests(
  * 定稿过的各章细纲按 summaryBatchSize 分批 reduce 成阶段摘要，再把阶段摘要合并成
  * 一份全文大纲。这样即便有几百章，也不会一次性把所有细纲塞进窗口。
  */
-export async function rebuildGlobalSummary(project: NovelProject): Promise<void> {
+export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const chapters = await project.listChapters();
   if (chapters.length === 0) {
     globalLog.warn('还没有章节，无法重建全文大纲');
@@ -825,7 +835,7 @@ export async function rebuildGlobalSummary(project: NovelProject): Promise<void>
     globalLog.info(`用户选择「${answer.action}」`);
     choice = answer.choice;
     if (answer.action === '先同步细纲') {
-      await withCallChoice(choice, () => syncSummaries(project));
+      await withCallChoice(choice, () => syncSummaries(project, run));
     }
   } else {
     // 都定稿过也先报次数（第 4 条）。一章都收不到时不问，下面照常说清。
@@ -1010,7 +1020,7 @@ export async function rebuildGlobalSummary(project: NovelProject): Promise<void>
         getHost().toast(`全文大纲已重建，覆盖至第 ${through} 章（约 ${estimateTokens(finalText)} token）。`);
         await getHost().openFile(project.relPath(project.globalSummaryPath));
       },
-      { scope: '全文大纲' }
+      { scope: '全文大纲', signal: run.signal }
     );
   });
 }

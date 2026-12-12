@@ -7,7 +7,7 @@ import { readText } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { CharacterCard } from '../model/types';
 import { DroppedAlias, explainDroppedAliases, isRoleLabel, normalizeName, sanitizeAliases } from '../model/naming';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { Workspace } from '../workspace';
 
 const log = scoped('角色卡');
@@ -42,7 +42,7 @@ interface AliasCleanup {
  * 判据有两条：[../naming.ts](../naming.ts) 的泛称过滤，外加「这个别名是另一张卡
  * 的正式名」——后者是最有害的一种，它会让两个角色的出场章互相串。
  */
-export async function cleanCharacterAliases(project: NovelProject): Promise<void> {
+export async function cleanCharacterAliases(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const cards = await project.listCharacters();
   if (cards.length === 0) {
     getHost().toast('还没有角色卡。');
@@ -135,7 +135,7 @@ export async function cleanCharacterAliases(project: NovelProject): Promise<void
       log.info('别名清理结束', `${done} 张已改${failed > 0 ? `，${failed} 张跳过` : ''}｜用时 ${elapsed(startedAt)}`);
       getHost().toast(`已清理 ${done} 张角色卡的别名。`);
     },
-    { scope: '角色卡' }
+    { scope: '角色卡', signal: run.signal }
   );
 }
 

@@ -39,7 +39,7 @@ import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { nextWritableChapterNo } from '../views/pipeline';
 import { UnfiledLore, buildLoreIndex } from '../views/lore';
 import { normalizeLoreName } from '../model/loreFile';
@@ -60,7 +60,7 @@ export const DERIVE_LORE_MIN_CHAPTERS = BUILD_MIN_CHAPTERS;
 /** 全文大纲一次并不完时最多再并几次。 */
 export const GLOBAL_SUMMARY_ROUNDS = 5;
 
-export async function deriveFromText(project: NovelProject): Promise<number> {
+export async function deriveFromText(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {
   const chapters = (await project.listChapters()).filter((c) => c.wordCount > 0);
   const through = nextWritableChapterNo(chapters) - 1;
   if (through < 1) {
@@ -83,7 +83,7 @@ export async function deriveFromText(project: NovelProject): Promise<number> {
   project.invalidate();
   const stale = (await project.staleChapters()).filter((c) => c.order <= through && c.wordCount > 0);
   if (stale.length > 0) {
-    const r = await summarizeFirst(project, stale, through);
+    const r = await summarizeFirst(project, stale, through, run);
     calls += r.calls;
     if (!r.ok) {
       return calls;
@@ -92,7 +92,7 @@ export async function deriveFromText(project: NovelProject): Promise<number> {
     checkpointed = r.checkpoint !== undefined;
     project.invalidate();
   }
-  return calls + (await deriveRest(project, through, calls, preset, checkpointed));
+  return calls + (await deriveRest(project, through, calls, preset, checkpointed, run));
 }
 
 // ---------------------------------------------------------------- 一、细纲
@@ -100,7 +100,8 @@ export async function deriveFromText(project: NovelProject): Promise<number> {
 async function summarizeFirst(
   project: NovelProject,
   stale: Chapter[],
-  through: number
+  through: number,
+  run: TaskRunOptions
 ): Promise<{ ok: boolean; calls: number; choice?: CallChoice; checkpoint?: string }> {
   const lanes = Math.min(readConfig().concurrency, stale.length);
   const n = stale.length;
@@ -151,7 +152,7 @@ async function summarizeFirst(
         }
         ok = true;
       },
-      { scope: '补齐' }
+      { scope: '补齐', signal: run.signal }
     );
     return { ok, calls, choice: answer.choice, checkpoint };
   });
@@ -177,7 +178,8 @@ async function deriveRest(
   through: number,
   before: number,
   preset?: CallChoice,
-  checkpointed = false
+  checkpointed = false,
+  run: TaskRunOptions = {}
 ): Promise<number> {
   const plan = await planRest(project, through);
   const estimate = estimateOf(plan);
@@ -321,7 +323,7 @@ async function deriveRest(
           threadsNote ? 'error' : 'info'
         );
       },
-      { scope: '补齐' }
+      { scope: '补齐', signal: run.signal }
     );
     return calls;
   });

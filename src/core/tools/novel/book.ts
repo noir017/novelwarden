@@ -30,7 +30,7 @@ export const bookTool = defineActionTool({
       uses: TXT,
       requires: TXT,
       async run(ctx, args) {
-        const r = await importManuscript(ctx.project, { path: String(args.path).trim() });
+        const r = await importManuscript(ctx.project, { path: String(args.path).trim(), signal: ctx.signal });
         if (r.imported === 0) {
           return {
             text: '这一次没有导入：认不出章节标题（每章开头要有单独一行「第一章 xxx」），或者途中那一问被取消了（见结果末尾）。不要重试同一个动作——先问作者。',
@@ -49,7 +49,7 @@ export const bookTool = defineActionTool({
       label: '从已写正文补齐：照第 1 章起连续写成的正文，补上缺的细纲（梗概就是情节大纲那一条）、角色卡、架构几件、设定条目与全文大纲（只补空白，已有的不动；动手前报调用次数）',
       costly: true,
       async run(ctx) {
-        return countedBy(await deriveFromText(ctx.project), '从已写正文补齐', '那几样都已经有了，或者还没有正文');
+        return countedBy(await deriveFromText(ctx.project, { signal: ctx.signal }), '从已写正文补齐', '那几样都已经有了，或者还没有正文');
       },
     },
     learn: {
@@ -58,7 +58,7 @@ export const bookTool = defineActionTool({
       uses: TXT,
       requires: TXT,
       async run(ctx, args) {
-        const r = await learnFromReference(ctx.project, { path: String(args.path).trim() });
+        const r = await learnFromReference(ctx.project, { path: String(args.path).trim(), signal: ctx.signal });
         return r.style
           ? { text: `文风写进了 ${r.style}。`, calls: r.calls }
           : { text: '这一次什么都没写：没学成（见工程页提示），或者途中那一问被取消了（见结果末尾）。不要重试同一个动作——先问作者。', calls: r.calls };

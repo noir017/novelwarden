@@ -6,6 +6,8 @@
  * | brief 严格按「第 N 章之前」切片：后面几章的事实、处境、出场一概不出；暗设一个字不出 | 补写旧章不剧透 |
  * | brief 置顶新鲜度告警（第 N−1 章没同步）、断线 / 逾期 / 本章要收的伏笔带种子 | |
  * | brief 超预算整行丢，末尾写明省略了什么、怎么补查 | 第 2 条 |
+ * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
+ * | impact 给了不存在、带通配的路径、按章号认到某章：标题回显实际那一份并说明；那一章什么都没有就报错 | 回显一个不存在的路径，agent 拿去 read 又是一次白跑 |
  * | check 单章五项硬伤 + 字数与同步；全书体检只是提示 | 第 4 条：不调模型 |
  * | write 新建 / 覆盖一章：全过一个字不加，有命中附「体检提示」、照常落盘；追加不查 | |
  * | 三个查询工具不写盘、不标 mutating / costly | 第 18 条 |
@@ -207,6 +209,11 @@ describe('brief 边界', () => {
     assert.ok(/条没放下（超出字数预算 1000）/.test(text), text);
   });
 
+  test('连续性事实：标题写着近 3 章全列', async () => {
+    const text = await brief({ chapter: 7, sections: 'facts' });
+    assert.ok(text.includes('## 近期连续性事实（近 3 章全列，再往前 10 章只列涉及本章角色的）'), text);
+  });
+
   test('maxChars 超出上限：按上限算并说出来', async () => {
     const text = await brief({ chapter: 7, maxChars: 50000 });
     assert.ok(text.includes('maxChars=50000 超出范围，按 12000 算'));
@@ -298,9 +305,91 @@ describe('impact：认路径', () => {
     assert.ok((await run('impact', { path: '' })).error);
   });
 
+  test('通配或不存在的正文路径按章号认到某章：标题回显实际那一份，并说明换了', async () => {
+    for (const path of ['chapters/004-*.txt', 'chapters/004-写错的名字.txt']) {
+      const r = await run('impact', { path });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.startsWith('# 改动影响面：第 4 章《交手》（chapters/004-交手.txt）'), r.text);
+      assert.ok(r.text.includes(`注意：「${path}」不存在，按章号认到第 4 章的 chapters/004-交手.txt`), r.text);
+      assert.equal(r.display.title, 'impact chapters/004-交手.txt');
+    }
+  });
+
+  test('存在的路径不另加说明；正文路径没有正文时落到那一章的细纲', async () => {
+    const exact = await run('impact', { path: 'chapters/004-交手.txt' });
+    assert.ok(!exact.text.includes('不存在，按章号认到'), exact.text);
+    const plotOnly = await run('impact', { path: 'chapters/007-沈家.txt' });
+    assert.equal(plotOnly.error, undefined, plotOnly.error);
+    assert.ok(plotOnly.text.includes('（.novelwarden/summaries/007-沈家.md）'), plotOnly.text);
+  });
+
+  test('那一章正文、细纲都没有：报错，不回显一个不存在的路径', async () => {
+    const r = await run('impact', { path: 'chapters/088-不存在.txt' });
+    assert.ok(r.error && r.error.includes('第 88 章的正文与细纲也都没有'), JSON.stringify(r));
+    const plot = await run('impact', { path: '.novelwarden/summaries/088-不存在.md' });
+    assert.ok(plot.error && plot.error.includes('没有这份细纲'), JSON.stringify(plot));
+  });
+
   test('after / limit 的取值调用前就报', () => {
     const reg = bundle.tools.createNovelTools(ctx);
     assert.ok(reg.check('impact', { path: 'chapters/004-交手.txt', after: -1 }));
     assert.ok(reg.check('impact', { path: 'chapters/004-交手.txt', limit: 0 }));
+  });
+});
+
+describe('brief：长篇里连续性事实不吃光预算', () => {
+  const { hash } = require('../../helpers/load').loadModule('src/core/model/fs.ts');
+  let t2;
+  let ctx2;
+  const briefIn = async (args) => {
+    const r = await tool('brief').run(ctx2, args);
+    assert.equal(r.error, undefined, r.error);
+    return r.text;
+  };
+  const section = (text, title) => {
+    const from = text.indexOf(`## ${title}`);
+    const next = text.indexOf('\n## ', from + 1);
+    return from < 0 ? '' : text.slice(from, next < 0 ? undefined : next);
+  };
+
+  before(async () => {
+    t2 = await makeTempProject(bundle.project, { prefix: 'querytools-facts' });
+    // 8 章已同步，每章 15 条连续性事实，条条提到林昭（更早的章也按出场角色筛进来）。
+    for (let no = 1; no <= 8; no++) {
+      const title = `第${no}夜`;
+      const body = `林昭在第 ${no} 夜赶路，雨一直没停。`;
+      const rel = `${String(no).padStart(3, '0')}-${title}`;
+      t2.write(`chapters/${rel}.txt`, `${body}\n`);
+      const facts = Array.from({ length: 15 }, (_, k) => `- 第 ${no} 章事实 ${k + 1}：林昭记下了镇口那家铺子的第 ${k + 1} 样货，价钱与来路都写在账上`);
+      t2.write(
+        `.novelwarden/summaries/${rel}.md`,
+        `---\nno: ${no}\ntitle: ${title}\nsourceHash: ${hash(body)}\ncast: [林昭]\n---\n\n# 第${no}章 ${title}\n\n## 梗概\n\n赶路。\n\n## 出场人物\n\n林昭\n\n## 关键事件\n\n- 赶路\n\n## 状态变更\n\n- 林昭：又走了一夜\n\n## 连续性事实\n\n${facts.join('\n')}\n`
+      );
+    }
+    t2.project.invalidate();
+    ctx2 = { ...ctx, project: t2.project, workspace: new bundle.ws.Workspace(t2.project) };
+  });
+
+  after(() => {
+    if (t2) cleanup(t2.dir);
+  });
+
+  test('单要事实（sections=facts）：近 3 章全列，更早的按角色筛进来，不封顶', async () => {
+    const text = await briefIn({ chapter: 9, sections: 'facts', maxChars: 12000 });
+    for (const no of [8, 7, 6, 5]) {
+      assert.ok(text.includes(`- 第 ${no} 章：第 ${no} 章事实 15：`), `第 ${no} 章\n${text}`);
+    }
+    assert.ok(!text.includes('这一块最多占'), text);
+  });
+
+  test('缺省全给：事实一块不超过预算的四成，丢的写进「省略」并说明是这一块的上限', async () => {
+    const text = await briefIn({ chapter: 9 });
+    const facts = section(text, '近期连续性事实');
+    assert.ok(facts.length > 0, text);
+    assert.ok(facts.length <= 6000 * 0.4, `${facts.length} 字`);
+    assert.ok(text.length <= 6000, `${text.length} 字`);
+    // 先丢最早的：最近一章的事实留着。
+    assert.ok(facts.includes('- 第 8 章：第 8 章事实 1：'), facts);
+    assert.ok(/近期连续性事实：\d+ 条没放下（这一块最多占 \d+ 字（字数预算 6000 的 40%））/.test(text), text);
   });
 });

@@ -109,13 +109,18 @@ const LINE_HEAD = /^第\s*(\d+)\s*章\s*[:：·・\s]\s*/u;
  * 行尾一段的开头：`〔依据：`、`〔推测：`、`〔推不出：`、`〔文中：`、`〔季节：`；括号写成 `[]`、`【】`、`（）` 也认，「证据」当「依据」。
  * 几段从后往前一段一段剥（{@link splitTails}），先后不限。
  */
-const TAIL_OPEN = /[〔\[【（(]\s*(依据|证据|推测|推不出|文中|季节)\s*[:：]?\s*/gu;
-const TAIL_CLOSE = /[〕\]】）)]\s*$/u;
+const TAIL_LABEL = /^[〔\[【（(]\s*(依据|证据|推测|推不出|文中|季节)\s*[:：]?\s*/u;
+const TAIL_CLOSE = /[〕\]】）)]$/u;
+/** 括号：几种写法一视同仁地配对（作者混用「〔…）」也认）。 */
+const OPEN_BRACKETS = '〔[【（(';
+const CLOSE_BRACKETS = '〕]】）)';
+/** 引号里的括号不算（「他说（笑」）：往回找配对的括号时整段跳过。 */
+const QUOTE_OPEN_OF: Record<string, string> = { '」': '「', '』': '『', '”': '“' };
 const QUOTES: [string, string][] = [['「', '」'], ['『', '』'], ['“', '”'], ['"', '"'], ["'", "'"]];
 /** 段尾的原文：`…「原文」`。 */
 const QUOTE_TAIL = /[「『“"]([^「『“"]*)[」』”"]\s*$/u;
-/** 时段一格写成 `开头 → 结尾`（`->` 也认）；只知道结尾写 `→ 夜里`。 */
-const PART_RANGE = /^(.*?)\s*(?:→|->|－>|—>|⟶)\s*(.+)$/u;
+/** 时段一格写成 `开头 → 结尾`（`->`、`至`、`到`、`~` 也认）；只知道结尾写 `→ 夜里`。 */
+const PART_RANGE = /^(.*?)\s*(?:→|->|－>|—>|⟶|至|到|~|～)\s*(.+)$/u;
 
 /** 一行最长的依据、理由（字）。 */
 export const TIME_BASIS_MAX = 120;
@@ -653,9 +658,21 @@ export function monthFitsSeason(cal: TimelineCalendar, month: number, season: Ti
 
 // ---------------------------------------------------------------- 解析
 
-/** 认得出的时段（只显示）：一个短词。 */
-const PART_WORDS =
-  /^(?:凌晨|拂晓|黎明|破晓|清晨|早晨|早上|上午|晌午|中午|正午|午后|下午|傍晚|黄昏|入夜|夜里|夜间|晚上|夜晚|深夜|半夜|午夜|白天|夜|[一二三四五]更(?:天)?)$/u;
+/** 认得出的时段（只显示）：一个短词。长的写在前面（「夜里」先于「夜」），开头认时段（{@link PART_LEAD}）时才取得全。 */
+const PART_WORD_SRC =
+  '凌晨|拂晓|黎明|破晓|清晨|早晨|早上|上午|晌午|中午|正午|午后|下午|傍晚|黄昏|入夜|夜里|夜间|晚上|夜晚|深夜|半夜|午夜|白天|夜|[一二三四五]更(?:天)?';
+const PART_WORDS = new RegExp(`^(?:${PART_WORD_SRC})$`, 'u');
+/** 开头是个时段：`半夜时分` 取 `半夜`。只用在值后面直接连着写的那一截（`+4 天半夜（…`）。 */
+const PART_LEAD = new RegExp(`^(${PART_WORD_SRC})`, 'u');
+/**
+ * 值后面直接连着写的那一截（不用逗号隔开）开头像什么才把前面认成值：空白、括号、范围箭头或「至 / 到」、时段。
+ * `+4 天半夜`、`+4 天 傍晚至入夜`、`次日清晨`；`+3 月初` 这种拿不准的不拆，照旧认不出。
+ */
+const VALUE_TAIL_HEAD = new RegExp(`^(?:\\s|[〔\\[【（(]|→|->|－>|—>|⟶|至|到|~|～|${PART_WORD_SRC})`, 'u');
+/** 拆开的那一截不能以单位开头：`+3 月初` 不能拆成 `+3`（缺省按天）加 `月初`。 */
+const UNIT_HEAD = /^\s*(?:个|天|日|周|星期|礼拜|月|年)/u;
+/** 往前找值时最长试多少个字（`大衍三年三月十四日` 也够）。 */
+const VALUE_PREFIX_MAX = 24;
 
 const UNIT_DAYS: Record<string, (cal: TimelineCalendar) => number> = {
   天: () => 1,
@@ -727,32 +744,74 @@ function spanOf(raw: string, cal: TimelineCalendar): number | undefined {
   return days >= 1 && days <= TIME_DAYS_MAX ? days : undefined;
 }
 
-/**
- * 从行尾往前一段一段剥下 `〔标签：内容〕`（{@link TAIL_OPEN}）：每次找最后一个以已知标签开头、又一直到行尾才收口的那一段。
- * 认不出的括号（「（中秋）」这种）留在内容里。返回剥剩的前半截与剥下来的几段（从前往后）。
- */
-function splitTails(text: string): { rest: string; tails: { label: string; body: string }[] } {
-  let rest = text;
-  const tails: { label: string; body: string }[] = [];
-  for (;;) {
-    const close = TAIL_CLOSE.exec(rest);
-    if (!close) {
-      break;
-    }
-    let last: RegExpExecArray | undefined;
-    TAIL_OPEN.lastIndex = 0;
-    for (let m = TAIL_OPEN.exec(rest); m; m = TAIL_OPEN.exec(rest)) {
-      if (m.index + m[0].length <= close.index) {
-        last = m;
+/** 行尾那个收口括号配的是哪个开口括号（括号套括号按层数配，引号里的不算）。配不上返回 -1。 */
+function matchingOpen(s: string): number {
+  let depth = 0;
+  for (let i = s.length - 1; i >= 0; i--) {
+    const ch = s[i];
+    const quote = QUOTE_OPEN_OF[ch];
+    if (quote) {
+      const j = s.lastIndexOf(quote, i - 1);
+      if (j >= 0) {
+        i = j;
+        continue;
       }
     }
-    if (!last) {
+    if (CLOSE_BRACKETS.includes(ch)) {
+      depth++;
+    } else if (OPEN_BRACKETS.includes(ch) && --depth === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 从行尾往前一个括号一个括号地剥：以已知标签开头的（{@link TAIL_LABEL}）是 `〔标签：内容〕`，进 `tails`；别的是作者顺手写的注
+ * （`（满月尾声）`、`（熄灯后不久……）`），进 `notes`、不参与解析（第 1 条）。注可以夹在几段标签之间、写在最后，先后不限。
+ * 返回剥剩的前半截、剥下来的标签段与注（都从前往后）。
+ */
+function splitTails(text: string): { rest: string; tails: { label: string; body: string }[]; notes: string[] } {
+  let rest = text.trimEnd();
+  const tails: { label: string; body: string }[] = [];
+  const notes: string[] = [];
+  while (TAIL_CLOSE.test(rest)) {
+    const open = matchingOpen(rest);
+    if (open < 0) {
       break;
     }
-    tails.unshift({ label: last[1], body: rest.slice(last.index + last[0].length, close.index).trim() });
-    rest = rest.slice(0, last.index).trimEnd();
+    const label = TAIL_LABEL.exec(rest.slice(open));
+    if (label) {
+      tails.unshift({ label: label[1], body: rest.slice(open + label[0].length, -1).trim() });
+    } else {
+      notes.unshift(rest.slice(open));
+    }
+    rest = rest.slice(0, open).trimEnd();
   }
-  return { rest, tails };
+  return { rest, tails, notes };
+}
+
+/**
+ * 一段开头的值：整段就是值最好；否则值后面直接连着写了时段（`+4 天半夜`、`+4 天 傍晚至入夜`、`次日清晨`），从长到短试出前面那个值，
+ * 剩下那一截（`tail`）交给认时段。连着的那一截开头不像时段、括号、箭头时不拆（{@link VALUE_TAIL_HEAD}）。认不出返回 undefined。
+ */
+function leadingValue(seg: string, cal: TimelineCalendar): { value: TimelineValue; tail: string } | undefined {
+  const s = seg.trim();
+  const whole = parseTimeValue(s, cal);
+  if (whole) {
+    return { value: whole, tail: '' };
+  }
+  for (let k = Math.min(s.length - 1, VALUE_PREFIX_MAX); k >= 1; k--) {
+    const tail = s.slice(k);
+    if (!VALUE_TAIL_HEAD.test(tail) || UNIT_HEAD.test(tail)) {
+      continue;
+    }
+    const value = parseTimeValue(s.slice(0, k), cal);
+    if (value && value.kind !== 'flashback') {
+      return { value, tail: tail.trim() };
+    }
+  }
+  return undefined;
 }
 
 /** 一段的内容拆成「前面的字」与段尾的原文（`八月十五（中秋），开头后 2 天「今夜便是中秋」`）。 */
@@ -808,7 +867,8 @@ function parseSeasonMark(body: string): TimelineSeasonMark | undefined {
 
 /**
  * 认一行（项目符号已经去掉）。不是 `第 N 章` 开头的返回 undefined；`第 N 章` 认得出、值认不出的返回 `{ chapter, bad: true }`。
- * 行尾的〔文中〕〔季节〕认不出就当没写（只是辅助，第 1 条）。
+ * 行尾的〔文中〕〔季节〕认不出就当没写（只是辅助，第 1 条）；行尾的普通括号注释（`（满月尾声）`）不参与解析。
+ * 值与时段之间不必用逗号隔开（`+4 天半夜`、`+4 天傍晚至入夜`，{@link leadingValue}）。
  */
 export function parseTimelineLine(
   line: string,
@@ -822,7 +882,9 @@ export function parseTimelineLine(
   if (!(chapter > 0)) {
     return undefined;
   }
-  const { rest, tails } = splitTails(line.slice(head[0].length));
+  const { rest: bare, tails, notes } = splitTails(line.slice(head[0].length));
+  // 回忆那一行的括号里写的多半就是多久以前（`回忆（二十年前）`）：留着，照旧当「多久以前」。
+  const rest = notes.length > 0 && FLASHBACK.test(bare.trim()) ? `${bare}${notes.join('')}` : bare;
   let basis: TimelineEntry['basis'];
   let dateMark: TimelineDateMark | undefined;
   let seasonMark: TimelineSeasonMark | undefined;
@@ -840,24 +902,33 @@ export function parseTimelineLine(
     .split(/[，,、；;]/u)
     .map((p) => p.trim())
     .filter(Boolean);
-  const value = parts.length > 0 ? parseTimeValue(parts[0], cal) : undefined;
-  if (!value) {
+  const lead = parts.length > 0 ? leadingValue(parts[0], cal) : undefined;
+  if (!lead) {
     return { chapter, bad: true };
   }
+  const { value } = lead;
   let part: string | undefined;
   let endPart: string | undefined;
   let span = 1;
   let ago = value.kind === 'flashback' ? value.ago : '';
-  for (const p of parts.slice(1)) {
+  // 值后面直接连着写的那一截（`半夜`、`傍晚至入夜`）排在最前，与逗号隔开的几格一样认。
+  const segs = lead.tail ? [lead.tail, ...parts.slice(1)] : parts.slice(1);
+  for (const [i, p] of segs.entries()) {
     const days = spanOf(p, cal);
     const range = PART_RANGE.exec(p);
+    const from = range?.[1].trim() ?? '';
     if (days !== undefined) {
       span = days;
-    } else if (!part && !endPart && range && PART_WORDS.test(range[2].trim()) && (!range[1].trim() || PART_WORDS.test(range[1].trim()))) {
-      part = range[1].trim() || undefined;
+    } else if (!part && !endPart && range && PART_WORDS.test(range[2].trim()) && (!from || PART_WORDS.test(from))) {
+      part = from || undefined;
       endPart = range[2].trim();
     } else if (!part && PART_WORDS.test(p)) {
       part = p;
+    } else if (!part && !endPart && range && PART_WORDS.test(from)) {
+      // `半夜 → 回溯至 +4 天傍晚`：结尾那一截认不出，开头的时段照收。
+      part = from;
+    } else if (!part && i === 0 && lead.tail && PART_LEAD.test(p)) {
+      part = PART_LEAD.exec(p)![1];
     } else if (value.kind === 'flashback' && !ago) {
       ago = cut(p, AGO_MAX);
     }
@@ -1206,18 +1277,49 @@ export function describeDelta(delta: number): string {
 
 /**
  * 写第 `no` 章（或拆从第 `no` 章起的细纲）时，「上一章的时间」那一句：只看第 `no` 章之前的行（`asOf`）。往前找最近一个不是回忆的章；
- * 一行都没有返回 undefined。`gap` 是那一章与第 `no` 章之间还没记时间的章数。
+ * 一行都没有返回 undefined。`gap` 是那一章与第 `no` 章之间推不出时间的章数，其中写了、格式认不出的章号在 `bad`（其余是真没记），
+ * 两种说法不同：没记的去补推，认不出的去改写法（{@link describeBadTime}）。
  */
-export function lastKnownBefore(tl: Timeline, no: number): { day: TimelineDay; gap: number } | undefined {
+export function lastKnownBefore(tl: Timeline, no: number): { day: TimelineDay; gap: number; bad: number[] } | undefined {
   const calc = computeTimeline(tl, no - 1);
   for (let i = calc.days.length - 1; i >= 0; i--) {
     const d = calc.days[i];
     if (d.state === 'flashback' || d.state === 'missing' || d.state === 'bad') {
       continue;
     }
-    return { day: d, gap: no - 1 - d.chapter };
+    return { day: d, gap: no - 1 - d.chapter, bad: tl.bad.filter((c) => c > d.chapter && c < no).sort((a, b) => a - b) };
   }
   return undefined;
+}
+
+/** 「故事时间」一节的标准写法，认不出时给作者照着改的那一句。 */
+export const TIME_LINE_EXAMPLE = '+1 天，傍晚 → 深夜';
+
+/**
+ * 写了「故事时间」、格式却认不出的那几章怎么说：认不出的行不计入推算（按紧接上一章算），不是「还没记」。没有就是空串。
+ * 章号多时只列前几章。
+ */
+export function describeBadTime(nos: readonly number[]): string {
+  if (nos.length === 0) {
+    return '';
+  }
+  const shown = nos.slice(0, 6).join('、');
+  const which = nos.length > 6 ? `第 ${shown} 章等 ${nos.length} 章` : `第 ${shown} 章`;
+  return `${which}的「故事时间」格式认不出，未计入推算（按紧接上一章算）；标准写法如「${TIME_LINE_EXAMPLE}」，或「同日」「次日」「第 12 天」，行尾可加〔依据：「原文」〕`;
+}
+
+/** 章号列表的短说法：连着的并成一段，`第 5–7、9 章`。 */
+function describeChapterNos(nos: readonly number[]): string {
+  const runs: string[] = [];
+  for (let i = 0; i < nos.length; ) {
+    let j = i;
+    while (j + 1 < nos.length && nos[j + 1] === nos[j] + 1) {
+      j++;
+    }
+    runs.push(j > i ? `${nos[i]}–${nos[j]}` : `${nos[i]}`);
+    i = j + 1;
+  }
+  return `第 ${runs.join('、')} 章`;
 }
 
 /** 认时间时「前面几章的时间」最多列几章。 */
@@ -1285,19 +1387,33 @@ const CONTEXT_RECENT_CHAPTERS = 4;
 export function timeContextText(tl: Timeline, no: number, stage: 'write' | 'plot'): string | undefined {
   const last = lastKnownBefore(tl, no);
   if (!last) {
-    return undefined;
+    // 一章都推不出：全是没记的照旧什么都不出；有写了却认不出的，说清是格式问题，不让人以为「还没记」。
+    const bad = describeBadTime(tl.bad.filter((c) => c < no).sort((a, b) => a - b));
+    return bad ? `前面能推出时间的章一章都没有：${bad}。` : undefined;
   }
   const d = last.day;
   const when = describeDaySpan(tl, d);
-  const gap = last.gap > 0 ? `（第 ${d.chapter + 1}${last.gap > 1 ? `–${no - 1}` : ''} 章的时间还没记）` : '';
+  const badSet = new Set(last.bad);
+  const missing: number[] = [];
+  for (let c = d.chapter + 1; c < no; c++) {
+    if (!badSet.has(c)) {
+      missing.push(c);
+    }
+  }
+  const gap = missing.length > 0 ? `（${describeChapterNos(missing)}的时间还没记）` : '';
+  // 认不出的行（不论在不在空档里）都不计入推算，后面的章跟着它错：一律点出来。
+  const badBefore = tl.bad.filter((c) => c < no).sort((a, b) => a - b);
+  const badNote = badBefore.length > 0 ? `\n⚠ ${describeBadTime(badBefore)}。` : '';
   const month = tl.start && d.end !== undefined ? monthOfDay(tl, d.end) : undefined;
   const season = month !== undefined ? `眼下是${seasonOfMonth(tl.calendar, month)}天。` : '';
   const calc = computeTimeline(tl, no - 1);
   const recent: string[] = [];
   for (let c = Math.max(1, no - CONTEXT_RECENT_CHAPTERS); c < no; c++) {
     const x = calc.days[c - 1];
-    if (!x || x.state === 'missing' || x.state === 'bad') {
+    if (!x || x.state === 'missing') {
       recent.push(`第 ${c} 章 没记`);
+    } else if (x.state === 'bad') {
+      recent.push(`第 ${c} 章 格式认不出`);
     } else if (x.state === 'flashback') {
       recent.push(`第 ${c} 章 回忆`);
     } else if (x.state === 'unknown') {
@@ -1309,17 +1425,23 @@ export function timeContextText(tl: Timeline, no: number, stage: 'write' | 'plot
     }
   }
   const rhythm = recent.length > 1 ? `\n最近几章：${recent.join('；')}。` : '';
+  const head = last.gap === 0 ? `上一章（第 ${d.chapter} 章）` : missing.length > 0 ? `已记到第 ${d.chapter} 章` : `推得出的最近一章（第 ${d.chapter} 章）`;
   return stage === 'write'
-    ? `${last.gap > 0 ? `已记到第 ${d.chapter} 章` : `上一章（第 ${d.chapter} 章）`}：${when}${gap}。${season}${rhythm}\n本章的时间要接得上；本章细纲「时间地点」写了的照它。`
-    : `已写到第 ${d.chapter} 章：${when}${gap}。${season}${rhythm}\n细纲「时间地点」写清每章比上一章晚多久（当天、次日、三天后……），不要和前面打架。`;
+    ? `${head}：${when}${gap}。${season}${badNote}${rhythm}\n本章的时间要接得上；本章细纲「时间地点」写了的照它。`
+    : `已写到第 ${d.chapter} 章：${when}${gap}。${season}${badNote}${rhythm}\n细纲「时间地点」写清每章比上一章晚多久（当天、次日、三天后……），不要和前面打架。`;
 }
 
-/** `大衍三年三月十四 清晨 → 夜里（故事第 8 天）`，跨了几天的另说结尾。 */
+/**
+ * `大衍三年三月十四 清晨 → 夜里（故事第 8 天）`，跨了几天的另说结尾。没有起点时日子本来就写成「第 8 天」，不再括一遍「（故事第 8 天）」。
+ */
 export function describeDaySpan(tl: Pick<Timeline, 'calendar' | 'start'>, d: TimelineDay): string {
+  const plain = d.start === undefined || dayLabel(tl, d.start).full === `第 ${d.start} 天`;
   if (d.span > 1 && d.end !== undefined) {
-    return `${describeDay(tl, d)}（故事第 ${d.start} 天）起，历时 ${d.span} 天，到${dayLabel(tl, d.end).full}${d.endPart ? ` ${d.endPart}` : ''}（第 ${d.end} 天）`;
+    return plain
+      ? `${describeDay(tl, d)}起，历时 ${d.span} 天，到${dayLabel(tl, d.end).full}${d.endPart ? ` ${d.endPart}` : ''}`
+      : `${describeDay(tl, d)}（故事第 ${d.start} 天）起，历时 ${d.span} 天，到${dayLabel(tl, d.end).full}${d.endPart ? ` ${d.endPart}` : ''}（第 ${d.end} 天）`;
   }
-  return `${describeDayRange(tl, d)}（故事第 ${d.start} 天）`;
+  return plain ? describeDayRange(tl, d) : `${describeDayRange(tl, d)}（故事第 ${d.start} 天）`;
 }
 
 // ---------------------------------------------------------------- 写入

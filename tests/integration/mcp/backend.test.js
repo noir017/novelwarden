@@ -11,7 +11,7 @@
  * | generate | 气泡标 MCP、正文流进工具条、**不推卡片直接落盘**（落盘那一问替作者答了、记下来）；改之前那一版存进历史；**返回里没有正文** |
  * | 撤销这一步 | 按改动账放回改之前那一版；记在那一行上；再点只说撤销过了；有任务在跑不撤 |
  * | 连着两次调用 | 接在同一个气泡里；作者说过话就另起一个 |
- * | 生成位被占 | 当场回 isError，不排队 |
+ * | 生成位被占 | 当场回 isError，不排队；说清是谁占着（对话页的生成、另一次 agent 调用开的长任务）、跑了多久、怎么办 |
  * | edit | 不问；之后又被改过的，撤销跳过不盖 |
  * | 参数不对 | 当场回 isError：不问、不占生成位、不进对话页 |
  * | 正文 writeMode=continue | 落盘那一问写追加，落盘接在已有正文后面 |
@@ -64,6 +64,8 @@ before(async () => {
     plotFile: './src/core/model/plotFile.ts',
     db: './src/core/runtime/db.ts',
     history: './src/core/workspace/history.ts',
+    progress: './src/core/runtime/progress.ts',
+    mcpCtl: './src/core/controller/mcp.ts',
   });
   const settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
@@ -256,15 +258,61 @@ describe('连着几次调用', () => {
 });
 
 describe('生成位被占', () => {
-  test('当场回 isError，不排队', async () => {
+  test('当场回 isError，不排队；说清是对话页的生成占着、跑了多久', async () => {
     const lease = controller.beginGeneration();
     try {
       const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
       assert.equal(r.isError, true);
-      assert.ok(r.text.includes('另一个生成任务'), r.text);
+      assert.ok(r.text.startsWith('Novelwarden 当前正在运行「对话页的生成」（已运行 1 秒）'), r.text);
+      assert.ok(r.text.includes('请等它结束再试，或者请作者在 Novelwarden 的进度条上先取消它'), r.text);
     } finally {
       lease.release();
     }
+  });
+
+  // 从前一律说「对话页里正在跑另一个生成任务」：agent 以为是作者在用，其实是它自己上一次断开的调用开的长任务还在跑。
+  test('另一次 agent 调用开了长任务：报那个长任务的名字、进度与谁发起的', async () => {
+    const lease = controller.beginGeneration('Agent 调用「summary sync」');
+    let finish;
+    let started;
+    const ready = new Promise((r) => (started = r));
+    // 照真实的样子套两层：MCP 外壳那一行，里面是 feature 自己开的长任务。
+    const running = bundle.progress.runTask('MCP', () =>
+      bundle.progress.runTask('同步章节细纲', async ({ report }) => {
+        report({ message: '第 3 章《山门》', current: 2, total: 9 });
+        started();
+        await new Promise((r) => (finish = r));
+      })
+    );
+    await ready;
+    try {
+      const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
+      assert.equal(r.isError, true);
+      assert.ok(
+        r.text.startsWith('Novelwarden 当前正在运行「同步章节细纲」（已运行 1 秒，进度 2/9，由Agent 调用「summary sync」发起）'),
+        r.text
+      );
+      assert.ok(!r.text.includes('对话页'), r.text);
+    } finally {
+      finish();
+      await running;
+      lease.release();
+    }
+  });
+
+  test('说法：分钟、拿锁之前就在跑的任务不算、说不上来时的兜底', () => {
+    const { describeBusy } = bundle.mcpCtl;
+    const tasks = [
+      { id: 'a', title: '记设定', message: '', elapsedMs: 600_000 },
+      { id: 'b', title: 'MCP', message: '写一份文件', elapsedMs: 125_000 },
+    ];
+    // 拿锁之前就在跑的「记设定」不是占锁的那一个，MCP 外壳那一行也不报。
+    assert.ok(describeBusy({ label: 'Agent 调用「write」', elapsedMs: 125_000 }, tasks).startsWith('Novelwarden 当前正在运行「Agent 调用「write」」（已运行 2 分 5 秒）'));
+    // 对话页的生成不开任务：拿锁之后工程页上另开的任务与锁无关，只报占位方。
+    const page = [{ id: 'c', title: '整合设定', message: '', elapsedMs: 3_000 }];
+    assert.ok(describeBusy({ label: '对话页的生成', elapsedMs: 42_000 }, page).startsWith('Novelwarden 当前正在运行「对话页的生成」（已运行 42 秒）'));
+    assert.ok(describeBusy(undefined, tasks).startsWith('Novelwarden 当前正在运行「记设定」（已运行 10 分 0 秒）'));
+    assert.equal(describeBusy(undefined, []), 'Novelwarden 正在跑另一个生成任务。等它结束再试，或者请作者先停掉它。');
   });
 
   test('有任务在跑时不撤销', async () => {

@@ -40,7 +40,7 @@ import { estimateTokens, takeHead } from '../context/tokenizer';
 import { cardHidden, clipLine } from '../context/layers/render';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { NovelProject } from '../model/project';
 import { CHARACTER_DETAIL_LIMITS, Chapter } from '../model/types';
 import { LlmProvider } from '../llm/provider';
@@ -340,7 +340,7 @@ export async function planThreadsFromOutline(
  * 工程页「从大纲排出叙事线」与 agent 的 `extract threads`：先问一句（调用次数），再排。返回实际调用次数（取消、没有
  * 情节大纲时是 0）。
  */
-export async function generateThreads(project: NovelProject): Promise<number> {
+export async function generateThreads(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {
   if (!(await hasThreadPlanSource(project))) {
     getHost().toast('全书走向与各章细纲梗概都还是空的：先写全书走向或各章细纲，再排出叙事线。', 'error');
     return 0;
@@ -388,7 +388,7 @@ export async function generateThreads(project: NovelProject): Promise<number> {
           await getHost().openFile(`${rel}/${threadFileName(r.added[0].name)}`);
         }
       },
-      { scope: '叙事线' }
+      { scope: '叙事线', signal: run.signal }
     );
     return calls;
   });

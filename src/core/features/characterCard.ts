@@ -13,7 +13,7 @@ import { collectText } from '../llm/collect';
 import { StreamOptions } from '../llm/provider';
 import { budgetForTask, createModelPool, ModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { runTask } from '../runtime/progress';
+import { TaskRunOptions, runTask } from '../runtime/progress';
 import { readText, slugify, uniqueSlug } from '../model/fs';
 import {
   NovelProject,
@@ -79,7 +79,8 @@ export interface Batch {
 export async function updateCharacterCard(
   project: NovelProject,
   relPath: string,
-  scope?: UpdateScope
+  scope?: UpdateScope,
+  run: TaskRunOptions = {}
 ): Promise<void> {
   const cards = await project.listCharacters();
   const card = cards.find((c) => c.relPath === relPath);
@@ -135,6 +136,7 @@ export async function updateCharacterCard(
     scope: picked,
     // 全量重来时 lastSeen/appearsIn 以完整清单为准；增量只补新的。
     allAppearances: all,
+    signal: run.signal,
   });
 }
 
@@ -210,7 +212,7 @@ export async function planAllUpdates(project: NovelProject, scope: UpdateScope):
  * 各卡之间没有先后依赖，按配置并发；**卡内的批仍然严格串行**（后一批要
  * 看到前一批的产出）。逐张确认时 diff 走 `serialize` 排队，一次只弹一张。
  */
-export async function updateAllCharacterCards(project: NovelProject, scope: UpdateScope): Promise<void> {
+export async function updateAllCharacterCards(project: NovelProject, scope: UpdateScope, run: TaskRunOptions = {}): Promise<void> {
   const { plans, skipped } = await planAllUpdates(project, scope);
   if (plans.length === 0) {
     log.info('没有需要更新的角色卡', skipped.length > 0 ? `跳过 ${skipped.length} 张` : undefined);
@@ -357,7 +359,7 @@ export async function updateAllCharacterCards(project: NovelProject, scope: Upda
         // 与单卡流程不同：批量结束后不自动打开卡——连开几十个标签是灾难，
         // 每张卡的路径已经在日志里了。
       },
-      { scope: '角色卡' }
+      { scope: '角色卡', signal: run.signal }
     );
   });
 }
@@ -366,7 +368,7 @@ export async function updateAllCharacterCards(project: NovelProject, scope: Upda
  * 给定稿里出现、但还没建卡的人物建一张卡，并立刻用它的出场章节跑一次提取。
  * 工程页「出场人物 · 未建卡」那一组的右键动作。
  */
-export async function createCardForCast(project: NovelProject, name: string): Promise<void> {
+export async function createCardForCast(project: NovelProject, name: string, run: TaskRunOptions = {}): Promise<void> {
   const index = await buildCastIndex(project);
   const member = index.unknown.find((m) => m.name === name);
   if (!member) {
@@ -390,6 +392,7 @@ export async function createCardForCast(project: NovelProject, name: string): Pr
     allAppearances: member.plots,
     // 刚建出来的空卡没有可覆盖的人工内容，不必走 diff 审阅。
     skipReview: true,
+    signal: run.signal,
   });
 }
 
@@ -563,7 +566,7 @@ export async function createCastCards(
  * 「不偷偷烧 token」：确认框里报清人数、章数与预计调用次数——定稿里
  * 冒出十几个路人是常事，一次点下去可能是几十次模型调用。
  */
-export async function createCardsForAllCast(project: NovelProject): Promise<void> {
+export async function createCardsForAllCast(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const index = await buildCastIndex(project);
   if (index.unknown.length === 0) {
     log.info('没有未建卡的出场人物');
@@ -628,7 +631,7 @@ export async function createCardsForAllCast(project: NovelProject): Promise<void
         log.info('批量建卡结束', summary);
         getHost().toast(`建卡完成：${summary}。`);
       },
-      { scope: '角色卡' }
+      { scope: '角色卡', signal: run.signal }
     );
   });
 }
@@ -668,7 +671,7 @@ async function runUpdate(
   project: NovelProject,
   card: CharacterCard,
   plots: Chapter[],
-  opts: { scope: UpdateScope; allAppearances: number[]; skipReview?: boolean }
+  opts: { scope: UpdateScope; allAppearances: number[]; skipReview?: boolean } & TaskRunOptions
 ): Promise<void> {
   const lookup = cardLookup(await project.listCharacters());
   const batches = await planBatches(project, plots, budgetForTask('characterCard'), isSelfOf(lookup, card.name, card));
@@ -747,7 +750,7 @@ async function runUpdate(
           await getHost().openFile(card.relPath);
         }
       },
-      { scope: '角色卡' }
+      { scope: '角色卡', signal: opts.signal }
     );
   });
 }

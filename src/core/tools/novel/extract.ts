@@ -22,7 +22,7 @@ export const extractTool = defineActionTool({
       label: '从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）',
       costly: true,
       async run(ctx) {
-        await extractStyle(ctx.project);
+        await extractStyle(ctx.project, { signal: ctx.signal });
         return {
           text: '文风指南已交给 Novelwarden 执行。要看结果用 read 读 .novelwarden/style.md。',
           calls: 0,
@@ -33,7 +33,7 @@ export const extractTool = defineActionTool({
       label: '从全书走向与各章细纲梗概排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）',
       costly: true,
       async run(ctx) {
-        return countedBy(await generateThreads(ctx.project), '排叙事线', '全书走向与各章细纲梗概都还是空的，没有可排的');
+        return countedBy(await generateThreads(ctx.project, { signal: ctx.signal }), '排叙事线', '全书走向与各章细纲梗概都还是空的，没有可排的');
       },
     },
     threadsFromText: {
@@ -41,7 +41,7 @@ export const extractTool = defineActionTool({
         '从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从全书走向与各章细纲梗概排一次）',
       costly: true,
       async run(ctx) {
-        return countedBy(await backfillThreads(ctx.project), '补记叙事线', '没有要补记的章（叙事线已经跟上同步进度，或还没有同步过的章）');
+        return countedBy(await backfillThreads(ctx.project, { signal: ctx.signal }), '补记叙事线', '没有要补记的章（叙事线已经跟上同步进度，或还没有同步过的章）');
       },
     },
   },

@@ -42,7 +42,7 @@ import { briefedChapter } from '../tools/novel/brief';
 import { briefReminder, chapterCreateTarget } from '../tools/novel/write';
 import type { ToolRun } from '../tools/types';
 import { buildStateBrief } from '../views/stateBrief';
-import { activeTasks, runTask } from '../runtime/progress';
+import { TaskSnapshot, activeTasks, runTask } from '../runtime/progress';
 import { describeError, scoped } from '../runtime/logger';
 import { AgentCall, newAgentCall, withAgentCall } from '../runtime/agentCall';
 import { AgentAnswer, AgentStepChanges, FileChange, hasChanges, normalizeAgentStep } from '../model/agentStep';
@@ -71,6 +71,8 @@ const ANSWER_DETAIL_LIMIT = 600;
 const AGENT_LIST_LIMIT = 8;
 /** 会话小本子上记「查过 brief 的章号」那一项的键。 */
 const BRIEFED_KEY = 'briefedChapters';
+/** 外部 agent 每一次写盘调用外面套的那个长任务的展示名（进度条上那一行）。 */
+const MCP_TASK = 'MCP';
 
 /** MCP 调用来源（B 在 `mcp/server.ts` 给 `McpBackend.call` 加的可选第 4 参数）。 */
 export interface McpCallOrigin {
@@ -155,12 +157,10 @@ async function callTool(
   }
 
   // 与对话页的单步创作共用同一把锁：两条路同时跑会让草稿与流式内容互相盖。
-  const lease = c.beginGeneration();
+  const action = typeof args.action === 'string' && args.action.trim() ? ` ${args.action.trim()}` : '';
+  const lease = c.beginGeneration(`Agent 调用「${name}${action}」`);
   if (!lease) {
-    return {
-      text: 'Novelwarden 的对话页里正在跑另一个生成任务。等它结束再试，或者请作者先停掉它。',
-      isError: true,
-    };
+    return { text: describeBusy(c.generationHolder(), activeTasks(c.project.root)), isError: true };
   }
   const relay = () => lease.abort();
   if (signal.aborted) {
@@ -220,7 +220,7 @@ async function callTool(
 
   try {
     return await runTask(
-      'MCP',
+      MCP_TASK,
       async (task) => {
         // 进度条上的「停止」与对话页的「停止」是同一件事。
         if (task.signal.aborted) {
@@ -350,7 +350,7 @@ export async function undoAgentStepFor(
     return;
   }
   // 撤销的时候占着生成位：不让外部 agent 的下一步与它同时写。
-  const lease = c.beginGeneration();
+  const lease = c.beginGeneration('撤销 Agent 的一步');
   const busy = !lease || activeTasks(c.project.root).length > 0;
   try {
     const outcome = await undoAgentStep(c.project, step, {
@@ -407,7 +407,7 @@ export async function undoAgentTurnFor(
     return;
   }
 
-  const lease = c.beginGeneration();
+  const lease = c.beginGeneration('撤销 Agent 的一轮');
   const busy = !lease || activeTasks(c.project.root).length > 0;
   const dirty = Array.isArray(msg.dirty) ? msg.dirty.filter((p): p is string => typeof p === 'string') : [];
   try {
@@ -454,6 +454,42 @@ export async function undoAgentTurnFor(
   } finally {
     lease?.release();
   }
+}
+
+/**
+ * 生成位被占时回给 agent 的那一句：谁占着、跑了多久、怎么办（从前一律说「对话页里正在跑另一个生成任务」，agent 以为是作者在用，
+ * 其实多半是它自己上一次超时断开的调用还在跑）。
+ *
+ * 占位方是一次 MCP 调用（任务表里有它套的那一行 MCP）、那次调用又开了长任务（同步细纲之类）时，报那个长任务的名字（拿锁之后才开的），
+ * 比工具名好懂；对话页的生成、撤销不开任务，任务表里别的是工程页上另开的、与锁无关，只报占位方。占位方说不上来时退回任务表里最近开的那一个。
+ * 纯函数：`holder` 与 `tasks` 由调用方现取。
+ */
+export function describeBusy(
+  holder: { label: string; elapsedMs: number } | undefined,
+  tasks: readonly TaskSnapshot[]
+): string {
+  // 拿锁之后开的（两份快照前后差几毫秒，放一点余量）。
+  const since = (t: TaskSnapshot): boolean => !holder || t.elapsedMs <= holder.elapsedMs + 50;
+  const viaAgent = !holder || tasks.some((t) => t.title === MCP_TASK && since(t));
+  const inner = viaAgent ? tasks.filter((t) => t.title !== MCP_TASK && since(t)) : [];
+  const task = inner[inner.length - 1];
+  const what = task?.title ?? holder?.label;
+  if (!what) {
+    return 'Novelwarden 正在跑另一个生成任务。等它结束再试，或者请作者先停掉它。';
+  }
+  const ms = holder?.elapsedMs ?? task?.elapsedMs ?? 0;
+  const by = task && holder && holder.label !== task.title ? `，由${holder.label}发起` : '';
+  const progress = task?.current !== undefined && task.total !== undefined ? `，进度 ${task.current}/${task.total}` : '';
+  return (
+    `Novelwarden 当前正在运行「${what}」（已运行 ${describeSeconds(ms)}${progress}${by}），同一时刻只能跑一个写盘或生成任务。` +
+    '请等它结束再试，或者请作者在 Novelwarden 的进度条上先取消它。'
+  );
+}
+
+/** `42 秒`、`3 分 5 秒`（锁冲突那一句用；不足 1 秒按 1 秒说）。 */
+function describeSeconds(ms: number): string {
+  const s = Math.max(1, Math.round(ms / 1000));
+  return s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
 }
 
 /** 查询那一条路的 `ToolRun`：没人看，说的话进日志。 */

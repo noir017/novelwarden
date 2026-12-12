@@ -89,11 +89,19 @@ export function highlightTypesOf(section: string): HighlightType[] {
 export const RHYTHM_LIMITS = Object.freeze({
   /** 连续这么多章只有钩子、没有兑现。 */
   dry: 5,
-  /** 同一种兑现连着这么多章都有。 */
+  /** 同一种兑现连着这么多章都是主兑现（每章看点里第一种兑现，{@link primaryPayoff}）。 */
   repeat: 3,
   /** 连续这么多章没有钩子。 */
   noHook: 2,
 });
+
+/**
+ * 一章的主兑现：看点里认得出的第一种兑现（钩子不算）；一条兑现都没有是 undefined。总览那一格写的字（{@link highlightGlyph}）也是它。
+ * 同类连用只看它：一章顺带提一句的次要看点不算「这一章是打脸」，否则一连几章各带一句就误报「连着 N 章都是打脸」。
+ */
+export function primaryPayoff(types: readonly HighlightType[]): HighlightType | undefined {
+  return types.find(isPayoffType);
+}
 
 /** 体检要的一章：取数那一半给（views/threads.ts）。 */
 export interface RhythmChapter {
@@ -114,7 +122,7 @@ const NOTHING_CHANGED = /^(?:无|没有|没有变化|无变化|无明显变化|�
 /**
  * 全书的节奏问题，按章号排。`chapters` 不必有序、可以缺号；同一个章号给了两次时认第一次（取数那一半已经按路径配好）。
  *
- * 连续性按章号算：缺号、一章没认出类型都切断。`dry`、`noHook`、`repeat` 只看「有类型」的章；`static` 只看排过的细纲。
+ * 连续性按章号算：缺号、一章没认出类型都切断。`dry`、`noHook`、`repeat` 只看「有类型」的章（`repeat` 只比每章的主兑现）；`static` 只看排过的细纲。
  */
 export function rhythmIssues(chapters: readonly RhythmChapter[]): RhythmIssue[] {
   const byNo = new Map<number, RhythmChapter>();
@@ -155,7 +163,7 @@ export function rhythmIssues(chapters: readonly RhythmChapter[]): RhythmIssue[] 
 
   runs((types) => !types.some(isPayoffType), RHYTHM_LIMITS.dry, (from, to, planned) => ({ kind: 'dry', from, to, planned }));
   for (const type of HIGHLIGHT_TYPES.filter(isPayoffType)) {
-    runs((types) => types.includes(type), RHYTHM_LIMITS.repeat, (from, to, planned) => ({ kind: 'repeat', from, to, type, planned }));
+    runs((types) => primaryPayoff(types) === type, RHYTHM_LIMITS.repeat, (from, to, planned) => ({ kind: 'repeat', from, to, type, planned }));
   }
   runs((types) => !types.includes('钩子'), RHYTHM_LIMITS.noHook, (from, to, planned) => ({ kind: 'noHook', from, to, planned }));
   for (const c of sorted) {
@@ -171,6 +179,6 @@ const KIND_ORDER: readonly RhythmIssue['kind'][] = ['dry', 'repeat', 'noHook', '
 
 /** 总览「看点」那一行一格写的字：第一种兑现的头一个字，只有钩子的写「钩」，认不出类型的给空串。 */
 export function highlightGlyph(types: readonly HighlightType[]): string {
-  const first = types.find(isPayoffType) ?? types[0];
+  const first = primaryPayoff(types) ?? types[0];
   return first ? first.slice(0, 1) : '';
 }

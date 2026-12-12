@@ -54,9 +54,26 @@ export const impactTool: ToolDef = {
         error: `impact 只认正文、细纲、角色卡、设定条目这四种路径，「${rel}」不是（是 ${kind.kind}）。`,
       };
     }
+    let target = rel;
+    let swapped = '';
+    if ((kind.kind === 'chapter' || kind.kind === 'plot') && kind.no !== undefined) {
+      const hit = await chapterFileFor(ctx.project, kind.kind, rel, kind.no);
+      if (!hit) {
+        return {
+          text: '',
+          error: `没有这份${kind.kind === 'chapter' ? '正文' : '细纲'}：${rel}，第 ${kind.no} 章的正文与细纲也都没有（先用 list 看看章节目录）。`,
+        };
+      }
+      if (hit !== rel) {
+        target = hit;
+        swapped = `注意：「${rel}」不存在，按章号认到第 ${kind.no} 章的 ${hit}，下面按它算。`;
+      }
+    }
+    // 正文路径按章号落到了细纲（或反过来）：种类跟着实际那一份。
+    const targetKind = target === rel ? kind.kind : kindOfPath(ctx.project, target).kind;
     const r = await buildImpact(
       ctx.project,
-      { kind: kind.kind as ImpactKind, relPath: rel, ...(kind.no !== undefined ? { no: kind.no } : {}) },
+      { kind: targetKind as ImpactKind, relPath: target, ...(kind.no !== undefined ? { no: kind.no } : {}) },
       {
         ...(typeof args.after === 'number' ? { after: args.after } : {}),
         ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
@@ -65,11 +82,33 @@ export const impactTool: ToolDef = {
     if ('error' in r) {
       return { text: '', error: r.error };
     }
+    if (swapped) {
+      r.warnings.unshift(swapped);
+    }
     const out = renderImpact(r);
     const total = r.planned.items.length + r.planned.dropped + r.written.items.length + r.written.dropped;
-    return { text: out, display: { title: `impact ${rel}`, detail: `${total} 章可能受影响` } };
+    return { text: out, display: { title: `impact ${target}`, detail: `${total} 章可能受影响` } };
   },
 };
+
+/**
+ * 正文、细纲路径落到实际那一份：路径本身存在就是它；不存在（写错了名、带了通配）按章号认——先认同一种（正文找正文、细纲找细纲），
+ * 再认另一种。第 N 章的正文与细纲都没有返回 undefined。回显的标题用它，不把一个不存在的路径当成实际匹配到的那一份。
+ */
+async function chapterFileFor(
+  project: ToolContext['project'],
+  kind: 'chapter' | 'plot',
+  rel: string,
+  no: number
+): Promise<string | undefined> {
+  const [chapters, plots] = await Promise.all([project.listChapters(), project.listPlots()]);
+  if (kind === 'chapter' ? chapters.some((c) => c.relPath === rel) : plots.some((p) => p.relPath === rel)) {
+    return rel;
+  }
+  const chapter = chapters.find((c) => c.order === no)?.relPath;
+  const plot = project.plotFor(no, plots, chapters)?.relPath;
+  return kind === 'chapter' ? (chapter ?? plot) : (plot ?? chapter);
+}
 
 /** 报告 → 文本。 */
 export function renderImpact(r: ImpactReport): string {

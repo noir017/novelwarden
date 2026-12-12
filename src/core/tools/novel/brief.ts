@@ -11,7 +11,7 @@
  * | 故事时间 | `timeContextText(tl, N, 'write')`；第 1 章给 `config.md` 的历法与起点 |
  * | 叙事线与伏笔 | `manuscriptThreads`（写正文挑线同一个函数），断线、逾期、本章要埋要收的置顶（`threadStateAt` / `foreshadowingOf` / `seedText`） |
  * | 相关人物 | `sourcedStateOf`（同步过的优先）+ 断档（`CastMember.gap`）；不摊角色卡，「暗设」一个字都不出 |
- * | 近期连续性事实 | `finalizedFacts(N)`：近 5 章全列，更早 10 章只列提到本章角色的；`includeEvidence` 时 `locateEvidence` 回正文取原文 |
+ * | 近期连续性事实 | `finalizedFacts(N)`：近 3 章全列，更早 10 章只列提到本章角色的，整块不超过预算的 {@link BRIEF_FACTS_SHARE}；`includeEvidence` 时 `locateEvidence` 回正文取原文 |
  * | 相关设定 | 本章细纲「设定」一节点名的：一句话（`loreBrief`，跳过暗设）与剧透提醒 |
  * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
  *
@@ -54,8 +54,13 @@ export const BRIEF_MAX_CHARS = 6000;
 export const BRIEF_CHARS_CAP = 12000;
 export const BRIEF_CHARS_FLOOR = 1000;
 /** 连续性事实：近几章全列、再往前几章只列提到本章角色的。 */
-export const BRIEF_RECENT_FACTS = 5;
+export const BRIEF_RECENT_FACTS = 3;
 export const BRIEF_EARLIER_FACTS = 10;
+/**
+ * 连续性事实一块最多占字数预算的几成（只在还要别的块时管；`sections=facts` 单要它时给满）。长篇里一章十几条事实，
+ * 不封顶的话这一块把剩下的预算吃光，模型读到的几乎全是事实流水账。放不下的照旧在「省略」里写明。
+ */
+export const BRIEF_FACTS_SHARE = 0.4;
 /** 缺省挑人时看前几章的出场。 */
 const PREV_CAST_CHAPTERS = 2;
 /** 出场几章以上算高频（给断档）。 */
@@ -76,6 +81,8 @@ interface Block {
   title: string;
   lines: string[];
   designNote?: string;
+  /** 这一块最多占总预算的几成（与别的块同出时才管）。 */
+  share?: number;
   /** 丢行时在「省略」里怎么说补查。 */
   howTo: string;
 }
@@ -432,6 +439,7 @@ async function factsBlock(
     title: `近期连续性事实（近 ${BRIEF_RECENT_FACTS} 章全列，再往前 ${BRIEF_EARLIER_FACTS} 章只列涉及本章角色的）`,
     lines: lines.length > 0 ? lines : ['（前面没有同步过、带连续性事实的章）'],
     ...(notes.length > 0 ? { designNote: `连续性事实按设计没列：${notes.join('；')}（要查用 search 或 read 那几章的细纲）` } : {}),
+    share: BRIEF_FACTS_SHARE,
     howTo: 'brief sections=facts 单独看，或 read 对应章的细纲「连续性事实」',
   };
 }
@@ -473,8 +481,11 @@ function render(head: string[], blocks: Block[], maxChars: number, clamped?: str
   const headText = head.join('\n');
   const ordered = [...blocks].sort((a, b) => PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key));
   const titleCost = (b: Block) => b.title.length + 5;
-  const need = ordered.map((b) => titleCost(b) + b.lines.reduce((n, l) => n + l.length + 1, 0));
+  const full = ordered.map((b) => titleCost(b) + b.lines.reduce((n, l) => n + l.length + 1, 0));
   const total = Math.max(0, maxChars - headText.length - FOOTER_RESERVE);
+  // 单块封顶（`share`）：只在还有别的块时管——单要这一块就是要它占满。
+  const cap = ordered.map((b) => (b.share !== undefined && ordered.length > 1 ? Math.floor(total * b.share) : Number.POSITIVE_INFINITY));
+  const need = full.map((n, i) => Math.min(n, cap[i]));
   const allot = waterFill(need, total);
 
   const kept = ordered.map(() => [] as string[]);
@@ -499,7 +510,7 @@ function render(head: string[], blocks: Block[], maxChars: number, clamped?: str
   for (let i = 0; i < ordered.length && spare > 0; i++) {
     if (kept[i].length < ordered[i].lines.length) {
       const before = used[i];
-      fill(i, used[i] + spare);
+      fill(i, Math.min(used[i] + spare, cap[i]));
       spare -= used[i] - before;
     }
   }
@@ -513,7 +524,8 @@ function render(head: string[], blocks: Block[], maxChars: number, clamped?: str
     }
     const lost = b.lines.length - kept[i].length;
     if (lost > 0) {
-      omitted.push(`- ${b.title.replace(/（.*$/u, '')}：${lost} 条没放下（超出字数预算 ${maxChars}）；补查：${b.howTo}，或调大 maxChars`);
+      const why = full[i] > cap[i] ? `这一块最多占 ${cap[i]} 字（字数预算 ${maxChars} 的 ${Math.round((b.share ?? 1) * 100)}%）` : `超出字数预算 ${maxChars}`;
+      omitted.push(`- ${b.title.replace(/（.*$/u, '')}：${lost} 条没放下（${why}）；补查：${b.howTo}，或调大 maxChars`);
     }
     if (b.designNote) {
       omitted.push(`- ${b.designNote}`);

@@ -37,6 +37,11 @@ export interface ActionSpec {
   uses?: string[];
   /** 其中哪几个必填，缺了当场报错，不放它跑一趟空的。 */
   requires?: string[];
+  /**
+   * 参数值本身对不对（范围、取值），**零 I/O**，不对时回一句给模型的话。在 `uses` / `requires` 之后调；MCP 执行端拿锁之前
+   * 就会调到（`ToolDef.check`），值不对的调用不占生成位、不挂气泡。
+   */
+  check?(args: Record<string, unknown>): string | undefined;
   /** 缺省 `mutating`；查询类报 `auto`。要说得更具体（装、绑技能）就实现 `intent`。 */
   gate?: GateKind;
   intent?(args: Record<string, unknown>): ToolIntent;
@@ -133,7 +138,7 @@ export function defineActionTool(def: ActionToolDef): ToolDef {
       if (missing.length > 0) {
         return `${action} 需要参数：${missing.join('、')}。${describeParams(def, missing)}`;
       }
-      return undefined;
+      return spec.check?.(args);
     },
 
     async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {

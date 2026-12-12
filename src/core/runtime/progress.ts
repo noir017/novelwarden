@@ -167,32 +167,50 @@ function notify(): void {
   }
 }
 
+/** 调长任务的 feature 收的那一份：调用方（MCP 一次工具调用、对话页的生成位）手里的取消信号，透传给 {@link runTask}。 */
+export interface TaskRunOptions {
+  signal?: AbortSignal;
+}
+
 /**
  * 跑一个长任务。
  *
  * @param title 展示名，如「同步章节细纲」。
  * @param fn 任务体。拿到 `signal` 与 `report`。
  * @param opts.scope 日志来源名，缺省用 title。
+ * @param opts.signal 外层的取消信号（MCP 调用断链、对话页点停止）：它一断，任务体拿到的 `signal` 跟着断。
  */
 export async function runTask<T>(
   title: string,
   fn: (ctx: TaskContext) => Promise<T>,
-  opts: { scope?: string; pausable?: boolean } = {}
+  opts: { scope?: string; pausable?: boolean; signal?: AbortSignal } = {}
 ): Promise<T> {
   const id = `task-${++counter}`;
   const scope = opts.scope ?? title;
   const taskLog = scoped(scope);
   const startedAt = Date.now();
+  const outer = opts.signal;
 
   return getHost().progress(`Novelwarden：${title}`, async (hostSignal, hostReport) => {
-    // 自己持一个 controller：宿主的取消（通知条上的 ×）与前端进度条上的
-    // 「停止」都要能中断，两条来源在这里并成一个 signal。
+    // 自己持一个 controller：宿主的取消（通知条上的 ×）、前端进度条上的「停止」与外层调用方的取消
+    // 都要能中断，几条来源在这里并成一个 signal。外层那条不接的话，MCP 请求断了任务照跑，占着生成位成了没人等的幽灵任务。
     const abort = new AbortController();
     const relay = () => abort.abort(hostSignal.reason ?? new CancelledError());
     if (hostSignal.aborted) {
       relay();
     } else {
       hostSignal.addEventListener('abort', relay, { once: true });
+    }
+    const relayOuter = () => {
+      if (!abort.signal.aborted) {
+        taskLog.info(`调用方已取消（断链或停止），一并取消「${title}」`, `已运行 ${elapsed(startedAt)}`);
+        abort.abort(outer?.reason instanceof CancelledError ? outer.reason : new CancelledError());
+      }
+    };
+    if (outer?.aborted) {
+      relayOuter();
+    } else {
+      outer?.addEventListener('abort', relayOuter, { once: true });
     }
 
     const state: TaskState = {
@@ -266,6 +284,8 @@ export async function runTask<T>(
       throw err;
     } finally {
       hostSignal.removeEventListener('abort', relay);
+      // 外层信号（MCP 会话、生成位）往往比任务活得久：不摘掉，每跑一次任务就在它上面多挂一个闭包。
+      outer?.removeEventListener('abort', relayOuter);
       tasks.delete(id);
       notify();
     }

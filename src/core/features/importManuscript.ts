@@ -42,6 +42,8 @@ export interface ImportOptions {
    * 欢迎页的表单上已经摆过同一份说明（{@link inspectBookFile}），作者点了「导入」才走到这里。
    */
   hostPath?: string;
+  /** 外层的取消（MCP 调用断链）：透传给导入与接着补齐的 `runTask`。 */
+  signal?: AbortSignal;
 }
 
 /** 认不出章标题时说的话：确认框之前的 toast 与欢迎页的表单同一句。 */
@@ -163,7 +165,7 @@ export async function importManuscript(project: NovelProject, opts: ImportOption
       report({ message: '收尾', current: chapters.length, total: chapters.length });
       log.info(`导入原稿：《${book.title}》${imported}/${chapters.length} 章`, `${book.shown}｜用时 ${elapsed(startedAt)}`);
     },
-    { scope: '导入' }
+    { scope: '导入', signal: opts.signal }
   );
 
   const done = imported === 0 ? '' : imported === 1 ? `第 ${start} 章` : `第 ${start}–${start + imported - 1} 章`;
@@ -191,7 +193,7 @@ export async function importManuscript(project: NovelProject, opts: ImportOption
   if (next !== '接着补齐') {
     return { imported, calls: 0 };
   }
-  return { imported, calls: await deriveFromText(project) };
+  return { imported, calls: await deriveFromText(project, { signal: opts.signal }) };
 }
 
 /** 「第 3 章《雪夜》（原文「第三章 雪夜」，3200 字）」。 */
