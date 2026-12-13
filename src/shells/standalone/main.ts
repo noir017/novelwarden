@@ -59,7 +59,14 @@ async function main(): Promise<void> {
   let handle: StandaloneServerHandle;
   for (let i = 0; ; i++) {
     try {
-      handle = await startStandaloneServer({ root: opts.root, port, host: opts.host, token, verbose: opts.verbose });
+      handle = await startStandaloneServer({
+        root: opts.root,
+        port,
+        host: opts.host,
+        token,
+        verbose: opts.verbose,
+        ...(opts.library.length > 0 ? { libraryDirs: opts.library } : {}),
+      });
       port = handle.port;
       break;
     } catch (err) {

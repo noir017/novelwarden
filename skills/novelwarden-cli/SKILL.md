@@ -14,7 +14,7 @@ description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API �
 | 环境变量 | 说明 | 缺省值 |
 |---|---|---|
 | `NOVELWARDEN_URL` | Novelwarden 独立版服务地址 | `http://127.0.0.1:36800` |
-| `NOVELWARDEN_PROJECT` | 目标小说工程目录（已初始化目录可按需自动加载） | 服务端当前默认工程 |
+| `NOVELWARDEN_PROJECT` | 目标小说：书名或工程目录（`novelwarden mcp books` 列出；已初始化目录可按需自动加载） | 服务端当前默认工程 |
 | `NOVELWARDEN_TOKEN` | 访问令牌（开启鉴权时必填，禁止经命令行参数传入） | 无 |
 
 若服务跑在本地未安装全局命令，可用仓库内的 `node bin/novelwarden.js mcp ...` 或 `bun run src/shells/standalone/main.ts mcp ...`。
@@ -26,19 +26,22 @@ description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API �
 novelwarden mcp guide [--url URL] [--json]
 
 # 查看已打开工程与客观状态简报
-novelwarden mcp status [--url URL] [--project DIR] [--json]
+novelwarden mcp status [--url URL] [--project 书名|DIR] [--json]
+
+# 列出可访问的全部小说（其余命令用 --project 书名 指定读写哪本）
+novelwarden mcp books [--json]
 
 # 列出全部工具 / 查看单个工具的参数定义
 novelwarden mcp tools [工具名] [--json]
 
 # 调用工具（支持 call <工具名> 或直接省略 call）
 novelwarden mcp call <工具名> [--<参数> <值> ...] [--arg k=v ...] [--data '<json>'|@file|-]
-novelwarden mcp <工具名> [--<参数> <值> ...] [--project DIR] [--json] [--no-stream]
+novelwarden mcp <工具名> [--<参数> <值> ...] [--project 书名|DIR] [--json] [--no-stream]
 ```
 
 - 长任务（`sync` 同步一章，约一两分钟）默认走 SSE 心跳保活，不会因空闲超时断开；按 `Ctrl+C` 断开连接即中断服务端任务。
 - 参数传递：`--<参数> <值>` 自动还原布尔、无前导零数字与 JSON 数组/对象（`001` 这类前导零保留为字符串）；长文本或多行 Markdown 可用 `--<参数>-file <路径|->` 按纯文本读入，或用 `--data @payload.json` / `--data -`（stdin）。
-- 纯 HTTP 直调（如 `curl`）：`GET /api/guide`、`GET /api/status`、`GET /api/tools`、`POST /api/tools/<工具名>[?project=DIR]`，鉴权头为 `Authorization: Bearer $NOVELWARDEN_TOKEN`。
+- 纯 HTTP 直调（如 `curl`）：`GET /api/guide`、`GET /api/status`、`GET /api/tools`、`POST /api/tools/<工具名>[?project=书名|DIR]`，鉴权头为 `Authorization: Bearer $NOVELWARDEN_TOKEN`。
 
 ## 3. 工作原则
 
@@ -85,7 +88,12 @@ Novelwarden 是作者本人的小说创作工具。这些工具读写作者在 N
 - 工具结果末尾有时附「# 当前工程」客观简报（进度、当前目标、待同步章、上游变更、节奏提醒、待处理批注），内容变化时才出现。
 - 写盘工具不等作者确认：每份文件改前自动存版，作者可在对话页撤销；改动清单附在结果末尾，据此核对，不要重复执行。没有删除、改名、移动与 shell；章节挪到别的分卷、分卷改名也由作者在工程页做。
 
-## 4. 工具一览（共 10 个）
+## 多本书
+- 这条连接能访问作者的全部小说：`books` 列出书名与工程目录。
+- 每个工具都可带 `project`（书名，同名时用工程目录）指定读写哪本书；不带就落在作者最近在网页上操作的那本。跨书工作时每次调用都带上，换书后先 `catalog`。
+- 角色、设定、叙事线只属于各自那本书，不要把一本书的内容写进另一本。
+
+## 4. 工具一览（共 11 个）
 
 完整参数与枚举说明见 [references/tools.md](references/tools.md)，或随时运行 `novelwarden mcp tools <工具名>` 查看实时定义。
 
@@ -101,3 +109,4 @@ Novelwarden 是作者本人的小说创作工具。这些工具读写作者在 N
 | `edit` | 写盘 | `target`, `old`, `new` | 把一个对象里的一段文字换成另一段。 |
 | `sync` | 写盘·调模型 | `chapter` | 同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定），再把这一章在叙事线上发生的事件（带原文证据，正文里新长出来的线与伏笔也认出来）和故事时间记进细纲。 |
 | `annotations` | 写盘 | `action` | 作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 讨论 / 其它，可以附一句说明。 |
+| `books` | 只读 | — | 列出这条连接能访问的全部小说：书名、工程目录、是否已加载，并标出不带 `project` 时默认落到哪本。 |

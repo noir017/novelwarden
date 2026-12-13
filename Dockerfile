@@ -66,6 +66,8 @@ COPY --from=build /out/novelwarden /usr/local/bin/novelwarden
 # 也落在 $HOME，同样在卷里。
 COPY --from=build --chown=65532:65532 /out/data /data
 ENV HOME=/data
+# MCP 书单扫描 /data 下一层里的小说工程：一条 MCP 连接访问数据卷里的全部书。
+ENV NOVELWARDEN_LIBRARY=/data
 USER 65532:65532
 WORKDIR /data
 VOLUME /data

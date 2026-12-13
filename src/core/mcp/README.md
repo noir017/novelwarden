@@ -10,6 +10,7 @@ agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `
 | 文件 | 职责 |
 |---|---|
 | [server.ts](server.ts) | ★ 协议：`initialize` / `ping` / `tools/list` / `tools/call` / `notifications/cancelled`，会话（含执行端跨调用记事的小本子 `McpSessionMemo`），`origin` 透传，状态简报 |
+| [books.ts](books.ts) | 多书寻址：给每个工具补可选参数 `project`、加只读工具 `books`，按书名或工程目录选书，锁定的会话只认绑定的那本 |
 | [grants.ts](grants.ts) | 一次性授权令牌：内存 `mint` / `verify`（常量时间）/ `revoke`，绑定工程根与托管 `sessionId` |
 | [http.ts](http.ts) | Streamable HTTP 传输：POST 回 JSON（`tools/call` 回 SSE 带进度保活）、会话头、DELETE、GET 405、Origin 校验。只用标准 `Request` / `Response` |
 | [nodeHttp.ts](nodeHttp.ts) | `node:http` 与标准 `Request` / `Response` 的轻量适配器（含 SSE 流式刷头、背压与断连取消），供 VS Code 等纯 Node 宿主接入 `McpHttpHandler` |
@@ -30,7 +31,7 @@ HTTP API 已就绪：http://127.0.0.1:3000/api/tools
     CLI：novelwarden mcp status --url http://127.0.0.1:3000
 ```
 
-调用落在**最近操作的那个网页窗口开着的工程**上；地址带 `?project=<工程目录>`（每次请求都看地址，不必重新 initialize）就落到那个工程——若该目录已是初始化过的小说工程，服务端会按需加载，不必先在网页里打开。没打开工程时工具照样列得出来，调用回一句「先打开工程」。
+**一条连接访问全部小说**（[books.ts](books.ts)）：独立版给出书单（开着的、最近打开的、书库目录下一层里已初始化的），`books` 列出它们，每个工具都可带 `project`（书名或工程目录）指定落到哪本，已初始化的书按需加载、不必先在网页里打开。不带 `project` 时看地址上的 `?project=`（每次请求都看地址，不必重新 initialize），再不然落在**最近操作的那个网页窗口开着的工程**上；都没有而书单里只有一本就用它，好几本就回书单让 agent 挑。简报与会话小本子按书分开记。VS Code 壳不给书单，维持单书。
 VS Code 壳在首个托管 ACP 会话启动时懒起一个仅监听 `127.0.0.1` 随机端口的 `node:http` `/mcp` 服务，只认 `McpGrantStore` 授权令牌（不开 `/api`、不出页面、不提供 `stdio` 桥）。
 
 托管 ACP agent（独立可选扩展 [extensions/acp](../../../extensions/acp/core/README.md)）接入时不需要作者手动配置地址或令牌：独立版为每个托管会话内存颁发一枚一次性 Bearer 授权令牌（[grants.ts](grants.ts)），经 `novelwarden-project` 注入给子进程。该令牌**只认 `/mcp`**（`/api/*`、页面、WebSocket 一律拒绝）、强制锁定绑定的工程根（不能借 `?project=` 越权），并注入可信的 `origin = { sessionId }` 使工具条落回对应的托管会话轮次；会话关闭、崩溃或服务退出时立即作废。

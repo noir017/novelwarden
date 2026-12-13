@@ -5,13 +5,16 @@
  * const mcp = createNovelMcp((project) => hub.mcpBackend(project));
  * // fetch 里：if (url.pathname === '/mcp') return mcp.handle(req);
  * ```
+ *
+ * 再给 `books`（书单）就是多书模式：一条连接访问全部小说（[books.ts](books.ts)）。
  */
 import { NOVEL_TOOLS } from '../tools/novel';
 import { specOf } from '../tools/registry';
+import type { McpBackendSource, McpBookList } from './books';
 import { McpHttpHandler, McpHttpOptions } from './http';
-import { MCP_INSTRUCTIONS } from './instructions';
+import { MCP_INSTRUCTIONS, MULTI_BOOK_INSTRUCTIONS } from './instructions';
 import { McpRestHandler, McpRestOptions } from './rest';
-import { McpBackend, McpServer } from './server';
+import { McpServer } from './server';
 
 export { McpHttpHandler } from './http';
 export type { McpHttpOptions, McpRequestContext } from './http';
@@ -21,7 +24,9 @@ export { API_PREFIX, McpRestHandler } from './rest';
 export type { McpRestOptions, RestToolInfo } from './rest';
 export { McpServer, McpSession, PROTOCOL_VERSIONS } from './server';
 export type { McpBackend, McpCallOrigin, McpCallResult, McpDispatchContext, McpSessionMemo } from './server';
-export { MCP_INSTRUCTIONS } from './instructions';
+export { MCP_INSTRUCTIONS, MULTI_BOOK_INSTRUCTIONS } from './instructions';
+export { BOOKS_TOOL, BOOKS_TOOL_SPEC, PROJECT_ARG, samePath } from './books';
+export type { McpBackendSource, McpBook, McpBookList } from './books';
 
 /** 挂在独立版服务上的路径。 */
 export const MCP_PATH = '/mcp';
@@ -29,27 +34,34 @@ export const MCP_PATH = '/mcp';
 /** `serverInfo.version`。只给客户端日志看，不参与任何判断。 */
 const SERVER_VERSION = '0.1.0';
 
+/** 多书模式在单书说明后面接一节「多本书」。 */
+function instructionsFor(books?: McpBookList): string {
+  return books ? `${MCP_INSTRUCTIONS}\n\n${MULTI_BOOK_INSTRUCTIONS}` : MCP_INSTRUCTIONS;
+}
+
 export function createNovelMcp(
-  backend: (project?: string) => McpBackend | undefined | Promise<McpBackend | undefined>,
-  opts: McpHttpOptions = {}
+  backend: McpBackendSource,
+  opts: McpHttpOptions & { books?: McpBookList } = {}
 ): McpHttpHandler {
+  const { books, ...http } = opts;
   const server = new McpServer({
     tools: NOVEL_TOOLS.map(specOf),
     backend,
+    books,
     version: SERVER_VERSION,
-    instructions: MCP_INSTRUCTIONS,
+    instructions: instructionsFor(books),
   });
-  return new McpHttpHandler(server, opts);
+  return new McpHttpHandler(server, http);
 }
 
 export function createNovelRest(
-  backend: (project?: string) => McpBackend | undefined | Promise<McpBackend | undefined>,
+  backend: McpBackendSource,
   opts: Omit<McpRestOptions, 'tools' | 'backend'> = {}
 ): McpRestHandler {
   return new McpRestHandler({
     tools: NOVEL_TOOLS.map(specOf),
     backend,
-    instructions: MCP_INSTRUCTIONS,
+    instructions: instructionsFor(opts.books),
     ...opts,
   });
 }

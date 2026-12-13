@@ -42,6 +42,8 @@
   claude mcp add --transport http novelwarden http://127.0.0.1:36800/mcp
   ```
 
+  **一条连接访问你的全部小说**：agent 先调 `books` 看书单（开着的、最近打开过的、书库目录里的），之后每次调用带上 `project`（书名，同名时用工程目录）就读写那本，不必先在网页里打开；不带就落在你最近在网页上操作的那本。书库目录用 `--library <目录>`（可重复）或环境变量 `NOVELWARDEN_LIBRARY`（多个目录按系统路径分隔符分开）指定，目录下一层里已初始化的书都算；Docker 镜像缺省就是 `/data`。
+
 - **托管 agent（ACP，独立可选扩展 `extensions/acp/`）**：当构建包含 `extensions/acp/` 时，独立版 / 桌面版与 VS Code 插件会渲染独立的「Agent」页签（紧跟在「对话」之后，移动端在底栏「更多」里）与设置页「托管 Agent」子页签（删掉 `extensions/acp/` 后主工程照常构建运行，界面不渲染对应入口）。普通会话留在「对话」页与「历史」页，外部 agent 经 `/mcp` 从外面连进来留下的 MCP 工具气泡也照旧留在「对话」页。两页各自记住当前会话、互不影响——Agent 页跑着外部 agent 的同时，「对话」页可以照常做单章生成与自由讨论。由扩展以子进程或远程 TCP 连接托管外部 agent，启动期尽量关掉原生写盘与 shell 执行，锁不住的照样提供并在界面标注「不受控」；经本工程 MCP 的修改都走网关、留历史版本并可按轮撤回：
   - **安装与登录**：先在终端装好并登录要用的 agent，设置页「Agent」页签里可查看探测状态、覆盖命令路径、配置空闲回收时间 / 最大并发进程数、额外 MCP，或添加自定义 agent（支持本地命令或远程 TCP 连接；`selfLocked` 决定是否标注「不受控」，工具走外部连接器时可标记 `toolsVia: 'external'`）。
   - **各家支持情况**：
@@ -55,16 +57,17 @@
 - **HTTP API 与 CLI 工具**：同端口额外挂了 `/api/status`、`/api/tools`、`POST /api/tools/<工具名>`（鉴权与 `?project=` 规则同 `/mcp`，指向已初始化工程目录时按需加载），并自带 CLI 子命令调用：
 
   ```sh
-  novelwarden mcp status                                  # 查已打开工程与状态简报
+  novelwarden mcp status                                  # 查已打开工程、可访问的书与状态简报
+  novelwarden mcp books                                   # 列出全部可访问的书
   novelwarden mcp tools                                   # 列全部工具（加工具名看参数）
   novelwarden mcp read --target premise                   # 直接调工具（call 的简写）
-  novelwarden mcp call sync --chapter 12 --project /path/to/book
+  novelwarden mcp call sync --chapter 12 --project 我的书
   ```
 
   作者在编辑器里留的[批注](editor.md#批注)，agent 经 `annotations` 工具看带标记的全文（`open`）、回复。
 
   三个只读查询不花钱：写或重写第 N 章前 agent 先查 `brief`（只看第 N 章之前的写前简报，补写旧章不剧透）；`check` 给一章正文做确定性硬伤体检，不给章号就做全书体检；`impact` 在改一章、一张角色卡或一条设定前列出后文可能被波及的章与档案。agent 新建或覆盖一章正文后，结果末尾有硬伤时会附一行「体检提示」，只提示、不拦落盘。
 
-  服务地址与工程目录也可用 `NOVELWARDEN_URL` / `NOVELWARDEN_PROJECT` 指定；开启鉴权时令牌通过 `NOVELWARDEN_TOKEN` 环境变量传入。
+  服务地址与默认的书（书名或工程目录）也可用 `NOVELWARDEN_URL` / `NOVELWARDEN_PROJECT` 指定；开启鉴权时令牌通过 `NOVELWARDEN_TOKEN` 环境变量传入。
 
 ---

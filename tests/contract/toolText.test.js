@@ -33,6 +33,7 @@ before(() => {
   bundle = loadBundle({
     tools: './src/core/tools/novel/index.ts',
     instructions: './src/core/mcp/instructions.ts',
+    books: './src/core/mcp/books.ts',
   });
 });
 
@@ -123,5 +124,29 @@ describe('MCP 说明不提旧链路', () => {
     // 看目录的工具是 catalog；`lore` 作为工具名只在说明里查（说明不会把它当对象种类写成反引号单词）。
     assert.ok(text.includes('`catalog`'));
     assert.ok(!text.includes('`lore`'), '`lore`');
+  });
+});
+
+// 多书模式（core/mcp/books.ts）在协议层给每个工具补 `project`、另加 `books`：文字同样只按对象说话，
+// 且工具自己不能有叫 `project` 的参数（会被选书吃掉）。
+describe('多书模式的文字与参数名', () => {
+  test('MULTI_BOOK_INSTRUCTIONS', () => {
+    const text = String(bundle.instructions.MULTI_BOOK_INSTRUCTIONS);
+    assertClean('MULTI_BOOK_INSTRUCTIONS', text);
+    assertObjectNamesOnly('MULTI_BOOK_INSTRUCTIONS', text);
+  });
+
+  test('books 工具与补上的 project 参数', () => {
+    const { BOOKS_TOOL_SPEC, withProjectParam } = bundle.books;
+    for (const [where, text] of textsOf(withProjectParam(BOOKS_TOOL_SPEC))) {
+      assertClean(where, text);
+      assertObjectNamesOnly(where, text);
+    }
+  });
+
+  test('十个工具都没有自己的 project 参数', () => {
+    for (const tool of bundle.tools.NOVEL_TOOLS) {
+      assert.ok(!('project' in (tool.parameters?.properties ?? {})), tool.name);
+    }
   });
 });

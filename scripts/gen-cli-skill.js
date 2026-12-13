@@ -21,7 +21,8 @@ function loadSources() {
     contents: [
       `export { NOVEL_TOOLS } from './src/core/tools/novel/index.ts';`,
       `export { specOf } from './src/core/tools/registry.ts';`,
-      `export { MCP_INSTRUCTIONS } from './src/core/mcp/instructions.ts';`,
+      `export { MCP_INSTRUCTIONS, MULTI_BOOK_INSTRUCTIONS } from './src/core/mcp/instructions.ts';`,
+      `export { BOOKS_TOOL_SPEC } from './src/core/mcp/books.ts';`,
       `export { DEFAULT_PORT } from './src/shells/standalone/cli.ts';`,
       `export { URL_ENV, PROJECT_ENV } from './src/shells/standalone/mcpCli.ts';`,
       `export { TOKEN_ENV } from './src/shells/standalone/auth.ts';`,
@@ -98,8 +99,10 @@ function exampleFor(spec) {
 }
 
 function renderSkillFiles() {
-  const { NOVEL_TOOLS, specOf, MCP_INSTRUCTIONS, DEFAULT_PORT, URL_ENV, PROJECT_ENV, TOKEN_ENV } = loadSources();
-  const specs = NOVEL_TOOLS.map(specOf);
+  const { NOVEL_TOOLS, specOf, MCP_INSTRUCTIONS, MULTI_BOOK_INSTRUCTIONS, BOOKS_TOOL_SPEC, DEFAULT_PORT, URL_ENV, PROJECT_ENV, TOKEN_ENV } =
+    loadSources();
+  // 独立版服务是多书模式：多一个 `books`；各工具的 `project` 由 `--project` 给，不进参数表。
+  const specs = [...NOVEL_TOOLS.map(specOf), BOOKS_TOOL_SPEC];
 
   const summaryRows = specs.map((spec) => {
     const required = Array.isArray(spec.parameters && spec.parameters.required) ? spec.parameters.required : [];
@@ -124,7 +127,7 @@ function renderSkillFiles() {
     '| 环境变量 | 说明 | 缺省值 |',
     '|---|---|---|',
     `| \`${URL_ENV}\` | Novelwarden 独立版服务地址 | \`http://127.0.0.1:${DEFAULT_PORT}\` |`,
-    `| \`${PROJECT_ENV}\` | 目标小说工程目录（已初始化目录可按需自动加载） | 服务端当前默认工程 |`,
+    `| \`${PROJECT_ENV}\` | 目标小说：书名或工程目录（\`novelwarden mcp books\` 列出；已初始化目录可按需自动加载） | 服务端当前默认工程 |`,
     `| \`${TOKEN_ENV}\` | 访问令牌（开启鉴权时必填，禁止经命令行参数传入） | 无 |`,
     '',
     '若服务跑在本地未安装全局命令，可用仓库内的 `node bin/novelwarden.js mcp ...` 或 `bun run src/shells/standalone/main.ts mcp ...`。',
@@ -136,23 +139,28 @@ function renderSkillFiles() {
     'novelwarden mcp guide [--url URL] [--json]',
     '',
     '# 查看已打开工程与客观状态简报',
-    'novelwarden mcp status [--url URL] [--project DIR] [--json]',
+    'novelwarden mcp status [--url URL] [--project 书名|DIR] [--json]',
+    '',
+    '# 列出可访问的全部小说（其余命令用 --project 书名 指定读写哪本）',
+    'novelwarden mcp books [--json]',
     '',
     '# 列出全部工具 / 查看单个工具的参数定义',
     'novelwarden mcp tools [工具名] [--json]',
     '',
     '# 调用工具（支持 call <工具名> 或直接省略 call）',
     'novelwarden mcp call <工具名> [--<参数> <值> ...] [--arg k=v ...] [--data \'<json>\'|@file|-]',
-    'novelwarden mcp <工具名> [--<参数> <值> ...] [--project DIR] [--json] [--no-stream]',
+    'novelwarden mcp <工具名> [--<参数> <值> ...] [--project 书名|DIR] [--json] [--no-stream]',
     '```',
     '',
     '- 长任务（`sync` 同步一章，约一两分钟）默认走 SSE 心跳保活，不会因空闲超时断开；按 `Ctrl+C` 断开连接即中断服务端任务。',
     '- 参数传递：`--<参数> <值>` 自动还原布尔、无前导零数字与 JSON 数组/对象（`001` 这类前导零保留为字符串）；长文本或多行 Markdown 可用 `--<参数>-file <路径|->` 按纯文本读入，或用 `--data @payload.json` / `--data -`（stdin）。',
-    '- 纯 HTTP 直调（如 `curl`）：`GET /api/guide`、`GET /api/status`、`GET /api/tools`、`POST /api/tools/<工具名>[?project=DIR]`，鉴权头为 `Authorization: Bearer $NOVELWARDEN_TOKEN`。',
+    '- 纯 HTTP 直调（如 `curl`）：`GET /api/guide`、`GET /api/status`、`GET /api/tools`、`POST /api/tools/<工具名>[?project=书名|DIR]`，鉴权头为 `Authorization: Bearer $NOVELWARDEN_TOKEN`。',
     '',
     '## 3. 工作原则',
     '',
     MCP_INSTRUCTIONS,
+    '',
+    MULTI_BOOK_INSTRUCTIONS,
     '',
     '## 4. 工具一览（共 ' + specs.length + ' 个）',
     '',

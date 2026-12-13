@@ -56,7 +56,7 @@ docker compose up -d
 - **用 git 同步书**：镜像里带 git 与 ssh，在容器里直接用，例如 `docker compose exec novelwarden git -C /data/我的书 pull`（要进 shell 就 `docker compose exec novelwarden bash`）。git 的身份（`git config --global user.name …`）记在 `/data/.gitconfig`，SSH 密钥放 `/data/.ssh/`，都在卷里、重建容器不丢。Novelwarden 自己不碰 `.git`——app 里的版本管理是存档点，git 只是你自己的同步工具。
 - **登录**：浏览器打开 `http://<服务器>:3680/`，输一次令牌，记住 30 天。换令牌重启之后，旧的登录全部作废。
 - **公网要套 HTTPS**：令牌在 http 上是明文传的，直连只适合内网。要经公网访问，就在前面加一层 HTTPS 反代，并且要转发 `Host`（或 `X-Forwarded-Host`）和 WebSocket 升级头（`Upgrade` / `Connection`），不然对话页连不上。
-- **MCP**：`claude mcp add --transport http novelwarden http://<服务器>:3680/mcp --header "Authorization: Bearer <令牌>"`。
+- **MCP**：`claude mcp add --transport http novelwarden http://<服务器>:3680/mcp --header "Authorization: Bearer <令牌>"`。这一条连接就能访问 `/data` 下一层里的全部书（镜像缺省 `NOVELWARDEN_LIBRARY=/data`），agent 调用时带 `project=书名` 指定哪本，不必先在网页里打开。
 - **容器里用托管 agent（ACP）**：缺省镜像不带外部 agent CLI（保持精简）。需要时用可选构建参数自行构建，例如 `docker build --build-arg INSTALL_AGENTS=claude .`（支持逗号分隔 `claude`、`codex` 或 `all`；不传参数时与缺省镜像完全一致）。登录凭据放到容器家目录 `/data` 对应的卷里即可随重启保留（或直接传环境变量 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`）：
   - Claude Code：挂宿主 `~/.claude` 到 `/data/.claude`（或 `docker compose exec novelwarden claude /login`）
   - Codex：挂宿主 `~/.codex` 到 `/data/.codex`（或 `docker compose exec novelwarden codex login`）

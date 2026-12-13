@@ -6,6 +6,18 @@ import * as path from 'node:path';
  */
 export const DEFAULT_PORT = 36800;
 
+/** 书库目录的环境变量：多个目录按系统路径分隔符（POSIX `:`、Windows `;`）分开。 */
+export const LIBRARY_ENV = 'NOVELWARDEN_LIBRARY';
+
+/** 从 {@link LIBRARY_ENV} 读书库目录，去空。 */
+export function libraryDirsFromEnv(env: Record<string, string | undefined> = process.env): string[] {
+  return (env[LIBRARY_ENV] ?? '')
+    .split(path.delimiter)
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => path.resolve(d));
+}
+
 export interface CliOptions {
   /** 小说工程目录。不带位置参数且不是 `init` 时为空——进空窗口。 */
   root: string | undefined;
@@ -16,10 +28,12 @@ export interface CliOptions {
   init: boolean;
   /** 终端里连 debug 级日志一起打（逐章进度等）。网页的日志页始终收全量。 */
   verbose: boolean;
+  /** `--library DIR`（可重复）：书库目录。为空时由服务读 {@link LIBRARY_ENV}。 */
+  library: string[];
 }
 
 /**
- * novelwarden [dir] [--port N] [--host ADDR] [--no-open] [--verbose]
+ * novelwarden [dir] [--port N] [--host ADDR] [--library DIR ...] [--no-open] [--verbose]
  * novelwarden init [dir]
  * novelwarden mcp <status|tools|call|toolName> [...]
  *
@@ -33,6 +47,7 @@ export function parseArgs(argv: string[]): CliOptions {
   let open = true;
   let init = false;
   let verbose = false;
+  const library: string[] = [];
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -40,6 +55,11 @@ export function parseArgs(argv: string[]): CliOptions {
       port = Number(argv[++i]) || DEFAULT_PORT;
     } else if (a === '--host') {
       host = argv[++i]?.trim() || '127.0.0.1';
+    } else if (a === '--library') {
+      const dir = argv[++i]?.trim();
+      if (dir) {
+        library.push(path.resolve(dir));
+      }
     } else if (a === '--no-open') {
       open = false;
     } else if (a === '--verbose' || a === '-v') {
@@ -56,5 +76,5 @@ export function parseArgs(argv: string[]): CliOptions {
   } else if (init) {
     root = path.resolve('.');
   }
-  return { root, port, host, open, init, verbose };
+  return { root, port, host, open, init, verbose, library };
 }

@@ -44,6 +44,7 @@ import {
   loginRequired,
 } from './auth';
 import { FileHost } from './fileHost';
+import { libraryDirsFromEnv } from './cli';
 import { buildMcpEndpoint, type McpEndpoint, type McpHttpEndpoint, type McpStdioEndpoint } from './mcpEndpoint';
 import { standalonePage } from './page';
 import { currentScope, ScopedHost } from './scopedHost';
@@ -209,6 +210,11 @@ export interface ServeOptions {
   agentRuntime?: unknown;
   /** 托管 agent 空闲回收时长（毫秒）。仅测试注入。 */
   agentIdleTimeoutMs?: number;
+  /**
+   * 书库目录（MCP 书单从这里扫，见 `WorkspaceHub.listBooks`）。不传读环境变量
+   * `NOVELWARDEN_LIBRARY`（按系统路径分隔符分开的多个目录，见 cli.ts）。
+   */
+  libraryDirs?: readonly string[];
 }
 
 /** 独立版服务句柄：用于优雅关闭（收掉全部工程与托管 agent 子进程、作废授权令牌、停监听）。 */
@@ -247,19 +253,22 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
     windowDir: opts.windowDir,
     agentRuntime: opts.agentRuntime,
     agentIdleTimeoutMs: opts.agentIdleTimeoutMs,
+    libraryDirs: opts.libraryDirs ?? libraryDirsFromEnv(),
   });
   await hub.bootstrap(opts.root);
 
-  // 外部 agent（Claude Code 之类）从这里接进来。地址带 `?project=<工程目录>` 就落到那个工程，
-  // 不带落到作者最近操作的那个窗口的工程。没打开工程时工具照样列得出来，调用回一句「先打开工程」。
+  // 外部 agent（Claude Code 之类）从这里接进来，一条连接访问全部小说：书单是开着的、最近打开的与书库目录里的，
+  // 每次调用带 `project`（书名或工程目录）落到那本，不带落到作者最近操作的那个窗口的工程（core/mcp/books.ts）。
   let port = opts.port;
   const host = opts.host ?? '127.0.0.1';
   const token = opts.token;
   const grants = new McpGrantStore();
   const allowOrigin = (origin: string | null, req: Request) => isAllowedOrigin(origin, req, port, !!token);
-  const mcp = createNovelMcp((project) => hub.ensureMcpBackend(project), { allowOrigin });
+  const books = () => hub.listBooks();
+  const mcp = createNovelMcp((project) => hub.ensureMcpBackend(project), { allowOrigin, books });
   const rest = createNovelRest((project) => hub.ensureMcpBackend(project), {
     allowOrigin,
+    books,
     projects: () => ({ open: hub.openRoots(), default: hub.defaultRoot() }),
   });
 

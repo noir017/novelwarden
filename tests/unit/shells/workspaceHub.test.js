@@ -373,6 +373,38 @@ describe('WorkspaceHub：几个窗口', () => {
     assert.equal(await hub.ensureMcpBackend(path.join(windowDir, 'not-exist')), undefined);
   });
 
+  test('MCP 书单：开着的加书库目录下一层里已初始化的，去重，不看隐藏目录与未初始化的', async () => {
+    const lib = path.join(windowDir, 'library');
+    const mk = (name, meta = '.novelwarden') => {
+      const dir = path.join(lib, name);
+      fs.mkdirSync(path.join(dir, meta), { recursive: true });
+      fs.writeFileSync(path.join(dir, meta, 'project.json'), '{}');
+      return dir;
+    };
+    const one = mk('book-one');
+    mk('book-two', '.novelforge');
+    mk('.hidden');
+    fs.mkdirSync(path.join(lib, 'plain'), { recursive: true });
+    const h2 = new WorkspaceHub({ config, windowDir, idleMs: 20, libraryDirs: [lib, lib, path.join(windowDir, 'missing')] });
+    try {
+      await h2.ensureMcpBackend(one);
+      const books = (await h2.listBooks()).filter((b) => b.root.startsWith(real(lib)));
+      assert.deepEqual(
+        books.map((b) => [b.name, b.open]),
+        [
+          ['book-one', true],
+          ['book-two', false],
+        ]
+      );
+      assert.equal(books[0].root, real(one));
+      const backend = await h2.ensureMcpBackend(books[1].root);
+      assert.equal(backend.root, books[1].root);
+    } finally {
+      await h2.closeAll();
+      fs.rmSync(lib, { recursive: true, force: true });
+    }
+  });
+
   test('窗口全关了：最近操作的工程留着（MCP 还要用），别的空闲回收', async () => {
     const a = await openWindow(projA);
     const b = await openWindow(projB);

@@ -16,7 +16,7 @@ import {
 } from '../../core/controller/settings';
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
-import type { McpBackend, McpCallOrigin } from '../../core/mcp';
+import type { McpBackend, McpBook, McpCallOrigin } from '../../core/mcp';
 import { AddonMessage, InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
@@ -49,6 +49,8 @@ export interface WorkspaceHubOptions {
   agentRuntime?: unknown;
   /** 托管 agent 空闲回收时长（毫秒）。仅测试注入，缺省读设置项 `idleMinutes`。 */
   agentIdleTimeoutMs?: number;
+  /** 书库目录：其下一层里已初始化的小说工程都进 MCP 书单（{@link WorkspaceHub.listBooks}）。 */
+  libraryDirs?: readonly string[];
 }
 
 /** 一个网页窗口（一条 WebSocket）。 */
@@ -97,6 +99,7 @@ export class WorkspaceHub {
   private readonly idleMs: number;
   private readonly agentRuntime?: unknown;
   private readonly agentIdleTimeoutMs?: number;
+  private readonly libraryDirs: readonly string[];
   private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
 
   constructor(opts: WorkspaceHubOptions) {
@@ -105,6 +108,7 @@ export class WorkspaceHub {
     this.idleMs = opts.idleMs ?? IDLE_MS;
     this.agentRuntime = opts.agentRuntime;
     this.agentIdleTimeoutMs = opts.agentIdleTimeoutMs;
+    this.libraryDirs = opts.libraryDirs ?? [];
   }
 
   /** 由 server.ts 在监听就绪后注入，用于为托管 ACP 会话颁发本机 `/mcp` 端点。 */
@@ -213,6 +217,37 @@ export class WorkspaceHub {
   }
 
   /**
+   * MCP 书单：开着的、最近打开过的、书库目录下一层里的已初始化小说工程，按这个顺序去重。
+   * 书库目录里以 `.` 开头的子目录不看（`$HOME/.novelwarden` 之类）。读不到的目录静默跳过（第 1 条）。
+   */
+  async listBooks(): Promise<McpBook[]> {
+    const out: McpBook[] = [];
+    const seen = new Set<string>();
+    const add = (root: string, name: string): void => {
+      const key = normalizePath(root);
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      out.push({ name, root, open: !!this.findRuntime(root) });
+    };
+    for (const rt of this.runtimes.values()) {
+      add(rt.root, rt.name);
+    }
+    for (const r of readWindowState(this.windowDir).recents) {
+      if (isInitializedProject(r.root)) {
+        add(r.root, r.name || path.basename(r.root));
+      }
+    }
+    for (const dir of this.libraryDirs) {
+      for (const root of await scanLibrary(dir)) {
+        add(root, path.basename(root));
+      }
+    }
+    return out;
+  }
+
+  /**
    * MCP 的执行端。`project` 给了就找那个工程（必须开着），没给用最近操作的那个窗口的工程。
    * 调用在那个工程的上下文里跑：确认框、写入审阅弹在开着它的窗口上。
    */
@@ -252,6 +287,7 @@ export class WorkspaceHub {
   private wrapBackend(rt: Runtime): McpBackend {
     const backend = createMcpBackend(rt.controller);
     return {
+      root: rt.root,
       call: (name, args, signal, origin, client, memo) =>
         runInScope(rt.scope, () => backend.call(name, args, signal, origin, client, memo)),
       brief: () => runInScope(rt.scope, () => backend.brief()),
@@ -836,6 +872,29 @@ function isInitializedProject(dir: string): boolean {
   return ['.novelwarden', '.novelforge', '.novel'].some((meta) =>
     fsSync.existsSync(path.join(dir, meta, 'project.json'))
   );
+}
+
+/** 书库目录本身与它下一层里已初始化的小说工程（真实路径）。目录不在就是空。 */
+async function scanLibrary(dir: string): Promise<string[]> {
+  let base: string;
+  let entries: fsSync.Dirent[];
+  try {
+    base = await fsp.realpath(path.resolve(dir));
+    entries = await fsp.readdir(base, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out = isInitializedProject(base) ? [base] : [];
+  for (const e of entries) {
+    if (e.name.startsWith('.') || !(e.isDirectory() || e.isSymbolicLink())) {
+      continue;
+    }
+    const child = path.join(base, e.name);
+    if (isInitializedProject(child)) {
+      out.push(child);
+    }
+  }
+  return out.sort((a, b) => a.localeCompare(b));
 }
 
 function normalizePath(p: string): string {

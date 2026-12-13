@@ -25,9 +25,23 @@
  * 一样就不贴。连读十份文件不会被同一段简报刷十遍，
  * 而写完一章之后下一次调用一定看得到新的「下一步」。没有 `status` 工具的理由照旧：
  * 状态白送，不给模型「要不要查一下」的选择。
+ *
+ * ## 多本书（[books.ts](books.ts)）
+ *
+ * 给了 {@link McpServerOptions.books} 时一条连接访问全部小说：每个工具多一个可选参数 `project`、
+ * 多一个只读工具 `books`；简报与小本子按书分开记。
  */
 import type { ToolSpec } from '../tools/types';
 import { describeError, scoped } from '../runtime/logger';
+import {
+  BOOKS_TOOL,
+  BOOKS_TOOL_SPEC,
+  describeBooks,
+  McpBookList,
+  selectBook,
+  takeProjectArg,
+  withProjectParam,
+} from './books';
 
 const log = scoped('MCP');
 
@@ -76,6 +90,8 @@ export interface McpBackend {
   ): Promise<McpCallResult>;
   /** 现在这本书走到哪了（第 20 条的那份简报）。 */
   brief(): Promise<string>;
+  /** 这个执行端绑的工程根。多书时按它分开记简报与小本子；不给按调用点名的书记。 */
+  readonly root?: string;
 }
 
 export interface McpServerOptions {
@@ -86,6 +102,8 @@ export interface McpServerOptions {
    * 没给由壳决定（独立版：作者最近操作的那个窗口）。那个工程没打开时回 undefined。
    */
   backend(project?: string): McpBackend | undefined | Promise<McpBackend | undefined>;
+  /** 可访问的全部小说。给了就是多书模式（见文件头）；不给维持单书（VS Code 壳）。 */
+  books?: McpBookList;
   version: string;
   instructions: string;
 }
@@ -130,17 +148,27 @@ export function isRequest(msg: JsonRpcMessage): boolean {
 
 /** 一条 MCP 会话。`initialize` 时建，DELETE 或服务停掉时没。 */
 export class McpSession {
-  /** 上一次贴出去的简报。逐字比，一样就不再贴。 */
-  lastBrief?: string;
+  /** 每本书上一次贴出去的简报。逐字比，一样就不再贴。 */
+  readonly briefs = new Map<string, string>();
   /** 还在跑的调用，`notifications/cancelled` 按请求 id 找到它。 */
   readonly inflight = new Map<JsonRpcId, AbortController>();
   clientName = '';
   /** 客户端在地址上指定的工程（`?project=`），每次请求按地址刷新。 */
   project?: string;
-  /** 执行端跨调用的小本子（{@link McpSessionMemo}）。 */
-  readonly memo: McpSessionMemo = new Map();
+  /** 执行端跨调用的小本子（{@link McpSessionMemo}），一本书一份。 */
+  private readonly memos = new Map<string, McpSessionMemo>();
 
   constructor(readonly id: string) {}
+
+  /** 这条会话在某本书上的小本子。 */
+  memoFor(key: string): McpSessionMemo {
+    let memo = this.memos.get(key);
+    if (!memo) {
+      memo = new Map();
+      this.memos.set(key, memo);
+    }
+    return memo;
+  }
 
   /** 会话没了：还在跑的一并中断，不留一个没人收结果的生成。 */
   close(): void {
@@ -219,7 +247,7 @@ export class McpServer {
       case 'ping':
         return {};
       case 'tools/list':
-        return { tools: this.opts.tools.map(toMcpTool) };
+        return { tools: this.listTools().map(toMcpTool) };
       case 'tools/call':
         return this.callTool(id, params, session, signal, context);
       default:
@@ -240,6 +268,11 @@ export class McpServer {
     };
   }
 
+  /** 多书模式下每个工具补 `project`，另加 `books`。 */
+  private listTools(): ToolSpec[] {
+    return this.opts.books ? [...this.opts.tools.map(withProjectParam), BOOKS_TOOL_SPEC] : this.opts.tools;
+  }
+
   private async callTool(
     id: JsonRpcId,
     params: Record<string, unknown>,
@@ -251,19 +284,27 @@ export class McpServer {
     if (!name) {
       throw new RpcFailure(RPC.invalidParams, 'tools/call 缺 name。');
     }
-    const args =
+    let args =
       params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
         ? (params.arguments as Record<string, unknown>)
         : {};
 
-    const project = context?.project ?? session.project;
-    const backend = await this.opts.backend(project);
-    if (!backend) {
-      const text = project
-        ? `Novelwarden 里没有打开这个小说工程：${project}。请作者先在 Novelwarden 里打开它。`
-        : 'Novelwarden 现在没有打开任何小说工程。请作者先在 Novelwarden 里打开一个工程。';
-      return toCallResult({ text, isError: true });
+    const locked = context?.project;
+    const deps = { backend: this.opts.backend, books: this.opts.books };
+    let requested = locked ?? session.project;
+    if (this.opts.books) {
+      if (name === BOOKS_TOOL) {
+        return toCallResult({ text: await describeBooks(deps, locked), isError: false });
+      }
+      const taken = takeProjectArg(args);
+      args = taken.rest;
+      requested = taken.project ?? requested;
     }
+    const picked = await selectBook(deps, requested, locked);
+    if (!picked.ok) {
+      return toCallResult({ text: picked.error, isError: true });
+    }
+    const { backend, key } = picked;
 
     // 两条取消的路：客户端发 `notifications/cancelled`，或者 HTTP 连接断了。
     const ctrl = new AbortController();
@@ -282,10 +323,10 @@ export class McpServer {
         ctrl.signal,
         origin,
         session.clientName || undefined,
-        session.id ? session.memo : undefined
+        session.id ? session.memoFor(key) : undefined
       );
       // 带 origin 的调用来自托管 ACP 会话，状态简报由宿主每轮注入，此处不重复贴。
-      const text = origin ? result.text : await this.withBrief(result.text, backend, session);
+      const text = origin ? result.text : await this.withBrief(result.text, backend, session, key);
       return toCallResult({ ...result, text });
     } finally {
       session.inflight.delete(id);
@@ -294,7 +335,7 @@ export class McpServer {
   }
 
   /** 简报变了才贴（见文件头）。取简报本身失败不连累这一次调用的结果。 */
-  private async withBrief(text: string, backend: McpBackend, session: McpSession): Promise<string> {
+  private async withBrief(text: string, backend: McpBackend, session: McpSession, key: string): Promise<string> {
     let brief: string;
     try {
       brief = await backend.brief();
@@ -302,10 +343,10 @@ export class McpServer {
       log.warn('MCP 状态简报生成失败', describeError(err));
       return text;
     }
-    if (!brief || brief === session.lastBrief) {
+    if (!brief || brief === session.briefs.get(key)) {
       return text;
     }
-    session.lastBrief = brief;
+    session.briefs.set(key, brief);
     return `${text}\n\n${brief}`;
   }
 }

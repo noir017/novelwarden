@@ -5,9 +5,9 @@
  *
  * ```sh
  * novelwarden mcp guide [--url URL] [--json]   # 使用说明 + 工具一览，接入时一次读齐
- * novelwarden mcp status [--url URL] [--project DIR] [--json]
+ * novelwarden mcp status [--url URL] [--project 书名|DIR] [--json]
  * novelwarden mcp tools [name] [--url URL] [--json]
- * novelwarden mcp call <tool> [--arg k=v ...] [--data '<json>'|@file|-] [--<k> <v>] [--url URL] [--project DIR] [--json] [--no-stream]
+ * novelwarden mcp call <tool> [--arg k=v ...] [--data '<json>'|@file|-] [--<k> <v>] [--url URL] [--project 书名|DIR] [--json] [--no-stream]
  * novelwarden mcp <tool> [...]   # call <tool> 的简写
  * ```
  *
@@ -53,11 +53,11 @@ const GUIDE_HINT = '提示：工作流、单源规范、文件格式与工具一
 
 const HELP_TEXT = `用法：
   novelwarden mcp guide [--url URL] [--json]               （工作流、单源规范、文件格式与工具一览，首次接入必读）
-  novelwarden mcp status [--url URL] [--project DIR] [--json]
+  novelwarden mcp status [--url URL] [--project 书名|DIR] [--json]
   novelwarden mcp tools [工具名] [--url URL] [--json]
-  novelwarden mcp call <工具名> [参数...] [--url URL] [--project DIR] [--json] [--no-stream]
+  novelwarden mcp call <工具名> [参数...] [--url URL] [--project 书名|DIR] [--json] [--no-stream]
   novelwarden mcp <工具名> [参数...]   （call 的简写）
-  novelwarden mcp stdio [--url URL] [--project DIR]
+  novelwarden mcp stdio [--url URL] [--project 书名|DIR]
 
 参数传递：
   --data '<json>' / -d '<json>'   传入 JSON 对象（@路径 读文件，- 读标准输入）
@@ -67,7 +67,7 @@ const HELP_TEXT = `用法：
 
 环境变量：
   NOVELWARDEN_URL                 默认服务地址（缺省 http://127.0.0.1:${DEFAULT_PORT}）
-  NOVELWARDEN_PROJECT             默认小说工程目录
+  NOVELWARDEN_PROJECT             默认小说：书名或工程目录（novelwarden mcp books 列出）
   NOVELWARDEN_TOKEN               访问令牌（服务开启鉴权时必填，不走命令行参数）
 `;
 
@@ -526,6 +526,13 @@ function formatStatus(body: Record<string, unknown>): string {
     lines.push(`已打开工程（${open.length}）：`);
     for (const p of open) {
       lines.push(`  - ${p}${p === projects.default ? '（默认）' : ''}`);
+    }
+  }
+  const books = Array.isArray(body.books) ? (body.books as Array<Record<string, unknown>>) : [];
+  if (books.length > 0) {
+    lines.push(`可访问的书（${books.length}，--project 书名 指定）：`);
+    for (const b of books) {
+      lines.push(`  - ${String(b.name ?? '')} · ${String(b.root ?? '')}${b.open ? '（已加载）' : ''}`);
     }
   }
   if (typeof body.brief === 'string' && body.brief) {

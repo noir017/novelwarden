@@ -205,8 +205,9 @@ describe('MCP：外部 agent 的入口', () => {
     assert.equal(init.result.protocolVersion, '2025-06-18');
   });
 
-  test('列得出十个工具', () => {
-    assert.equal(tools.result.tools.length, 10);
+  test('列得出十个工具，外加多书的 books', () => {
+    assert.equal(tools.result.tools.length, 11);
+    assert.ok(tools.result.tools.some((t) => t.name === 'books'));
   });
 
   test('只读调用落到当前打开的工程上，附带状态简报', () => {
@@ -898,11 +899,20 @@ describe('多窗口：每个窗口各开一个工程', () => {
   let mcpOther;
   let mcpMissing;
   let toastOnlyB;
+  let libDir;
+  let mcpBooks;
+  let mcpByName;
 
   before(async () => {
     const multiWin = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-multi-'));
     other = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-other-'));
-    await startServer({ root, port: MULTI_PORT, windowDir: multiWin });
+    // 书库目录：两本已初始化的书，MCP 一条连接按书名就能访问，不必在网页里打开。
+    libDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-lib-'));
+    for (const name of ['lib-one', 'lib-two']) {
+      fs.mkdirSync(path.join(libDir, name, '.novelwarden'), { recursive: true });
+      fs.writeFileSync(path.join(libDir, name, '.novelwarden', 'project.json'), JSON.stringify({ name }));
+    }
+    await startServer({ root, port: MULTI_PORT, windowDir: multiWin, libraryDirs: [libDir] });
 
     redirect = await fetch(`http://127.0.0.1:${MULTI_PORT}/`, { redirect: 'manual' });
 
@@ -919,21 +929,24 @@ describe('多窗口：每个窗口各开一个工程', () => {
     await winB.waitFor((m) => m.type === 'toast' && m.level === 'error', 'B toast');
     toastOnlyB = !winA.has((m) => m.type === 'toast');
 
-    const mcpAt = async (query) => {
+    const mcpAt = async (query, name = 'catalog', args = {}) => {
       const res = await fetch(`http://127.0.0.1:${MULTI_PORT}/mcp${query}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(rpc(1, 'tools/call', { name: 'catalog', arguments: {} })),
+        body: JSON.stringify(rpc(1, 'tools/call', { name, arguments: args })),
       });
       return (await res.json()).result;
     };
     mcpOther = await mcpAt(`?project=${encodeURIComponent(other)}`);
     mcpMissing = await mcpAt(`?project=${encodeURIComponent(path.join(other, 'nope'))}`);
+    mcpBooks = await mcpAt('', 'books');
+    mcpByName = await mcpAt('', 'catalog', { project: 'lib-two' });
   });
 
   after(() => {
     winA?.ws.close();
     winB?.ws.close();
+    fs.rmSync(libDir, { recursive: true, force: true });
   });
 
   test('不带工程的首页跳到最近操作的那个工程', () => {
@@ -962,6 +975,14 @@ describe('多窗口：每个窗口各开一个工程', () => {
   test('MCP 指向没开着的工程：说出是哪个', () => {
     assert.equal(mcpMissing.isError, true);
     assert.ok(mcpMissing.content[0].text.includes('没有打开这个小说工程'), mcpMissing.content[0].text);
+  });
+
+  test('MCP 一条连接访问书库里的全部书：books 列得出，按书名直接读写', () => {
+    const listed = mcpBooks.content[0].text;
+    assert.equal(mcpBooks.isError, false, listed);
+    assert.match(listed, /- lib-one · /);
+    assert.match(listed, /- lib-two · /);
+    assert.equal(mcpByName.isError, false, mcpByName.content[0].text);
   });
 });
 

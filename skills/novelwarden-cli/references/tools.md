@@ -149,3 +149,13 @@ novelwarden mcp sync --chapter 1
 ```sh
 novelwarden mcp annotations --action list
 ```
+
+## `books`（只读）
+
+列出这条连接能访问的全部小说：书名、工程目录、是否已加载，并标出不带 `project` 时默认落到哪本。其余工具都可带 `project`（书名或工程目录）指定读写哪本书。
+
+无参数。
+
+```sh
+novelwarden mcp books
+```

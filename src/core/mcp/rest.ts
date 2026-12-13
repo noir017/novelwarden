@@ -11,10 +11,23 @@
  * - `POST /api/tools/:name[?project=DIR]` → 请求体为工具参数 JSON；`Accept: text/event-stream` 时走 SSE 保活，
  *                                           其余回 JSON `{ ok, text, brief? }`
  *
+ * 给了书单（多书模式，见 [books.ts](books.ts)）时与 MCP 一样：工具多一个 `project` 参数（请求体里给优先于地址），
+ * 多一个 `books` 工具，`/api/status` 多回一份 `books`。
+ *
  * 鉴权归壳管，这里只管 `Origin`（规则同 [http.ts](http.ts)）。
  */
 import type { ToolSpec } from '../tools/types';
 import { describeError, scoped } from '../runtime/logger';
+import {
+  BOOKS_TOOL,
+  BOOKS_TOOL_SPEC,
+  describeBooks,
+  McpBook,
+  McpBookList,
+  selectBook,
+  takeProjectArg,
+  withProjectParam,
+} from './books';
 import { HEARTBEAT_MS } from './http';
 import type { McpBackend } from './server';
 
@@ -39,6 +52,8 @@ export interface McpRestOptions {
   backend(project?: string): McpBackend | undefined | Promise<McpBackend | undefined>;
   /** 可选：当前打开的所有工程与默认工程（供 `GET /api/status` 返回）。 */
   projects?(): { open: string[]; default?: string };
+  /** 可选：可访问的全部小说。给了就是多书模式（见文件头）。 */
+  books?: McpBookList;
   /** 外部 agent 使用指引（同 MCP `initialize.instructions`），供 `GET /api/guide` 与 `GET /api/status` 返回。 */
   instructions?: string;
   /** 浏览器发来的 `Origin` 认不认。不给就一律放过（测试用）。 */
@@ -48,11 +63,13 @@ export interface McpRestOptions {
 }
 
 export class McpRestHandler {
+  private readonly tools: ToolSpec[];
   private readonly toolMap: Map<string, ToolSpec>;
   private readonly inflight = new Set<AbortController>();
 
   constructor(private readonly opts: McpRestOptions) {
-    this.toolMap = new Map(opts.tools.map((t) => [t.name, t]));
+    this.tools = opts.books ? [...opts.tools.map(withProjectParam), BOOKS_TOOL_SPEC] : opts.tools;
+    this.toolMap = new Map(this.tools.map((t) => [t.name, t]));
   }
 
   async handle(req: Request): Promise<Response> {
@@ -82,7 +99,7 @@ export class McpRestHandler {
       if (req.method !== 'GET') {
         return methodNotAllowed('GET');
       }
-      return json({ tools: this.opts.tools.map(toRestTool) }, 200);
+      return json({ tools: this.tools.map(toRestTool) }, 200);
     }
     if (sub.startsWith('/tools/')) {
       const rawName = sub.slice('/tools/'.length);
@@ -121,9 +138,17 @@ export class McpRestHandler {
 
   private async status(url: URL): Promise<Response> {
     const requested = url.searchParams.get('project')?.trim() || undefined;
-    const projects = this.opts.projects ? this.opts.projects() : { open: [], default: undefined };
-    const backend = await this.opts.backend(requested);
-    const updated = this.opts.projects ? this.opts.projects() : projects;
+    const picked = await selectBook({ backend: this.opts.backend, books: this.opts.books }, requested);
+    const backend = picked.ok ? picked.backend : undefined;
+    const updated = this.opts.projects ? this.opts.projects() : { open: [], default: undefined };
+    let books: readonly McpBook[] | undefined;
+    if (this.opts.books) {
+      try {
+        books = await this.opts.books();
+      } catch (err) {
+        log.warn('HTTP API 取书单失败', describeError(err));
+      }
+    }
     let brief: string | null = null;
     if (backend) {
       try {
@@ -136,9 +161,10 @@ export class McpRestHandler {
       {
         ok: true,
         projects: updated,
-        project: requested ?? updated.default ?? null,
+        project: backend?.root ?? requested ?? updated.default ?? null,
         connected: !!backend,
         brief,
+        ...(books ? { books } : {}),
         ...(this.opts.instructions ? { instructions: this.opts.instructions } : {}),
       },
       200
@@ -147,7 +173,7 @@ export class McpRestHandler {
 
   private async callTool(name: string, req: Request, url: URL): Promise<Response> {
     if (!this.toolMap.has(name)) {
-      const available = this.opts.tools.map((t) => t.name).join(', ');
+      const available = this.tools.map((t) => t.name).join(', ');
       return json({ ok: false, error: `没有叫 ${name} 的工具，可用的是：${available}` }, 404);
     }
 
@@ -166,14 +192,21 @@ export class McpRestHandler {
       args = parsed as Record<string, unknown>;
     }
 
-    const project = url.searchParams.get('project')?.trim() || undefined;
-    const backend = await this.opts.backend(project);
-    if (!backend) {
-      const error = project
-        ? `Novelwarden 里没有打开这个小说工程：${project}。请确认目录已初始化或先在 Novelwarden 里打开它。`
-        : 'Novelwarden 现在没有打开任何小说工程。请先在 Novelwarden 里打开一个工程，或通过 ?project=<目录> 指定。';
-      return json({ ok: false, error }, 400);
+    const deps = { backend: this.opts.backend, books: this.opts.books };
+    let project = url.searchParams.get('project')?.trim() || undefined;
+    if (this.opts.books) {
+      if (name === BOOKS_TOOL) {
+        return json({ ok: true, text: await describeBooks(deps) }, 200);
+      }
+      const taken = takeProjectArg(args);
+      args = taken.rest;
+      project = taken.project ?? project;
     }
+    const picked = await selectBook(deps, project);
+    if (!picked.ok) {
+      return json({ ok: false, error: picked.error }, 400);
+    }
+    const { backend } = picked;
 
     if ((req.headers.get('accept') ?? '').includes('text/event-stream')) {
       return this.streamCall(name, args, backend, req.signal);

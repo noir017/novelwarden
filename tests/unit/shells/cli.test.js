@@ -6,11 +6,24 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { loadModule } = require('../../helpers/load');
 
-const { parseArgs } = loadModule('src/shells/standalone/cli.ts');
+const { parseArgs, libraryDirsFromEnv, LIBRARY_ENV } = loadModule('src/shells/standalone/cli.ts');
 
 describe('parseArgs', () => {
   test('无参数时 root 为 undefined', () => {
     assert.equal(parseArgs([]).root, undefined);
+  });
+
+  test('--library 可重复，解析成绝对路径；不给是空', () => {
+    assert.deepEqual(parseArgs([]).library, []);
+    const opts = parseArgs(['--library', 'books', '--library', '/srv/more']);
+    assert.deepEqual(opts.library, [path.resolve('books'), path.resolve('/srv/more')]);
+    assert.equal(opts.root, undefined);
+  });
+
+  test('书库目录的环境变量按系统路径分隔符分开、去空', () => {
+    assert.deepEqual(libraryDirsFromEnv({}), []);
+    const raw = ['/srv/a', '', ' /srv/b '].join(path.delimiter);
+    assert.deepEqual(libraryDirsFromEnv({ [LIBRARY_ENV]: raw }), [path.resolve('/srv/a'), path.resolve('/srv/b')]);
   });
 
   test('无参数时仍有默认端口并打开浏览器', () => {
