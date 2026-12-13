@@ -1,7 +1,7 @@
 # 独立版的 Docker 镜像（linux/amd64 + linux/arm64），推到 GHCR：ghcr.io/noir017/novelwarden。
 #
-# 两种跑法：
-# - 手动点：推 :edge 与 :sha-<短哈希>，日常验证「还能编出来、起得来」；
+# 三种跑法：
+# - 推到 main 或手动点：推 :latest、:edge 与 :sha-<短哈希>，不用每次改版本号即可部署最新代码；
 # - 发版时由 release.yml 调过来（workflow_call，带 version）：推 :X.Y.Z 与 :latest。
 #
 # 镜像怎么编见仓库根的 Dockerfile：可执行文件两个架构都由 Bun 交叉编译；运行段有一条 apt（装 git），
@@ -11,6 +11,8 @@
 name: docker
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -61,8 +63,8 @@ jobs:
           if [ -n "$version" ]; then
             tags="$image:$version,$image:latest"
           else
-            version="$(node -p "require('./package.json').version")-edge"
-            tags="$image:edge,$image:sha-${GITHUB_SHA::7}"
+            version="$(node -p "require('./package.json').version")-${GITHUB_SHA::7}"
+            tags="$image:latest,$image:edge,$image:sha-${GITHUB_SHA::7}"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tags=$tags" >> "$GITHUB_OUTPUT"
