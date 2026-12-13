@@ -11,7 +11,9 @@
 | [types.ts](types.ts) | ★ 契约。`ToolDef` / `ToolSpec` / `ToolContext` / `ToolResult` / `ToolIntent` / `ToolInvoker` |
 | [schema.ts](schema.ts) | 参数 schema 的写法与校验（描述怎么写、为什么必须扁平） |
 | [registry.ts](registry.ts) | ★ 一组 `ToolDef` + 一份环境 = 一个能被调用的工具集。执行、兜异常、记日志；`specOf` 给出对外的声明 |
-| [novel/](novel/index.ts) | Novelwarden 这套 14 个工具：读三件（`list` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`），以及六个工程动作工具（`actions.ts` 把一张动作表变成一个工具） |
+| [novel/](novel/index.ts) | Novelwarden 这套 10 个工具：查三件（`catalog` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`，按对象名或小节写、当场校验）、`sync`（同步一章，唯一调模型）、`annotations`（`actions.ts` 把一张动作表变成一个工具） |
+| [novel/locator.ts](novel/locator.ts) | ★ 对象名 → 路径的唯一换算（`parseTarget` / `resolveForRead` / `resolveForWrite`、小节与字段表）；反方向 `formatTarget` 在 `workspace/target.ts` |
+| [novel/sync.ts](novel/sync.ts) | 同步一章：参数只有整数 `chapter`，跑工程页「同步」背后的同一个函数；已同步且正文没改过的不调模型 |
 
 ## 谁绑、谁跑
 
@@ -22,6 +24,7 @@ mcp/server.ts ──McpBackend──▶ controller/mcp.ts   createNovelTools({pr
 ```
 
 `mcp/` 只认 `ToolSpec` 与 `NOVEL_TOOLS`，绑环境、占生成锁、替作者作答与记改动账都在 `controller/mcp.ts`；「这一会话查过哪几章 `brief`、新建正文时要不要附一行软提醒」也在那里，记在 MCP 会话的小本子上（`McpSessionMemo`），判据用工具这边导出的 `briefedChapter` / `chapterCreateTarget`。
+改动清单回给 agent 时经 `formatTarget` 换成对象名，改动账与撤销仍记真实路径。
 反过来，**`tools/` 一行都不 import `mcp/` 与 `controller/`**。由
 [tests/contract/layerBoundary.test.js](../../../tests/contract/layerBoundary.test.js) 守着。
 
@@ -59,35 +62,28 @@ intent: (args, project) => ({
 全在 `workspace/guard.ts`**。工具体里一行路径检查都没有；哪天要在这里写一段，
 说明绕过了网关，停下来重想（AGENTS 第 7 / 25 条）。
 
-## 十四个工具
+## 十个工具
 
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
-| `list` / `read` / `search` | 看目录、读文件、全文搜 | 各自的 |
+| `catalog` | 看全书有什么：缺省一屏总览（开头附「一类信息只写一处」），按种类列全，`file` 列对象以外的文件 | `scope` `from` `to` `limit` |
+| `read` | 读一个对象或其中一节，带行号；`offset` 可负，从末尾读起 | `target` `offset` `limit` |
+| `search` | 全文搜索，按章号排；按种类与章号区间限定 | `pattern` `kinds` `from` `to` `regex` `limit` |
 | `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、故事时间、叙事线与伏笔、人物处境与断档、连续性事实、本章设定、提前登场名单），按字数预算裁剪并写明省略 | `chapter` `characters` `sections` `includeEvidence` `maxChars` |
-| `check` | 确定性体检：给正文路径查五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡、撞名、断档） | `path` |
-| `impact` | 改一章 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `path` `after` `limit` |
-| `write` / `edit` | 写一份文件 / 改一段文字；`write` 新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | 各自的 |
-| `summary` | 定稿与全文大纲：`finalize`（照正文反向更新那一章的细纲，再认这一章在叙事线上发生了什么、推故事时间）`sync`（没定稿、或定稿后正文又改过的章逐章定稿）`rebuildGlobal`（从定稿过的细纲重建全文大纲） | `path` |
-| `characters` | `extract` `create` `createAll` `update` `rebuild` `updateAll` `rebuildAll` `cleanAliases` `mergeDuplicates` | `path` `name` |
-| `lore` | 设定名录：`record`（单独记一章 / 补记还没记过的定稿章，只换细纲「设定」一节）`build`（给出现过、还没有条目的建条目）`integrate`（把定稿里的新内容并进条目）。**没有「按目录整理」**：它会搬文件，移动不给外部 agent（第 25 条） | `path` `name` |
-| `extract` | `style` `threads`（从 `premise.md` + 各章细纲梗概排出叙事线）`threadsFromText`（从已写正文补记叙事线：定稿过、叙事线还没判的章逐章认事件，一条线都没有时先排线；与工程页「从正文补记」同一个函数，报回实际次数） | — |
-| `book` | `import` `derive`（从已写正文补齐档案）`learn`（从参考书学文风写进 `style.md`） | `path` |
-| `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句，缺省只列待处理的）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`reply`（回一句话，这一条变成「等你看」）。改正文仍用 `edit`（混进 old / new 的标记由它去掉）；不给删除批注 | `path` `id` `text` `status` |
+| `check` | 确定性体检：给章号查那一章五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡人物、细纲点名还没有条目的设定、撞名、断档） | `chapter` |
+| `impact` | 改一章 / 细纲 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `target` `after` `limit` |
+| `write` | 新建、覆盖、追加一个对象或其中一节，当场校验格式、守单源边界与机器字段；新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | `target` `content` `mode` `title` `volume` |
+| `edit` | 精确替换一段文字，可限定在一节内 | `target` `old` `new` `all` |
+| `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具** | `chapter` |
+| `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句，缺省只列待处理的）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`reply`（回一句话，这一条变成「等你看」）。改正文仍用 `edit`（混进 old / new 的标记由它去掉）；不给删除批注 | `action` `target` `id` `text` `status` |
 
-**怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数动作有意义，模型不必记
-「哪个动作认哪个参数」；工具之间按作者心里的那几块分，与工程页按钮的分组一致。每个动作声明自己认
-哪几个参数（`uses`）、哪几个必填（`requires`），给了不认的当场报错（[novel/actions.ts](novel/actions.ts)）。
+**怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数用法有意义，模型不必记
+「哪个动作认哪个参数」。带动作的只剩 `annotations`：每个动作声明自己认哪几个参数（`uses`）、哪几个必填（`requires`），
+给了不认的当场报错（[novel/actions.ts](novel/actions.ts)）。
 
-后六个都是工程页按钮背后的同一个函数，**不为外部 agent 另开一条路**；途中的确认框由调用方替作者答掉，答了什么附在结果末尾。
-大多数 feature 报回计划调用次数（`countedBy`），角色卡、设定条目与全文大纲那几个不报，只回一句「交出去了」
-（`handed`），次数写在途中那一问里。
-
-### 拆书
-
-`import` 会新建章节文件——与不给的「新建章节文件」不同，建的是作者那本 txt 里的章，切分结果先给作者看，
-同名不覆盖。要 `path` 的两个只认工程里的 txt（`features/bookText.ts` 的清单）：章节文件、隐藏目录、
-工程外的路径当场报错，不花钱。
+`sync` 是工程页「同步」背后的同一个函数，**不为外部 agent 另开一条路**。批量同步、重建全文大纲、建卡、设定整合、提炼、
+拆书只在工程页做（一次几十次调用，作者看着确认框决定）；角色卡、设定、叙事线定义由 agent 自己写，Novelwarden 管校验与记账
+（MCP 领域抽象设计稿，2026-12-12）。
 
 ## 与 MCP 的对应
 

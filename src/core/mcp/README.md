@@ -3,7 +3,7 @@
 **多步的活交给外部 agent（Claude Code、Codex……），Novelwarden 只提供工具。**
 
 本项目不自带对话循环。上下文压缩、多步规划、权限模式、各家服务商的 tool calling 兼容——这些通用
-agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `workspace/` 守卫留历史版本，整理动作的不变量在 `features/` 里（`summary` / `characters` / `lore` / `extract` / `book` / `annotations` 转发过去）。
+agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `workspace/` 守卫留历史版本，同步与批注的不变量在 `features/` 里（`sync` / `annotations` 转发过去）。
 
 所以这一层只做一件事：把 [`tools/`](../tools/README.md) 那套工具经 MCP 端出去，外部 agent 自带循环。
 
@@ -14,7 +14,7 @@ agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `
 | [http.ts](http.ts) | Streamable HTTP 传输：POST 回 JSON（`tools/call` 回 SSE 带进度保活）、会话头、DELETE、GET 405、Origin 校验。只用标准 `Request` / `Response` |
 | [nodeHttp.ts](nodeHttp.ts) | `node:http` 与标准 `Request` / `Response` 的轻量适配器（含 SSE 流式刷头、背压与断连取消），供 VS Code 等纯 Node 宿主接入 `McpHttpHandler` |
 | [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/guide`、`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活），给 curl 与 CLI 用 |
-| [instructions.ts](instructions.ts) | 外部 agent 单源使用指引（工作流、单源边界、文件格式与工具用法），供 MCP `initialize`、`GET /api/guide` 与 CLI 技能复用 |
+| [instructions.ts](instructions.ts) | 外部 agent 单源使用指引（对象名速查、单源边界、创作闭环、结构小节格式、批注与安全边界），供 MCP `initialize`、`GET /api/guide` 与 CLI 技能复用 |
 | [index.ts](index.ts) | `createNovelMcp` / `createNovelRest`：工具清单 + 说明 + 两种 HTTP 传输，壳只给「当前工程的执行端」 |
 
 执行端在 [controller/mcp.ts](../controller/mcp.ts)：一次调用落到一个工程上，落到哪个由壳决定（`backend(project)`）。
@@ -71,11 +71,11 @@ MCP 没有「每回合往 system 里注入」这个口子，于是纯客观的�
 
 花钱或写盘的调用占的是与对话页单步创作同一个生成位（两条路都往对话页里流正文、挂卡片，同时跑会互相盖）。
 占不到就当场回 `isError`（说清谁占着、跑了多久，`controller/mcp.ts` 的 `describeBusy`），不排队——排着的调用作者看不见，等它突然开始写盘时他早就忘了这回事。占到了就走 `runTask`：
-进度条上看得见、能停；停止会中断那一次调用。客户端断开（超时、取消）同样中断：工具把调用的 `signal` 透传进 feature 的 `runTask`，不留占着锁的幽灵任务。查询（`list` / `read` / `search`）不占锁、不进对话页。
+进度条上看得见、能停；停止会中断那一次调用。客户端断开（超时、取消）同样中断：工具把调用的 `signal` 透传进 feature 的 `runTask`，不留占着锁的幽灵任务。查询（`catalog` / `read` / `search` / `brief` / `check` / `impact`、`annotations list/open`）不占锁、不进对话页。
 
 ## 长调用
 
-批量同步、补齐档案或更新角色卡可能跑几分钟。客户端两道上限都会撞上：等响应头（Claude Code 缺省 60 秒，
+同步一章要一两分钟。客户端两道上限都会撞上：等响应头（Claude Code 缺省 60 秒，
 报「The operation timed out.」）与等结果的空闲上限（HTTP 缺省 5 分钟，收到进度通知才重新计时）。
 所以 `tools/call` 在客户端收 `text/event-stream` 时回 SSE：响应头当场回，跑的期间每 15 秒发一条
 `notifications/progress`（请求没带 `progressToken` 就发 SSE 注释），跑完把回复当最后一个事件发出去。

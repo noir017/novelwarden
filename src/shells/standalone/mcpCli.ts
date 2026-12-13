@@ -198,7 +198,7 @@ export function parseMcpArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
   if (sub === 'call') {
     const tool = positionals[1];
     if (!tool) {
-      throw new Error('请指定要调用的工具名，例如：novelwarden mcp call list');
+      throw new Error('请指定要调用的工具名，例如：novelwarden mcp call catalog');
     }
     return { kind: 'call', url, project, json, stream, tool, data, args, fileArgs };
   }

@@ -11,7 +11,7 @@ src/
 │   ├── generation/  ★ 极简单章生成：单次流式出稿、确定性体检、手动接着写与正文落盘
 │   ├── features/    定稿与全文大纲 / 叙事线 / 故事时间 / 角色卡 / 设定 / 文风 / 拆书 / 全书替换 / 批注 / 存档点
 │   ├── llm/         LlmProvider 接口与 OpenAI / Anthropic 实现
-│   ├── tools/       ★ 工具层：契约 + 注册表 + novel/ 那十四个工具（不认识 mcp/）
+│   ├── tools/       ★ 工具层：契约 + 注册表 + novel/ 那十个工具（不认识 mcp/）
 │   ├── mcp/         ★ 把工具经 MCP / HTTP REST 端给外部 agent（协议 + HTTP 传输）
 │   ├── protocol/    webview ↔ 扩展消息协议（前后端唯一契约；对外仍是 core/protocol）
 │   ├── controller/  ★ ChatController：宿主无关的面板逻辑

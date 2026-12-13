@@ -25,7 +25,7 @@
 21. **细纲是这一章的计划，不是正文**：写够没有看 `targetWords`（单章生成不够长由作者手动点「接着写」，不再自动多轮续写）。[model](../src/core/model/README.md)
 22. **（已废止）**原「细纲有两个入口，讨论那条不许被截断」：Wave 3A 已移除 `settle`（落定细纲/落定设定）入口与规划生成链，对话页收敛为自由讨论与单章正文生成。[context](../src/core/context/README.md)
 23. **定稿是这条链上唯一的人工闸口**。**叫法**：给作者与外部 agent 看的字（界面、README、MCP 说明）一律叫「同步」，代码标识符、设计稿与提示词里仍叫定稿。[features](../src/core/features/README.md)
-24. **外部 agent 是调度与协作主力，本项目不自带循环**：外部 agent 经 MCP 读写工程与调用整理工具（托管 ACP agent 循环在它自己进程里，见 `extensions/acp/`）；MCP 已移除 `generate` 与 `pipeline` 工具。[mcp](../src/core/mcp/README.md)
+24. **外部 agent 是调度与协作主力，本项目不自带循环**：外部 agent 经 MCP 按对象名读写工程、单章同步（批量整理只在工程页；托管 ACP agent 循环在它自己进程里，见 `extensions/acp/`）；MCP 已移除 `generate` 与 `pipeline` 工具。[mcp](../src/core/mcp/README.md)
 25. **外部 agent 不等人点，但每一步都撤销得了**：途中确认替作者答掉并记下，网关改文件前先存一版，对话页按文件撤销；不给删除 / 改名 / 移动 / `bash` / 工程根之外的路径。[mcp](../src/core/mcp/README.md)
 26. **思考深度是会话的属性，只作用于作者选定的那个模型**。[llm](../src/core/llm/README.md)
 27. **设定条目不能无限膨胀，机器只并不删作者的字**。[features](../src/core/features/README.md)
