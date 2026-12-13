@@ -11,7 +11,7 @@
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
-| [2026-12-12-mcp-domain-abstraction-design.md](specs/2026-12-12-mcp-domain-abstraction-design.md) | MCP 领域抽象重构与外部写作技能解耦 | 对象名 `target` 统一寻址、工具收为 10 个（只留单章 `sync` 调模型）、按小节写入并当场校验、支持分卷，同步瘦身外部写作技能（方向已确认，实现细则待补） |
+| [2026-12-12-mcp-domain-abstraction-design.md](specs/2026-12-12-mcp-domain-abstraction-design.md) | MCP 领域抽象重构与外部写作技能解耦 | 对象名 `target` 统一寻址、工具收为 10 个（只留单章 `sync` 调模型）、按小节写入并当场校验、支持分卷，同步瘦身外部写作技能（已于 v0.7.0 落地） |
 | [2026-12-02-single-source-design.md](specs/2026-12-02-single-source-design.md) | 一类信息只有一个写入处 | 最新数据模型收口设计（架构、角色卡、设定、叙事线与故事时间单一真相源） |
 | [2026-09-29-blueprint-pipeline-design.md](specs/2026-09-29-blueprint-pipeline-design.md) | 设定先行 + 一章一纲生成链路（历史参考） | 早期四层流水线设计；Waves 1–3 已裁剪情节大纲、结构化规划链、批量写章与审稿修稿，现状以 `AGENTS.md` 与各模块 `README.md` 为准 |
 | [2026-08-15-agent-architecture-design.md](specs/2026-08-15-agent-architecture-design.md) | Agent 架构改造设计 | 分层思路与写盘网关边界（工具层现已独立至 `src/core/tools/` 与 `src/core/mcp/`，托管 ACP agent 已剥离为独立可选扩展 `extensions/acp/`） |
