@@ -119,21 +119,33 @@ describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
     }
   });
 
-  test('write .novelwarden/characters/林汐.md 落到 .novelforge/ 且绝不新建 .novelwarden/', async () => {
+  // write 的 target 是对象名，新建只认对象名：落点由 locator 按实际元数据目录算，回执里看不到目录名；
+  // 改已有的文件时照样可以给旧技能写的 `.novelwarden/...` 路径，由 locator 映射到实际目录。
+  test('write character:林汐 落到 .novelforge/ 且绝不新建 .novelwarden/；按 .novelwarden/ 路径覆盖也映射过去', async () => {
     const card = '---\nname: 林汐\ntags: [配角]\n---\n\n# 林汐\n\n## 身份\n\n医女。\n';
     const r = await toolOf('write').run(makeCtx(legacy.project), {
-      path: '.novelwarden/characters/林汐.md',
+      target: 'character:林汐',
       content: card,
     });
     assert.equal(r.error, undefined, r.error);
-    assert.ok(r.text.includes('.novelforge/characters/林汐.md'), r.text);
+    assert.ok(r.text.startsWith('已写入 character:林汐'), r.text);
+    assert.ok(!r.text.includes('.novelforge') && !r.text.includes('.novelwarden'), r.text);
     assert.equal(legacy.has('.novelforge/characters/林汐.md'), true);
+    assert.equal(legacy.has('.novelwarden'), false, '绝不能在旧工程旁静默新建 .novelwarden/');
+
+    const again = await toolOf('write').run(makeCtx(legacy.project), {
+      target: '.novelwarden/characters/林汐.md',
+      content: card.replace('医女。', '医女。会针灸。'),
+      mode: 'overwrite',
+    });
+    assert.equal(again.error, undefined, again.error);
+    assert.ok(legacy.read('.novelforge/characters/林汐.md').includes('会针灸'));
     assert.equal(legacy.has('.novelwarden'), false, '绝不能在旧工程旁静默新建 .novelwarden/');
   });
 
   test('edit 与 search 同样走映射', async () => {
     const ed = await toolOf('edit').run(makeCtx(legacy.project), {
-      path: '.novelwarden/characters/林汐.md',
+      target: '.novelwarden/characters/林汐.md',
       old: '医女。',
       new: '游方医女。',
     });

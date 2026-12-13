@@ -157,7 +157,7 @@ describe('批注：MCP 工具', () => {
 
   test('edit 照抄了标记：去掉照常改，说一声；批注跟到改后的字', async () => {
     const r = await bundle.tools.editTool.run(ctx, {
-      path: CHAPTER,
+      target: CHAPTER,
       old: '<a1>他缓缓抬起头，眼中闪过一丝复杂的情绪。</a1>',
       new: '<a1>他把茶碗往桌上一磕。</a1>',
     });
@@ -170,11 +170,12 @@ describe('批注：MCP 工具', () => {
     assert.match(t.read(project.annotationPathFor(CHAPTER)), /^- 位置：\d+-\d+$/m);
   });
 
+  // agent 只新建书里的对象：新建一章（草稿类文件请作者自己建）。
   test('write 照抄了标记：新文件里没有的标记去掉', async () => {
-    const r = await bundle.tools.writeTool.run(ctx, { path: 'drafts/新写的.txt', content: '<a3>一句</a3>话。\n', mode: 'create' });
+    const r = await bundle.tools.writeTool.run(ctx, { target: 'chapter:9', title: '新写的', content: '<a3>一句</a3>话。\n', mode: 'create' });
     assert.equal(r.error, undefined, r.error);
     assert.match(r.text, /2 个批注标记已去掉/);
-    assert.equal(t.read('drafts/新写的.txt'), '一句话。\n');
+    assert.equal(t.read('chapters/009-新写的.txt'), '一句话。\n');
   });
 
   test('绕过网关改了、原文认不出了：list 标原文已改动，open 列在末尾', async () => {
@@ -214,7 +215,7 @@ describe('批注：MCP 工具', () => {
   });
 
   test('被批文件删了：list 给出旧路径，用这个路径 open / reply 能走通', async () => {
-    const GONE = 'chapters/009-删了.txt';
+    const GONE = 'chapters/019-删了.txt';
     t.write(GONE, '　　这一章后来删了。\n');
     project.invalidate();
     await bundle.feat.addAnnotationTo(ws, project, GONE, { mode: 'discuss', note: '这段还要吗？', ...anchorOf(t.read(GONE), '这一章后来删了。') });
@@ -222,13 +223,13 @@ describe('批注：MCP 工具', () => {
     project.invalidate();
     try {
       const list = await tool().run(ctx, { action: 'list' });
-      assert.match(list.text, /^## chapters\/009-删了\.txt · 1 条$/m);
+      assert.match(list.text, /^## chapters\/019-删了\.txt · 1 条$/m);
       assert.match(list.text, /读不到了/);
-      // 对象名换不回来了（第 9 章已经没有正文）：只能照 list 给的旧路径点名。
-      assert.ok((await tool().run(ctx, { action: 'open', target: 'chapter:9' })).error);
+      // 对象名换不回来了（第 19 章已经没有正文）：只能照 list 给的旧路径点名。
+      assert.ok((await tool().run(ctx, { action: 'open', target: 'chapter:19' })).error);
       const open = await tool().run(ctx, { action: 'open', target: GONE });
       assert.equal(open.error, undefined, open.error);
-      assert.match(open.text, /^# 批注：chapters\/009-删了\.txt$/m);
+      assert.match(open.text, /^# 批注：chapters\/019-删了\.txt$/m);
       assert.match(open.text, /读不到了/);
       const reply = await tool().run(ctx, { action: 'reply', target: GONE, id: 'a1', text: '整章删了，这条不用改了。' });
       assert.equal(reply.error, undefined, reply.error);

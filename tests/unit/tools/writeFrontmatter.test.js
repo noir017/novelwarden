@@ -1,7 +1,7 @@
 /**
  * `write` 工具对角色卡 / 设定条目的 YAML frontmatter 轻量前置校验：
  * - 拦截明显损坏的 frontmatter（未闭合 `---`、压成标题行或单行、非法断行、数组未闭合、角色卡缺 `name`），不落盘
- * - 遵循第 1 条容错精神：不带 frontmatter 的合法手写 Markdown 卡片照常放行；append 模式不拦
+ * - 遵循第 1 条容错精神：不带 frontmatter 的合法手写 Markdown 卡片照常放行；按小节追加不过这一道
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -121,7 +121,7 @@ describe('write 工具落盘前置校验', () => {
   test('损坏的角色卡 frontmatter 直接报错且不落盘', async () => {
     const rel = '.novelwarden/characters/损坏角色.md';
     const r = await run({
-      path: rel,
+      target: 'character:损坏角色',
       content: '## name: 损坏角色 aliases: [阿坏]\n\n## 身份\n\n测试。',
     });
     assert.ok(r.error && r.error.includes('压成了标题行'), JSON.stringify(r));
@@ -131,11 +131,11 @@ describe('write 工具落盘前置校验', () => {
   test('未闭合 --- 的设定条目在 overwrite 时同样被拦且保留原文件', async () => {
     const rel = '.novelwarden/lore/青崖镇.md';
     const good = '---\ntitle: 青崖镇\nkeywords: [青崖]\n---\n\n# 青崖镇\n\n小镇。\n';
-    const ok = await run({ path: rel, content: good });
+    const ok = await run({ target: 'lore:青崖镇', content: good });
     assert.equal(ok.error, undefined, ok.error);
 
     const bad = await run({
-      path: rel,
+      target: 'lore:青崖镇',
       mode: 'overwrite',
       content: '---\ntitle: 青崖镇\nkeywords: [青崖]\n\n# 青崖镇\n',
     });
@@ -143,13 +143,14 @@ describe('write 工具落盘前置校验', () => {
     assert.equal(t.read(rel), good, 'overwrite 被拦时磁盘内容不能被破坏');
   });
 
-  test('合法手写无 frontmatter 角色卡与 append 模式正常放行', async () => {
+  // 结构化对象不许整份追加（会绕过校验写进最后一节），接着写一节用 #小节 加 append。
+  test('合法手写无 frontmatter 角色卡与按小节追加正常放行', async () => {
     const rel = '.novelwarden/characters/手写角色.md';
-    const r1 = await run({ path: rel, content: '# 手写角色\n\n## 身份\n\n手写内容。\n' });
+    const r1 = await run({ target: 'character:手写角色', content: '# 手写角色\n\n## 身份\n\n手写内容。\n' });
     assert.equal(r1.error, undefined, r1.error);
     assert.equal(t.has(rel), true);
 
-    const r2 = await run({ path: rel, mode: 'append', content: '\n---\n补充一段分隔线后的备注。\n' });
+    const r2 = await run({ target: 'character:手写角色#身份', mode: 'append', content: '\n---\n补充一段分隔线后的备注。\n' });
     assert.equal(r2.error, undefined, r2.error);
     assert.ok(t.read(rel).includes('补充一段分隔线后的备注'));
   });

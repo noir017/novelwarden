@@ -1,22 +1,17 @@
 /**
  * `write` 工具：agent 的落盘口。
  *
- * 这里钉五件事，每一件都是这一层特有的（写盘本身的行为由
+ * 这里钉四件事，每一件都是这一层特有的（写盘本身的行为由
  * `tests/integration/workspace/*.test.js` 守着）：
  *
  * 1. **`review` 永远 true，且不是工具参数**——模型没有关掉审阅的口子。
  *    细纲与正文（`chapters/` 下的章节）走的是同一个网关、同一张审阅框。
- * 2. **draftId 找不到 / 是讨论类产出 → error，绝不静默写空文件。**
- * 3. **作者拒绝 → 磁盘一字未改，且回给模型的话要说清「没有采纳」**，
+ * 2. **作者拒绝 → 磁盘一字未改，且回给模型的话要说清「没有采纳」**，
  *    否则它会原地重试同一个动作。
- * 4. **守卫照旧拦**：越界、受保护路径、同名不覆盖，一条都不放行。
- * 5. **写失败挂一条失败记录**（第 16 条），成功清掉。
+ * 3. **守卫照旧拦**：越界、受保护路径、同名不覆盖，一条都不放行。
+ * 4. **写失败挂一条失败记录**（第 16 条），成功清掉。
  *
- * 顺带钉住一期下沉到写入路径上的记账：细纲的 `upstreamHash` 记的是**大纲里覆盖
- * 本章那一节**的指纹，不是全书大纲的——续写后面一段大纲不该让前面的细纲挂 ⟳。
- *
- * 细纲在 `.novelwarden/summaries/NNN-标题.md`（与单章摘要并成了一份，七节）；老工程的
- * `plots/` 不再是细纲，细纲草稿写不进去。
+ * target 是对象名（`plot:1`、`chapter:3`）；按小节、按字段写与机器字段保护见 writeSections / writeGuard 两份测试。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,59 +19,28 @@ const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
-const { outlineOf } = require('../../helpers/outline');
 
 let bundle;
 let t;
 let project;
 let h;
 let ctx;
-/** DraftStore 的替身：按 id 取。 */
-let drafts;
 let reports;
 
 const PLOT_REL = '.novelwarden/summaries/001-夜入青云.md';
 const PLOT2_REL = '.novelwarden/summaries/002-藏书阁.md';
-const CHAPTER_REL = 'chapters/003-雪夜.md';
-/** 两节的大纲：第 1 章落在前一节里。 */
-const OUTLINE = outlineOf(40, { title: '大纲', text: { 1: '林昭入宗。', 21: '林昭下山。' } });
+/** `chapter:3` 标题「雪夜」新建在章节根下（没有第 3 章的细纲可镜像）。 */
+const CHAPTER_REL = 'chapters/003-雪夜.txt';
 
 const tool = () => bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'write');
 const run = (args) => tool().run(ctx, args);
-
-/**
- * 一份「已解析出结构化产物」的细纲草稿：七节里排了四节，出场的人就写在「出场人物」一节里
- * （产物上没有单独的 characters 字段）。
- */
-function plotDraft(id, sections) {
-  return {
-    id,
-    action: { stage: 'plot', capability: 'generate' },
-    target: { kind: 'plot', plotRelPath: PLOT_REL },
-    raw: '…',
-    artifact: { kind: 'plot', sections, title: '模型起的名字' },
-    summary: '细纲 · 4/8 节',
-    words: 620,
-    createdAt: new Date().toISOString(),
-  };
-}
-
-function sections(events) {
-  return {
-    ...bundle.plotFile.emptyPlotSections(),
-    梗概: '林昭进入宗门',
-    出场人物: '林昭、沈青',
-    关键事件: events,
-    看点: '第三块令牌',
-  };
-}
 
 function resetCtx() {
   reports = [];
   ctx = {
     project,
     workspace: new bundle.ws.Workspace(project),
-    drafts: { get: (id) => drafts.get(id), put: () => {}, bySession: () => [] },
+    drafts: { get: () => undefined, put: () => {}, bySession: () => [] },
     sessionId: 's1',
     signal: new AbortController().signal,
     usage: { calls: 0, record(n) { this.calls += n; } },
@@ -114,23 +78,6 @@ before(async () => {
     });
   }
   await project.syncManifest();
-
-  drafts = new Map([
-    ['d-plot', plotDraft('d-plot', sections('踩点、失手、翻墙；收在藏书阁门口。'))],
-    ['d-plot2', plotDraft('d-plot2', sections('第二版：先探后翻。'))],
-    // 讨论类产出：没有 artifact。
-    [
-      'd-talk',
-      {
-        id: 'd-talk',
-        action: { stage: 'plot', capability: 'discuss' },
-        target: { kind: 'plot', plotRelPath: PLOT_REL },
-        raw: '这一章的动机不够。',
-        words: 9,
-        createdAt: new Date().toISOString(),
-      },
-    ],
-  ]);
   resetCtx();
 });
 
@@ -146,7 +93,7 @@ describe('覆盖已有内容一定先请作者过目', () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    const r = await run({ path: PLOT_REL, content: PLOT_V2, mode: 'overwrite' });
+    const r = await run({ target: 'plot:1', content: PLOT_V2, mode: 'overwrite' });
     assert.equal(r.error, undefined, r.error);
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(plot.sections.关键事件.includes('先探后翻'), JSON.stringify(plot.sections));
@@ -167,7 +114,7 @@ describe('覆盖已有内容一定先请作者过目', () => {
     resetCtx();
     h.setReviewVerdict('discard');
     h.expect();
-    rejected = await run({ path: PLOT_REL, content: PLOT_V3, mode: 'overwrite' });
+    rejected = await run({ target: 'plot:1', content: PLOT_V3, mode: 'overwrite' });
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(plot.sections.关键事件.includes('先探后翻'), JSON.stringify(plot.sections));
   });
@@ -195,7 +142,7 @@ describe('正文（章节）走同一个网关', () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    const r = await run({ path: CHAPTER_REL, content: '雪下了一夜。' });
+    const r = await run({ target: 'chapter:3', title: '雪夜', content: '雪下了一夜。' });
     assert.equal(r.error, undefined, r.error);
     assert.equal(h.reviewed.length, 0, JSON.stringify(h.reviewed.map((x) => x.name)));
     assert.ok(t.read(CHAPTER_REL).includes('雪下了一夜'), t.read(CHAPTER_REL));
@@ -210,7 +157,7 @@ describe('正文（章节）走同一个网关', () => {
     resetCtx();
     h.setReviewVerdict('discard');
     h.expect();
-    const r = await run({ path: CHAPTER_REL, content: '整章换掉。', mode: 'overwrite' });
+    const r = await run({ target: 'chapter:3', content: '整章换掉。', mode: 'overwrite' });
     assert.equal(h.reviewed.length, 1, JSON.stringify(h.reviewed.map((x) => x.name)));
     assert.equal(h.reviewed[0].name, '第 3 章');
     assert.ok(r.text.includes('没有落盘'), r.text);
@@ -225,7 +172,7 @@ describe('正文（章节）走同一个网关', () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    const r = await run({ path: CHAPTER_REL, content: '天亮了。', mode: 'append' });
+    const r = await run({ target: 'chapter:3', content: '天亮了。', mode: 'append' });
     assert.equal(r.error, undefined, r.error);
     assert.equal(h.reviewed.length, 0);
     assert.ok(t.read(CHAPTER_REL).includes('天亮了'), t.read(CHAPTER_REL));
@@ -233,34 +180,35 @@ describe('正文（章节）走同一个网关', () => {
 });
 
 describe('八条守卫照旧拦着', () => {
+  // 路径在 target 里先由 locator 认：越界的连对象都换算不出来，报「只认工程内相对路径」。
   test('越界路径给 error', async () => {
     resetCtx();
-    const r = await run({ path: '../../etc/passwd', content: 'x', mode: 'overwrite' });
+    const r = await run({ target: '../../etc/passwd', content: 'x', mode: 'overwrite' });
     assert.ok(r.error, JSON.stringify(r));
-    assert.ok(r.error.includes('工程目录'), r.error);
+    assert.ok(r.error.includes('工程内'), r.error);
   });
 
   test('绝对路径给 error', async () => {
     resetCtx();
-    const r = await run({ path: '/tmp/x.md', content: 'x', mode: 'overwrite' });
+    const r = await run({ target: '/tmp/x.md', content: 'x', mode: 'overwrite' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('写进回收站给 error', async () => {
     resetCtx();
-    const r = await run({ path: '.novelwarden/.trash/x.md', content: 'x', mode: 'overwrite' });
+    const r = await run({ target: '.novelwarden/.trash/x.md', content: 'x', mode: 'overwrite' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('固定目录本身给 error', async () => {
     resetCtx();
-    const r = await run({ path: '.novelwarden/summaries', content: 'x', mode: 'overwrite' });
+    const r = await run({ target: '.novelwarden/summaries', content: 'x', mode: 'overwrite' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('mode=create 撞上已有文件给 error，并指路到 overwrite', async () => {
     resetCtx();
-    const r = await run({ path: PLOT_REL, content: 'x' });
+    const r = await run({ target: 'plot:1', content: 'x' });
     assert.ok(r.error, JSON.stringify(r));
     assert.ok(r.error.includes('overwrite'), r.error);
   });
@@ -276,7 +224,7 @@ describe('写失败要留在出错的东西身上', () => {
     resetCtx();
     await bundle.errorLog.clearFailures(project, 'plot', PLOT2_REL, 'mcpWrite');
     // create 撞上已有文件：守卫拦下，这一章一字未改，但作者要看得出「刚才那一下没成」。
-    await run({ path: PLOT2_REL, content: 'x' });
+    await run({ target: 'plot:2', content: 'x' });
   });
 
   test('errorLog 里挂上了一条', async () => {
@@ -294,28 +242,28 @@ describe('写失败要留在出错的东西身上', () => {
     resetCtx();
     h.setReviewVerdict('apply');
     h.expect();
-    await run({ path: PLOT2_REL, content: '# 第2章 藏书阁\n\n## 梗概\n\n新内容\n', mode: 'overwrite' });
+    await run({ target: 'plot:2', content: '# 第2章 藏书阁\n\n## 梗概\n\n新内容\n', mode: 'overwrite' });
     const byTarget = await bundle.errorLog.listActiveFailures(project);
     assert.equal(byTarget[PLOT2_REL], undefined, JSON.stringify(byTarget[PLOT2_REL]));
   });
 });
 
 describe('参数本身', () => {
-  test('path 必填', async () => {
+  test('target 必填', async () => {
     resetCtx();
     const r = await run({ content: 'x' });
-    assert.ok(r.error && r.error.includes('path'), JSON.stringify(r));
+    assert.ok(r.error && r.error.includes('target'), JSON.stringify(r));
   });
 
   test('content 必填', async () => {
     resetCtx();
-    const r = await run({ path: PLOT2_REL });
+    const r = await run({ target: 'plot:2' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('认不出的 mode 给 error', async () => {
     resetCtx();
-    const r = await run({ path: PLOT2_REL, content: 'x', mode: '强制覆盖' });
+    const r = await run({ target: 'plot:2', content: 'x', mode: '强制覆盖' });
     assert.ok(r.error && r.error.includes('mode'), JSON.stringify(r));
   });
 });
@@ -334,9 +282,9 @@ describe('工具定义本身', () => {
     assert.ok(!('review' in tool().parameters.properties), JSON.stringify(tool().parameters.properties));
   });
 
-  test('参数是扁平的四个标量', () => {
+  test('参数是扁平的五个标量', () => {
     const props = tool().parameters.properties;
-    assert.deepEqual(Object.keys(props).sort(), ['content', 'mode', 'path']);
+    assert.deepEqual(Object.keys(props).sort(), ['content', 'mode', 'target', 'title', 'volume']);
     assert.ok(Object.values(props).every((p) => p.type !== 'object'), JSON.stringify(props));
   });
 

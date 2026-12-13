@@ -488,6 +488,108 @@ export function appendToSection(
   return `${bom}${out.join(eol)}`;
 }
 
+/**
+ * 按小节写时 content 开头那行标题去掉：agent 常把「## 状态变更」连同内容一起交来（照抄 read 的输出），这一行不是这一节的
+ * 正文，留着就成了节里套一个同名标题。只认开头（跳过空行）第一行是 `#`–`###` 加这一节的名字（`match` 认，末尾冒号不算）；
+ * 别的标题原样留着，交给调用方判「一次只写一节」。返回去掉之后的正文（首尾空行去掉）。
+ */
+export function stripSectionHeading(content: string, key: string, match: SectionMatch = exactSectionMatch): string {
+  const lines = content.replace(/^﻿/, '').split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length && !lines[i].trim()) {
+    i++;
+  }
+  const m = /^#{1,3}\s+(.+?)\s*$/.exec(lines[i] ?? '');
+  const rest = m && match(key, m[1].replace(/[:：]\s*$/, '')) ? lines.slice(i + 1) : lines.slice(i);
+  return rest.join('\n').replace(/^\s*\n/, '').replace(/\s+$/, '');
+}
+
+// ---------------------------------------------------------------- 按字段改写 frontmatter
+//
+// MCP 按字段写（`write character:林默#aliases`）、写入时记水位（`updatedThrough`）只动 frontmatter 里那一行：
+// {@link rewriteFrontmatter} 会整段重新序列化（注释、空行、引号写法、块状数组都被抹平），作者手排的 frontmatter
+// 不该因为改一个字段就变样。所以这里按行定位、只换那一行（与 settingFile.ts 改 `paragraphStyle` 同一个思路）。
+
+/** 一个字段在文件里占哪几行（0 基，`end` 不含）：键那一行，加上紧跟着的块状数组项（`  - 甲`）。 */
+export interface FrontmatterFieldSpan {
+  start: number;
+  end: number;
+}
+
+/** frontmatter 的两道 `---` 在第几行（0 基，按 `text.split(/\r?\n/)`，第一行的 BOM 不算）。认法与 {@link parseMarkdown} 一致。 */
+function fenceOf(text: string): { open: number; close: number } | undefined {
+  const match = FM_FENCE.exec(text.replace(/^﻿/, ''));
+  if (!match) {
+    return undefined;
+  }
+  // match[0] 以 `---` 收尾或以它后面的换行收尾：收尾那道 `---` 所在的行号 = 它前面的换行数。
+  const upToClose = match[0].replace(/\r?\n$/, '');
+  return { open: 0, close: (upToClose.match(/\n/g) ?? []).length };
+}
+
+/**
+ * 字段 `key` 在 frontmatter 里的位置（键名区分大小写，与解析器一致）；没有 frontmatter、没有这个键都是 undefined。
+ * 键的值为空时，后面紧跟的 `- 项` 行算这个字段的（块状数组，{@link parseMarkdown} 同一个认法）。
+ */
+export function frontmatterFieldSpan(text: string, key: string): FrontmatterFieldSpan | undefined {
+  const fence = fenceOf(text);
+  if (!fence) {
+    return undefined;
+  }
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/);
+  for (let i = fence.open + 1; i < fence.close; i++) {
+    const kv = KV_RE.exec(lines[i]);
+    if (!kv || kv[1] !== key) {
+      continue;
+    }
+    let end = i + 1;
+    if (!kv[2].trim()) {
+      while (end < fence.close && LIST_ITEM_RE.test(lines[end])) {
+        end++;
+      }
+    }
+    return { start: i, end };
+  }
+  return undefined;
+}
+
+/**
+ * 设一个 frontmatter 字段，**别的字节一个不动**（BOM、换行符、别的键的写法与顺序）：
+ *
+ * - 已有这个键：只换它那几行（块状数组收成一行 `key: [甲, 乙]`）；
+ * - 没有：加在收尾的 `---` 之前；
+ * - 没有 frontmatter：最前面补一段只有这一行的 frontmatter，与正文隔一个空行。
+ *
+ * `value` 为 undefined 表示删掉这个字段（没有就原样返回）。值的写法与 {@link stringifyFrontmatter} 相同。
+ */
+export function setFrontmatterField(
+  text: string,
+  key: string,
+  value: string | number | boolean | string[] | undefined
+): string {
+  const bom = text.startsWith('﻿') ? '﻿' : '';
+  const rest = bom ? text.slice(1) : text;
+  const eol = rest.includes('\r\n') ? '\r\n' : '\n';
+  const line = value === undefined ? undefined : stringifyFrontmatter({ [key]: value }).split('\n')[1];
+  const fence = fenceOf(rest);
+  if (!fence) {
+    if (line === undefined) {
+      return text;
+    }
+    return `${bom}---${eol}${line}${eol}---${eol}${rest.startsWith('\n') || rest.startsWith('\r\n') ? '' : eol}${rest}`;
+  }
+  const lines = rest.split(/\r?\n/);
+  const span = frontmatterFieldSpan(rest, key);
+  if (span) {
+    lines.splice(span.start, span.end - span.start, ...(line === undefined ? [] : [line]));
+  } else if (line !== undefined) {
+    lines.splice(fence.close, 0, line);
+  } else {
+    return text;
+  }
+  return `${bom}${lines.join(eol)}`;
+}
+
 // ---------------------------------------------------------------- frontmatter 取值
 //
 // 解析器只产出 `string | string[]`（见 parseFrontmatter），而调用方要的是

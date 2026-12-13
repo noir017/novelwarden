@@ -344,14 +344,14 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
           handlers.onEvent({ kind: 'tool', id: 'nat-1', title: '读笔记', toolKind: 'read', status: 'completed', detail: '已读 10 行', ownMcp: false });
           // ownMcp=true：不画，由 controller/mcp.ts 画
           handlers.onEvent({ kind: 'tool', id: 'mcp-dup', title: 'write', status: 'completed', ownMcp: true });
-          // 真正经 MCP 调本工程写盘（带 origin）
+          // 真正经 MCP 调本工程写盘（带 origin）。agent 只新建书里的对象，写文风指南（整份读写的那一类）。
           const res = await env.backend.call(
             'write',
-            { path: '.novelwarden/world.md', content: '# 世界观\n\n灵气复苏。', mode: 'overwrite' },
+            { target: 'style', content: '# 世界观\n\n灵气复苏。', mode: 'overwrite' },
             new AbortController().signal,
             { sessionId: agentsOf(env.controller).current.id }
           );
-          assert.equal(res.isError, false);
+          assert.equal(res.isError, false, res.text);
           handlers.onEvent({ kind: 'text', text: '写完了。' });
           handlers.onEvent({ kind: 'usage', usedTokens: 500, contextSize: 100000, cost: { amount: 0.01, currency: 'USD' } });
           return { stopReason: 'end_turn', usage: { inputTokens: 300, outputTokens: 200, totalTokens: 500 } };
@@ -362,11 +362,11 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
         handlers.onEvent({ kind: 'text', text: '后台开始写。' });
         const res = await env.backend.call(
           'write',
-          { path: '.novelwarden/premise.md', content: '# 全书走向\n\n少年入宗。', mode: 'overwrite' },
+          { target: 'premise#核心冲突', content: '少年入宗。', mode: 'overwrite' },
           new AbortController().signal,
           { sessionId: bgId }
         );
-        assert.equal(res.isError, false);
+        assert.equal(res.isError, false, res.text);
         handlers.onEvent({ kind: 'text', text: '后台完成。' });
         return { stopReason: 'end_turn' };
       },
@@ -422,7 +422,7 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
       // origin 对不上任何正在跑的托管会话时，回落到对话页当前普通会话的 MCP 气泡（不进 Agent 页）
       const fallbackRes = await env.backend.call(
         'write',
-        { path: '.novelwarden/world.md', content: '# 世界观\n\n改写。', mode: 'overwrite' },
+        { target: 'style', content: '# 世界观\n\n改写。', mode: 'overwrite' },
         new AbortController().signal,
         { sessionId: 'non-existent-session' }
       );
@@ -670,32 +670,32 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
     const env = await setupEnv();
     const fake = makeFakeRuntime({
       async onPrompt({ handlers }) {
-        // 先写 world.md，再改 world.md，再新建 premise.md
+        // 先写文风指南，再改一次，再写全书走向的一节（agent 只新建书里的对象，不新建笔记类文件）
         const sid = agentsOf(env.controller).current.id;
-        await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第一版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
-        await env.backend.call('write', { path: '.novelwarden/world.md', content: '# 世界观\n\n第二版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
-        await env.backend.call('write', { path: '.novelwarden/premise.md', content: '# 全书走向\n\n新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
+        await env.backend.call('write', { target: 'style', content: '# 世界观\n\n第一版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
+        await env.backend.call('write', { target: 'style', content: '# 世界观\n\n第二版。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
+        await env.backend.call('write', { target: 'premise#核心冲突', content: '新建内容。', mode: 'overwrite' }, new AbortController().signal, { sessionId: sid });
         // 原生工具不参与撤销
         handlers.onEvent({ kind: 'tool', id: 'nat-r', title: '读', toolKind: 'read', status: 'completed', ownMcp: false });
         return { stopReason: 'end_turn' };
       },
     });
     try {
-      await env.ws.write('.novelwarden/world.md', { text: '# 世界观\n\n原始版。' }, { mode: 'overwrite', review: false });
+      await env.ws.write('.novelwarden/style.md', { text: '# 世界观\n\n原始版。' }, { mode: 'overwrite', review: false });
       attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
       await env.controller.handle(makeAgentSend('连改两份文件'));
 
-      assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n第二版。');
-      assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 全书走向\n\n新建内容。');
+      assert.equal((await env.ws.read('.novelwarden/style.md')).text.trim(), '# 世界观\n\n第二版。');
+      assert.ok((await env.ws.read('.novelwarden/premise.md')).text.includes('## 核心冲突\n\n新建内容。'));
 
-      // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 world.md 倒序退回「原始版」
+      // 作者手改了 premise.md，撤销这一轮应跳过 premise.md，但把 style.md 倒序退回「原始版」
       await env.ws.write('.novelwarden/premise.md', { text: '# 全书走向\n\n作者后来手改的。' }, { mode: 'overwrite', review: false });
       const turn = agentsOf(env.controller).current.turns[1];
       const beforeUndoCount = env.posted.filter((m) => m.type === 'turnDone' && m.turn?.id === turn.id).length;
       await env.controller.handle({ type: 'undoAgentTurn', turnId: turn.id, sessionId: agentsOf(env.controller).current.id });
 
-      assert.equal((await env.ws.read('.novelwarden/world.md')).text.trim(), '# 世界观\n\n原始版。');
+      assert.equal((await env.ws.read('.novelwarden/style.md')).text.trim(), '# 世界观\n\n原始版。');
       assert.equal((await env.ws.read('.novelwarden/premise.md')).text.trim(), '# 全书走向\n\n作者后来手改的。');
       const mcpRows = turn.segments.filter((s) => s.kind === 'tool' && !s.call.native);
       assert.equal(mcpRows.length, 3);
@@ -855,7 +855,7 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
         const res = await mcpBackend.call(
           'write',
           {
-            path: '.novelwarden/premise.md',
+            target: 'style',
             content: '改过的梗概',
             mode: 'overwrite',
           },
@@ -867,7 +867,7 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
       },
     });
     try {
-      await env.ws.write('.novelwarden/premise.md', { text: '初始梗概' }, { mode: 'overwrite', review: false });
+      await env.ws.write('.novelwarden/style.md', { text: '初始梗概' }, { mode: 'overwrite', review: false });
       attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint });
       await agentsOf(env.controller).refreshHarnesses();
       await env.controller.handle({ type: 'newSession', agentHarnessId: 'ext-bot' });
@@ -883,7 +883,7 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
       const agentTurn = agentsOf(env.controller).current.turns[agentsOf(env.controller).current.turns.length - 1];
       const toolSeg = (agentTurn.segments ?? []).find((s) => s.kind === 'tool' && !s.call.native);
       assert.ok(toolSeg, 'Agent 页轮次应包含外部连接器写盘工具条');
-      assert.equal(env.t.read('.novelwarden/premise.md'), '改过的梗概');
+      assert.equal(env.t.read('.novelwarden/style.md'), '改过的梗概');
 
       // 3. 撤销这一轮能放回改之前的版本
       await env.controller.handle({
@@ -891,7 +891,7 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
         turnId: agentTurn.id,
         sessionId: agentsOf(env.controller).current.id,
       });
-      assert.equal(env.t.read('.novelwarden/premise.md'), '初始梗概');
+      assert.equal(env.t.read('.novelwarden/style.md'), '初始梗概');
     } finally {
       env.dispose();
     }

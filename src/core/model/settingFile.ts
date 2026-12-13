@@ -127,8 +127,9 @@ export const NARRATIVE_POV_LABEL: Record<NarrativePov, string> = {
 /**
  * 枚举字段的容错取值：英文值、中文标签都认，认不出就是 undefined（不猜）。
  * 作者手改 frontmatter 时写「三幕结构」比写 `three_act` 自然得多。
+ * MCP 按字段写 config（tools/novel/writeRules.ts）用同一把尺子判「认不认得」，认不出就拒写。
  */
-function pickEnum<T extends string>(raw: string, values: readonly T[], labels: Record<T, string>): T | undefined {
+export function pickEnum<T extends string>(raw: string, values: readonly T[], labels: Record<T, string>): T | undefined {
   const s = raw.trim();
   if (!s) {
     return undefined;
@@ -180,8 +181,8 @@ export interface BookConfig {
 
 export type WritableBookConfig = Omit<BookConfig, 'relPath' | 'body'>;
 
-/** 只接受正整数；`0`、负数、小数、`三千` 一律当没写。 */
-function positiveInt(v: string | string[] | undefined): number | undefined {
+/** 只接受正整数；`0`、负数、小数、`三千` 一律当没写。MCP 按字段写 config 时同一把尺子（tools/novel/writeRules.ts）。 */
+export function positiveInt(v: string | string[] | undefined): number | undefined {
   const n = asNumber(v);
   return n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined;
 }

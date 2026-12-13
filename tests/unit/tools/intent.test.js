@@ -17,6 +17,8 @@ const byName = (name) => tools.NOVEL_TOOLS.find((t) => t.name === name);
 const intentOf = (name, args) => byName(name).intent(args);
 
 const PLOT = '.novelwarden/summaries/012-入宗.md';
+/** write / edit 的 target 是对象名：确认框上说「第 12 章的细纲」，detail 里写对象名（零 I/O 就认得出）。 */
+const PLOT_TARGET = 'plot:12';
 
 describe('读三件套：不问', () => {
   for (const name of ['catalog', 'read', 'search']) {
@@ -32,34 +34,47 @@ describe('读三件套：不问', () => {
 
 describe('write 新建 / 追加：动手的那一档', () => {
   test('新建归 mutating', () => {
-    assert.equal(intentOf('write', { path: PLOT }).gate, 'mutating');
+    assert.equal(intentOf('write', { target: PLOT_TARGET }).gate, 'mutating');
   });
 
   test('追加与新建同一档', () => {
-    assert.equal(intentOf('write', { path: PLOT, mode: 'append' }).gate, 'mutating');
+    assert.equal(intentOf('write', { target: PLOT_TARGET, mode: 'append' }).gate, 'mutating');
   });
 
   test('框上写清了写到哪、是新建还是追加', () => {
-    const i = intentOf('write', { path: PLOT });
+    const i = intentOf('write', { target: PLOT_TARGET });
     assert.ok(i.title.includes('写入'), i.title);
-    assert.ok(i.detail.includes(PLOT), i.detail);
+    assert.ok(i.title.includes('第 12 章的细纲'), i.title);
+    assert.ok(i.detail.includes(PLOT_TARGET), i.detail);
     assert.ok(i.detail.includes('新建'), i.detail);
-    assert.ok(intentOf('write', { path: PLOT, mode: 'append' }).detail.includes('追加'), 'append');
+    assert.ok(intentOf('write', { target: PLOT_TARGET, mode: 'append' }).detail.includes('追加'), 'append');
+  });
+
+  test('按小节写：框上说是哪一节', () => {
+    const i = intentOf('write', { target: 'plot:12#关键事件', mode: 'overwrite' });
+    assert.ok(i.title.includes('「关键事件」一节'), i.title);
+    assert.ok(i.detail.includes('plot:12#关键事件'), i.detail);
+  });
+
+  test('target 写错了照样归 mutating，执行时再拒', () => {
+    const i = intentOf('write', { target: '第12章' });
+    assert.equal(i.gate, 'mutating');
+    assert.ok(i.title.includes('target 写错了'), i.title);
   });
 
   test('不再自报按钮上的字', () => {
-    assert.equal(intentOf('write', { path: PLOT }).proceed, undefined);
+    assert.equal(intentOf('write', { target: PLOT_TARGET }).proceed, undefined);
   });
 });
 
 describe('write 覆盖：与新建同一档', () => {
   test('归 mutating', () => {
-    assert.equal(intentOf('write', { path: PLOT, mode: 'overwrite' }).gate, 'mutating');
+    assert.equal(intentOf('write', { target: PLOT_TARGET, mode: 'overwrite' }).gate, 'mutating');
   });
 });
 
 describe('edit：动手的那一档', () => {
-  const args = { path: PLOT, old: '林昭', new: '林昀' };
+  const args = { target: PLOT_TARGET, old: '林昭', new: '林昀' };
 
   test('归 mutating', () => {
     assert.equal(intentOf('edit', args).gate, 'mutating');
@@ -131,7 +146,7 @@ describe('annotations：带 action 的那一个', () => {
 describe('长参数不整段摊进框里', () => {
   test('超长的 old 会截断', () => {
     const long = '青'.repeat(200);
-    const detail = intentOf('edit', { path: PLOT, old: long, new: 'x' }).detail;
+    const detail = intentOf('edit', { target: PLOT_TARGET, old: long, new: 'x' }).detail;
     assert.ok(detail.includes('…'), detail.slice(0, 80));
     assert.ok(detail.length < 200, String(detail.length));
   });

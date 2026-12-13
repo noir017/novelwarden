@@ -338,14 +338,16 @@ describe('check：同号多份正文、还没有条目的设定', () => {
 
 describe('write 落盘之后的体检提示', () => {
   test('全过：一个字都不加', async () => {
-    const r = await run('write', { path: 'chapters/008-无事.txt', content: '雾散了。林昭和沈青上了岸。' });
+    const r = await run('write', { target: 'chapter:8', title: '无事', content: '雾散了。林昭和沈青上了岸。' });
     assert.equal(r.error, undefined, r.error);
+    assert.ok(t.has('chapters/008-无事.txt'), r.text);
     assert.ok(!r.text.includes('体检提示'), r.text);
   });
 
   test('有命中：照常落盘，末尾附一行，几项都点到', async () => {
     const r = await run('write', {
-      path: 'chapters/010-夜袭.txt',
+      target: 'chapter:10',
+      title: '夜袭',
       content: '他们在后院赌博，能量都耗尽了。陈老爷站在门口，冷冷地看着',
     });
     assert.equal(r.error, undefined, r.error);
@@ -358,17 +360,19 @@ describe('write 落盘之后的体检提示', () => {
   });
 
   test('提前登场：第 9 章才登场的人写进第 8 章', async () => {
-    const r = await run('write', { path: 'chapters/008-无事.txt', content: '陈老爷在岸上等着。', mode: 'overwrite' });
+    const r = await run('write', { target: 'chapter:8', content: '陈老爷在岸上等着。', mode: 'overwrite' });
     assert.ok(r.text.includes('提前登场：陈老爷（计划第 9 章才登场）'), r.text);
   });
 
   test('追加不查（只写了半截）', async () => {
-    const r = await run('write', { path: 'chapters/010-夜袭.txt', content: '能量', mode: 'append' });
+    const r = await run('write', { target: 'chapter:10', content: '能量', mode: 'append' });
     assert.ok(!r.text.includes('体检提示'), r.text);
   });
 
+  // 全书走向分小节：整份写散文字会被拒，按小节写。
   test('不是正文不查', async () => {
-    const r = await run('write', { path: '.novelwarden/premise.md', content: '一块玉佩引出的旧案，结尾停在', mode: 'overwrite' });
+    const r = await run('write', { target: 'premise#核心冲突', content: '一块玉佩引出的旧案，结尾停在', mode: 'overwrite' });
+    assert.equal(r.error, undefined, r.error);
     assert.ok(!r.text.includes('体检提示'), r.text);
   });
 
