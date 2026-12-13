@@ -132,4 +132,16 @@ describe('第 1、2 章同步过，第 3 章是空文件', () => {
     assert.equal((await project.readManifest()).globalSummaryThrough, 2);
     assert.ok(!r.text.includes('水位'), r.text);
   });
+
+  // 水位是 brief / impact 判剧透与滞后的依据：记到第 2 章，写第 2 章时要提醒卡上可能有本章之后的事。
+  test('之后 brief(chapter=2) 对这张卡出剧透提醒', async () => {
+    const r = await ok('brief', { chapter: 2 });
+    assert.ok(r.text.includes('角色卡已读到第 2 章'), r.text);
+  });
+
+  // impact 的参数在 R 分支改为 target，第 3 步合并时这里跟着改。
+  test('之后 impact 第 1 章列出档案滞后：这张卡读到了第 2 章', async () => {
+    const r = await ok('impact', { path: 'chapters/001-入镇.txt' });
+    assert.ok(r.text.includes('角色卡「林默」') && r.text.includes('已读到第 2 章'), r.text);
+  });
 });

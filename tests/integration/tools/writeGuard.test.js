@@ -227,6 +227,74 @@ describe('单源边界：只提示的那一类', () => {
     const r = await ok({ target: 'thread:主线#意图', content: '第三章揭开旧案。', mode: 'overwrite' });
     assert.ok(r.text.includes('plot:N#叙事线'), r.text);
   });
+
+  test('设定条目里写「第三章」：照常落盘，指路 plot:N#设定', async () => {
+    const r = await ok({ target: 'lore:剑经', content: '## 概要\n\n《剑经》第三章讲收剑。\n' });
+    assert.ok(r.text.includes('plot:N#设定') && r.text.includes('已照常落盘'), r.text);
+    assert.ok(t.read('.novelwarden/lore/剑经.md').includes('第三章讲收剑'));
+  });
+});
+
+describe('其余边界', () => {
+  test('未归属的伏笔只认 #伏笔：#kind、#意图 都报错并列出可用的小节', async () => {
+    for (const target of ['thread:未归属的伏笔#kind', 'thread:未归属的伏笔#意图']) {
+      const r = await run({ target, content: '支线', mode: 'overwrite' });
+      assert.ok(r.error && r.error.includes('伏笔'), JSON.stringify(r));
+    }
+  });
+
+  test('文风指南不分小节：#小节 报错', async () => {
+    const r = await run({ target: 'style#叙事视角', content: 'x', mode: 'overwrite' });
+    assert.ok(r.error && r.error.includes('不分小节'), JSON.stringify(r));
+  });
+
+  test('结构小节追加：条数上限按合并后的整节算', async () => {
+    await ok({ target: 'plot:1#设定', content: Array.from({ length: 11 }, (_, i) => `- 地名${i}`).join('\n'), mode: 'overwrite' });
+    const before_ = t.read(PLOT1);
+    const r = await run({ target: 'plot:1#设定', content: '- 地名甲\n- 地名乙', mode: 'append' });
+    assert.ok(r.error && r.error.includes('最多 12 行'), JSON.stringify(r));
+    assert.equal(t.read(PLOT1), before_);
+    await ok({ target: 'plot:1#设定', content: '- 地名甲', mode: 'append' });
+    assert.equal((await project.readPlot(PLOT1)).lore.length, 12);
+  });
+
+  test('占位（待补充）按空处理：create 能写进去', async () => {
+    const before_ = (await project.readPlot(PLOT1)).sections.时间地点;
+    assert.equal(before_, '');
+    assert.ok(t.read(PLOT1).includes('## 时间地点\n\n（待补充）'));
+    await ok({ target: 'plot:1#时间地点', content: '夜里，青云山门。' });
+    assert.equal((await project.readPlot(PLOT1)).sections.时间地点, '夜里，青云山门。');
+  });
+
+  test('写进来的长文字原样落盘，不截断', async () => {
+    const long = '长'.repeat(3000);
+    await ok({ target: 'plot:1#关键事件', content: long, mode: 'overwrite' });
+    assert.equal((await project.readPlot(PLOT1)).sections.关键事件, long);
+  });
+});
+
+/**
+ * 已同步那一章改了「状态变更」：这一节在内容指纹里，正文挂 ⟳（细纲在正文之后改过）；sourceHash 还在，仍是已同步
+ * （B.md 第 3 节第一条，与 editTool.test.js 改细纲那一条同一个口径）。
+ */
+describe('已同步细纲改了状态变更', () => {
+  test('正文挂 ⟳，这一章仍是已同步', async () => {
+    const ws = new bundle.ws.Workspace(project);
+    await ws.createChapter(4, '下山', '林昭下山，左臂还缠着布。');
+    await project.syncManifest();
+    const chapter = (await project.listChapters()).find((c) => c.order === 4);
+    await ws.finalizePlot(chapter, { ...bundle.plotFile.emptyPlotSections(), 梗概: '下山。', 出场人物: '林昭' }, [
+      { name: '林昭', aliases: [] },
+    ]);
+    const rel = '.novelwarden/summaries/004-下山.md';
+    await ws.recordWrittenFrom(rel, bundle.plotFile.plotContentHash(await project.readPlot(rel)));
+    const before_ = await bundle.views.buildPlotPipelineView(project, rel);
+    assert.equal(before_.chapter.upstreamStale, false, JSON.stringify(before_.chapter));
+    await ok({ target: 'plot:4#状态变更', content: '- 林昭：左臂伤口裂开', mode: 'overwrite' });
+    const after_ = await bundle.views.buildPlotPipelineView(project, rel);
+    assert.equal(after_.chapter.upstreamStale, true, JSON.stringify(after_.chapter));
+    assert.equal(after_.stage, 'synced');
+  });
 });
 
 describe('对象以外的文件', () => {
