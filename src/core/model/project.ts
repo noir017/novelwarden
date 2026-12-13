@@ -30,6 +30,7 @@ import {
 } from './types';
 import {
   asArray,
+  asBoolean,
   asNumber,
   asNumberArray,
   asString,
@@ -1422,6 +1423,7 @@ export class NovelProject {
         brief: asString(frontmatter.brief),
         category: loreCategoryOfSlug(slug),
         ...(updatedThrough !== undefined && updatedThrough >= 0 ? { updatedThrough } : {}),
+        ...(asBoolean(frontmatter.alwaysInclude) ? { alwaysInclude: true } : {}),
         ...(bodyHash ? { bodyHash } : {}),
         body: stripH1(body),
       });
@@ -1585,6 +1587,7 @@ export function renderLoreEntry(entry: WritableLoreEntry): string {
     title: entry.title,
     keywords: entry.keywords,
     brief: entry.brief?.trim() || undefined,
+    alwaysInclude: entry.alwaysInclude ? true : undefined,
     updatedThrough: entry.updatedThrough,
     bodyHash: entry.bodyHash || undefined,
   });

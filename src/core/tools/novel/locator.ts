@@ -165,7 +165,7 @@ export const FIELDS_OF: Readonly<Record<ObjectKind, readonly string[]>> = {
   chapter: [],
   plot: ['targetWords'],
   character: ['aliases', 'gender', 'tags'],
-  lore: ['keywords', 'brief'],
+  lore: ['keywords', 'brief', 'alwaysInclude'],
   thread: ['kind'],
 };
 

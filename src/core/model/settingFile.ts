@@ -31,6 +31,7 @@
  * 文风的唯一出处是 `style.md`（D14）。配置里再写一份，作者就不知道该信哪一份。
  */
 import {
+  asBoolean,
   asNumber,
   asString,
   hasContent,
@@ -187,18 +188,6 @@ export function positiveInt(v: string | string[] | undefined): number | undefine
   return n !== undefined && Number.isInteger(n) && n > 0 ? n : undefined;
 }
 
-/** 布尔 frontmatter：中英文常见写法都认，认不出当没写（第 1 条）。 */
-function parseBool(raw: string): boolean | undefined {
-  const s = raw.trim().toLowerCase();
-  if (s === 'true' || s === 'yes' || s === 'on' || s === '是' || s === '开') {
-    return true;
-  }
-  if (s === 'false' || s === 'no' || s === 'off' || s === '否' || s === '关') {
-    return false;
-  }
-  return undefined;
-}
-
 /**
  * 按小节表抽取，**占位文字读回来就是空串**。
  *
@@ -228,7 +217,7 @@ export function parseBookConfig(text: string, relPath: string): BookConfig {
     totalChapters: positiveInt(frontmatter.totalChapters),
     wordsPerChapter: positiveInt(frontmatter.wordsPerChapter),
     paragraphStyle: pickEnum(asString(frontmatter.paragraphStyle), PARAGRAPH_STYLES, PARAGRAPH_STYLE_LABEL),
-    breakOnPeriod: parseBool(asString(frontmatter.breakOnPeriod)),
+    breakOnPeriod: asBoolean(frontmatter.breakOnPeriod),
     ...(asString(frontmatter.calendar).trim() ? { calendar: asString(frontmatter.calendar).trim() } : {}),
     ...(asString(frontmatter.start).trim() ? { storyStart: asString(frontmatter.start).trim() } : {}),
     sections: pickFilled<ConfigSectionKey>(body, CONFIG_SECTION_KEYS),

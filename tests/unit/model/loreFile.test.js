@@ -190,6 +190,41 @@ describe('条目的一句话与认名字（含暗设与待完善：完善设定�
   });
 });
 
+describe('rankLore：常驻底盘 → 细纲点名 → 关键词命中（brief 与装配器共用）', () => {
+  const mk = (slug, extra = {}) => ({ slug, relPath: `${slug}.md`, title: slug, keywords: [], brief: '', category: '', body: '', ...extra });
+  const entries = [
+    mk('测光球', { keywords: ['光球'] }),
+    mk('寿命抽取', { alwaysInclude: true }),
+    mk('秘境'),
+    mk('圣地秘境'),
+    mk('远方王国'),
+  ];
+  const ranked = lf.rankLore(entries, {
+    named: [{ name: '秘境', category: '', note: '本章入口' }, { name: '寿命抽取', category: '', note: '抽十年' }],
+    haystacks: [
+      { text: '他把手按在光球上，又提到秘境。', where: '本章细纲' },
+      { text: '潜入圣地秘境', where: '林昭的角色卡' },
+    ],
+  });
+  const rows = ranked.map((r) => [r.entry.slug, r.rank, r.hit ?? r.line?.note ?? '']);
+
+  test('常驻置顶并带上细纲那一行；点名的在命中之前；一条只出一次', () => {
+    assert.deepEqual(rows, [
+      ['寿命抽取', 'always', '抽十年'],
+      ['秘境', 'named', '本章入口'],
+      ['测光球', 'mentioned', '光球'],
+      ['圣地秘境', 'mentioned', '圣地秘境'],
+    ]);
+    assert.equal(ranked[3].where, '林昭的角色卡');
+  });
+
+  test('没点名、没提到、不常驻的不出（留给调用方做索引）；空入参不崩', () => {
+    assert.ok(!rows.some(([slug]) => slug === '远方王国'));
+    assert.deepEqual(lf.rankLore(entries).map((r) => r.entry.slug), ['寿命抽取']);
+    assert.deepEqual(lf.rankLore([]), []);
+  });
+});
+
 describe('细纲的「设定」一节', () => {
   const FILE = [
     '---',

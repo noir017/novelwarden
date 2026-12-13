@@ -12,9 +12,10 @@
  * | 叙事线与伏笔 | `manuscriptThreads`（写正文挑线同一个函数），断线、逾期、本章要埋要收的置顶（`threadStateAt` / `foreshadowingOf` / `seedText`） |
  * | 相关人物 | `sourcedStateOf`（同步过的优先）+ 断档（`CastMember.gap`）；不摊角色卡，「暗设」一个字都不出 |
  * | 近期连续性事实 | `finalizedFacts(N)`：近 3 章全列，更早 10 章只列提到本章角色的，整块不超过预算的 {@link BRIEF_FACTS_SHARE}；`includeEvidence` 时 `locateEvidence` 回正文取原文 |
- * | 相关设定 | 本章细纲「设定」一节点名的：一句话（`loreBrief`，跳过暗设）与剧透提醒 |
+ * | 相关设定 | `rankLore`（与装配器 lore 层同一份口径）：常驻底盘置顶，再是本章细纲「设定」一节点名的、细纲全文与本章出场角色卡明面提到的；一句话（`loreBrief`，跳过暗设）与剧透提醒 |
+ * | 全书设定索引 | 其余条目一行一条（`renderLoreLine`：标题〔分类〕：一句话），让 agent 知道全书还有哪些底盘设定可查；一块最多占预算的 {@link BRIEF_LORE_INDEX_SHARE} |
  * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
- * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、上一章正文、点名的角色卡、设定、叙事线），给 agent 一轮并发 `read` |
+ * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、上一章正文、点名的角色卡、相关设定、叙事线），给 agent 一轮并发 `read` |
  *
  * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），放不下的整行丢、末尾「省略」一节
  * 写明哪一块丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
@@ -33,7 +34,7 @@ import { Plot } from '../../model/plotFile';
 import { Chapter, CharacterCard, LoreEntry } from '../../model/types';
 import { describeSourcedState, sourcedStateOf } from '../../model/castState';
 import { locateEvidence } from '../../model/continuity';
-import { createLoreLookup, loreBrief } from '../../model/loreFile';
+import { RankedLore, createLoreLookup, loreBrief, rankLore } from '../../model/loreFile';
 import { sanitizeAliases } from '../../model/naming';
 import {
   ContextThread,
@@ -53,7 +54,7 @@ import {
 } from '../../model/threadFile';
 import { timeContextText } from '../../model/timelineFile';
 import { PLOT_AHEAD } from '../../context/layers/focus';
-import { isLeadCard } from '../../context/layers/render';
+import { isLeadCard, renderCharacter, renderLoreLine } from '../../context/layers/render';
 import { notYetFor } from '../../generation/chapterCheck';
 import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
@@ -70,6 +71,8 @@ export const BRIEF_EARLIER_FACTS = 10;
  * 不封顶的话这一块把剩下的预算吃光，模型读到的几乎全是事实流水账。放不下的照旧在「省略」里写明。
  */
 export const BRIEF_FACTS_SHARE = 0.4;
+/** 全书设定索引一块最多占字数预算的几成（同上，只在还要别的块时管）：几百条的书不让索引挤掉人物与叙事线。 */
+export const BRIEF_LORE_INDEX_SHARE = 0.25;
 /** 缺省挑人时看前几章的出场。 */
 const PREV_CAST_CHAPTERS = 2;
 /** 出场几章以上算高频（给断档）。 */
@@ -81,16 +84,16 @@ const EVIDENCE_CHARS = 160;
 const FOOTER_RESERVE = 260;
 /** 「相关对象」里角色卡、设定、叙事线各最多列几个，多了说「等 N 个」。 */
 const RELATED_CARDS = 8;
-const RELATED_LORE = 6;
+const RELATED_LORE = 8;
 const RELATED_THREADS = 5;
 
-/** 可裁的五块（`sections` 参数认的名字）。「禁止提前登场」跟着 `cast`。 */
+/** 可裁的五块（`sections` 参数认的名字）。「禁止提前登场」跟着 `cast`，「全书设定索引」跟着 `lore`。 */
 export const BRIEF_SECTIONS = ['time', 'threads', 'cast', 'facts', 'lore'] as const;
 type SectionKey = (typeof BRIEF_SECTIONS)[number];
 
 /** 一块：标题、按要紧排好的行；`designNote` 是按设计不列的说明（不是截断，也写进「省略」）。 */
 interface Block {
-  key: SectionKey | 'onstage';
+  key: SectionKey | 'onstage' | 'loreIndex';
   title: string;
   lines: string[];
   designNote?: string;
@@ -106,8 +109,8 @@ export const briefTool: ToolDef = {
     '写或重写第 N 章正文之前必查的简报（只读、不花钱）：严格只看第 N 章之前的内容，补写旧章也不剧透。' +
     '给出：新鲜度告警（前面有没同步或同步后改过的章、跳号）、故事时间、进行中的叙事线与伏笔' +
     '（断线、逾期、本章计划埋或收的置顶，没到回收章的标「第 b 章前不要揭开」）、相关人物的处境（注明取自第几章、已同步还是未同步计划）与断档、' +
-    '近期连续性事实、本章细纲点名的设定、后文才登场不能提前露脸的人。' +
-    '最后一节「相关对象」列出本章该看原文的对象名（本章与后 3 章细纲、上一章正文、点名的角色卡、设定、叙事线），要看原文就一轮并发 read。' +
+    '近期连续性事实、相关设定（常驻底盘 alwaysInclude 置顶，再是细纲点名与细纲、出场角色卡提到的；其余设定给一句话索引）、后文才登场不能提前露脸的人。' +
+    '最后一节「相关对象」列出本章该看原文的对象名（本章与后 3 章细纲、上一章正文、点名的角色卡、相关设定、叙事线），要看原文就一轮并发 read。' +
     'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
     `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给，cast 含提前登场名单）；` +
     'includeEvidence=true 时每条连续性事实附正文原文段落；' +
@@ -173,6 +176,8 @@ export async function buildBrief(
 
   const head = headLines(index, no, plot, allPlots);
   const people = pickPeople(no, plot, plots, cards, opts.extra);
+  // 设定分档：块与「相关对象」共用这一份（纯内存，不受 sections 影响）。
+  const lore = rankBriefLore(plot, entries, people);
   const blocks: Block[] = [];
   if (opts.keys.has('time')) {
     blocks.push(timeBlock(book, no, index));
@@ -189,7 +194,11 @@ export async function buildBrief(
     blocks.push(await factsBlock(project, no, people, chapters, opts.evidence));
   }
   if (opts.keys.has('lore')) {
-    blocks.push(loreBlock(no, plot, entries));
+    blocks.push(loreBlock(no, plot, entries, lore));
+    const rest = loreIndexBlock(no, entries, lore);
+    if (rest) {
+      blocks.push(rest);
+    }
   }
   const related = relatedLines(project, {
     no,
@@ -198,7 +207,7 @@ export async function buildBrief(
     index,
     people,
     notYet: notYetFor(plot, no, plots, cards),
-    entries,
+    lore,
     book,
     contextThreads,
   });
@@ -472,30 +481,85 @@ async function factsBlock(
 
 // ---------------------------------------------------------------- 设定
 
-function loreBlock(no: number, plot: Plot | undefined, entries: Parameters<typeof createLoreLookup>[0]): Block {
+/**
+ * 本章的设定分档（`rankLore`，与装配器 lore 层同一份口径）：常驻底盘 → 本章细纲「设定」一节点名 → 关键词命中。
+ * 命中看本章细纲全文与本章出场的人（细纲计划出场、`characters` 点名）角色卡的明面（`renderCharacter` 不带暗设），
+ * 暗设里的词不会把条目牵进来。
+ */
+function rankBriefLore(plot: Plot | undefined, entries: readonly LoreEntry[], people: readonly Person[]): RankedLore[] {
+  const onStage = people.filter(
+    (p): p is Person & { card: CharacterCard } => !!p.card && p.why.some((w) => w === '本章细纲计划出场' || w === '你点名')
+  );
+  const named = plot?.lore ?? [];
+  return rankLore(entries, {
+    named,
+    haystacks: [
+      { text: plotTextOf(plot), where: '本章细纲' },
+      ...onStage.map((p) => ({ text: renderCharacter(p.card, false, false), where: `${p.card.name}的角色卡` })),
+    ],
+    names: named.map((l) => l.name),
+  });
+}
+
+/** 条目整合到的章不早于本章：可能写着本章之后的事（与装配器 lore 层的 `spoilerNote` 同一条线）。 */
+function loreSpoiler(entry: LoreEntry, no: number): number | undefined {
+  return entry.updatedThrough !== undefined && entry.updatedThrough >= no ? entry.updatedThrough : undefined;
+}
+
+function loreBlock(no: number, plot: Plot | undefined, entries: readonly LoreEntry[], ranked: readonly RankedLore[]): Block {
   const lookup = createLoreLookup(entries);
-  const lines: string[] = [];
+  const render = (r: RankedLore): string => {
+    const { entry } = r;
+    const tags = [
+      r.rank === 'always' ? '常驻底盘' : '',
+      r.line?.note ? `本章：${r.line.note}` : '',
+      r.rank === 'mentioned' ? `${r.where ?? '上下文'}提到「${r.hit}」` : '',
+    ].filter(Boolean);
+    const through = loreSpoiler(entry, no);
+    const spoiler = through !== undefined ? `\n  ⚠ 条目整合到第 ${through} 章，可能含第 ${no} 章之后才发生的事，别照搬` : '';
+    return `- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${tags.map((t) => `｜${t}`).join('')}${spoiler}`;
+  };
+  // 常驻置顶；细纲点名的按细纲顺序（还没有条目的也在这里说一句）；再是命中的。放不下时从后往前丢。
+  const lines = ranked.filter((r) => r.rank === 'always').map(render);
   for (const line of plot?.lore ?? []) {
     const entry = lookup.find(line.name);
-    const plan = line.note ? `｜本章：${line.note}` : '';
     if (!entry) {
-      lines.push(`- ${line.name}${line.category ? `〔${line.category}〕` : ''}：还没有条目${plan}`);
+      lines.push(`- ${line.name}${line.category ? `〔${line.category}〕` : ''}：还没有条目${line.note ? `｜本章：${line.note}` : ''}`);
       continue;
     }
-    const spoiler =
-      entry.updatedThrough !== undefined && entry.updatedThrough >= no
-        ? `\n  ⚠ 条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事，别照搬`
-        : '';
-    lines.push(`- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${plan}${spoiler}`);
+    const r = ranked.find((x) => x.entry.slug === entry.slug);
+    if (r?.rank === 'named' && r.line === line) {
+      lines.push(render(r));
+    }
   }
+  lines.push(...ranked.filter((r) => r.rank === 'mentioned').map(render));
   return {
     key: 'lore',
-    title: '相关设定（本章细纲「设定」一节点名的）',
+    title: '相关设定（常驻底盘、本章细纲点名的、细纲与出场角色卡提到的）',
     lines:
       lines.length > 0
         ? lines
-        : [plot?.lore === undefined ? '（本章细纲没有「设定」一节）' : '（本章细纲没点名设定）'],
+        : [plot?.lore === undefined ? '（本章细纲没有「设定」一节，细纲与出场角色卡也没提到已有条目）' : '（本章细纲没点名设定，也没提到已有条目）'],
     howTo: 'brief sections=lore 单独看，或 read lore:名（写正文时别照搬「暗设」）',
+  };
+}
+
+/** 其余条目的一句话索引（R3）：全书没有别的条目时不出这一块。 */
+function loreIndexBlock(no: number, entries: readonly LoreEntry[], ranked: readonly RankedLore[]): Block | undefined {
+  const taken = new Set(ranked.map((r) => r.entry.slug));
+  const rest = entries.filter((e) => !taken.has(e.slug));
+  if (rest.length === 0) {
+    return undefined;
+  }
+  return {
+    key: 'loreIndex',
+    title: `全书设定索引（其余 ${rest.length} 条，一句话；用到哪条先 read lore:名）`,
+    lines: rest.map((e) => {
+      const through = loreSpoiler(e, no);
+      return `${renderLoreLine(e)}${through !== undefined ? `（⚠ 整合到第 ${through} 章，可能含本章之后的事）` : ''}`;
+    }),
+    share: BRIEF_LORE_INDEX_SHARE,
+    howTo: 'catalog scope=lore 看全部，或 read lore:名',
   };
 }
 
@@ -509,7 +573,7 @@ interface RelatedInput {
   index: PipelineIndex;
   people: readonly Person[];
   notYet: readonly { name: string }[];
-  entries: readonly LoreEntry[];
+  lore: readonly RankedLore[];
   book: ThreadBook;
   contextThreads: readonly ContextThread[];
 }
@@ -520,7 +584,8 @@ interface RelatedInput {
  * - `plot:N`（本章细纲）、`plot:N+1..N+PLOT_AHEAD`（后几章计划，别写穿；跳号的不补）、`chapter:N-1`（上一章有正文才列，
  *   跳号时就是实际的上一章）。
  * - 角色卡：人物一块挑的人里有卡的，剔掉后文才登场的（与「禁止提前登场」同一份名单）；卡片水位不早于本章的标剧透。
- * - 设定：本章细纲「设定」一节点名、有条目的。叙事线：写正文挑的线（`manuscriptThreads`）加本章有计划事件的线。
+ * - 设定：相关设定那一块的条目（常驻底盘、本章细纲点名、细纲与出场角色卡提到的，按这个顺序）。叙事线：写正文挑的线
+ *   （`manuscriptThreads`）加本章有计划事件的线。
  *
  * 对象名一律经 `formatTarget`（带两份列表：同号多份正文、孤儿细纲退回路径，章号点不准的不冒充对象名）。
  */
@@ -552,9 +617,7 @@ function relatedLines(project: NovelProject, x: RelatedInput): string[] {
     lines.push(`- ${capped(cards, RELATED_CARDS)}`);
   }
 
-  const lookup = createLoreLookup(x.entries);
-  const loreRels = (x.plot?.lore ?? []).map((l) => lookup.find(l.name)?.relPath).filter((rel): rel is string => !!rel);
-  const lore = unique(loreRels.map(name));
+  const lore = unique(x.lore.map((r) => name(r.entry.relPath)));
   if (lore.length > 0) {
     lines.push(`- ${capped(lore, RELATED_LORE)}`);
   }
@@ -584,7 +647,7 @@ function capped(list: readonly string[], max: number): string {
 
 // ---------------------------------------------------------------- 预算与渲染
 
-const PRIORITY: Block['key'][] = ['time', 'threads', 'cast', 'onstage', 'lore', 'facts'];
+const PRIORITY: Block['key'][] = ['time', 'threads', 'cast', 'onstage', 'lore', 'facts', 'loreIndex'];
 
 const RELATED_TITLE = '## 相关对象（要看原文就一轮并发 read）';
 

@@ -256,6 +256,15 @@ describe('设定条目', () => {
     await ok({ target: 'lore:黑雾#brief', content: '会吞人的雾' });
     assert.equal((await project.listLore()).find((e) => e.slug === '黑雾').brief, '会吞人的雾');
   });
+
+  test('#alwaysInclude：写成布尔、读回常驻；认不出拒；写 false 取消常驻', async () => {
+    await fails({ target: 'lore:黑雾#alwaysInclude', content: '也许' }, 'true 或 false');
+    await ok({ target: 'lore:黑雾#alwaysInclude', content: 'true' });
+    assert.ok(t.read('.novelwarden/lore/黑雾.md').includes('\nalwaysInclude: true\n'));
+    assert.equal((await project.listLore()).find((e) => e.slug === '黑雾').alwaysInclude, true);
+    await ok({ target: 'lore:黑雾#alwaysInclude', content: 'false', mode: 'overwrite' });
+    assert.equal((await project.listLore()).find((e) => e.slug === '黑雾').alwaysInclude, undefined);
+  });
 });
 
 describe('叙事线文件', () => {

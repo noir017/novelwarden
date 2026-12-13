@@ -630,6 +630,18 @@ export function asNumber(v: string | string[] | undefined): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
+/** 取布尔：中英文常见写法都认（`true/yes/on/是/开`、`false/no/off/否/关`），认不出当没写（第 1 条）。 */
+export function asBoolean(v: string | string[] | undefined): boolean | undefined {
+  const s = asString(v).trim().toLowerCase();
+  if (s === 'true' || s === 'yes' || s === 'on' || s === '是' || s === '开') {
+    return true;
+  }
+  if (s === 'false' || s === 'no' || s === 'off' || s === '否' || s === '关') {
+    return false;
+  }
+  return undefined;
+}
+
 /** frontmatter 里的数字数组（如 `appearsIn: [1, 3, 7]`）。去重并升序。 */
 export function asNumberArray(v: string | string[] | undefined): number[] {
   const out = new Set<number>();

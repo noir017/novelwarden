@@ -454,6 +454,9 @@ async function loreList(project: NovelProject, limit: number): Promise<{ text: s
     for (const rec of shown) {
       const brief = clip(loreBrief(rec.entry), BRIEF_CHARS);
       const parts = [`- ${formatTarget(project, rec.entry.relPath)}`, brief || '（条目只有标题）'];
+      if (rec.entry.alwaysInclude) {
+        parts.push('常驻底盘');
+      }
       parts.push(rec.chapters.length > 0 ? `出现 ${rec.chapters.length} 章` : '同步过的章里还没出现');
       if (rec.entry.updatedThrough !== undefined) {
         parts.push(`水位第 ${rec.entry.updatedThrough} 章`);

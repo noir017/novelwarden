@@ -18,7 +18,7 @@
  */
 import type { LoreEntry } from '../../model/types';
 import type { ObjectKind } from './locator';
-import { hasContent, inspectFrontmatter, asString } from '../../model/markdown';
+import { hasContent, inspectFrontmatter, asBoolean, asString } from '../../model/markdown';
 import { parseStateLines } from '../../model/castState';
 import { CONTINUITY_FACT_LIMIT, parseContinuityFacts } from '../../model/continuity';
 import { LORE_ENTRY_LIMITS, LORE_LINE_LIMITS, PLOT_LORE_KEY, createLoreLookup, normalizeLoreName } from '../../model/loreFile';
@@ -416,7 +416,7 @@ function checkForeshadow(text: string, facts: WriteFacts, fresh: FreshLine): Sec
 
 // ---------------------------------------------------------------- 字段
 
-export type FieldValue = string | number | string[];
+export type FieldValue = string | number | boolean | string[];
 export type FieldCheck = { error: string } | { value: FieldValue; shown: string };
 
 /** 数组字段（追加时取并集、去重）。 */
@@ -488,6 +488,13 @@ export function validateField(field: string, raw: string): FieldCheck {
         return { error: `brief 是一句话简介，最多 ${LORE_ENTRY_LIMITS.brief} 字，收到 ${[...line].length} 字。展开的写进正文。未落盘。` };
       }
       return { value: line, shown: line };
+    }
+    case 'alwaysInclude': {
+      // 与读的那一侧同一把尺子（`listLore` 用 asBoolean）：认不出就拒写，不猜。
+      const on = asBoolean(s);
+      return on === undefined
+        ? { error: `alwaysInclude 只写 true 或 false，收到「${clip(s)}」。未落盘。` }
+        : { value: on, shown: on ? 'true（常驻底盘：写前简报与写正文总带上）' : 'false' };
     }
     case 'kind': {
       const kind = threadKindOf(s);
@@ -589,9 +596,9 @@ export function syncFateOf(section: string, no: number): string | undefined {
 
 const HEADING_FM_RE = /^#{1,3}\s+(?:name|title)\s*:/i;
 const SQUASHED_NO_FENCE_RE =
-  /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief)\s*:/i;
+  /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief|alwaysInclude)\s*:/i;
 const SQUASHED_FIELD_RE =
-  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|keywords|brief|bodyHash)\s*:/;
+  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|keywords|brief|alwaysInclude|bodyHash)\s*:/;
 
 /**
  * content 里 YAML frontmatter 的轻量形状校验（从 write.ts 的 `validateCardFrontmatter` 泛化来，各种类共用）：未闭合的 `---`、

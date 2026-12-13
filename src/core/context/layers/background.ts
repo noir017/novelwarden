@@ -6,7 +6,7 @@ import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../mode
 import { ContextThread, ThreadBook, fitThreads, manuscriptThreads } from '../../model/threadFile';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { CharacterCard, LoreEntry } from '../../model/types';
-import { createLoreLookup, loreMentionsIn } from '../../model/loreFile';
+import { createLoreLookup, rankLore } from '../../model/loreFile';
 import { LoreFact, LoreRecord, buildLoreIndex } from '../../views/lore';
 import { ContextItem } from '../types';
 import { estimateTokens } from '../tokenizer';
@@ -133,9 +133,11 @@ export const characters: LayerFn = async (a, spec) => {
  * 详细度封顶，降级与丢弃都留在明细里（第 2 条）。
  *
  * 顺位：
+ * - 常驻底盘：`alwaysInclude: true` 的条目（不靠点名与命中）——整条，排最前；
  * - R0 本章细纲「设定」一节点名的（没定稿是计划，定稿过是实际）——整条；
  * - R1 关键词命中：作者这次的话 + 本章细纲（接着写时再加本章已写的末尾）——整条；最长匹配，被别人更长的名字包住的不算
  *   （{@link loreMentionsIn}）；
+ *   常驻、R0、R1 三档与 `brief` 同一份口径（model/loreFile.ts 的 `rankLore`）；
  * - R2 前几章（`castSummaries` 章）定稿细纲「设定」一节出现过的——一行；
  * - R3 只在大纲、细纲阶段：其余条目一行一条，让规划时照抄已有的名字，不另起一个。近几章出现过的在前（{@link catalogOrder}）。
  *
@@ -177,18 +179,17 @@ export const lore: LayerFn = async (a, spec) => {
     }
   };
 
-  for (const line of a.focus.plot?.lore ?? []) {
-    const entry = lookup.find(line.name);
-    if (entry) {
-      pick(entry, true, `本章细纲的设定里有「${line.name}」`);
-    }
-  }
-  const haystacks = [a.request.ask, focusText(a.focus), await chapterTailText(a)];
-  const names = [...index.unknown.map((u) => u.name), ...(a.focus.plot?.lore ?? []).map((l) => l.name)];
-  for (const haystack of haystacks) {
-    for (const [entry, hit] of loreMentionsIn(haystack, entries, names)) {
-      pick(entry, true, `上下文中出现「${hit}」`);
-    }
+  const named = a.focus.plot?.lore ?? [];
+  const haystacks = [a.request.ask, focusText(a.focus), await chapterTailText(a)].map((text) => ({ text }));
+  const names = [...index.unknown.map((u) => u.name), ...named.map((l) => l.name)];
+  for (const r of rankLore(entries, { named, haystacks, names })) {
+    const reason =
+      r.rank === 'always'
+        ? '常驻底盘（alwaysInclude）'
+        : r.rank === 'named'
+          ? `本章细纲的设定里有「${r.line?.name ?? r.entry.title}」`
+          : `上下文中出现「${r.hit}」`;
+    pick(r.entry, true, reason);
   }
   const recent = a.focus.previous.filter((r) => r.plot?.sourceHash && r.plot.lore).slice(-a.limits.castSummaries);
   for (const ref of recent.reverse()) {

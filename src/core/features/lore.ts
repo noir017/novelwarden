@@ -510,6 +510,7 @@ async function integrateOne(
     keywords: unique([...entry.keywords, ...fresh]),
     brief: draft.brief || entry.brief,
     body: draft.body,
+    ...(entry.alwaysInclude ? { alwaysInclude: true } : {}),
     updatedThrough: through,
     bodyHash: hash(draft.body.trim()),
   });

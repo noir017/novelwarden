@@ -8,6 +8,7 @@
  * | brief 超预算整行丢，末尾写明省略了什么、怎么补查 | 第 2 条 |
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
  * | brief 末尾「相关对象」：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线；不进预算、总是给 | 一轮并发 read 的索引 |
+ * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲与出场角色卡明面提到的；其余进全书索引（封顶、裁掉的写进「省略」）；暗设不出也不召回 | 外部 agent 别撞底层设定 |
  * | impact 只认 chapter / plot / character / lore；输出全用对象名：计划区 plot:N、已写区 chapter:N、档案 character: / lore: | 设计稿 3.4 |
  * | check 全书：已同步细纲点名、还没有条目的设定（出现 1 章即列）与计划细纲要用的另列；同号多份正文查第一份并列出全部路径 | 设计稿 9.2 第 6 条 |
  * | check 单章五项硬伤 + 字数与同步；全书体检只是提示 | 第 4 条：不调模型 |
@@ -577,5 +578,94 @@ describe('brief：长篇里连续性事实不吃光预算', () => {
     // 先丢最早的：最近一章的事实留着。
     assert.ok(facts.includes('- 第 8 章：第 8 章事实 1：'), facts);
     assert.ok(/近期连续性事实：\d+ 条没放下（这一块最多占 \d+ 字（字数预算 6000 的 40%））/.test(text), text);
+  });
+});
+
+describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色卡提到 / 全书索引）', () => {
+  let t3;
+  let ctx3;
+  const briefIn = async (args) => {
+    const r = await tool('brief').run(ctx3, args);
+    assert.equal(r.error, undefined, r.error);
+    return r.text;
+  };
+  const section = (text, title) => {
+    const from = text.indexOf(`## ${title}`);
+    const next = text.indexOf('\n## ', from + 1);
+    return from < 0 ? '' : text.slice(from, next < 0 ? undefined : next);
+  };
+  const lore = (title, { fm = '', brief, body = '## 概要\n\n（未交代）' }) =>
+    `---\ntitle: ${title}\nkeywords: []\nbrief: ${brief}\n${fm}---\n\n# ${title}\n\n${body}\n`;
+
+  before(async () => {
+    t3 = await makeTempProject(bundle.project, { prefix: 'querytools-lore' });
+    t3.write('chapters/001-开端.txt', '林昭进了城。\n');
+    t3.write(
+      '.novelwarden/summaries/002-测灵.md',
+      '---\nno: 2\ntitle: 测灵\n---\n\n# 第2章 测灵\n\n## 梗概\n\n测灵。\n\n## 出场人物\n\n林昭\n\n## 关键事件\n\n- 林昭把手按在光球上\n\n## 设定\n\n- 后山〔地域〕：入口在瀑布后\n'
+    );
+    t3.write(
+      '.novelwarden/characters/林昭.md',
+      '---\nname: 林昭\naliases: []\ntags: []\n---\n\n# 林昭\n\n## 身份\n\n刚觉醒异能的少年。\n\n## 暗设\n\n与教主立过血契。\n'
+    );
+    t3.write('.novelwarden/lore/寿命抽取.md', lore('寿命抽取', { fm: 'alwaysInclude: true\n', brief: '异能以寿命为代价', body: '## 概要\n\n每用一次折寿。\n\n## 暗设\n\n寿命流向教主。' }));
+    t3.write('.novelwarden/lore/测光球.md', lore('测光球', { brief: '测灵根的水晶球' }).replace('keywords: []', 'keywords: [光球]'));
+    t3.write('.novelwarden/lore/异能规则.md', lore('异能规则', { brief: '异能分三阶' }).replace('keywords: []', 'keywords: [异能]'));
+    t3.write('.novelwarden/lore/地域/后山.md', lore('后山', { brief: '后山禁地' }));
+    t3.write('.novelwarden/lore/血契.md', lore('血契', { brief: '以血立约' }));
+    t3.write('.novelwarden/lore/远方王国.md', lore('远方王国', { fm: 'updatedThrough: 5\n', brief: '海那边的国家' }));
+    for (let k = 1; k <= 30; k++) {
+      t3.write(`.novelwarden/lore/杂项/杂项${k}.md`, lore(`杂项${k}`, { brief: `第 ${k} 件和本章不相干的小东西，写得长一点好占地方` }));
+    }
+    t3.project.invalidate();
+    ctx3 = { ...ctx, project: t3.project, workspace: new bundle.ws.Workspace(t3.project) };
+  });
+
+  after(() => {
+    if (t3) cleanup(t3.dir);
+  });
+
+  test('相关设定：常驻置顶，再是细纲点名的，再是细纲与出场角色卡明面提到的', async () => {
+    const block = section(await briefIn({ chapter: 2 }), '相关设定');
+    const order = ['- 寿命抽取：异能以寿命为代价｜常驻底盘', '- 后山〔地域〕：后山禁地｜本章：入口在瀑布后', '- 测光球：测灵根的水晶球｜本章细纲提到「光球」', '- 异能规则：异能分三阶｜林昭的角色卡提到「异能」'];
+    let at = -1;
+    for (const want of order) {
+      const next = block.indexOf(want);
+      assert.ok(next > at, `${want}\n${block}`);
+      at = next;
+    }
+  });
+
+  test('暗设不出，也不靠暗设里的词召回；其余条目进全书索引，水位不早于本章的标剧透', async () => {
+    const text = await briefIn({ chapter: 2 });
+    assert.ok(!text.includes('教主'), text);
+    assert.ok(!section(text, '相关设定').includes('血契'), text);
+    const index = section(text, '全书设定索引');
+    assert.ok(index.startsWith('## 全书设定索引（其余 32 条'), index);
+    assert.ok(index.includes('- 血契：以血立约'), index);
+    assert.ok(index.includes('- 远方王国：海那边的国家（⚠ 整合到第 5 章'), index);
+    assert.ok(!index.includes('寿命抽取'), index);
+  });
+
+  test('索引放不下按上限裁并写进「省略」；常驻与点名的照样留着', async () => {
+    const text = await briefIn({ chapter: 2, sections: 'lore', maxChars: 1500 });
+    assert.ok(text.length <= 1500, `${text.length} 字`);
+    assert.ok(section(text, '相关设定').includes('寿命抽取'), text);
+    assert.ok(/全书设定索引：\d+ 条没放下/.test(text), text);
+  });
+
+  test('相关对象：常驻、点名与提到的设定都列，索引里的不列', async () => {
+    const text = await briefIn({ chapter: 2 });
+    const from = text.indexOf('## 相关对象');
+    const block = text.slice(from, text.indexOf('\n## ', from + 1) < 0 ? undefined : text.indexOf('\n## ', from + 1));
+    for (const want of ['lore:寿命抽取', 'lore:地域/后山', 'lore:测光球', 'lore:异能规则']) {
+      assert.ok(block.includes(want), `${want}\n${block}`);
+    }
+    assert.ok(!block.includes('lore:血契') && !block.includes('lore:远方王国'), block);
+  });
+
+  test('catalog scope=lore 标出常驻底盘', async () => {
+    const r = await tool('catalog').run(ctx3, { scope: 'lore' });
+    assert.ok(/lore:寿命抽取 · 异能以寿命为代价 · 常驻底盘/.test(r.text), r.text);
   });
 });

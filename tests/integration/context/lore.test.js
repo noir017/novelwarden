@@ -4,6 +4,7 @@
  * | 断言 | 为什么 |
  * |---|---|
  * | 本章细纲「设定」一节点名的整条带，关键词命中的也整条带 | 写这一章最用得上的就是这几条 |
+ * | 常驻底盘（`alwaysInclude: true`）不靠点名与命中也整条带、排最前 | 贯穿全书的底层规则每章都要；与 brief 同一份口径 |
  * | 关键词命中按最长匹配：「圣地秘境」里的「秘境」不算 | 上位概念不挤掉具体那几条的整条名额 |
  * | 前几章定稿出现过的只带一句话 | 够提醒有这个东西，不挤预算 |
  * | 整条后面跟水位之后的新事实（只到本章之前） | 条目落后于正文时模型照样拿得到新的那几句 |
@@ -260,3 +261,43 @@ describe('关键词命中 · 最长匹配', () => {
   });
 });
 
+
+describe('常驻底盘（alwaysInclude）', () => {
+  let p;
+  before(async () => {
+    p = await makeTempProject(bundle.project, { prefix: 'loreLayerAlways', title: '常驻底盘' });
+    p.write(`chapters/${pad3(1)}-第1章.md`, '# 第1章\n\n第1章的正文。\n');
+    p.write(
+      '.novelwarden/lore/规则/寿命抽取.md',
+      entry('寿命抽取', { brief: '异能以寿命为代价', body: '## 概要\n\n每用一次折寿。\n\n## 暗设\n\n抽走的寿命流向教主。' }).replace(
+        '---\n\n#',
+        'alwaysInclude: true\n---\n\n#'
+      )
+    );
+    p.write('.novelwarden/lore/地域/后山.md', entry('后山', { brief: '后山禁地', body: '有阵法。' }));
+    p.write('.novelwarden/lore/远方王国.md', entry('远方王国', { brief: '海那边的国家', body: '不相干。' }));
+    p.write(PLOT(1), plotText(1, { finalized: false, lore: '- 后山〔地域〕' }));
+    p.project.invalidate();
+  });
+  after(() => {
+    if (p) cleanup(p.dir);
+  });
+
+  test('没点名、没提到也整条带，排在点名的前面；写正文照样去掉暗设；无关的不带', async () => {
+    const b = await bundle.builder.buildContext(
+      p.project,
+      { mode: 'write', target: { kind: 'manuscript', plotRelPath: PLOT(1) }, ask: '', targetWords: 1200 },
+      config(3)
+    );
+    const items = loreItems(b);
+    assert.deepEqual(
+      items.map((i) => i.label),
+      ['设定 · 寿命抽取', '设定 · 后山']
+    );
+    const always = items[0];
+    assert.equal(always.status, 'included');
+    assert.ok(always.text.startsWith('【寿命抽取〔规则〕】'), always.text);
+    assert.ok(always.note.startsWith('常驻底盘（alwaysInclude）'), always.note);
+    assert.ok(!always.text.includes('教主'), always.text);
+  });
+});

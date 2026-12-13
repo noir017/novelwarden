@@ -143,6 +143,11 @@ export interface LoreEntry {
   category: string;
   /** 整合到第几章（水位）。没有 = 从没整合过。 */
   updatedThrough?: number;
+  /**
+   * 常驻底盘（frontmatter `alwaysInclude: true`）：写前简报与写正文的上下文总带上它、排在最前，不靠点名或关键词命中。
+   * 缺省没有（= false）；认不出的写法当没写（第 1 条）。
+   */
+  alwaysInclude?: boolean;
   /** 机器最后一次写入正文时正文的指纹；与现在的正文对不上 = 作者改过。 */
   bodyHash?: string;
   body: string;

@@ -205,6 +205,13 @@ describe('字段', () => {
     assert.ok(v('kind', '暗线').error.includes('主线 / 支线 / 感情线 / 人物线'));
   });
 
+  test('alwaysInclude：true / false 与中文写法都认，写进去的是布尔；认不出拒', () => {
+    assert.equal(v('alwaysInclude', 'true').value, true);
+    assert.equal(v('alwaysInclude', '是').value, true);
+    assert.equal(v('alwaysInclude', 'False').value, false);
+    assert.ok(v('alwaysInclude', '也许').error.includes('true 或 false'));
+  });
+
   test('正整数字段；config 的枚举、历法、起点', () => {
     assert.equal(v('targetWords', '3000').value, 3000);
     assert.ok(v('targetWords', '三千').error);

@@ -371,6 +371,66 @@ export function loreMentionsIn<T extends Pick<LoreEntry, 'title' | 'keywords'>>(
   return out;
 }
 
+/** 写一章时设定的高优档：常驻底盘 → 本章细纲「设定」一节点名（R0）→ 关键词命中（R1）。 */
+export type LoreRank = 'always' | 'named' | 'mentioned';
+
+export interface RankedLore {
+  entry: LoreEntry;
+  rank: LoreRank;
+  /** 本章细纲「设定」一节点到它的那一行（常驻的也记上，好带本章说明）。 */
+  line?: LoreLine;
+  /** 关键词命中：命中的词与出处（`haystacks` 里的 `where`）。 */
+  hit?: string;
+  where?: string;
+}
+
+/**
+ * 写第 N 章该先看哪几条设定，**装配器的 lore 层与 `brief` 共用这一份口径**（纯函数，不读盘）：
+ *
+ * 1. 常驻底盘：`alwaysInclude: true` 的条目，按 `entries` 的顺序；
+ * 2. R0 本章细纲「设定」一节点名、有条目的，按细纲里的顺序；
+ * 3. R1 关键词命中：`haystacks` 依次找，最长匹配（{@link loreMentionsIn}，`names` 是另记着的名字）。
+ *
+ * 一条只出现一次，落在最高的那一档。近几章出现过的（R2）与其余条目（R3）由调用方各自排。
+ */
+export function rankLore(
+  entries: readonly LoreEntry[],
+  opts: {
+    named?: readonly LoreLine[];
+    haystacks?: readonly { text: string; where?: string }[];
+    names?: readonly string[];
+  } = {}
+): RankedLore[] {
+  const out = new Map<string, RankedLore>();
+  for (const entry of entries) {
+    if (entry.alwaysInclude) {
+      out.set(entry.slug, { entry, rank: 'always' });
+    }
+  }
+  const lookup = createLoreLookup(entries);
+  for (const line of opts.named ?? []) {
+    const entry = lookup.find(line.name);
+    if (!entry) {
+      continue;
+    }
+    const had = out.get(entry.slug);
+    if (!had) {
+      out.set(entry.slug, { entry, rank: 'named', line });
+    } else if (!had.line) {
+      had.line = line;
+    }
+  }
+  for (const { text, where } of opts.haystacks ?? []) {
+    for (const [entry, hit] of loreMentionsIn(text, entries, opts.names ?? [])) {
+      if (!out.has(entry.slug)) {
+        out.set(entry.slug, { entry, rank: 'mentioned', hit, ...(where ? { where } : {}) });
+      }
+    }
+  }
+  // 按档登记，Map 的插入顺序就是档位顺序。
+  return [...out.values()];
+}
+
 /**
  * 机器写进条目的关键词过一遍（建条目、整合、设定清单）：**人名不要**（角色卡上的名字与别称——
  * 真跑时模型把「沈怀山」写成了「伪人」的关键词，写正文时一提到这个人就把「伪人」整条带进来），
