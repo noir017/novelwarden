@@ -796,10 +796,18 @@ export class NovelProject {
    * 隐藏目录照例不扫（`.novelwarden/` 里没有作者要导入的东西）。只列路径与大小，不读内容。
    */
   async listImportableTexts(): Promise<{ relPath: string; bytes: number }[]> {
+    return this.listLooseFiles((name) => path.extname(name).toLowerCase() === '.txt');
+  }
+
+  /**
+   * 工程里文件名过得了 `accept` 的作者文件：**章节文件、草稿与导出的全文除外**，按路径排序（{@link listImportableTexts}
+   * 是它的 `.txt` 版；MCP 的 `catalog scope=file` 拿它列「对象以外的作者文件」，再按 `kindOfPath` 去掉细纲、角色卡这类对象）。
+   * 隐藏目录不扫（元数据目录与 `.git` 都在里面）。只列路径与大小，不读内容。
+   */
+  async listLooseFiles(accept: (fileName: string) => boolean): Promise<{ relPath: string; bytes: number }[]> {
     const chaptersRoot = path.resolve(this.chaptersDir);
-    const isTxt = (name: string) => path.extname(name).toLowerCase() === '.txt';
     const out: { relPath: string; bytes: number }[] = [];
-    for (const abs of await listFilesDeep(this.root, isTxt, new Set([this.draftsDir, this.exportDir]))) {
+    for (const abs of await listFilesDeep(this.root, accept, new Set([this.draftsDir, this.exportDir]))) {
       const back = path.relative(chaptersRoot, abs);
       const inChapters = !back.startsWith('..') && !path.isAbsolute(back);
       if (inChapters && isChapterFileName(path.basename(abs))) {
@@ -811,7 +819,8 @@ export class NovelProject {
         // 列完到 stat 之间被删了：当没有。
       }
     }
-    return out;
+    // readdir 的顺序随文件系统而定：排一下，同一份工程两次列出来一样。
+    return out.sort((a, b) => a.relPath.localeCompare(b.relPath, 'zh-Hans-CN', { numeric: true }));
   }
 
   /** 下一个可用章节序号。 */
