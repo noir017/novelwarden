@@ -324,24 +324,9 @@ export class Workspace {
    * `old` 命中多处且没给 `all` 时报错，不猜他要改哪一处。
    */
   async edit(rel: string, edits: TextEdit[]): Promise<WriteResult> {
-    let text = await readText(await guardRead(this.project, rel));
+    const current = await readText(await guardRead(this.project, rel));
     const normalized = normalizeRel(rel)!;
-    let replaced = 0;
-
-    for (const edit of edits) {
-      const count = countOccurrences(text, edit.old);
-      if (count === 0) {
-        throw new WsError('notFound', `找不到要替换的内容：${clip(edit.old)}`);
-      }
-      if (count > 1 && !edit.all) {
-        throw new WsError(
-          'notUnique',
-          `「${clip(edit.old)}」在 ${normalized} 里出现 ${count} 处，没有指定 all 就不猜改哪一处。`
-        );
-      }
-      text = edit.all ? text.split(edit.old).join(edit.new) : text.replace(edit.old, edit.new);
-      replaced += edit.all ? count : 1;
-    }
+    const { text, replaced } = applyTextEdits(current, edits, normalized);
 
     // 走 write 而不是直接落盘：记账与伴生对 edit 一样要做（作者在编辑器里
     // 改一份细纲，指纹链现在会断——这一期修的正是它）。
@@ -1077,6 +1062,22 @@ export class Workspace {
   }
 
   /**
+   * 全文大纲的水位只升不降（MCP 的 agent 自己写了全文大纲之后，tools/novel/write.ts）：比 manifest 里记的大才记，
+   * 改之前先 `noteMarks`，这一步撤销时一并放回去（第 25 条）。返回记下之后的值。
+   */
+  async raiseGlobalSummaryThrough(through: number): Promise<number> {
+    const manifest = await this.project.readManifest();
+    const current = manifest.globalSummaryThrough ?? 0;
+    if (!(through > current)) {
+      return current;
+    }
+    await noteMarks(this.project);
+    manifest.globalSummaryThrough = through;
+    await this.project.writeManifest(manifest);
+    return through;
+  }
+
+  /**
    * 撤销外部 agent 的一步时把 `project.json` 里的进度放回去（`features/agentUndo.ts`）：只换这个值，章节索引照旧。
    * `expect` 是那一步结束时的值，现在已经不是它（之后又推过）就不动，返回 false。
    */
@@ -1284,6 +1285,37 @@ export class Workspace {
     const path: PathKind = kindOfPath(this.project, rel);
     return { project: this.project, rel, path };
   }
+}
+
+/**
+ * 定点替换的纯函数部分：{@link Workspace.edit} 与 MCP 的 `edit` 工具（只在某一节里匹配、改完先校验再落盘，
+ * tools/novel/edit.ts）共用同一套计数与报错。**要么全成要么全不成**：有一条对不上就抛，`text` 不动。
+ *
+ * - `old` 一处都找不到 → `WsError('notFound')`；
+ * - 命中多处又没给 `all` → `WsError('notUnique')`，不猜改哪一处。
+ *
+ * `relForMsg` 只进报错文案。替换按字面量拼接，不走 `String.replace`：`new` 里的 `$&`、`$1` 是作者的字，不是替换模式。
+ */
+export function applyTextEdits(text: string, edits: readonly TextEdit[], relForMsg: string): { text: string; replaced: number } {
+  let out = text;
+  let replaced = 0;
+  for (const edit of edits) {
+    const count = countOccurrences(out, edit.old);
+    if (count === 0) {
+      throw new WsError('notFound', `找不到要替换的内容：${clip(edit.old)}`);
+    }
+    if (count > 1 && !edit.all) {
+      throw new WsError('notUnique', `「${clip(edit.old)}」在 ${relForMsg} 里出现 ${count} 处，没有指定 all 就不猜改哪一处。`);
+    }
+    if (edit.all) {
+      out = out.split(edit.old).join(edit.new);
+    } else {
+      const at = out.indexOf(edit.old);
+      out = `${out.slice(0, at)}${edit.new}${out.slice(at + edit.old.length)}`;
+    }
+    replaced += edit.all ? count : 1;
+  }
+  return { text: out, replaced };
 }
 
 /** 出现次数。用 split 而不是全局正则：`old` 是字面量，不该被当正则解释。 */
