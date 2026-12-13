@@ -396,7 +396,7 @@ describe('批注：面板与交给 Agent', { skip: JSDOM_SKIP }, () => {
     await flush();
     const input = h.ui.doc.getElementById('agentInput');
     assert.match(input.value, /附件/);
-    assert.match(input.value, /annotations open path=chapters\/003-夜访\.txt/);
+    assert.match(input.value, /annotations open target=chapters\/003-夜访\.txt/);
     assert.deepEqual(JSON.parse(JSON.stringify(h.ui.last('attachAnnotations'))), { type: 'attachAnnotations', paths: [CH] });
     assert.ok(h.ui.doc.getElementById('pane-agent').classList.contains('active'));
     assert.equal(h.ui.sent.some((m) => m.type === 'agentSend'), false);

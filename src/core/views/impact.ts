@@ -13,6 +13,9 @@
  * 结果分两区（外部 agent 只对第一区起草联动修改）：**还没写正文的计划细纲**（可调整）与**已经写了正文的章**（只读核对，
  * 改正文是作者的事）；另列档案水位滞后（角色卡、设定条目整合到的章、全文大纲覆盖到的章不早于 N）与盲区（正文里的隐性提及
  * 只能全文搜）。每组最多 `limit` 条，强信号在前，丢了几条写在 `dropped` 里（第 2 条）。
+ *
+ * 给 agent 看的提示一律用对象名（`chapter:N`、`character:名`，设计稿 3.4）：档案带上种类与路径，由调用方经 `formatTarget`
+ * 换成对象名；这里的文案要点名一个对象时也用同一个 `formatTarget`（workspace 层，views 可以用）。
  */
 import { parseStateLines, stateLineIsFor } from '../model/castState';
 import { parseContinuityFacts } from '../model/continuity';
@@ -22,17 +25,19 @@ import { Plot } from '../model/plotFile';
 import { NovelProject } from '../model/project';
 import { threadKey } from '../model/threadFile';
 import { Chapter, CharacterCard, LoreEntry } from '../model/types';
+import { formatTarget } from '../workspace/target';
 import { buildCastIndex, cardLookup } from './cast';
 import { buildLoreIndex } from './lore';
 
 /** 认得的目标种类。 */
 export type ImpactKind = 'chapter' | 'plot' | 'character' | 'lore';
 
-/** 要查的那一份：种类、工程内相对路径、章号（正文与细纲才有）。 */
+/** 要查的那一份：种类、工程内相对路径、章号（正文与细纲才有）；`ref` 是调用方给的对象名，报错时用它说话。 */
 export interface ImpactTarget {
   kind: ImpactKind;
   relPath: string;
   no?: number;
+  ref?: string;
 }
 
 /** 一组默认最多几条。 */
@@ -57,8 +62,11 @@ export interface ImpactHit {
   reasons: string[];
 }
 
-/** 一条档案水位滞后或关联档案。 */
+/** 一条档案水位滞后或关联档案。`kind` / `name` 是哪一张卡、哪一条设定、还是全文大纲；对象名由调用方按 `relPath` 换算。 */
 export interface ImpactArchive {
+  kind: 'character' | 'lore' | 'global';
+  /** 卡上的名字、条目标题；全文大纲是「全文大纲」。 */
+  name: string;
   label: string;
   relPath: string;
   note: string;
@@ -71,7 +79,8 @@ export interface ImpactGroup<T> {
 }
 
 export interface ImpactReport {
-  target: { kind: ImpactKind; relPath: string; label: string; no?: number };
+  /** `title`：章的标题（细纲上的），角色卡的名字、设定的标题；没有是空串。 */
+  target: { kind: ImpactKind; relPath: string; label: string; title: string; no?: number; ref?: string };
   /** 只看这一章之后。 */
   after: number;
   limit: number;
@@ -129,20 +138,20 @@ export async function buildImpact(
 
   if (target.kind === 'chapter' || target.kind === 'plot') {
     if (target.no === undefined) {
-      return { error: `认不出 ${target.relPath} 是第几章（文件名要以章号开头）。` };
+      return { error: `认不出 ${target.ref ?? target.relPath} 是第几章（文件名要以章号开头）。` };
     }
     return chapterImpact(ctx, target, target.no, opts.after ?? target.no, manifest.globalSummaryThrough);
   }
   if (target.kind === 'character') {
     const card = cards.find((c) => c.relPath === target.relPath);
     if (!card) {
-      return { error: `找不到这张角色卡：${target.relPath}（先用 list .novelwarden/characters/ 看看有哪些）。` };
+      return { error: `找不到这张角色卡：${target.ref ?? target.relPath}（catalog scope=character 看有哪些）。` };
     }
     return characterImpact(ctx, target, card, opts.after ?? 0, allPlots);
   }
   const entry = entries.find((e) => e.relPath === target.relPath);
   if (!entry) {
-    return { error: `找不到这一条设定：${target.relPath}（先用 list .novelwarden/lore/ 看看有哪些）。` };
+    return { error: `找不到这一条设定：${target.ref ?? target.relPath}（catalog scope=lore 看有哪些）。` };
   }
   return loreImpact(ctx, target, entry, opts.after ?? 0, allPlots);
 }
@@ -166,20 +175,21 @@ async function chapterImpact(
   globalThrough: number | undefined
 ): Promise<ImpactReport> {
   const self = ctx.rows.find((r) => r.no === no);
-  const label = `第 ${no} 章${self?.plot.title ? `《${self.plot.title}》` : ''}`;
+  const title = self?.plot.title ?? '';
+  const label = `第 ${no} 章${title ? `《${title}》` : ''}`;
   const warnings: string[] = [];
   const archives: ImpactArchive[] = [];
   if (!self) {
     warnings.push(`第 ${no} 章还没有细纲：认不出它牵出了哪些人、线与设定，只能用 search 在后文里搜。`);
-    return report(ctx, { ...target, label }, after, warnings, [], archives, { facts: 0, keywords: [] });
+    return report(ctx, { ...target, label, title }, after, warnings, [], archives, { facts: 0, keywords: [] });
   }
   const plot = self.plot;
   const synced = !!self.chapter && !!plot.sourceHash && plot.sourceHash === self.chapter.contentHash;
   if (self.chapter && !synced) {
     warnings.push(
       plot.sourceHash
-        ? `⚠ 第 ${no} 章正文同步之后又改过、还没重新同步：下面基于上次同步的旧细纲快照，先 summary finalize 这一章再查更准。`
-        : `⚠ 第 ${no} 章正文还没同步：下面基于写之前的计划细纲，先 summary finalize 这一章再查更准。`
+        ? `⚠ 第 ${no} 章正文同步之后又改过、还没重新同步：下面基于上次同步的旧细纲快照，先 sync chapter=${no} 再查更准。`
+        : `⚠ 第 ${no} 章正文还没同步：下面基于写之前的计划细纲，先 sync chapter=${no} 再查更准。`
     );
   } else if (!self.chapter) {
     warnings.push(`第 ${no} 章还没写正文：下面按它的计划细纲算。`);
@@ -238,6 +248,8 @@ async function chapterImpact(
   for (const p of people) {
     if (p.card && (p.card.updatedThrough ?? 0) >= no) {
       archives.push({
+        kind: 'character',
+        name: p.card.name,
         label: `角色卡「${p.card.name}」`,
         relPath: p.card.relPath,
         note: `已读到第 ${p.card.updatedThrough} 章（不早于第 ${no} 章）：卡里可能写着按改动之前算的结论`,
@@ -250,6 +262,8 @@ async function chapterImpact(
     if (entry && !seenLore.has(entry.slug) && (entry.updatedThrough ?? 0) >= no) {
       seenLore.add(entry.slug);
       archives.push({
+        kind: 'lore',
+        name: entry.title,
         label: `设定「${entry.title}」`,
         relPath: entry.relPath,
         note: `整合到第 ${entry.updatedThrough} 章（不早于第 ${no} 章）：条目里可能写着按改动之前算的结论`,
@@ -258,9 +272,11 @@ async function chapterImpact(
   }
   if ((globalThrough ?? 0) >= no) {
     archives.push({
+      kind: 'global',
+      name: '全文大纲',
       label: '全文大纲',
       relPath: ctx.project.relPath(ctx.project.globalSummaryPath),
-      note: `覆盖到第 ${globalThrough} 章（不早于第 ${no} 章）：同步之后用 summary rebuildGlobal 重建`,
+      note: `覆盖到第 ${globalThrough} 章（不早于第 ${no} 章）：主线进展可能要跟着改，用 edit 改 global 里对应的段落`,
     });
   }
 
@@ -278,7 +294,7 @@ async function chapterImpact(
     ...lines.filter((l) => l.foreshadowing).map((l) => l.foreshadowing!),
   ]);
   const facts = parseContinuityFacts(plot.sections.连续性事实).length;
-  return report(ctx, { ...target, label }, after, warnings, links, archives, { facts, keywords });
+  return report(ctx, { ...target, label, title }, after, warnings, links, archives, { facts, keywords });
 }
 
 // ---------------------------------------------------------------- 改了一张角色卡
@@ -316,16 +332,18 @@ async function characterImpact(
   if (last !== undefined && last > through) {
     const fresh = [...finalized].filter((n) => n > through).length;
     archives.push({
+      kind: 'character',
+      name: card.name,
       label: `角色卡「${card.name}」`,
       relPath: card.relPath,
-      note: `${through > 0 ? `只读到第 ${through} 章，之后又` : '还没照定稿更新过，已'}定稿出场 ${fresh} 章（characters update 可补）`,
+      note: `${through > 0 ? `只读到第 ${through} 章，之后又` : '还没照同步过的细纲更新过，已'}同步出场 ${fresh} 章（需要的话自己用 write / edit 按小节补 ${formatTarget(ctx.project, card.relPath)}）`,
     });
   }
   archives.push(...mentionedBy(ctx, names, card.relPath));
   const facts = countFacts(ctx.rows, (s) => names.some((n) => n.length >= 2 && s.includes(n)), after);
   return report(
     ctx,
-    { ...target, label: `角色卡「${card.name}」` },
+    { ...target, label: `角色卡「${card.name}」`, title: card.name },
     after,
     warnings,
     [`称呼：${names.join('、')}`],
@@ -365,9 +383,11 @@ async function loreImpact(
   const pending = record?.pending.length ?? 0;
   if (pending > 0) {
     archives.push({
+      kind: 'lore',
+      name: entry.title,
       label: `设定「${entry.title}」`,
       relPath: entry.relPath,
-      note: `整合到第 ${entry.updatedThrough ?? 0} 章，之后定稿里还有 ${pending} 条新记录没并进来（lore integrate 可补）`,
+      note: `整合到第 ${entry.updatedThrough ?? 0} 章，之后同步过的细纲里还有 ${pending} 条新记录没并进来（需要的话自己用 write / edit 按小节补 ${formatTarget(ctx.project, entry.relPath)}）`,
     });
   }
   const words = unique([entry.title, ...entry.keywords]).filter((w) => w.trim().length >= 2);
@@ -375,7 +395,7 @@ async function loreImpact(
   const facts = countFacts(ctx.rows, (s) => loreMentionsIn(s, ctx.entries, others).has(entry), after);
   return report(
     ctx,
-    { ...target, label: `设定「${entry.title}」` },
+    { ...target, label: `设定「${entry.title}」`, title: entry.title },
     after,
     [],
     [words.length > 0 ? `关键词：${words.join('、')}` : ''].filter(Boolean),
@@ -476,13 +496,13 @@ function mentionedBy(ctx: Ctx, words: readonly string[], self: string): ImpactAr
   for (const c of ctx.cards) {
     const hit = c.relPath !== self ? keys.find((k) => c.body.includes(k)) : undefined;
     if (hit) {
-      out.push({ label: `角色卡「${c.name}」`, relPath: c.relPath, note: `正文提到「${hit}」` });
+      out.push({ kind: 'character', name: c.name, label: `角色卡「${c.name}」`, relPath: c.relPath, note: `正文提到「${hit}」` });
     }
   }
   for (const e of ctx.entries) {
     const hit = e.relPath !== self ? keys.find((k) => e.body.includes(k)) : undefined;
     if (hit) {
-      out.push({ label: `设定「${e.title}」`, relPath: e.relPath, note: `正文提到「${hit}」` });
+      out.push({ kind: 'lore', name: e.title, label: `设定「${e.title}」`, relPath: e.relPath, note: `正文提到「${hit}」` });
     }
   }
   return out;

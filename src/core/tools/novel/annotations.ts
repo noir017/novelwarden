@@ -9,18 +9,25 @@
  * 为什么给全文、不给一条条摘出来的原文：agent 看不到前后文就只能就地打补丁，改出来前后接不上；摘出来的原文再拿去和 `read`
  * 的带行号全文对，也平白多一层出错的机会。`list` 只当目录（全书哪几份有批注、每条一句），内容一律在 `open` 里看。
  *
+ * 点名被批的那一份用 `target`：对象名（`chapter:3`、`character:林昭`）或任意可批注文件的路径（草稿、笔记也能批）。
+ * **对象名认不出、但输入像路径时退回原路径**（设计稿 9.2 第 8 条）：被批文件删了、搬走了，批注还在，`list` 给出的就是那条
+ * 旧路径，必须还能照着 open / reply。输出里一律写对象名，换算不成的写路径。
+ *
  * **不给删除批注**：删是作者验收的那一下（REFUSED 表里的 delete / remove 当场回一句为什么）。也不给加批注：二期再说
  * （「只提意见不动手」那条路）。
  */
 import type { ToolContext, ToolIntent } from '../types';
 import { str } from '../schema';
 import { ArgError, defineActionTool } from './actions';
-import { clip, describePath, resolveToolPath, text } from './naming';
+import { clip, text } from './naming';
+import { isTargetError, parseTarget, resolveForRead } from './locator';
+import { normalizeRel } from '../../workspace';
 import { ANNOTATION_STATUS_LABEL, AnnotationStatus, clipQuoteText, modeSpec } from '../../model/annotation';
 import {
   AnnotationFile,
   LocatedAnnotation,
   annotatableReason,
+  annotatedRefOf,
   annotatedViewOf,
   listAnnotationFiles,
   readAnnotations,
@@ -38,12 +45,14 @@ export const annotationsTool = defineActionTool({
   summary:
     '作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 讨论 / 其它，可以附一句说明。',
   usage:
-    '处理批注的流程：open 那份文件（拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先 list 看哪几份有）→ ' +
+    '处理批注的流程：open 那个对象或文件（拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有）→ ' +
     '照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记；讨论只回话、不改）→ 每条 reply 回一句改了什么（拿不准就不改，' +
     '在回复里说清楚为什么）。不要删批注，作者验收之后自己点完成。',
 
   params: {
-    path: str('被批的那份文件（工程内相对路径，如 chapters/003-夜访.txt）。open / reply 必填；list 不给就列全书。'),
+    target: str(
+      '被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / reply 必填；list 不给就列全书。'
+    ),
     id: str('批注编号（如 a3），open 的标记与末尾都写着。'),
     text: str('回复的话：改了什么、为什么没改，或者讨论的看法。'),
     status: str('list 列哪些：open 待处理（缺省）、answered 等作者看的、all 全部。', [...STATUS_FILTERS]),
@@ -51,75 +60,61 @@ export const annotationsTool = defineActionTool({
 
   actions: {
     list: {
-      label: '列目录：哪几份文件有批注、每条一句（给了 path 就只列那一份）；缺省只列待处理的。内容用 open 看',
+      label: '列目录：哪几份有批注、每条一句（给了 target 就只列那一份）；缺省只列待处理的。内容用 open 看',
       costly: false,
       gate: 'auto',
-      uses: ['path', 'status'],
+      uses: ['target', 'status'],
       async run(ctx, args) {
         const status = (text(args.status) || 'open') as StatusFilter;
         if (!STATUS_FILTERS.includes(status)) {
           throw new ArgError(`status 只认 ${STATUS_FILTERS.join(' / ')}。`);
         }
-        const path = text(args.path) ? resolveToolPath(ctx.project, text(args.path)) : '';
-        if (path) {
-          const why = annotatableReason(ctx.project, path);
-          if (why) {
-            throw new ArgError(why);
-          }
-        }
-        const files = path
-          ? [await readAnnotations(ctx.workspace, ctx.project, path)]
+        const one = text(args.target) ? await annotatedOf(ctx, text(args.target)) : undefined;
+        const files = one
+          ? [await readAnnotations(ctx.workspace, ctx.project, one.rel)]
           : await listAnnotationFiles(ctx.project, ctx.workspace);
-        return { text: renderList(ctx, files, status, path), calls: 0 };
+        return { text: await renderList(ctx, files, status, one), calls: 0 };
       },
     },
     open: {
-      label: '看一份文件的待处理批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾',
+      label: '看一份的待处理批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾',
       costly: false,
       gate: 'auto',
-      uses: ['path'],
-      requires: ['path'],
+      uses: ['target'],
+      requires: ['target'],
       async run(ctx, args) {
-        const path = resolveToolPath(ctx.project, text(args.path));
-        const why = annotatableReason(ctx.project, path);
-        if (why) {
-          throw new ArgError(why);
-        }
-        const view = await annotatedViewOf(ctx.workspace, ctx.project, path, describePath(path, ctx.project));
+        const one = await annotatedOf(ctx, text(args.target));
+        const view = await annotatedViewOf(ctx.workspace, ctx.project, one.rel);
         if (view.open === 0) {
-          return { text: `${describePath(path, ctx.project)}没有待处理的批注（annotations list 看全书还有哪几份有）。`, calls: 0 };
+          return { text: `${one.ref} 没有待处理的批注（annotations list 列出全书还有哪几份有）。`, calls: 0 };
         }
-        return { text: view.text, calls: 0 };
+        return { text: [one.note, view.text].filter(Boolean).join('\n'), calls: 0 };
       },
     },
     reply: {
       label: '回复一条批注（改完了说改了什么、没改说为什么，讨论就是你的看法）；这一条变成「等你看」',
       costly: false,
-      uses: ['path', 'id', 'text'],
-      requires: ['path', 'id', 'text'],
+      uses: ['target', 'id', 'text'],
+      requires: ['target', 'id', 'text'],
       intent(args): ToolIntent {
         return {
           gate: 'mutating',
           title: `回复批注 ${text(args.id)}`,
-          detail: [text(args.path), clip(text(args.text), 120)].filter(Boolean).join('\n'),
+          detail: [text(args.target), clip(text(args.text), 120)].filter(Boolean).join('\n'),
         };
       },
       async run(ctx, args) {
-        const path = resolveToolPath(ctx.project, text(args.path));
-        const why = annotatableReason(ctx.project, path);
-        if (why) {
-          throw new ArgError(why);
-        }
+        const one = await annotatedOf(ctx, text(args.target));
         let item;
         try {
-          item = await replyToAnnotation(ctx.workspace, ctx.project, path, text(args.id), ctx.agentName || 'agent', text(args.text));
+          item = await replyToAnnotation(ctx.workspace, ctx.project, one.rel, text(args.id), ctx.agentName || 'agent', text(args.text));
         } catch (err) {
           throw new ArgError(err instanceof Error ? err.message : String(err));
         }
         const spec = modeSpec(item.mode);
         return {
           text:
-            `已回复 ${describePath(path, ctx.project)} 的批注 ${item.id}（${spec.label}），这一条现在是「${ANNOTATION_STATUS_LABEL[item.status]}」。` +
+            `已回复 ${one.ref} 的批注 ${item.id}（${spec.label}），这一条现在是「${ANNOTATION_STATUS_LABEL[item.status]}」。` +
             (spec.edits ? '改动本身用 edit 落盘，作者在对话页上能看到、能撤销。' : ''),
           calls: 0,
         };
@@ -128,28 +123,69 @@ export const annotationsTool = defineActionTool({
   },
 });
 
+/** 被批的那一份：工程相对路径、对象名（换算不成就是路径），以及要附在结果前面的一句说明（带了 `#小节` 时）。 */
+interface Annotated {
+  rel: string;
+  ref: string;
+  note?: string;
+}
+
+/**
+ * target → 被批的那一份。先照 locator 认（对象名、路径都行）；**认不出、但输入像路径时退回原路径**：被批文件删了或搬走了，
+ * 批注还挂在旧路径上（`targetMissing`），list 给出的就是它，open / reply 必须还能走通（设计稿 9.2 第 8 条）。
+ * 认出来之后照旧过 `annotatableReason`（批注文件本身、回收站、历史版本、内部文件不能批）。
+ */
+async function annotatedOf(ctx: ToolContext, raw: string): Promise<Annotated> {
+  const parsed = parseTarget(raw);
+  if (isTargetError(parsed)) {
+    throw new ArgError(parsed.error);
+  }
+  let rel: string;
+  const resolved = await resolveForRead(ctx.project, parsed);
+  if (!isTargetError(resolved)) {
+    rel = resolved.relPath;
+  } else if (parsed.kind === 'file' && parsed.path) {
+    rel = normalizeRel(parsed.path) ?? parsed.path;
+  } else {
+    throw new ArgError(resolved.error);
+  }
+  const why = annotatableReason(ctx.project, rel);
+  if (why) {
+    throw new ArgError(why);
+  }
+  const ref = await annotatedRefOf(ctx.project, rel);
+  const part = parsed.section ?? parsed.line;
+  return { rel, ref, ...(part !== undefined ? { note: `（批注按整份算，#${part} 不起作用）` } : {}) };
+}
+
 function keep(item: LocatedAnnotation, status: StatusFilter): boolean {
   return status === 'all' || item.status === (status as AnnotationStatus);
 }
 
-function renderList(ctx: ToolContext, files: AnnotationFile[], status: StatusFilter, path: string): string {
+async function renderList(ctx: ToolContext, files: AnnotationFile[], status: StatusFilter, one: Annotated | undefined): Promise<string> {
   const which = status === 'all' ? '' : `「${ANNOTATION_STATUS_LABEL[status as AnnotationStatus]}」的`;
   const picked = files
     .map((f) => ({ file: f, items: f.items.filter((i) => keep(i, status)) }))
     .filter((f) => f.items.length > 0);
   const total = picked.reduce((n, f) => n + f.items.length, 0);
   if (total === 0) {
-    const where = path ? describePath(path, ctx.project) : '全书';
+    const where = one ? `${one.ref} ` : '全书';
     const other = files.reduce((n, f) => n + f.items.length, 0) - total;
     return `${where}没有${which}批注。${other > 0 ? `另有 ${other} 条别的状态（status=all 全列）。` : ''}`;
   }
-  const lines: string[] = [`${which || '全部'}批注 ${total} 条，在 ${picked.length} 份文件上。要处理哪一份就 open 它（path=…），拿到带标记的全文与处理要求。`];
+  const lines: string[] = [
+    `${which || '全部'}批注 ${total} 条，在 ${picked.length} 份文件上。要处理哪一份就 open 它（target=下面的小标题），拿到带标记的全文与处理要求。`,
+  ];
+  if (one?.note) {
+    lines.push(one.note);
+  }
   let shown = 0;
   for (const { file, items } of picked) {
     if (shown >= LIST_LIMIT) {
       break;
     }
-    lines.push('', `## ${describePath(file.target, ctx.project)}（${file.target}）· ${items.length} 条`);
+    // 被批文件已经不在了：对象名换算不出来（formatTarget 带两份列表时认得出），小标题就是旧路径，照着 open / reply 能走通。
+    lines.push('', `## ${await annotatedRefOf(ctx.project, file.target)} · ${items.length} 条`);
     if (file.targetMissing) {
       lines.push('这份文件现在读不到了（删了或搬走了），下面几条都没法定位。');
     }
@@ -162,7 +198,7 @@ function renderList(ctx: ToolContext, files: AnnotationFile[], status: StatusFil
     }
   }
   if (shown < total) {
-    lines.push('', `只列了前 ${shown} 条，还有 ${total - shown} 条：给 path 按文件看。`);
+    lines.push('', `只列了前 ${shown} 条，还有 ${total - shown} 条：给 target 按一份看。`);
   }
   return lines.join('\n');
 }

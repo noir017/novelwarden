@@ -1,17 +1,21 @@
 /**
  * `impact` —— 改一章（正文或细纲）、一张角色卡或一条设定之前，看**后文哪几章、哪几份档案会被波及**。只读、不花钱、不写盘；
- * 聚合在 `views/impact.ts`（编辑器日后也用那一份），这里只管认路径与排成模型读得动的文本。
+ * 聚合在 `views/impact.ts`（编辑器日后也用那一份），这里只管认对象名与排成模型读得动的文本。
  *
- * 结果分区写给外部 agent：**未定稿的计划细纲是唯一可以起草联动修改的区**；已写正文的章只读核对（改正文是作者的事，
- * 有出入告诉作者）。每组最多 `limit` 条，超了写「另有 N 条」（第 2 条）。
+ * 结果分区写给外部 agent：**未定稿的计划细纲是唯一可以起草联动修改的区**（行首写 `plot:N`，可以直接改）；已写正文的章只读核对
+ * （行首写 `chapter:N`，改正文是作者的事，有出入告诉作者）。输出一律用对象名、不出现路径（设计稿 3.4）。每组最多 `limit` 条，
+ * 超了写「另有 N 条」（第 2 条）。
+ *
+ * 章与细纲只看章号（影响面按号算），所以同号多份正文不影响结果、不报歧义；正文与细纲都没有才报错。角色卡与设定要落到一份
+ * 确定的文件，认法与歧义照 locator。也认这四种文件的路径（换算成对象名再算）；带 `#小节` 照算整个对象并说一声（第 1 条：容错）。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
-import { resolveToolPath, text } from './naming';
-import { kindOfPath, normalizeRel } from '../../workspace';
-import { IMPACT_LIMIT, ImpactGroup, ImpactHit, ImpactKind, ImpactReport, buildImpact } from '../../views/impact';
-
-const KINDS: readonly string[] = ['chapter', 'plot', 'character', 'lore'];
+import { formatTarget } from '../../workspace';
+import type { NovelProject } from '../../model/project';
+import { IMPACT_LIMIT, ImpactGroup, ImpactHit, ImpactKind, ImpactReport, ImpactTarget, buildImpact } from '../../views/impact';
+import { isTargetError, loadTargetIndex, parseTarget, resolveForRead } from './locator';
+import type { ParsedTarget, TargetError } from './locator';
 
 export const impactTool: ToolDef = {
   name: 'impact',
@@ -20,15 +24,15 @@ export const impactTool: ToolDef = {
     '按细纲里已经结构化的几节认：同一条叙事线与伏笔的后续事件、同一个设定的后续章、状态变更的继承（直到那个人下一次变更）为强信号，' +
     '只是出场为弱信号；另列角色卡、设定条目、全文大纲水位不早于这一章的（可能写着改动前的结论）与正文里只能全文搜的盲区。' +
     '结果分两区：还没写正文的计划细纲（只对这一区起草联动修改）与已写正文的章（只读核对，有出入告诉作者）。' +
-    'path 是正文、细纲、角色卡或设定条目的路径；after 只看第 after 章之后（正文与细纲缺省是它自己的章号，角色卡与设定缺省 0）；' +
-    `limit 每组最多几条（缺省 ${IMPACT_LIMIT}），超出会说还有几条。`,
+    'target 是要改的那一个：chapter:N、plot:N、character:名、lore:名；after 只看第 after 章之后（章缺省是它自己的章号，角色卡与设定缺省 0）；' +
+    `limit 每组最多几条（缺省 ${IMPACT_LIMIT}），超出会说还有几条。结果里计划区写 plot:N（可起草联动修改），已写区写 chapter:N（只读核对）。`,
   parameters: objectSchema(
     {
-      path: str('要改的那一份：正文、细纲、角色卡或设定条目的路径（工程内相对路径）。'),
-      after: int('只看第 after 章之后。正文与细纲缺省是它自己的章号，角色卡与设定缺省 0。'),
+      target: str('要改的那一个：chapter:N、plot:N、character:名、lore:名（也认这几种文件的路径）。'),
+      after: int('只看第 after 章之后。章缺省是它自己的章号，角色卡与设定缺省 0。'),
       limit: int(`每组最多几条，缺省 ${IMPACT_LIMIT}。`),
     },
-    ['path']
+    ['target']
   ),
 
   check(args) {
@@ -42,78 +46,83 @@ export const impactTool: ToolDef = {
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const raw = text(args.path);
-    const rel = raw ? normalizeRel(resolveToolPath(ctx.project, raw)) : undefined;
-    if (!rel) {
-      return { text: '', error: 'path 是必填的：给正文、细纲、角色卡或设定条目的工程内相对路径。' };
+    const parsed = parseTarget(args.target);
+    if (isTargetError(parsed)) {
+      return { text: '', error: parsed.error };
     }
-    const kind = kindOfPath(ctx.project, rel);
-    if (!KINDS.includes(kind.kind)) {
-      return {
-        text: '',
-        error: `impact 只认正文、细纲、角色卡、设定条目这四种路径，「${rel}」不是（是 ${kind.kind}）。`,
-      };
+    const target = await impactTargetOf(ctx.project, parsed);
+    if (isTargetError(target)) {
+      return { text: '', error: target.error };
     }
-    let target = rel;
-    let swapped = '';
-    if ((kind.kind === 'chapter' || kind.kind === 'plot') && kind.no !== undefined) {
-      const hit = await chapterFileFor(ctx.project, kind.kind, rel, kind.no);
-      if (!hit) {
-        return {
-          text: '',
-          error: `没有这份${kind.kind === 'chapter' ? '正文' : '细纲'}：${rel}，第 ${kind.no} 章的正文与细纲也都没有（先用 list 看看章节目录）。`,
-        };
-      }
-      if (hit !== rel) {
-        target = hit;
-        swapped = `注意：「${rel}」不存在，按章号认到第 ${kind.no} 章的 ${hit}，下面按它算。`;
-      }
-    }
-    // 正文路径按章号落到了细纲（或反过来）：种类跟着实际那一份。
-    const targetKind = target === rel ? kind.kind : kindOfPath(ctx.project, target).kind;
-    const r = await buildImpact(
-      ctx.project,
-      { kind: targetKind as ImpactKind, relPath: target, ...(kind.no !== undefined ? { no: kind.no } : {}) },
-      {
-        ...(typeof args.after === 'number' ? { after: args.after } : {}),
-        ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
-      }
-    );
+    const r = await buildImpact(ctx.project, target, {
+      ...(typeof args.after === 'number' ? { after: args.after } : {}),
+      ...(typeof args.limit === 'number' ? { limit: args.limit } : {}),
+    });
     if ('error' in r) {
       return { text: '', error: r.error };
     }
-    if (swapped) {
-      r.warnings.unshift(swapped);
+    if (parsed.section !== undefined || parsed.line !== undefined) {
+      r.warnings.unshift(`按整个对象算，#${parsed.section ?? parsed.line} 不起作用。`);
     }
-    const out = renderImpact(r);
+    const ref = target.ref ?? target.relPath;
     const total = r.planned.items.length + r.planned.dropped + r.written.items.length + r.written.dropped;
-    return { text: out, display: { title: `impact ${target}`, detail: `${total} 章可能受影响` } };
+    return { text: renderImpact(ctx.project, r, ref), display: { title: `impact ${ref}`, detail: `${total} 章可能受影响` } };
   },
 };
 
+const KIND_TEXT = 'impact 只认 chapter:N、plot:N、character:名、lore:名';
+
 /**
- * 正文、细纲路径落到实际那一份：路径本身存在就是它；不存在（写错了名、带了通配）按章号认——先认同一种（正文找正文、细纲找细纲），
- * 再认另一种。第 N 章的正文与细纲都没有返回 undefined。回显的标题用它，不把一个不存在的路径当成实际匹配到的那一份。
+ * 对象名（或路径）→ `buildImpact` 要的目标。章与细纲只要章号，两边都没有才报错；角色卡与设定照 locator 认到那一份文件。
+ * 路径先经 locator 换成对象（不存在的路径照 locator 报「文件不存在」，不再按章号去猜别的文件）。
  */
-async function chapterFileFor(
-  project: ToolContext['project'],
-  kind: 'chapter' | 'plot',
-  rel: string,
-  no: number
-): Promise<string | undefined> {
-  const [chapters, plots] = await Promise.all([project.listChapters(), project.listPlots()]);
-  if (kind === 'chapter' ? chapters.some((c) => c.relPath === rel) : plots.some((p) => p.relPath === rel)) {
-    return rel;
+async function impactTargetOf(project: NovelProject, p: ParsedTarget): Promise<ImpactTarget | TargetError> {
+  if (p.kind === 'chapter' || p.kind === 'plot') {
+    return chapterTarget(project, p.kind, p.no, p.canonical);
   }
-  const chapter = chapters.find((c) => c.order === no)?.relPath;
-  const plot = project.plotFor(no, plots, chapters)?.relPath;
-  return kind === 'chapter' ? (chapter ?? plot) : (plot ?? chapter);
+  if (p.kind !== 'character' && p.kind !== 'lore' && p.kind !== 'file') {
+    return { error: `${KIND_TEXT}，收到的是 ${p.canonical}。` };
+  }
+  const r = await resolveForRead(project, p);
+  if (isTargetError(r)) {
+    return r;
+  }
+  if (r.kind === 'chapter' || r.kind === 'plot') {
+    // 路径点名的正文或细纲：同样只按章号算，对象名沿用换算的结果（同号、孤儿时就是路径）。
+    const t = await chapterTarget(project, r.kind, r.no, r.canonical);
+    return isTargetError(t) ? t : { ...t, relPath: r.relPath };
+  }
+  if (r.kind !== 'character' && r.kind !== 'lore') {
+    return { error: `${KIND_TEXT}，收到的是 ${r.canonical}。` };
+  }
+  return { kind: r.kind, relPath: r.relPath, ref: r.canonical };
 }
 
-/** 报告 → 文本。 */
-export function renderImpact(r: ImpactReport): string {
+async function chapterTarget(
+  project: NovelProject,
+  kind: Extract<ImpactKind, 'chapter' | 'plot'>,
+  no: number | undefined,
+  ref: string
+): Promise<ImpactTarget | TargetError> {
+  if (no === undefined) {
+    return { error: `认不出 ${ref} 是第几章。` };
+  }
+  const { chapters, plots } = await loadTargetIndex(project);
+  const chapter = chapters.find((c) => c.order === no);
+  const plot = project.plotFor(no, plots, chapters) ?? plots.find((x) => x.no === no);
+  if (!chapter && !plot) {
+    return { error: `第 ${no} 章的正文与细纲都没有（catalog scope=chapter 看有哪些）。` };
+  }
+  const rel = chapter?.relPath ?? plot?.relPath ?? '';
+  return { kind, relPath: rel, no, ref };
+}
+
+/** 报告 → 文本。全程只用对象名：计划区给要改的 `plot:N`，已写区给只读的 `chapter:N`，档案经 `formatTarget` 换算。 */
+export function renderImpact(project: NovelProject, r: ImpactReport, ref: string): string {
   const parts: string[] = [];
-  const head = [`# 改动影响面：${r.target.label}（${r.target.relPath}）· 只看第 ${r.after} 章之后`, ...r.warnings];
+  const chapterish = r.target.kind === 'chapter' || r.target.kind === 'plot';
+  const title = chapterish && r.target.title ? `《${r.target.title}》` : '';
+  const head = [`# 改动影响面：${ref}${title} · 只看第 ${r.after} 章之后`, ...r.warnings];
   if (r.links.length > 0) {
     head.push(`关联：${r.links.join('；')}`);
   }
@@ -135,12 +144,12 @@ export function renderImpact(r: ImpactReport): string {
       '关联档案与水位滞后',
       r.archives,
       r.limit,
-      (a) => `- ${a.label}（${a.relPath}）：${a.note}`,
+      (a) => `- ${formatTarget(project, a.relPath)}：${a.note}`,
       '（没有滞后的档案）'
     )
   );
   const blind = [
-    r.blind.facts > 0 ? `相关的连续性事实 ${r.blind.facts} 条（上面的章里已含；要核对原句用 read 那几章细纲）` : '',
+    r.blind.facts > 0 ? `相关的连续性事实 ${r.blind.facts} 条（上面的章里已含；要核对原句用 read plot:N#连续性事实）` : '',
     r.blind.keywords.length > 0
       ? `正文里的隐性提及（没写进细纲的回忆、旁白、称呼）只能全文搜，建议 search：${r.blind.keywords.join('、')}`
       : '正文里的隐性提及只能全文搜（search）',
@@ -150,7 +159,8 @@ export function renderImpact(r: ImpactReport): string {
 }
 
 function hitLine(h: ImpactHit): string {
-  return `- 第 ${h.no} 章${h.title ? `《${h.title}》` : ''}（${h.state}${h.strong ? '' : '，弱'}）${h.relPath}：${h.reasons.join('；')}`;
+  const name = h.zone === 'planned' ? `plot:${h.no}` : `chapter:${h.no}`;
+  return `- ${name}${h.title ? `《${h.title}》` : ''}（${h.state}${h.strong ? '' : '，弱'}）：${h.reasons.join('；')}`;
 }
 
 function group<T>(title: string, g: ImpactGroup<T>, limit: number, line: (x: T) => string, empty: string): string {

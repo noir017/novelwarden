@@ -24,6 +24,7 @@ import { hash } from '../model/fs';
 import type { Workspace } from '../workspace';
 import { normalizeRel } from '../workspace/kind';
 import { isInternalPath, isInHistory, isInTrash } from '../workspace/guard';
+import { formatTarget } from '../workspace/target';
 
 /** 一条批注，连同它此刻落在被批文件的哪里。 */
 export interface LocatedAnnotation extends Annotation {
@@ -168,17 +169,30 @@ export async function openAnnotationCount(project: NovelProject, targetRel: stri
   return raw ? parseAnnotationDoc(raw).items.filter((i) => i.status === 'open').length : 0;
 }
 
-/** 给外部 agent 的「怎么处理」：改正文用 `edit`、处理完用 `annotations reply` 回一句。 */
-export function agentHowLines(target: string): string[] {
+/**
+ * 给外部 agent 的「怎么处理」：改正文用 `edit`、处理完用 `annotations reply` 回一句。`ref` 是被批那一份的对象名
+ * （`chapter:3`），换算不成对象的是路径——两个工具都认（设计稿 3.2）。
+ */
+export function agentHowLines(ref: string): string[] {
   return [
-    `改正文用 edit（path=${target}）：old 照抄正文原字，不带批注标记。${ANNOTATION_SCOPE_RULE}`,
-    `每条处理完用 annotations reply（path=${target}，id=批注编号）回一句改了什么；拿不准就不改，在回复里说清楚为什么。讨论的那几条只回话。`,
+    `改正文用 edit（target=${ref}）：old 照抄正文原字，不带批注标记。${ANNOTATION_SCOPE_RULE}`,
+    `每条处理完用 annotations reply（target=${ref}，id=批注编号）回一句改了什么；拿不准就不改，在回复里说清楚为什么。讨论的那几条只回话。`,
     '批注不要删，作者验收之后自己点完成。',
   ];
 }
 
 /**
- * 一份文件的待处理批注，带标记的全文（model 的 `renderAnnotatedView`），按磁盘上此刻的样子。`label` 是给人看的称呼。
+ * 被批那一份的对象名（`chapter:3`、`character:林昭`）；对象以外的文件、同号多份正文与孤儿细纲（章号点不准）、被批文件已经
+ * 不在了的，都退回路径（`formatTarget` 带上两份列表的口径）。只读两份有缓存的列表，不读被批文件。
+ */
+export async function annotatedRefOf(project: NovelProject, targetRel: string): Promise<string> {
+  const [chapters, plots] = await Promise.all([project.listChapters(), project.listPlots()]);
+  return formatTarget(project, targetRel, { chapters, plots });
+}
+
+/**
+ * 一份文件的待处理批注，带标记的全文（model 的 `renderAnnotatedView`），按磁盘上此刻的样子。首行与处理要求里用对象名
+ * （{@link annotatedRefOf}），不带路径（设计稿 3.4）；`label` 是给人看的称呼（Agent 页附件用），给了就写成「称呼（对象名）」。
  * 这份文件没有待处理的批注时 `open` 是 0（调用方自己说一句，不必把全文发过去）。
  */
 export async function annotatedViewOf(
@@ -198,6 +212,7 @@ export async function annotatedViewOf(
       text = undefined;
     }
   }
-  const view = renderAnnotatedView(text, items, { path: target, label, how: agentHowLines(target) });
+  const ref = await annotatedRefOf(project, target);
+  const view = renderAnnotatedView(text, items, { path: ref, label, how: agentHowLines(ref) });
   return { ...view, target, ...(text === undefined && view.open > 0 ? { missing: true } : {}) };
 }
