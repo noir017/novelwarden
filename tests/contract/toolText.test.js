@@ -13,9 +13,9 @@ const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../helpers/load');
 
-/** 旧链路的说法。「卷」单列：它只在作为一个词出现时算（「卷入」「试卷」不算）。 */
+/** 旧链路的说法。「卷」单列：它只在作为一个词出现时算（「卷入」「试卷」不算；「分卷」是 write 的 volume 参数，放行）。 */
 const STALE = ['中转站', '剧情段', '拆分', '拆成章节', '拆章', '卷纲', 'volumes/', 'manuscripts/', 'beatsHash'];
-const VOLUME = /(^|[^入试答画书])卷(?![入])/;
+const VOLUME = /(^|[^入试答画书分])卷(?![入])/;
 
 let bundle;
 

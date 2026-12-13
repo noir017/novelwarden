@@ -330,6 +330,15 @@ function normalizeSectionKey(s: string): string {
   return s.replace(/[\s·・、,，.。:：/-]/g, '').toLowerCase();
 }
 
+/** 线文件的小节（标准顺序）。「未归属的伏笔」只有「伏笔」一节。MCP 按小节读写（tools/novel/locator.ts）认的就是这两个名字。 */
+export const THREAD_SECTION_KEYS: readonly string[] = [SECTION_TITLE.intent, SECTION_TITLE.foreshadowing];
+
+/** 标题文字 → 它是线文件的哪一节（规范名，别名「作者意图」也认）；认不出是 undefined。与解析线文件同一张别名表。 */
+export function threadSectionOf(heading: string): string | undefined {
+  const id = SECTION_ALIASES[normalizeSectionKey(heading)];
+  return id ? SECTION_TITLE[id] : undefined;
+}
+
 /** 一行是不是二级标题；是的话认它是哪一节（认不出是 null）。不是标题返回 undefined。 */
 function sectionOfHeading(line: string): SectionId | null | undefined {
   const m = /^##(?!#)\s*(.*?)\s*#*\s*$/u.exec(line);
@@ -887,8 +896,8 @@ function cut(text: string, max: number): string {
   return [...text].slice(0, max).join('').trim();
 }
 
-/** 名字合不合格：1–{@link NAME_MAX} 字、不是保留名。合格返回空串。 */
-function nameProblem(name: string): string {
+/** 名字合不合格：1–{@link NAME_MAX} 字、不是保留名。合格返回空串。排线、定稿与 MCP 新建线（tools/novel/locator.ts）共用。 */
+export function nameProblem(name: string): string {
   if (!name) {
     return '没有名字';
   }

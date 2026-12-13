@@ -1380,6 +1380,9 @@ export { WsError, WsConflictError, MAX_EDITABLE_BYTES } from './guard';
 export type { WsErrorCode } from './guard';
 export { kindOfPath, normalizeRel, pathOfTarget } from './kind';
 export type { ArtifactKind, PathKind } from './kind';
+// 路径 → 对象名：tools（MCP 回执）与 views（工程简报、批注指引）共用，所以放在网关这一层而不是 tools。
+export { describeTarget, formatTarget, nameShapeProblem } from './target';
+export type { NameShapeProblem, TargetIndex } from './target';
 // 检索既是 `Workspace` 上的一个方法，也直接导出：三期的 agent 工具手里只有
 // 一个 `NovelProject`，不必为了搜一次而先造一个门面。
 export { search } from './search';

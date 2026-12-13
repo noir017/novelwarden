@@ -10,6 +10,7 @@
 |---|---|
 | [index.ts](index.ts) | ★ `Workspace` 门面：9 个基础文件方法、只读预检 `checkMove`、领域写入器与 `initializeProject`。 |
 | [kind.ts](kind.ts) | ★ `kindOfPath(project, relPath)`：纯函数、零 I/O、绝不抛；判定路径种类并屏蔽越界路径。 |
+| [target.ts](target.ts) | 路径 → 对象名（`formatTarget` / `describeTarget`）：纯函数、零 I/O、绝不抛；换不回来的退回路径，views 与 tools 共用。 |
 | [guard.ts](guard.ts) | ★ 统一入口八条守卫与「写不进去的三处」检查，以及 `copy` 来源守卫 `guardCopySource`。 |
 | [disk.ts](disk.ts) | 改作者文件的唯一底层出口：写/改名/复制/删前先记账（`journal`），写有批注文件时同步挪批注。 |
 | [journal.ts](journal.ts) | 外部 agent 单步改动账（`withJournal`）：动文件前强制存历史快照，结账产出 `FileChange` 供撤销。 |
