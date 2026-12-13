@@ -40,7 +40,7 @@ import type { ChatController } from './index';
 import type { AddonMcpTurnBinding } from '../addons/types';
 import type { McpBackend, McpCallResult, McpSessionMemo } from '../mcp/server';
 import { createNovelTools } from '../tools/novel';
-import { briefedChapter } from '../tools/novel/brief';
+import { chapterArg } from '../tools/novel/naming';
 import { loadTargetIndex } from '../tools/novel/locator';
 import { briefReminder, chapterCreateTarget } from '../tools/novel/write';
 import type { ToolRun } from '../tools/types';
@@ -148,7 +148,7 @@ async function callTool(
   // 注册表会回一句「没有叫 X 的工具，可用的是…」。
   if (!intent || intent.gate === 'auto') {
     const r = await tools.invoke(name, args, quietRun(signal));
-    const no = name === 'brief' && r.ok ? briefedChapter(args) : undefined;
+    const no = name === 'brief' && r.ok ? chapterArg(args.chapter) : undefined;
     if (memo && no !== undefined) {
       briefedChapters(memo).add(no);
     }

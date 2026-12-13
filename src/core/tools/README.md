@@ -27,7 +27,7 @@ mcp/server.ts ──McpBackend──▶ controller/mcp.ts   createNovelTools({pr
                                    └──────────invoke──────────▶ ToolRegistry ──run──▶ workspace / features
 ```
 
-`mcp/` 只认 `ToolSpec` 与 `NOVEL_TOOLS`，绑环境、占生成锁、替作者作答与记改动账都在 `controller/mcp.ts`；「这一会话查过哪几章 `brief`、新建正文时要不要附一行软提醒」也在那里，记在 MCP 会话的小本子上（`McpSessionMemo`），判据用工具这边导出的 `briefedChapter` / `chapterCreateTarget`。
+`mcp/` 只认 `ToolSpec` 与 `NOVEL_TOOLS`，绑环境、占生成锁、替作者作答与记改动账都在 `controller/mcp.ts`；「这一会话查过哪几章 `brief`、新建正文时要不要附一行软提醒」也在那里，记在 MCP 会话的小本子上（`McpSessionMemo`），判据用工具这边导出的 `chapterArg`（naming.ts）/ `chapterCreateTarget`。
 改动清单回给 agent 时经 `formatTarget` 换成对象名，改动账与撤销仍记真实路径。
 反过来，**`tools/` 一行都不 import `mcp/` 与 `controller/`**。由
 [tests/contract/layerBoundary.test.js](../../../tests/contract/layerBoundary.test.js) 守着。

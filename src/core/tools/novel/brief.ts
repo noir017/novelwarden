@@ -25,7 +25,7 @@
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str } from '../schema';
-import { text } from './naming';
+import { chapterArg, text } from './naming';
 import { formatTarget } from '../../workspace';
 import type { TargetIndex } from '../../workspace';
 import { NovelProject } from '../../model/project';
@@ -100,12 +100,6 @@ interface Block {
   howTo: string;
 }
 
-/** 合法的章号参数：整数且 ≥ 1，否则 undefined。MCP 执行端记「这一会话查过哪几章」时也用它。 */
-export function briefedChapter(args: Record<string, unknown>): number | undefined {
-  const n = args.chapter;
-  return typeof n === 'number' && Number.isInteger(n) && n >= 1 ? n : undefined;
-}
-
 export const briefTool: ToolDef = {
   name: 'brief',
   description:
@@ -130,7 +124,7 @@ export const briefTool: ToolDef = {
   ),
 
   check(args) {
-    if (briefedChapter(args) === undefined) {
+    if (chapterArg(args.chapter) === undefined) {
       return 'chapter 要是 ≥ 1 的整数章号。';
     }
     const bad = parseSections(args.sections).bad;
@@ -141,7 +135,7 @@ export const briefTool: ToolDef = {
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const no = briefedChapter(args);
+    const no = chapterArg(args.chapter);
     if (no === undefined) {
       return { text: '', error: 'chapter 要是 ≥ 1 的整数章号。' };
     }

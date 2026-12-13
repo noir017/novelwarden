@@ -23,6 +23,7 @@
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { int, objectSchema } from '../schema';
+import { chapterArg } from './naming';
 import { describeFinalize, finalizeChapterInTask } from '../../features/finalize';
 import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
 import { CancelledError } from '../../llm/provider';
@@ -33,11 +34,6 @@ const CHAPTER_ISSUE = 'chapter 要是 ≥ 1 的整数章号（细纲号 = 章号
 
 /** 预计调用次数（不带缘由那一长句：工具条上一行放不下，缘由在工程页确认框里）。 */
 const CALLS = describeCalls({ low: FINALIZE_CALLS.low, high: FINALIZE_CALLS.high, max: FINALIZE_CALLS.max });
-
-/** 章号：≥ 1 的整数，其余一律当没给。第 0 章（楔子）只能读和改，不同步（设计稿 9.2 第 2 条）。 */
-function chapterNo(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
-}
 
 const SYNC_DESCRIPTION =
   '同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定），再把这一章在叙事线上发生的事件（带原文证据，' +
@@ -52,7 +48,7 @@ export const syncTool: ToolDef = {
   mutating: true,
 
   intent(args): ToolIntent {
-    const no = chapterNo(args.chapter);
+    const no = chapterArg(args.chapter);
     return {
       gate: 'mutating',
       title: no === undefined ? '同步一章' : `同步第 ${no} 章`,
@@ -66,11 +62,11 @@ export const syncTool: ToolDef = {
 
   // 零 I/O：MCP 执行端拿锁之前就调，章号不对的调用不占生成位、不挂工具条。
   check(args) {
-    return chapterNo(args.chapter) === undefined ? CHAPTER_ISSUE : undefined;
+    return chapterArg(args.chapter) === undefined ? CHAPTER_ISSUE : undefined;
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const no = chapterNo(args.chapter);
+    const no = chapterArg(args.chapter);
     if (no === undefined) {
       return { text: '', error: CHAPTER_ISSUE };
     }

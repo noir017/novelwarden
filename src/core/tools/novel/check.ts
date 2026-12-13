@@ -13,6 +13,7 @@
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema } from '../schema';
+import { chapterArg } from './naming';
 import { formatTarget } from '../../workspace';
 import { latinAcronyms } from '../../model/manuscriptCheck';
 import { describeRhythmIssue, isFallbackChapterTitle } from '../../model/pipeline';
@@ -83,7 +84,7 @@ function chapterArgIssue(v: unknown): string | undefined {
   if (v === undefined || v === null) {
     return undefined;
   }
-  return typeof v === 'number' && Number.isInteger(v) && v >= 1 ? undefined : 'chapter 要是 ≥ 1 的整数章号；查全书就不给 chapter。';
+  return chapterArg(v) !== undefined ? undefined : 'chapter 要是 ≥ 1 的整数章号；查全书就不给 chapter。';
 }
 
 async function chapterCheck(project: NovelProject, chapter: Chapter, dup?: string): Promise<string> {

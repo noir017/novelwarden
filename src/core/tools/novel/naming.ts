@@ -68,3 +68,11 @@ export function clip(value: string, max = 60): string {
 export function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
+
+/**
+ * 章号参数：≥ 1 的整数，其余一律当没给（undefined）。`brief` / `sync` / `check` 的 `chapter` 与 MCP 执行端记
+ * 「这一会话查过哪几章 brief」共用这一把尺子。第 0 章（楔子）只能读和改，不进这几个工具（设计稿 9.2 第 2 条）。
+ */
+export function chapterArg(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
+}
