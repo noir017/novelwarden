@@ -113,15 +113,15 @@ describe('VscodeMcpServer：懒启动、仅授权令牌鉴权、origin 透传与
 
       const callRes = await postMcp(
         ep1.http.url,
-        { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list', arguments: { path: 'chapters' } } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'catalog', arguments: { scope: 'chapter' } } },
         { ...auth1, 'mcp-session-id': sid }
       );
       assert.equal(callRes.status, 200);
       const callJson = await callRes.json();
       assert.equal(callJson.result.isError, false);
-      assert.equal(callJson.result.content[0].text, 'ok:list');
+      assert.equal(callJson.result.content[0].text, 'ok:catalog');
       assert.ok(!callJson.result.content[0].text.includes('状态简报'), '带 origin 的调用不应贴状态简报');
-      assert.deepEqual(calls, [{ name: 'list', args: { path: 'chapters' }, origin: { sessionId: 'sess-1' } }]);
+      assert.deepEqual(calls, [{ name: 'catalog', args: { scope: 'chapter' }, origin: { sessionId: 'sess-1' } }]);
 
       // 6. 作废 ep1 令牌后回 401，不影响 ep2
       ep1.revoke();
@@ -279,7 +279,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
           capabilities: { loadSession: false, mcpCapabilities: { http: true } },
           turns: [
             {
-              callHttpMcp: { name: 'list', arguments: { path: 'chapters' } },
+              callHttpMcp: { name: 'catalog', arguments: { scope: 'chapter' } },
               stopReason: 'end_turn',
             },
           ],
@@ -380,7 +380,7 @@ describe('VS Code 壳 + fakeAcpAgent：stdio 提示、真实工具调用与停�
       assert.equal(rec.mcpResponses.length, 1);
       assert.equal(rec.mcpResponses[0].status, 200);
       assert.match(rec.mcpResponses[0].body, /"isError":false/, '工具调用应成功返回');
-      assert.match(rec.mcpResponses[0].body, /001-开篇\.txt/, '假 agent 经本机 MCP 调 list 应拿到真实章节');
+      assert.match(rec.mcpResponses[0].body, /001-开篇\.txt/, '假 agent 经本机 MCP 调 catalog 应拿到真实章节');
 
       // 确认选区作为 resource block 传进了 session/prompt
       assert.equal(rec.prompts.length, 1);

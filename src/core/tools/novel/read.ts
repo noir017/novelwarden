@@ -1,21 +1,24 @@
 /**
- * `read` —— 读一份文件，带行号。`Workspace.read` 的薄包装。
+ * `read` —— 读一个对象（或其中一节）的原文，带行号。寻址走 locator（对象名 → 文件），读盘走 `Workspace.read`。
  *
- * 两条上限**取先到的那一个**：400 行 / 20000 字符。行数管的是散文式的
- * markdown（细纲、场景卡），字符数管的是「一行三千字」的正文——只按行数
- * 截的话，一章正文常常是三行，一次就把整章塞进 agent 上下文了。
+ * **行号一律是文件的真实行号**（按 `/\r?\n/` 切，与 `Workspace.read` 同一个口径）：`#小节` 只回那一节，但第一行仍标它在
+ * 文件里的第几行——agent 拿其中一行去 `edit` 的 `old`，或拿行号接着 `offset` 读，都对得上。小节的范围与 `edit #小节`
+ * 用同一个 `sectionSpan`（model/markdown.ts），认标题用同一个 `sectionMatchOf`（locator）。`#48` 是行号锚：搜索命中
+ * `chapter:12#48` 原样交回来就从第 48 行读（设计稿 9.2 第 1 条）。
  *
- * 截断必须写在返回文本里（AGENTS 第 2 条）：模型不知道自己只看了一半，会
- * 拿着半份正文去下结论，而它下的结论看起来跟读全了一模一样。
+ * 两条上限**取先到的那一个**：400 行 / 20000 字符。行数管的是散文式的 markdown（细纲、角色卡），字符数管的是「一行三千字」的
+ * 正文——只按行数截的话，一章正文常常是三行，一次就把整章塞进 agent 上下文了。截断必须写在返回文本里（第 2 条）：模型不知道
+ * 自己只看了一半，会拿着半份正文去下结论。
  *
- * **越界与不存在都返回 `error` 而不是抛**：模型看得到 error，据此换个路径
- * 重试；抛出去只会让这一轮循环炸掉，而它本来只是猜错了一个文件名。
+ * **认不出、不存在、越界都返回 `error` 而不是抛**（第 1 条）：模型看得到 error，据此换个写法重试。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
-import { WsError } from '../../workspace';
-import { resolveToolPath } from './naming';
+import { WsError, describeTarget } from '../../workspace';
+import { sectionSpan, sectionSpans } from '../../model/markdown';
 import { openAnnotationCount } from '../../views/annotations';
+import { isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf } from './locator';
+import type { ResolvedTarget } from './locator';
 
 /** 一次最多读几行。 */
 export const READ_LINE_LIMIT = 400;
@@ -25,44 +28,80 @@ export const READ_CHAR_LIMIT = 20000;
 export const readTool: ToolDef = {
   name: 'read',
   description:
-    '读一份文件的内容，返回带行号的文本。path 是工程内相对路径、用正斜杠。' +
-    `一次最多返回 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），` +
-    '截断时会告诉你还剩多少行，用 offset 接着读下一段。' +
-    'offset 是起始行号（从 1 开始），limit 是最多读几行。',
+    '读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。' +
+    'target 是对象名：config、premise、style、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
+    '可带 #小节 只读那一节（如 plot:12#连续性事实），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
+    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么。' +
+    `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
+    'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。',
   parameters: objectSchema(
     {
-      path: str('要读的文件，工程内相对路径。'),
-      offset: int('从第几行开始读，从 1 开始。留空从头读。'),
+      target: str('要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。'),
+      offset: int('起始行号，从 1 开始；负数从末尾倒数，-50 是最后 50 行。带 #小节 时只在这一节里数。'),
       limit: int(`最多读几行。留空按上限 ${READ_LINE_LIMIT} 行。`),
     },
-    ['path']
+    ['target']
   ),
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const rawRel = typeof args.path === 'string' ? args.path.trim() : '';
-    if (!rawRel) {
-      return { text: '', error: 'path 是必填的：给一个工程内相对路径。' };
+    const parsed = parseTarget(args.target);
+    if (isTargetError(parsed)) {
+      return { text: '', error: parsed.error };
     }
-    const rel = resolveToolPath(ctx.project, rawRel);
-    // 行号对模型是 1-based（返回值里就是这么标的），Workspace 收的是 0-based。
-    const from = Math.max(1, toInt(args.offset) ?? 1);
-    const want = Math.min(READ_LINE_LIMIT, Math.max(1, toInt(args.limit) ?? READ_LINE_LIMIT));
+    const r = await resolveForRead(ctx.project, parsed);
+    if (isTargetError(r)) {
+      // 路径猜错了：指一条找得到东西的路（对象名的报错 locator 已经指了 catalog）。
+      const hint = parsed.kind === 'file' && !r.error.includes('catalog') ? '可以用 catalog 看看有什么，或用 search 找找。' : '';
+      return { text: '', error: `${r.error}${hint}` };
+    }
+    if (!r.exists) {
+      return { text: '', error: `${r.label}还没有（${r.canonical}）。要建就 write target=${r.canonical}。` };
+    }
+    const offsetArg = toInt(args.offset);
+    if (r.line !== undefined && offsetArg !== undefined && offsetArg !== r.line) {
+      return { text: '', error: `行号写了两处（#${r.line} 与 offset=${offsetArg}），留一个。` };
+    }
 
-    let file;
+    let full: string;
     try {
-      file = await ctx.workspace.read(rel, { offset: from - 1, limit: want });
+      full = (await ctx.workspace.read(r.relPath)).text;
     } catch (err) {
-      return { text: '', error: describe(err, rel) };
+      return { text: '', error: describe(err, r.relPath) };
+    }
+    const lines = splitLines(full);
+    const total = lines.length;
+
+    // 首行：对象名（正文带上真实路径，元数据目录里的只给对象名，设计稿 3.4）；对象以外的文件就是路径。
+    // 章节与细纲要带两份列表，同号多份、孤儿细纲才认得出来（认出来就退回路径）。
+    const index = r.kind === 'chapter' || r.kind === 'plot' ? await loadTargetIndex(ctx.project) : undefined;
+    const name = describeTarget(ctx.project, r.relPath, index);
+    const win = windowOf(full, lines, r);
+    if (typeof win === 'string') {
+      return { text: '', error: win };
+    }
+    if ('missing' in win) {
+      // 小节名合法、文件里没有：不算错（第 1 条），说一句怎么补。
+      const what = r.field ? `${win.missing} 字段` : `「${win.missing}」这一节`;
+      return {
+        text: [name, ...r.notes, `（还没有${what}；要补就 write target=${r.canonical}#${win.missing}）`].join('\n'),
+        display: { title: `read ${r.relPath}`, detail: '0 行' },
+      };
+    }
+    const { lo, hi } = win;
+    const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : name;
+
+    const want = Math.min(READ_LINE_LIMIT, Math.max(1, toInt(args.limit) ?? READ_LINE_LIMIT));
+    const what = win.section ? `${r.canonical}#${win.section}` : r.canonical;
+    const start = startOf(offsetArg ?? r.line, lo, hi, what, total);
+    if (typeof start === 'string') {
+      return { text: '', error: start };
     }
 
-    const lines = file.text === '' ? [] : file.text.split('\n');
-    const total = file.truncated?.total ?? from - 1 + lines.length;
-
-    // 字符上限：逐行累加，超了就停在上一行——切在行中间会让最后一行看起来
-    // 像是原文就那么短。
+    // 字符上限：逐行累加，超了就停在上一行——切在行中间会让最后一行看起来像是原文就那么短。
     const kept: string[] = [];
     let chars = 0;
-    for (const line of lines) {
+    for (let n = start; n <= hi && kept.length < want; n++) {
+      const line = lines[n - 1];
       if (chars + line.length > READ_CHAR_LIMIT && kept.length > 0) {
         break;
       }
@@ -70,24 +109,122 @@ export const readTool: ToolDef = {
       chars += line.length + 1;
     }
 
-    const numbered = kept.map((line, i) => `${from + i}\t${line}`).join('\n');
-    const lastRead = from - 1 + kept.length;
+    const numbered = kept.map((line, i) => `${start + i}\t${line}`).join('\n');
+    const lastRead = start - 1 + kept.length;
+    const body = total === 0 ? '（空文件）' : numbered || '（这一节是空的）';
     const note =
-      lastRead < total
-        ? `\n（第 ${lastRead + 1}–${total} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
+      lastRead < hi
+        ? win.section
+          ? `\n（第 ${lastRead + 1}–${hi} 行未读，这一节是第 ${lo}–${hi} 行。用 offset=${lastRead + 1} 接着读）`
+          : `\n（第 ${lastRead + 1}–${hi} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
         : '';
 
     // 作者在这份上留了批注还没处理：提一句（只说数目，带标记的全文在 annotations open 里）。read 本身是文件原样，不插标记——
     // 插了的话照抄进 edit 的 old 就对不上。
-    const open = await openAnnotationCount(ctx.project, rel);
-    const annotated = open > 0 ? `\n（作者在这份文件上留了 ${open} 条待处理的批注：annotations open path=${rel} 看带标记的全文）` : '';
+    const open = await openAnnotationCount(ctx.project, r.relPath);
+    const annotated =
+      open > 0 ? `\n（作者在这份上留了 ${open} 条待处理的批注：annotations open target=${r.canonical} 看带标记的全文）` : '';
 
     return {
-      text: `${rel}${numbered ? `\n${numbered}` : '\n（空文件）'}${note}${annotated}`,
-      display: { title: `read ${rel}`, detail: `${kept.length} 行` },
+      text: `${[head, ...r.notes].join('\n')}\n${body}${note}${annotated}`,
+      display: { title: `read ${r.relPath}`, detail: `${kept.length} 行` },
     };
   },
 };
+
+/**
+ * 按行切，口径同 `Workspace.read`（`/\r?\n/`）。文件以换行结尾时最后那个空串不算一行：编辑器里看到的就是这么多行，
+ * 前面各行的行号也不因此错位（空串只可能在最后）。
+ */
+function splitLines(text: string): string[] {
+  if (text === '') {
+    return [];
+  }
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 1 && lines[lines.length - 1] === '') {
+    lines.pop();
+  }
+  return lines;
+}
+
+function range(lo: number, hi: number): string {
+  return lo === hi ? `第 ${lo} 行` : `第 ${lo}–${hi} 行`;
+}
+
+/** 这一次能读的窗口（1 基、含两端）：整份 `[1, total]`；`#小节` 是标题行到节尾（去掉节尾的空行）；`#字段` 是 frontmatter 里那几行。 */
+type Window = { lo: number; hi: number; section?: string } | { missing: string };
+
+/** 窗口；小节出现两次是一句报错（歧义不猜，设计稿 3.3：给出两处的行号，由 agent 按行号读）。 */
+function windowOf(text: string, lines: readonly string[], r: ResolvedTarget): Window | string {
+  const total = lines.length;
+  if (r.section === undefined || r.kind === 'file') {
+    return { lo: 1, hi: total };
+  }
+  if (r.field) {
+    const span = frontmatterFieldSpan(lines, r.section);
+    return span ? { ...span, section: r.section } : { missing: r.section };
+  }
+  const match = sectionMatchOf(r.kind);
+  const span = sectionSpan(text, r.section, match);
+  if (span === 'dup') {
+    const spans = sectionSpans(text, r.section, match).map((s) => range(s.start + 1, Math.min(s.end, total)));
+    return `${r.canonical} 里有 ${spans.length} 个「${r.section}」：${spans.join('、')}。按行号读用 target=${r.canonical} 加 offset；合并请作者处理。`;
+  }
+  if (!span) {
+    return { missing: r.section };
+  }
+  // 节尾到下一个标题之前常有一两个空行：不算进这一节，免得「未读」里报出几行空白。
+  let hi = Math.min(span.end, total);
+  while (hi > span.start + 1 && lines[hi - 1].trim() === '') {
+    hi--;
+  }
+  return { lo: span.start + 1, hi, section: r.section };
+}
+
+/**
+ * frontmatter 里 `field:` 那一行（1 基、含两端）；块式数组（`aliases:` 下面缩进的 `- a`）连同后面的缩进行一起算。
+ * 没有 frontmatter 或没有这个字段是 undefined。字段名大小写不敏感（与 parseTarget 认字段同口径）。
+ */
+function frontmatterFieldSpan(lines: readonly string[], field: string): { lo: number; hi: number } | undefined {
+  if (lines.length === 0 || lines[0].replace(/^\uFEFF/, '').trim() !== '---') {
+    return undefined;
+  }
+  const close = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
+  if (close < 0) {
+    return undefined;
+  }
+  const key = field.toLowerCase();
+  for (let i = 1; i < close; i++) {
+    const m = /^([A-Za-z_][\w-]*)\s*:/.exec(lines[i]);
+    if (!m || m[1].toLowerCase() !== key) {
+      continue;
+    }
+    let end = i;
+    while (end + 1 < close && /^\s+\S/.test(lines[end + 1])) {
+      end++;
+    }
+    return { lo: i + 1, hi: end + 1 };
+  }
+  return undefined;
+}
+
+/**
+ * 起读的行号。缺省是窗口起点；负数从窗口末尾倒数（`-10` 是最后 10 行，绝对值超了落到窗口起点，不报错）；
+ * 正数是文件的真实行号：落在窗口前面抬到起点，落在后面报错并写明窗口的范围。0 当 1。
+ */
+function startOf(offset: number | undefined, lo: number, hi: number, what: string, total: number): number | string {
+  if (offset === undefined || total === 0 || hi < lo) {
+    return lo;
+  }
+  if (offset < 0) {
+    return Math.max(lo, hi + offset + 1);
+  }
+  const n = Math.max(1, offset);
+  if (n > hi) {
+    return lo === 1 && hi === total ? `第 ${n} 行超出了：${what} 共 ${total} 行。` : `第 ${n} 行不在 ${what}（${range(lo, hi)}）里。`;
+  }
+  return Math.max(lo, n);
+}
 
 function toInt(value: unknown): number | undefined {
   const n = typeof value === 'string' ? Number(value) : value;
@@ -95,16 +232,12 @@ function toInt(value: unknown): number | undefined {
 }
 
 /**
- * 异常 → 一句模型能照着改的话。
- *
- * `WsError` 的 message 本来就是人话（「文件不存在：…」「路径超出工程目录：…」），
- * 原样转述就够；意外异常给一句通用的，不把调用栈喂给模型。
+ * 异常 → 一句模型能照着改的话。`WsError` 的 message 本来就是人话（「文件不存在：…」），原样转述；意外异常给一句通用的，
+ * 不把调用栈喂给模型。
  */
 function describe(err: unknown, rel: string): string {
   if (err instanceof WsError) {
-    return err.code === 'notFound'
-      ? `${err.message}。可以用 list 看看那个目录下有什么，或用 search 找找。`
-      : err.message;
+    return err.code === 'notFound' ? `${err.message}。可以用 catalog 看看有什么，或用 search 找找。` : err.message;
   }
   return `读 ${rel} 失败：${err instanceof Error ? err.message : String(err)}`;
 }

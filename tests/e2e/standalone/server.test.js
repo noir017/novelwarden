@@ -190,7 +190,7 @@ describe('MCP：外部 agent 的入口', () => {
     tools = await (await mcpPost(rpc(2, 'tools/list'), { 'mcp-session-id': sid })).json();
     // tools/call 回 SSE：取其中的回复，跳过进度通知。
     const sse = await (
-      await mcpPost(rpc(3, 'tools/call', { name: 'list', arguments: { path: '.novelwarden' } }), { 'mcp-session-id': sid })
+      await mcpPost(rpc(3, 'tools/call', { name: 'catalog', arguments: {} }), { 'mcp-session-id': sid })
     ).text();
     read = sse
       .split('\n')
@@ -923,7 +923,7 @@ describe('多窗口：每个窗口各开一个工程', () => {
       const res = await fetch(`http://127.0.0.1:${MULTI_PORT}/mcp${query}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(rpc(1, 'tools/call', { name: 'list', arguments: {} })),
+        body: JSON.stringify(rpc(1, 'tools/call', { name: 'catalog', arguments: {} })),
       });
       return (await res.json()).result;
     };

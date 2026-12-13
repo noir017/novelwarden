@@ -38,7 +38,7 @@ import { checkTool } from './check';
 import { editTool } from './edit';
 import { extractTool } from './extract';
 import { impactTool } from './impact';
-import { listTool } from './list';
+import { catalogTool } from './catalog';
 import { loreTool } from './lore';
 import { readTool } from './read';
 import { searchTool } from './search';
@@ -49,12 +49,12 @@ export {
   annotationsTool,
   bookTool,
   briefTool,
+  catalogTool,
   charactersTool,
   checkTool,
   editTool,
   extractTool,
   impactTool,
-  listTool,
   loreTool,
   readTool,
   searchTool,
@@ -67,7 +67,7 @@ export {
  * 「先看一眼再动手」的路径（写前简报、体检、影响面紧跟在读三件之后）。
  */
 export const NOVEL_TOOLS: ToolDef[] = [
-  listTool,
+  catalogTool,
   readTool,
   searchTool,
   briefTool,

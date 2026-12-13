@@ -103,18 +103,20 @@ describe('resolveToolPath 映射规则', () => {
 });
 
 describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
-  test('list .novelwarden/characters 返回 .novelforge/characters 里的角色卡', async () => {
-    const r = await toolOf('list').run(makeCtx(legacy.project), { path: '.novelwarden/characters' });
+  test('catalog scope=character 列出 .novelforge/characters 里的角色卡，输出里看不到目录名', async () => {
+    const r = await toolOf('catalog').run(makeCtx(legacy.project), { scope: 'character' });
     assert.equal(r.error, undefined, r.error);
-    assert.ok(r.text.includes('林昭.md'), r.text);
-    assert.ok(r.text.startsWith('.novelforge/characters'), r.text);
+    assert.ok(r.text.includes('character:林昭'), r.text);
+    assert.ok(!r.text.includes('.novelforge') && !r.text.includes('.novelwarden'), r.text);
   });
 
-  test('read .novelwarden/config.md 读到 .novelforge/config.md', async () => {
-    const r = await toolOf('read').run(makeCtx(legacy.project), { path: '.novelwarden/config.md' });
-    assert.equal(r.error, undefined, r.error);
-    assert.ok(r.text.includes('旧工程配置'), r.text);
-    assert.ok(r.text.startsWith('.novelforge/config.md\n'), r.text);
+  test('read target=config 与 .novelwarden/config.md 路径都读到 .novelforge/config.md', async () => {
+    for (const target of ['config', '.novelwarden/config.md']) {
+      const r = await toolOf('read').run(makeCtx(legacy.project), { target });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.includes('旧工程配置'), r.text);
+      assert.ok(r.text.startsWith('config\n'), r.text);
+    }
   });
 
   test('write .novelwarden/characters/林汐.md 落到 .novelforge/ 且绝不新建 .novelwarden/', async () => {
@@ -140,16 +142,16 @@ describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
 
     const sr = await toolOf('search').run(makeCtx(legacy.project), {
       pattern: '游方医女',
-      path: '.novelwarden/characters',
+      kinds: ['character'],
     });
     assert.equal(sr.error, undefined, sr.error);
-    assert.ok(sr.text.includes('.novelforge/characters/林汐.md'), sr.text);
+    assert.ok(sr.text.includes('character:林汐#'), sr.text);
   });
 
-  test('新工程 .novelwarden/ 的 list / read / write 行为不变', async () => {
-    const ls = await toolOf('list').run(makeCtx(modern.project), { path: '.novelwarden/characters' });
-    assert.ok(ls.text.includes('沈青.md'), ls.text);
-    const rd = await toolOf('read').run(makeCtx(modern.project), { path: '.novelwarden/config.md' });
+  test('新工程 .novelwarden/ 的 catalog / read 行为不变', async () => {
+    const ls = await toolOf('catalog').run(makeCtx(modern.project), { scope: 'character' });
+    assert.ok(ls.text.includes('character:沈青'), ls.text);
+    const rd = await toolOf('read').run(makeCtx(modern.project), { target: '.novelwarden/config.md' });
     assert.ok(rd.text.includes('新工程配置'), rd.text);
   });
 });
