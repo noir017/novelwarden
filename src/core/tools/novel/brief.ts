@@ -15,7 +15,8 @@
  * | 相关设定 | `rankLore`（与装配器 lore 层同一份口径）：常驻底盘置顶，再是本章细纲「设定」一节点名的、细纲全文与本章出场角色卡明面提到的；一句话（`loreBrief`，跳过暗设）与剧透提醒 |
  * | 全书设定索引 | 其余条目一行一条（`renderLoreLine`：标题〔分类〕：一句话），让 agent 知道全书还有哪些底盘设定可查；一块最多占预算的 {@link BRIEF_LORE_INDEX_SHARE} |
  * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
- * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、上一章正文、点名的角色卡、相关设定、叙事线），给 agent 一轮并发 `read` |
+ * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、没附全文时的上一章正文、点名的角色卡、相关设定、叙事线），给 agent 一轮并发 `read` |
+ * | 上一章全文 | 实际上一章的正文，独立预算 {@link BRIEF_PREV_CHAPTER_CHARS} 字（见下） |
  *
  * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），放不下的整行丢、末尾「省略」一节
  * 写明哪一块丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
@@ -23,6 +24,9 @@
  * **「相关对象」不进预算分配**：它是后续一轮并发 `read` 的索引，被裁掉等于让 agent 回去猜对象名；条数有上限、最长几百字，先从
  * 预算里扣掉，总是给（不受 `sections` 影响）。简报里只出对象名、不出路径（设计稿 3.4）：细纲、角色卡这些在元数据目录里，
  * 目录名只有 Novelwarden 知道。
+ *
+ * **上一章全文另算预算**：缺省（没传 `sections`）附上一章正文（实际的上一章，跳号也认），最多 {@link BRIEF_PREV_CHAPTER_CHARS} 字，
+ * 不占 `maxChars`、不挤别的块；超了取末尾，「省略」里写明前面略了多少字、怎么补查（第 2 条）。附了全文，「相关对象」就不再列那一章。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str } from '../schema';
@@ -54,7 +58,7 @@ import {
 } from '../../model/threadFile';
 import { timeContextText } from '../../model/timelineFile';
 import { PLOT_AHEAD } from '../../context/layers/focus';
-import { isLeadCard, renderCharacter, renderLoreLine } from '../../context/layers/render';
+import { isLeadCard, renderCharacter, renderLoreLine, tailByChars } from '../../context/layers/render';
 import { notYetFor } from '../../generation/chapterCheck';
 import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
@@ -63,6 +67,8 @@ import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
 export const BRIEF_MAX_CHARS = 6000;
 export const BRIEF_CHARS_CAP = 12000;
 export const BRIEF_CHARS_FLOOR = 1000;
+/** 上一章全文的独立上限（不占 maxChars）：超了取末尾。 */
+export const BRIEF_PREV_CHAPTER_CHARS = 10000;
 /** 连续性事实：近几章全列、再往前几章只列提到本章角色的。 */
 export const BRIEF_RECENT_FACTS = 3;
 export const BRIEF_EARLIER_FACTS = 10;
@@ -110,10 +116,11 @@ export const briefTool: ToolDef = {
     '给出：新鲜度告警（前面有没同步或同步后改过的章、跳号）、故事时间、进行中的叙事线与伏笔' +
     '（断线、逾期、本章计划埋或收的置顶，没到回收章的标「第 b 章前不要揭开」）、相关人物的处境（注明取自第几章、已同步还是未同步计划）与断档、' +
     '近期连续性事实、相关设定（常驻底盘 alwaysInclude 置顶，再是细纲点名与细纲、出场角色卡提到的；其余设定给一句话索引）、后文才登场不能提前露脸的人。' +
-    '最后一节「相关对象」列出本章该看原文的对象名（本章与后 3 章细纲、上一章正文、点名的角色卡、相关设定、叙事线），要看原文就一轮并发 read。' +
+    '「相关对象」一节列出本章该看原文的对象名（本章与后 3 章细纲、没附全文时的上一章正文、点名的角色卡、相关设定、叙事线），要看原文就一轮并发 read。' +
     'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
     `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给，cast 含提前登场名单）；` +
     'includeEvidence=true 时每条连续性事实附正文原文段落；' +
+    `includePrevChapter 附上一章全文（不传 sections 时缺省附；独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，超了取末尾）；` +
     `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的在末尾写明省略了什么、怎么补查。`,
   parameters: objectSchema(
     {
@@ -121,6 +128,7 @@ export const briefTool: ToolDef = {
       characters: str('额外要看的人，逗号或顿号分隔。留空按本章细纲计划出场 + 前 2 章出场 + 主角。'),
       sections: str(`只取这几块，逗号分隔：${BRIEF_SECTIONS.join(',')}。缺省全给。`),
       includeEvidence: bool('连续性事实附正文原文段落（缺省 false，只给事实陈述）。'),
+      includePrevChapter: bool('附上一章全文（不传 sections 时缺省 true，传了 sections 时缺省 false）。'),
       maxChars: int(`字数预算，缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}。`),
     },
     ['chapter']
@@ -149,10 +157,13 @@ export const briefTool: ToolDef = {
     const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
     const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
     const clamped = maxChars !== asked ? `maxChars=${asked} 超出范围，按 ${maxChars} 算` : '';
+    const partial = typeof args.sections === 'string' && args.sections.trim() !== '';
+    const prevChapter = typeof args.includePrevChapter === 'boolean' ? args.includePrevChapter : !partial;
     const out = await buildBrief(ctx.project, no, {
       keys,
       extra: splitNames(text(args.characters)),
       evidence: args.includeEvidence === true,
+      prevChapter,
       maxChars,
       ...(clamped ? { clamped } : {}),
     });
@@ -164,7 +175,15 @@ export const briefTool: ToolDef = {
 export async function buildBrief(
   project: NovelProject,
   no: number,
-  opts: { keys: ReadonlySet<SectionKey>; extra: string[]; evidence: boolean; maxChars: number; clamped?: string }
+  opts: {
+    keys: ReadonlySet<SectionKey>;
+    extra: string[];
+    evidence: boolean;
+    maxChars: number;
+    clamped?: string;
+    /** 附上一章全文（独立预算，见文件头）。 */
+    prevChapter?: boolean;
+  }
 ): Promise<string> {
   const index = await buildPipelineIndex(project);
   const { plots: allPlots, chapters } = index;
@@ -200,6 +219,7 @@ export async function buildBrief(
       blocks.push(rest);
     }
   }
+  const prevText = opts.prevChapter ? await prevChapterSection(project, index, no) : undefined;
   const related = relatedLines(project, {
     no,
     plot,
@@ -210,8 +230,60 @@ export async function buildBrief(
     lore,
     book,
     contextThreads,
+    prevInlined: prevText !== undefined,
   });
-  return renderWithin(head, blocks, opts.maxChars, opts.clamped, related);
+  return withPrevChapter(renderWithin(head, blocks, opts.maxChars, opts.clamped, related), prevText);
+}
+
+// ---------------------------------------------------------------- 上一章全文
+
+/** 上一章（`prev`，跳号时就是实际的上一章）有字的正文：区块与截断说明。没有就是 undefined。 */
+async function prevChapterSection(
+  project: NovelProject,
+  index: PipelineIndex,
+  no: number
+): Promise<PrevChapter | undefined> {
+  const before = index.rows.filter((r) => r.no < no);
+  const prev = before[before.length - 1];
+  if (!prev || !prev.chapter.exists || prev.chapter.words <= 0) {
+    return undefined;
+  }
+  const chapter = index.chapters.find((c) => c.relPath === prev.chapter.relPath);
+  const body = chapter ? (await project.readChapterText(chapter).catch(() => '')).trim() : '';
+  if (!body) {
+    return undefined;
+  }
+  const target = formatTarget(project, prev.chapter.relPath, { chapters: index.chapters, plots: index.plots });
+  const shown = tailByChars(body, BRIEF_PREV_CHAPTER_CHARS);
+  const lost = body.length - shown.replace(/^……（前略）\n\n/u, '').length;
+  return {
+    section: `## 上一章全文（${target}）\n${shown}`,
+    ...(lost > 0
+      ? {
+          note: `- 上一章全文：正文 ${body.length} 字超出独立上限 ${BRIEF_PREV_CHAPTER_CHARS} 字，只附末尾，前面略了 ${lost} 字；补查：read ${target}`,
+        }
+      : {}),
+  };
+}
+
+interface PrevChapter {
+  section: string;
+  note?: string;
+}
+
+/**
+ * 把上一章全文接在简报后面（「省略」之前），截断说明并进「省略」。它在 {@link renderWithin} 之外拼：不占 maxChars。
+ * 块里的行不会含「\n\n## 」，按最后一个「## 省略」切是安全的。
+ */
+function withPrevChapter(brief: string, prev: PrevChapter | undefined): string {
+  if (!prev) {
+    return brief;
+  }
+  const at = brief.lastIndexOf(`\n\n${OMITTED_TITLE}\n`);
+  const main = at >= 0 ? brief.slice(0, at) : brief;
+  const omitted = at >= 0 ? brief.slice(at + 2) : '';
+  const footer = prev.note ? (omitted ? `${omitted}\n${prev.note}` : `${OMITTED_TITLE}\n${prev.note}`) : omitted;
+  return [main, prev.section, footer].filter(Boolean).join('\n\n');
 }
 
 // ---------------------------------------------------------------- 切片头
@@ -576,13 +648,15 @@ interface RelatedInput {
   lore: readonly RankedLore[];
   book: ThreadBook;
   contextThreads: readonly ContextThread[];
+  /** 上一章全文已经附在简报里：不再列那一章。 */
+  prevInlined?: boolean;
 }
 
 /**
  * 「相关对象」：本章该看原文的对象名，已有的才列（设计稿第 5 节）。
  *
- * - `plot:N`（本章细纲）、`plot:N+1..N+PLOT_AHEAD`（后几章计划，别写穿；跳号的不补）、`chapter:N-1`（上一章有正文才列，
- *   跳号时就是实际的上一章）。
+ * - `plot:N`（本章细纲）、`plot:N+1..N+PLOT_AHEAD`（后几章计划，别写穿；跳号的不补）、`chapter:N-1`（上一章有正文、
+ *   简报里又没附它的全文才列，跳号时就是实际的上一章）。
  * - 角色卡：人物一块挑的人里有卡的，剔掉后文才登场的（与「禁止提前登场」同一份名单）；卡片水位不早于本章的标剧透。
  * - 设定：相关设定那一块的条目（常驻底盘、本章细纲点名、细纲与出场角色卡提到的，按这个顺序）。叙事线：写正文挑的线
  *   （`manuscriptThreads`）加本章有计划事件的线。
@@ -602,7 +676,7 @@ function relatedLines(project: NovelProject, x: RelatedInput): string[] {
   }
   const before = x.index.rows.filter((r) => r.no < x.no);
   const prev = before[before.length - 1];
-  if (prev && prev.chapter.exists && prev.chapter.words > 0) {
+  if (prev && prev.chapter.exists && prev.chapter.words > 0 && !x.prevInlined) {
     lines.push(`- ${name(prev.chapter.relPath)}（上一章正文，接住结尾）`);
   }
 
@@ -650,6 +724,7 @@ function capped(list: readonly string[], max: number): string {
 const PRIORITY: Block['key'][] = ['time', 'threads', 'cast', 'onstage', 'lore', 'facts', 'loreIndex'];
 
 const RELATED_TITLE = '## 相关对象（要看原文就一轮并发 read）';
+const OMITTED_TITLE = '## 省略';
 
 /**
  * 按预算渲染，**保证不超 maxChars**：「省略」一节先按 {@link FOOTER_RESERVE} 留位，丢的块多了这一节会更长；超了就把超出的
@@ -735,7 +810,7 @@ function render(
     omitted.unshift(`- ${clamped}`);
   }
   if (omitted.length > 0) {
-    parts.push(`## 省略\n${omitted.join('\n')}`);
+    parts.push(`${OMITTED_TITLE}\n${omitted.join('\n')}`);
   }
   return parts.join('\n\n');
 }
