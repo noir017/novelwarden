@@ -14,6 +14,7 @@
 | [askCall.ts](askCall.ts) | ★ 调模型前统一确认框：写明预计调用次数与模型/上下文详细度选择（第 4 条）。 |
 | [poolIO.ts](poolIO.ts) | 工程页任务的分档模型池调用封装与惰性转写器（按工作模型窗口切批、不带思考深度）。 |
 | [finalize.ts](finalize.ts) / [finalizeSteps.ts](finalizeSteps.ts) | ★ 定稿一章（反向更新细纲 → 叙事线 → 故事时间）及与「立即同步」共用的后置步骤。 |
+| [plotUnchanged.ts](plotUnchanged.ts) | 工程页「标为未改剧情」：单章右键与黄条批量，不调模型，只刷同步指纹（批量先确认、先存存档点）。 |
 | [summarize.ts](summarize.ts) / [summarizePrompt.ts](summarizePrompt.ts) | 定稿第一步、「立即同步」与全文大纲更新/重建及其提示词与转写合同。 |
 | [threads.ts](threads.ts) / [threadsBackfill.ts](threadsBackfill.ts) / [threadsPrompt.ts](threadsPrompt.ts) | 从 `premise.md` + 各章细纲梗概排线、定稿认事件归并、正文补记与三段提示词。 |
 | [storyTime.ts](storyTime.ts) / [timelineBackfill.ts](timelineBackfill.ts) / [timelineEdit.ts](timelineEdit.ts) / [timePrompt.ts](timePrompt.ts) | 故事时间推导、批量补推/重推（仅动机器行）、作者手工修改与认时间提示词。 |

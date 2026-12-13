@@ -801,7 +801,8 @@ describe('fileOps.ts', () => {
       view = await projectView.buildPlotSummaryView(project, PLOT);
 
       // 正文改过 → 浮窗必须说「已过期」。
-      write('chapters/030-夜行.md', '# 夜行\n\n正文内容。又加了一段。\n');
+      // 加的超过微改的上限（50 字，第 18 条 (c)）：这才是「正文改过」，只改几个字按已同步算。
+      write('chapters/030-夜行.md', '# 夜行\n\n正文内容。又加了一段：东边的山脊先白了一线，接着整片天都淡了下去，鸡叫过两遍，镇上有人卸下门板，挑着水桶往井边走，井绳吱呀吱呀地响个不停，雾气还没散尽。\n');
       project.invalidate();
       staleAfterEdit = (await projectView.buildPlotSummaryView(project, PLOT)).stale;
 

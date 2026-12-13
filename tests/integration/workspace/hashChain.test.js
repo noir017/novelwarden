@@ -382,7 +382,8 @@ describe('正文 → 定稿 · sourceHash 记的是章节的 contentHash', () =>
     project.invalidate();
     freshStale = (await project.staleChapters()).some((c) => c.order === 12);
 
-    await ws.write(chapter.relPath, { text: '天亮了。' }, { mode: 'append' });
+    // 加的超过微改的上限（50 字，第 18 条 (c)）：这才是「正文改过」，只改几个字按已同步算。
+    await ws.write(chapter.relPath, { text: '天亮了。东边的山脊先白了一线，接着整片天都淡了下去，鸡叫过两遍，镇上有人卸下门板，挑着水桶往井边走，井绳吱呀吱呀地响个不停，雾气还没散尽。' }, { mode: 'append' });
     afterAppend = await pipelineOf(12);
   });
 
@@ -634,7 +635,8 @@ describe('定稿之后 · 改细纲正文挂 ⟳，改正文回到待定稿', ()
       { name: '林昭', aliases: [] },
     ]);
     refinalized = await pipelineOf(70);
-    await ws.write('chapters/070-远行.md', { text: '走到镇口，天才亮。' }, { mode: 'append' });
+    // 加的超过微改的上限（50 字，第 18 条 (c)）：这才是「正文改过」，只改几个字按已同步算。
+    await ws.write('chapters/070-远行.md', { text: '走到镇口，天才亮。东边的山脊先白了一线，接着整片天都淡了下去，鸡叫过两遍，镇上有人卸下门板，挑着水桶往井边走，井绳吱呀吱呀地响个不停，雾气还没散尽。' }, { mode: 'append' });
     proseEdited = await pipelineOf(70);
   });
 

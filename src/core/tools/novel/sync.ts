@@ -15,6 +15,12 @@
  * 不再重算——agent 超时重连后重复调用很常见，重跑一遍白烧 6–8 次（第 4 条：不偷偷烧 token）。不提供强制重算的参数，
  * 要重算由作者在工程页点「重新同步」。
  *
+ * ## 未改剧情（`plotUnchanged`）
+ *
+ * 作者说过「只改了文字、没改剧情」时，agent 带上 `plotUnchanged: true`：不调模型，细纲照旧，只把同步指纹刷成正文
+ * 现在的样子（`Workspace.markPlotUnchanged`，与工程页右键「标为未改剧情」同一个函数）。细纲改之前存一版，改动账
+ * 列在结果末尾、可撤销（第 25 条）。只对同步过的章；没同步过的细纲还是计划，标了等于伪造同步，直接拒。
+ *
  * ## 第 4 条落在哪
  *
  * 这条路上没有 `askCall` 确认框（只有工程页右键与批量同步才弹），预计次数写在 {@link syncTool.intent} 的 `detail` 里，
@@ -22,10 +28,13 @@
  * 内层长任务（`finalizeChapterInTask`），已经落盘的部分由 `controller/mcp.ts` 的改动账列出、可撤销。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
-import { int, objectSchema } from '../schema';
+import { bool, int, objectSchema } from '../schema';
 import { chapterArg } from './naming';
 import { describeFinalize, finalizeChapterInTask } from '../../features/finalize';
 import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
+import { freshnessOf } from '../../model/syncFresh';
+import type { Chapter } from '../../model/types';
+import { Workspace } from '../../workspace';
 import { CancelledError } from '../../llm/provider';
 import { describeError } from '../../runtime/logger';
 import { loadTargetIndex } from './locator';
@@ -40,6 +49,8 @@ const SYNC_DESCRIPTION =
   '正文里新长出来的线与伏笔也认出来）和故事时间记进细纲。这是唯一调模型的工具：一章约 6–8 次调用、一两分钟，一次只同步一章；' +
   '待同步的章很多时请作者在工程页批量同步。没有正文的章同步不了；已同步、正文之后没改过的章直接跳过、不调模型（要重算请作者在工程页点）。' +
   '正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。' +
+  '作者说过这一章同步之后只改了文字、没改剧情（或改动明显只是措辞、错字）时带 plotUnchanged: true：不调模型，' +
+  '细纲照旧，只把这一章标回已同步；拿不准就不要带，正常同步。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
 export const syncTool: ToolDef = {
@@ -49,6 +60,13 @@ export const syncTool: ToolDef = {
 
   intent(args): ToolIntent {
     const no = chapterArg(args.chapter);
+    if (args.plotUnchanged === true) {
+      return {
+        gate: 'mutating',
+        title: no === undefined ? '标为未改剧情' : `把第 ${no} 章标为未改剧情`,
+        detail: '标为未改剧情（不调用模型）：细纲照旧，只把同步指纹刷成正文现在的样子。',
+      };
+    }
     return {
       gate: 'mutating',
       title: no === undefined ? '同步一章' : `同步第 ${no} 章`,
@@ -58,7 +76,13 @@ export const syncTool: ToolDef = {
   },
 
   description: SYNC_DESCRIPTION,
-  parameters: objectSchema({ chapter: int('要同步的章号（细纲号 = 章号），≥ 1 的整数。') }, ['chapter']),
+  parameters: objectSchema(
+    {
+      chapter: int('要同步的章号（细纲号 = 章号），≥ 1 的整数。'),
+      plotUnchanged: bool('true = 作者确认这一章同步之后只改了文字、没改剧情：不调模型，只标回已同步。缺省 false。'),
+    },
+    ['chapter']
+  ),
 
   // 零 I/O：MCP 执行端拿锁之前就调，章号不对的调用不占生成位、不挂工具条。
   check(args) {
@@ -93,9 +117,16 @@ export const syncTool: ToolDef = {
     if (!(await ctx.project.readChapterText(chapter)).trim()) {
       return { text: '', error: `第 ${no} 章正文是空的，没有可同步的东西。先用 write 写 chapter:${no} 再同步。` };
     }
+    if (args.plotUnchanged === true) {
+      return markUnchanged(ctx, no, chapter);
+    }
     if (await ctx.project.finalizedPlotOf(chapter)) {
+      // 微改只在正文与同步那一版不同时才会算出来（`NovelProject.markMinorEdits`）。
+      const minor = chapter.minorChars !== undefined;
       return {
-        text: `第 ${no} 章已同步，正文之后没改过，这一次没有调用模型。要重算请作者在工程页点「重新同步」。`,
+        text: minor
+          ? `第 ${no} 章已同步，之后正文只有微改（${chapter.minorChars} 字，没碰到人名与设定），按已同步算，这一次没有调用模型。要重算请作者在工程页点「同步」。`
+          : `第 ${no} 章已同步，正文之后没改过，这一次没有调用模型。要重算请作者在工程页点「重新同步」。`,
         display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
       };
     }
@@ -132,4 +163,32 @@ export const syncTool: ToolDef = {
 
 function cancelled(no: number): string {
   return `第 ${no} 章的同步已取消（调用断开或作者停止）。已经落盘的部分见结果末尾的改动清单。`;
+}
+
+/** `plotUnchanged: true`：不调模型，标回已同步。 */
+async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter): Promise<ToolResult> {
+  const plot = await ctx.project.plotOfChapter(chapter);
+  const freshness = freshnessOf(plot?.sourceHash, chapter);
+  if (freshness === 'none') {
+    return {
+      text: '',
+      error: `第 ${no} 章还没同步过：细纲还是写之前的计划，不能标为未改剧情。先不带 plotUnchanged 同步一次。`,
+    };
+  }
+  if (freshness === 'fresh') {
+    return {
+      text: `第 ${no} 章已同步，正文之后没改过，不用标。没有调用模型。`,
+      display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
+    };
+  }
+  const rel = await new Workspace(ctx.project).markPlotUnchanged(chapter);
+  if (!rel) {
+    return { text: '', error: `第 ${no} 章没能标为未改剧情（细纲或正文读不出），请作者在工程页处理。` };
+  }
+  return {
+    text:
+      `第 ${no} 章标为未改剧情：没有调用模型，细纲 ${rel} 的内容照旧，只把同步指纹刷成正文现在的样子，按已同步算。` +
+      '如果这一章其实改了剧情，撤销这一步再正常同步。',
+    display: { title: `sync 第 ${no} 章`, detail: '标为未改剧情，未调模型' },
+  };
 }

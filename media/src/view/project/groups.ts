@@ -146,6 +146,10 @@ export function buildSummaryBanner(tree: ProjectTree): HTMLElement {
   // 永远匹配不上，横幅上会一直挂着一个点了就报错的按钮。
   if (!hasTask('同步章节细纲')) {
     line.appendChild(linkBtn('立即同步', () => projectAction('syncSummaries')));
+    // 同步过、之后只改了文字的章：不调模型标回已同步（后端先弹框列出是哪几章）。
+    if ((tree.markableCount ?? 0) > 0) {
+      line.appendChild(linkBtn('标为未改剧情…', () => projectAction('markPlotUnchanged')));
+    }
   }
   banner.appendChild(line);
 

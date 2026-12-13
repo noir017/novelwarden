@@ -205,7 +205,13 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   // 是还没到那一步，给它一个空心点会让整列看起来全是待办。
   const written = !!p.chapterPath && p.wordCount > 0;
   const dot = mk('span', `dot${written && p.stale ? ' stale' : ''}`, written ? (p.stale ? '○' : '●') : '·');
-  dot.title = !written ? '还没写正文' : p.stale ? '还没同步（或同步之后正文又改过）' : '已同步（细纲与正文对得上）';
+  dot.title = !written
+    ? '还没写正文'
+    : p.stale
+      ? '还没同步（或同步之后正文又改过）'
+      : p.minorChars !== undefined
+        ? `已同步（之后正文有微改，${p.minorChars} 字，没碰到人名与设定，按已同步算）`
+        : '已同步（细纲与正文对得上）';
   row.appendChild(dot);
 
   // 生成失败过：与「过期」是两回事——过期只说明该重跑，这个说明跑过但没成。
@@ -291,6 +297,13 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
         label: p.stale ? `同步（细纲 + 叙事线 + 故事时间，${describeCalls(FINALIZE_CALLS).replace(/（.*）$/, '')}）` : '重新同步',
         run: () => projectAction('askFinalizeChapter', p.chapterPath),
       });
+      // 同步之后只改了文字、没改剧情：不调模型，把这一章标回已同步（细纲照旧）。
+      if (p.markable) {
+        items.push({
+          label: '标为未改剧情（不调用模型）',
+          run: () => projectAction('markPlotUnchanged', p.chapterPath),
+        });
+      }
       // 单独记设定（设定名录，作者定案）：只对定稿过、正文没再改过的章——没定稿的「设定」一节是计划，
       // 记了也会被定稿冲掉。定稿时本来就会顺手记，这里是重记一次、或补老章节。
       if (!p.stale) {

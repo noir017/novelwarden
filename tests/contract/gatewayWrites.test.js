@@ -72,11 +72,11 @@ describe('第 7 条：网关之外没有新的直接写盘', () => {
 
 /**
  * 网关里面：改作者文件只经 `workspace/disk.ts`（先记账再动磁盘，外部 agent 的这一步才撤销得了，见 `workspace/journal.ts`）。
- * 网关自己的副本不算：历史版本（`history.ts`）、存档点（`checkpoints.ts`）。建目录不算改动，不数。
+ * 网关自己的副本不算：历史版本（`history.ts`）、存档点（`checkpoints.ts`）、同步基线（`syncBase.ts`）。建目录不算改动，不数。
  */
 describe('网关里改盘只经 disk.ts', () => {
   const WORKSPACE = path.join(CORE, 'workspace');
-  const OWN = new Set(['disk.ts', 'history.ts', 'checkpoints.ts'].map((f) => path.join(WORKSPACE, f)));
+  const OWN = new Set(['disk.ts', 'history.ts', 'checkpoints.ts', 'syncBase.ts'].map((f) => path.join(WORKSPACE, f)));
   const MUTATE =
     /(?<![\w$])(?:fs\.promises|fs|fsp|fsSync)\.(?:writeFile|appendFile|rename|copyFile|cp|rm|rmdir|unlink|truncate|symlink|link|createWriteStream)(?:Sync)?\s*\(|(?<![\w$.])(?<!function\s)(?:writeText|writeFileSync|appendFileSync|renameSync|copyFileSync|cpSync|rmSync|rmdirSync|unlinkSync)\s*\(/g;
   const files = listTsFiles(WORKSPACE).filter((p) => !OWN.has(p));

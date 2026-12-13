@@ -339,6 +339,11 @@ export type ProjectAction =
   /** 工程页章节右键「定稿」「重新定稿」：与 `finalizeChapter` 同一件事，先弹确认框挑这一次的模型与详细度。 */
   | 'askFinalizeChapter'
   | 'syncSummaries'
+  /**
+   * 未改剧情（不调模型）：给了 `relPath`（章节或细纲）就标那一章，没给就标全部「同步过、之后正文又改过」的章
+   * （先弹框列出是哪几章）。细纲照旧，只刷同步指纹（features/plotUnchanged.ts）。
+   */
+  | 'markPlotUnchanged'
   | 'rebuildGlobalSummary'
   | 'extractCharacters'
   /**

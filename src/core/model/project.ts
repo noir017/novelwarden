@@ -42,7 +42,7 @@ import {
 } from './markdown';
 import { isChapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from './chapterFile';
 import { Plot, isPlotFileName, parsePlotFile, parsePlotFileName, plotFileName } from './plotFile';
-import { isSynced } from './syncFresh';
+import { isMinorEdit, isSynced, measureEdit } from './syncFresh';
 import { loreCategoryOfSlug } from './loreFile';
 import {
   BookConfig,
@@ -138,6 +138,11 @@ export class NovelProject {
   private chapterCache: Chapter[] | undefined;
   private plotCache: Plot[] | undefined;
   private bookConfigCache: BookConfig | undefined;
+  /**
+   * 微改判定的结果（{@link markMinorEdits}）。键是「同步指纹 | 正文指纹 | 名单指纹」，全由内容定，
+   * 所以 `invalidate()` 不清它：磁盘变了，键自然跟着变。
+   */
+  private minorCache = new Map<string, { minor: boolean; changed: number }>();
 
   /**
    * 正在进行的 `listChapters()` / `listPlots()`。
@@ -334,6 +339,30 @@ export class NovelProject {
    */
   get checkpointsDir(): string {
     return path.join(this.novelDir, 'checkpoints');
+  }
+
+  /**
+   * 同步基线（`.novelwarden/checkpoints/syncbase/<同步指纹>.txt`）：同步（或标为未改剧情）那一刻的正文原样，
+   * 文件名就是那一次记进细纲的 `sourceHash`。扫章节时拿它与现在的正文比，判微改（model/syncFresh.ts）。
+   * 放在存档点目录下：同是 Novelwarden 自己的内部快照，界面与检索看不见、不进 git、不进存档点；
+   * 写与清理在 workspace/syncBase.ts。
+   */
+  get syncBaseDir(): string {
+    return path.join(this.checkpointsDir, 'syncbase');
+  }
+
+  /** 同步指纹为 `sourceHash` 的那一版正文（已 trim）。没有、读不出、内容对不上指纹都是 undefined。 */
+  async readSyncBase(sourceHash: string): Promise<string | undefined> {
+    if (!/^[0-9a-f]{16}$/.test(sourceHash)) {
+      return undefined;
+    }
+    try {
+      const raw = await readTextIfExists(path.join(this.syncBaseDir, `${sourceHash}.txt`));
+      const body = raw?.trim();
+      return body !== undefined && hash(body) === sourceHash ? body : undefined;
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -735,6 +764,7 @@ export class NovelProject {
   private async scanChapters(): Promise<Chapter[]> {
     const generation = this.generation;
     const chapters: Chapter[] = [];
+    const bodies = new Map<string, string>();
     for (const abs of await listFilesDeep(this.chaptersDir, isChapterFileName, this.chapterSkipDirs())) {
       const parsed = parseChapterFileName(path.basename(abs));
       if (!parsed) {
@@ -747,10 +777,12 @@ export class NovelProject {
       const markdown = isMarkdownExt(parsed.ext);
       const title =
         (markdown ? extractH1(body) : undefined) ?? (parsed.stem.trim() || `第 ${parsed.order} 章`);
+      const relPath = this.relPath(abs);
+      bodies.set(relPath, body);
       chapters.push({
         order: parsed.order,
         title,
-        relPath: this.relPath(abs),
+        relPath,
         wordCount: countWords(markdown ? stripH1(body) : body),
         // 哈希的永远是整份正文（含标题行）——定稿对不对得上靠它，口径不能变。
         contentHash: hash(body),
@@ -758,12 +790,68 @@ export class NovelProject {
     }
 
     chapters.sort((a, b) => a.order - b.order || a.relPath.localeCompare(b.relPath));
+    await this.markMinorEdits(chapters, bodies);
     // 扫的过程中磁盘变过（invalidate 被调用）：结果照样交给等它的人——那是他们
     // 请求时的状态，不算错——但不进缓存，否则下一次读会拿到已经过时的全书列表。
     if (generation === this.generation) {
       this.chapterCache = chapters;
     }
     return chapters;
+  }
+
+  /**
+   * 同步之后正文只有微改的章，记上 `minorOf` / `minorChars`（第 18 条 (c)，判据在 model/syncFresh.ts）。
+   *
+   * 只看同步过、正文变过、而且找得到同步基线的章；名单是全部角色卡的名字与别名、设定条目名与关键词，
+   * 加上这一章细纲记的出场人物。名单读不出就一章都不记（宁可多同步，不能把改了人的章当成微改）。
+   * 结果按内容缓存，正文不动时重扫不重算。
+   */
+  private async markMinorEdits(chapters: Chapter[], bodies: ReadonlyMap<string, string>): Promise<void> {
+    let plots: Plot[] | undefined;
+    let names: string[] | undefined | null;
+    for (const chapter of chapters) {
+      if (chapter.wordCount <= 0) {
+        continue;
+      }
+      plots ??= await this.listPlots().catch(() => [] as Plot[]);
+      const mirror = this.plotPathForChapter(chapter.relPath);
+      const plot = plots.find((p) => p.relPath === mirror);
+      const sourceHash = plot?.sourceHash;
+      if (!plot || !sourceHash || sourceHash === chapter.contentHash) {
+        continue;
+      }
+      const base = await this.readSyncBase(sourceHash);
+      if (base === undefined) {
+        continue;
+      }
+      if (names === undefined) {
+        names = await this.knownNames().catch(() => null);
+      }
+      if (names === null) {
+        return;
+      }
+      const chapterNames = [...names, ...plot.characters, ...plot.cast.flatMap((c) => [c.name, ...c.aliases])];
+      const key = `${sourceHash}|${chapter.contentHash}|${hash(chapterNames.join('\n'))}`;
+      let verdict = this.minorCache.get(key);
+      if (!verdict) {
+        const m = measureEdit(base, bodies.get(chapter.relPath) ?? '', chapterNames);
+        verdict = { minor: isMinorEdit(m), changed: m.changed };
+        if (this.minorCache.size >= 1000) {
+          this.minorCache.clear();
+        }
+        this.minorCache.set(key, verdict);
+      }
+      if (verdict.minor) {
+        chapter.minorOf = sourceHash;
+        chapter.minorChars = verdict.changed;
+      }
+    }
+  }
+
+  /** 判微改用的名单：角色卡的名字与别名、设定条目名与关键词。 */
+  async knownNames(): Promise<string[]> {
+    const [cards, lore] = await Promise.all([this.listCharacters(), this.listLore()]);
+    return [...cards.flatMap((c) => [c.name, ...c.aliases]), ...lore.flatMap((e) => [e.title, ...e.keywords])];
   }
 
   /**

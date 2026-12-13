@@ -704,9 +704,9 @@ async function gc(project: NovelProject, now: number): Promise<number> {
 
 /**
  * 存档点目录第一次出现时放一个 `.gitignore`（`*`）。只在**建出这个目录**的那一次放：作者删掉它就是想让
- * git 收存档点，之后不再补回来（同历史版本）。
+ * git 收存档点，之后不再补回来（同历史版本）。同步基线（syncBase.ts）也在这个目录下，共用这一份。
  */
-async function ensureRoot(project: NovelProject): Promise<void> {
+export async function ensureRoot(project: NovelProject): Promise<void> {
   if (await isDir(project.checkpointsDir)) {
     return;
   }

@@ -87,6 +87,7 @@ import { HandlerCtx, handlerFor } from './handlers';
 import { renderFinalizedPlot } from './handlers/plot';
 import { copyOnDisk, renameOnDisk, unlinkOnDisk, writeOnDisk } from './disk';
 import { moveHistory, snapshotBeforeWrite, snapshotNow } from './history';
+import { keepSyncBaseBeforeWrite, storeSyncBase } from './syncBase';
 import { moveAnnotations } from './annotationFiles';
 import { noteMarks } from './journal';
 import { ProgressMarks, sameMarks } from '../model/agentStep';
@@ -302,6 +303,10 @@ export class Workspace {
     if (guarded.existed) {
       // 覆盖（含追加）之前先把磁盘上的旧内容存一版（history.ts：只管创作产物、有节流）。绝不抛——存不下也照常写盘。
       await snapshotBeforeWrite(this.project, target, final);
+      // 盖掉的是一章同步那一版的正文、还没有同步基线：先存一份，之后才认得出微改（syncBase.ts）。
+      if (ctx.path.kind === 'chapter' && guarded.current !== undefined) {
+        await keepSyncBaseBeforeWrite(this.project, target, guarded.current);
+      }
     }
     await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
     this.project.invalidate();
@@ -987,7 +992,40 @@ export class Workspace {
     await snapshotBeforeWrite(this.project, rel, text);
     await writeOnDisk(this.project, this.project.pathOf(rel), text, { mkdir: true });
     this.project.invalidate();
+    // 同步基线：只在正文还是同步时读的那一版时存（同步途中作者又改了正文，那就不是这一次同步的基线）。
+    const body = await this.project.readChapterRaw(chapter).catch(() => '');
+    if (hash(body) === chapter.contentHash) {
+      await storeSyncBase(this.project, body);
+    }
     return { rel, trashed };
+  }
+
+  /**
+   * 「未改剧情」：作者（或经 MCP `sync` 的 `plotUnchanged`）说这一章同步之后只改了文字、没改剧情——
+   * **不调模型**，细纲一个字不动，只把同步指纹 `sourceHash` 刷成正文现在的指纹，并把这一版存成同步基线。
+   *
+   * 只对同步过的章（细纲有 `sourceHash`）：没同步过的细纲还是计划，刷上指纹等于伪造同步。改之前细纲先存
+   * 一版历史（`force`，不受节流），撤销走历史版本或改动账。返回细纲路径；没同步过、正文不在了返回 undefined。
+   */
+  async markPlotUnchanged(chapter: Chapter): Promise<string | undefined> {
+    const plot = await this.project.plotOfChapter(chapter);
+    if (!plot?.sourceHash) {
+      return undefined;
+    }
+    let body: string;
+    try {
+      body = await this.project.readChapterRaw(chapter);
+    } catch {
+      return undefined;
+    }
+    const now = hash(body);
+    if (plot.sourceHash !== now) {
+      await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: '标为未改剧情之前' });
+      await this.restampPlotChain(plot.relPath, { sourceHash: now });
+    }
+    await storeSyncBase(this.project, body);
+    this.project.invalidate();
+    return plot.relPath;
   }
 
   /**

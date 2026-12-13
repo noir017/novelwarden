@@ -30,7 +30,7 @@ import { scoped } from '../runtime/logger';
 import { pad3, sanitizeFileName } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { Plot, isPlotFilled, isPlotUpstreamStale, parsePlotFileName, plotContentHash } from '../model/plotFile';
-import { isSynced } from '../model/syncFresh';
+import { freshnessOf, isSynced } from '../model/syncFresh';
 import { BookConfig } from '../model/settingFile';
 import {
   ChapterGap,
@@ -88,8 +88,11 @@ export interface PlotPipeline {
     /** 写完正文之后，这一章的细纲改过——正文可能已经与它对不上。 */
     upstreamStale: boolean;
   };
-  /** 定稿：`exists` = 细纲定稿过（有 `sourceHash`），`stale` = 没定稿过或定稿之后正文又改过。 */
-  summary: { exists: boolean; stale: boolean };
+  /**
+   * 定稿：`exists` = 细纲定稿过（有 `sourceHash`），`stale` = 没定稿过或定稿之后正文又改过（不止微改）；
+   * `minorChars` = 定稿之后正文只有微改时改了几个字（按已同步算，model/syncFresh.ts）。
+   */
+  summary: { exists: boolean; stale: boolean; minorChars?: number };
   stage: PlotStage;
   progress: PipelineProgress;
 }
@@ -159,7 +162,11 @@ export async function buildPlotPipeline(
       targetWords,
       upstreamStale: chapterStale,
     },
-    summary: { exists: facts.summaryExists, stale: facts.summaryStale },
+    summary: {
+      exists: facts.summaryExists,
+      stale: facts.summaryStale,
+      ...(chapter && freshnessOf(plot?.sourceHash, chapter) === 'minor' ? { minorChars: chapter.minorChars ?? 0 } : {}),
+    },
     stage: deriveStage(facts),
     progress: deriveProgress(facts),
   };

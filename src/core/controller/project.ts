@@ -28,6 +28,7 @@ import { backfillTimeline, refreshTimeline } from '../features/timelineBackfill'
 import { editTimelineEntry, setTimelineStart } from '../features/timelineEdit';
 import { chapterForSummary, rebuildGlobalSummary, syncSummaries } from '../features/summarize';
 import { askFinalizeChapterTask, finalizeChapterTask } from '../features/finalize';
+import { markAllUnchanged, markChapterUnchanged } from '../features/plotUnchanged';
 import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
 import { CharacterAction, ProjectAction } from '../protocol';
@@ -134,6 +135,23 @@ export async function projectAction(
       await syncSummaries(c.project);
       c.notifyChapterFinalized();
       break;
+    case 'markPlotUnchanged': {
+      if (!relPath) {
+        if ((await markAllUnchanged(c.project)) > 0) {
+          c.notifyChapterFinalized();
+        }
+        break;
+      }
+      const chapter = await chapterForSummary(c.project, relPath);
+      if (!chapter) {
+        getHost().toast('这一章还没有正文，没有可标的。', 'error');
+        break;
+      }
+      if (await markChapterUnchanged(c.project, chapter)) {
+        c.notifyChapterFinalized(chapter.relPath);
+      }
+      break;
+    }
     case 'rebuildGlobalSummary':
       await rebuildGlobalSummary(c.project);
       break;

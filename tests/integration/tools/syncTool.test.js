@@ -3,7 +3,7 @@
  *
  * | 断言 | 为什么 |
  * |---|---|
- * | 参数只有必填的整数 chapter；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
+ * | 参数是必填的整数 chapter 与可选的 plotUnchanged；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
  * | 章号不是 ≥ 1 的整数：check 当场报错，不调模型 | 零 I/O，拿锁之前就回；第 0 章只能读和改 |
  * | 只有细纲没正文 / 什么都没有 / 同号两份正文 / 正文是空的：各报各的，零调用 | 四种情况分开说，agent 才知道下一步做什么（第 4 条：不白烧） |
  * | 有正文没细纲：照常同步，新建一份细纲 | 同步就是照正文整理细纲 |
@@ -11,6 +11,8 @@
  * | 调几次记几次、气泡里说了；display 写 sync 第 N 章 | 第 4 条：账、气泡、回话三处是同一个数 |
  * | 回执带「接下来 check」那一句，不写元数据目录 | 创作闭环；只按对象名说话 |
  * | 已同步、正文没改：不调模型，说明要重算请作者在工程页点；正文改过就照常同步 | 超时重连后的重复调用不白烧 6–8 次 |
+ * | 同步之后只有微改：按已同步算，不调模型 | 第 18 条 (c)：改几个字不该再烧一整章 |
+ * | plotUnchanged：同步过的章不调模型标回已同步；没同步过的拒 | 作者说了没改剧情就不用模型再看一遍；计划不能冒充同步 |
  * | 没有可用模型：回 error，不回成功 | 从前回普通文本，agent 当成同步成功了 |
  * | 模型回的东西解析不出：error 写着同步第 N 章失败 | 失败挂在章节上、细纲没动 |
  * | 外层 signal 一断：长任务跟着停，任务表清空，回「已取消」 | 断链后任务照跑、锁不放，agent 再调什么都说「另一个任务在跑」 |
@@ -122,11 +124,12 @@ after(() => {
 });
 
 describe('工具定义本身', () => {
-  test('参数只有必填的整数 chapter；costly、mutating', () => {
+  test('参数是必填的整数 chapter 与可选的 plotUnchanged；costly、mutating', () => {
     assert.equal(tool().costly, true);
     assert.equal(tool().mutating, true);
-    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter']);
+    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged']);
     assert.equal(tool().parameters.properties.chapter.type, 'integer');
+    assert.equal(tool().parameters.properties.plotUnchanged.type, 'boolean');
     assert.deepEqual(tool().parameters.required, ['chapter']);
   });
 
@@ -143,6 +146,12 @@ describe('工具定义本身', () => {
     assert.equal(i.gate, 'mutating');
     assert.equal(i.title, '同步第 12 章');
     assert.ok(i.detail.includes('预计 6–8 次调用，最多 12 次'), i.detail);
+  });
+
+  test('intent：带 plotUnchanged 时写明不调用模型', () => {
+    const i = tool().intent({ chapter: 12, plotUnchanged: true });
+    assert.equal(i.title, '把第 12 章标为未改剧情');
+    assert.ok(i.detail.includes('不调用模型'), i.detail);
   });
 
   test('description 写着唯一调模型、一次一章、要重算去工程页，不提已经拿掉的工具与元数据目录', () => {
@@ -261,14 +270,57 @@ describe('已同步、正文没改过：不调模型', () => {
     assert.equal(ctx.usage.calls, 0);
   });
 
-  test('正文改过之后：照常同步', async () => {
-    t.write(CH1, '# 夜入青云\n\n雨下了三天。山门在雨里，林昭在门外，翻了进去。\n');
+  test('同步之后只有微改：按已同步算，不调模型', async () => {
+    t.write(CH1, '# 夜入青云\n\n雨下了整整三天。山门在雨里，林昭在门外。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 1 });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('之后正文只有微改（2 字'), r.text);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('改得不止微改：照常同步', async () => {
+    t.write(
+      CH1,
+      '# 夜入青云\n\n雨下了三天。山门在雨里，林昭在门外，等到三更才翻了进去，沿着墙根摸到藏经阁后面，在檐下躲了半个时辰，直到巡夜的弟子提着灯笼走远，他才贴着回廊一路往里走，推开一扇没有上锁的偏门，屋里一股陈年的墨味。\n'
+    );
     await refresh();
     resetCtx();
     const r = await run({ chapter: 1 });
     assert.equal(r.error, undefined, r.error);
     assert.ok(fake.calls.length > 0);
     assert.equal(ctx.usage.calls, fake.calls.length);
+  });
+});
+
+describe('plotUnchanged：不调模型标回已同步', () => {
+  test('同步过、之后改过：细纲刷上正文现在的指纹，零调用', async () => {
+    t.write(CH1, '# 夜入青云\n\n雨停了。山门大开，林昭没有进去，在门外站到天亮，又转身下山，走回镇上那家客栈，要了一壶酒，一直喝到傍晚。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 1, plotUnchanged: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('第 1 章标为未改剧情：没有调用模型'), r.text);
+    assert.equal(fake.calls.length, 0);
+    project.invalidate();
+    const chapter = (await project.listChapters()).find((c) => c.order === 1);
+    assert.equal((await project.readPlot(PLOT1)).sourceHash, chapter.contentHash);
+  });
+
+  test('已同步、没改过：不用标', async () => {
+    resetCtx();
+    const r = await run({ chapter: 1, plotUnchanged: true });
+    assert.ok(r.text.includes('不用标'), r.text);
+  });
+
+  test('没同步过：拒，指路正常同步', async () => {
+    t.write('chapters/008-无人.md', '# 无人\n\n没有人来。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 8, plotUnchanged: true });
+    assert.ok(r.error && r.error.includes('还没同步过'), JSON.stringify(r));
+    assert.equal(fake.calls.length, 0);
   });
 });
 

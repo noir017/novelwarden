@@ -66,6 +66,8 @@ export interface ProjectTree {
   totalWords: number;
   staleCount: number;
   summarizedCount: number;
+  /** 待同步里同步过、之后正文又改过的章数（黄条上「标为未改剧情」的对象）。 */
+  markableCount?: number;
   /** 「故事架构」组的六行：架构五件 + 情节大纲。 */
   architecture: ArchitectureRow[];
   /** 章节组的全部行，一个章号一行，升序。 */
@@ -301,6 +303,10 @@ export interface ProjectPlotNode {
   targetWords?: number;
   /** 有正文却还没定稿，或定稿之后正文又改过（只对有正文的章有意义）。 */
   stale: boolean;
+  /** 定稿之后正文只有微改（按已同步算）时改了几个字。 */
+  minorChars?: number;
+  /** 同步过、之后正文又改过（不止微改）：可以「标为未改剧情」。 */
+  markable?: boolean;
   stage: PlotStage;
   progress: PipelineProgress;
   /** 细纲或正文的上游变过（⟳）。 */

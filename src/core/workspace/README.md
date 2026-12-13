@@ -16,6 +16,7 @@
 | [journal.ts](journal.ts) | 外部 agent 单步改动账（`withJournal`）：动文件前强制存历史快照，结账产出 `FileChange` 供撤销。 |
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
+| [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清。 |
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
@@ -61,6 +62,7 @@
 
 - **历史版本（`history.ts`）**：覆盖创作产物前按原字节存 `.novelwarden/history/<relPath>/<时间戳>.txt`（每份最多留 50 个，10 分钟内小改节流，`snapshotNow` 与 `journal` 跳过节流；`.notes.json` 存备注）；首次建目录写入 `.gitignore`（`*`）；搬家跟随、失败只打 warn 绝不挡写盘或搬家（第 1 条）。
 - **存档点（`checkpoints.ts`）**：`.novelwarden/checkpoints/` 按 sha256 内容寻址存整本快照（不碰 `.git`）；手动永留、自动留 30 个并按锁清理孤立对象；单份超 2 MB 记进 `skipped`（第 2 条）；退回走 `restoreBytes` 原样写回且不重跑 handler。
+- **同步基线（`syncBase.ts`）**：`finalizePlot`、`markPlotUnchanged` 与覆盖一章已同步正文之前各存一份 `checkpoints/syncbase/<sourceHash>.txt`；内容对不上文件名当没有，找不到时到这一章的历史版本里找（第 18 条 (c)）。
 - **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），结账输出供 `features/agentUndo.ts` 按文件撤销（第 25 条）。
 - **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped` 并如实返回（第 2 条），坏正则降级字面量，默认按章号排序。
 

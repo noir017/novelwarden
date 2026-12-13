@@ -476,7 +476,8 @@ describe('新鲜度链', () => {
     pEditedAfterFinalize = await build();
 
     // 定稿之后又改了正文。
-    await wsOf(project).write(CHAPTER, { text: '天快亮了。' }, { mode: 'append' });
+    // 加的超过微改的上限（50 字，第 18 条 (c)）：这才是「正文改过」，只改几个字按已同步算。
+    await wsOf(project).write(CHAPTER, { text: '天快亮了。东边的山脊先白了一线，接着整片天都淡了下去，鸡叫过两遍，镇上有人卸下门板，挑着水桶往井边走，井绳吱呀吱呀地响个不停，雾气还没散尽。' }, { mode: 'append' });
     pProseChanged = await build();
   });
 

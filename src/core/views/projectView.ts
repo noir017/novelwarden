@@ -133,6 +133,8 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       volume: (chapterPath ? volumeOf(chapterPath, chaptersRoot) : volumeOf(p.plot.relPath, plotsRoot)).split('/')[0],
       // 空章不算没定稿：那不是「定稿旧了」，是还没写。
       stale: p.chapter.words > 0 && p.summary.stale,
+      ...(p.summary.minorChars !== undefined ? { minorChars: p.summary.minorChars } : {}),
+      markable: p.chapter.words > 0 && p.summary.stale && p.summary.exists,
       progress: p.progress,
       upstreamStale: p.plot.upstreamStale || p.chapter.upstreamStale,
       draftPath,
@@ -259,6 +261,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     totalWords: plotRows.reduce((sum, p) => sum + p.wordCount, 0),
     staleCount,
     summarizedCount: written.length - staleCount,
+    markableCount: written.filter((p) => p.markable).length,
     architecture,
     plots: plotRows,
     volumes: buildVolumes(volumeNames, plotRows, chaptersRoot, landing),

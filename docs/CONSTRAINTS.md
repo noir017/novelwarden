@@ -19,7 +19,7 @@
 15. **角色卡不能无限膨胀**：每一节都有字数上限。[features](../src/core/features/README.md)
 16. **失败要留在出错的东西身上**：经 `runtime/errorLog.ts` 挂在目标上，成功路径必须 `clearFailures`。[core](../src/core/README.md)
 17. **SQLite 只放可丢弃的痕迹**：库打不开就静默降级。[runtime](../src/core/runtime/README.md)
-18. **上下游新鲜度只靠 hash 传播，不调模型**：(a) 手写的产物永不标脏；(b) 内容指纹只哈希小节、不含 frontmatter；章节状态从磁盘推导、绝不落盘。[workspace](../src/core/workspace/README.md)
+18. **上下游新鲜度只靠 hash 传播，不调模型**：(a) 手写的产物永不标脏；(b) 内容指纹只哈希小节、不含 frontmatter；章节状态从磁盘推导、绝不落盘；(c) 同步之后正文相对同步基线只是微改（不超过 50 字与 1% 中较大的、改动处不碰人名与设定名）按已同步算，判据只在 `model/syncFresh.ts`。[workspace](../src/core/workspace/README.md)
 19. **产物落盘前必须过一遍人，而且是当场过**：单章正文落盘前当场确认；档案补齐（`derive`）只补空白、跳过已有产物（外部 agent 见第 25 条）。[generation](../src/core/generation/README.md)
 20. **（已废止）**原「界面永远只推荐一个下一步，且由状态机算出来」：Wave 2A/3A 已移除全书状态机与主按钮推荐，`views/stateBrief.ts` 改为纯客观工程简报。[views](../src/core/views/README.md)
 21. **细纲是这一章的计划，不是正文**：写够没有看 `targetWords`（单章生成不够长由作者手动点「接着写」，不再自动多轮续写）。[model](../src/core/model/README.md)
