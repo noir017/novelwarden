@@ -10,8 +10,9 @@
  * 的带行号全文对，也平白多一层出错的机会。`list` 只当目录（全书哪几份有批注、每条一句），内容一律在 `open` 里看。
  *
  * 点名被批的那一份用 `target`：对象名（`chapter:3`、`character:林昭`）或任意可批注文件的路径（草稿、笔记也能批）。
- * **对象名认不出、但输入像路径时退回原路径**（设计稿 9.2 第 8 条）：被批文件删了、搬走了，批注还在，`list` 给出的就是那条
- * 旧路径，必须还能照着 open / reply。输出里一律写对象名，换算不成的写路径。
+ * **认不出时退回被批文件已经不在的那一份**（设计稿 9.2 第 8 条）：被批文件删了、搬走了，批注还在，`list` 的小标题就是
+ * 那一份的名字（卡片删了仍写成对象名，正文删了写旧路径），必须还能照着 open / reply；路径里的旧元数据目录照 locator 映射。
+ * 输出里一律写对象名，换算不成的写路径。
  *
  * **不给删除批注**：删是作者验收的那一下（REFUSED 表里的 delete / remove 当场回一句为什么）。也不给加批注：二期再说
  * （「只提意见不动手」那条路）。
@@ -20,7 +21,8 @@ import type { ToolContext, ToolIntent } from '../types';
 import { str } from '../schema';
 import { ArgError, defineActionTool } from './actions';
 import { clip, text } from './naming';
-import { isTargetError, parseTarget, resolveForRead } from './locator';
+import { isTargetError, mapLegacyMeta, parseTarget, resolveForRead } from './locator';
+import type { ParsedTarget } from './locator';
 import { normalizeRel } from '../../workspace';
 import { ANNOTATION_STATUS_LABEL, AnnotationStatus, clipQuoteText, modeSpec } from '../../model/annotation';
 import {
@@ -131,8 +133,9 @@ interface Annotated {
 }
 
 /**
- * target → 被批的那一份。先照 locator 认（对象名、路径都行）；**认不出、但输入像路径时退回原路径**：被批文件删了或搬走了，
- * 批注还挂在旧路径上（`targetMissing`），list 给出的就是它，open / reply 必须还能走通（设计稿 9.2 第 8 条）。
+ * target → 被批的那一份。先照 locator 认（对象名、路径都行）；**认不出时退回被批文件已经不在的那一份**
+ * （{@link missingAnnotated}）：被批文件删了或搬走了，批注还挂在旧路径上（`targetMissing`），list 给出的就是它，
+ * open / reply 必须还能走通（设计稿 9.2 第 8 条）。
  * 认出来之后照旧过 `annotatableReason`（批注文件本身、回收站、历史版本、内部文件不能批）。
  */
 async function annotatedOf(ctx: ToolContext, raw: string): Promise<Annotated> {
@@ -140,14 +143,16 @@ async function annotatedOf(ctx: ToolContext, raw: string): Promise<Annotated> {
   if (isTargetError(parsed)) {
     throw new ArgError(parsed.error);
   }
-  let rel: string;
   const resolved = await resolveForRead(ctx.project, parsed);
-  if (!isTargetError(resolved)) {
-    rel = resolved.relPath;
-  } else if (parsed.kind === 'file' && parsed.path) {
-    rel = normalizeRel(parsed.path) ?? parsed.path;
+  let rel: string;
+  if (isTargetError(resolved)) {
+    const gone = await missingAnnotated(ctx, parsed);
+    if (gone === undefined) {
+      throw new ArgError(resolved.error);
+    }
+    rel = gone;
   } else {
-    throw new ArgError(resolved.error);
+    rel = resolved.relPath;
   }
   const why = annotatableReason(ctx.project, rel);
   if (why) {
@@ -156,6 +161,28 @@ async function annotatedOf(ctx: ToolContext, raw: string): Promise<Annotated> {
   const ref = await annotatedRefOf(ctx.project, rel);
   const part = parsed.section ?? parsed.line;
   return { rel, ref, ...(part !== undefined ? { note: `（批注按整份算，#${part} 不起作用）` } : {}) };
+}
+
+/**
+ * locator 认不出时，被批文件已经不在的那一份：
+ * - 给的是路径：原样退回，旧元数据目录照 locator 同一份规则映射（旧技能写的 `.novelwarden/…` 落到 `.novelforge/…`，
+ *   绝不新建 `.novelwarden/`，第 3 条）。这一份有没有批注由 open / reply 自己说。
+ * - 给的是对象名：list 的小标题是 {@link annotatedRefOf} 换出来的名字，卡片、设定、线文件删了照样换成
+ *   `character:名` 这类对象名（正文与细纲删了会退回路径），所以按这个名字在被批文件已不在的批注里反查。
+ * 都对不上是 undefined，调用方报 locator 的原错。
+ */
+async function missingAnnotated(ctx: ToolContext, parsed: ParsedTarget): Promise<string | undefined> {
+  const { project } = ctx;
+  if (parsed.kind === 'file' && parsed.path) {
+    return mapLegacyMeta(project, normalizeRel(parsed.path) ?? parsed.path);
+  }
+  // 带上 workspace 才判得出被批文件还在不在（targetMissing）；只在认不出时走到这里，多读几份不碍事。
+  for (const f of await listAnnotationFiles(project, ctx.workspace)) {
+    if (f.targetMissing && (await annotatedRefOf(project, f.target)) === parsed.canonical) {
+      return f.target;
+    }
+  }
+  return undefined;
 }
 
 function keep(item: LocatedAnnotation, status: StatusFilter): boolean {

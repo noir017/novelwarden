@@ -4,6 +4,7 @@
  *   路径由 locator 映射到实际目录（映射规则本身见 tests/unit/tools/locator.test.js「resolveForRead · 旧元数据目录」），
  *   且绝不新建 `.novelwarden/`
  * - `buildStateBrief` 新旧工程都不报元数据目录（只按对象名说话，目录由 Novelwarden 换算）
+ * - `annotations`：被批文件删了、又照旧技能用 `.novelwarden/…` 路径点名，退回原路径时同样映射到旧目录
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -40,6 +41,8 @@ before(async () => {
     ws: './src/core/workspace/index.ts',
     tools: './src/core/tools/novel/index.ts',
     stateBrief: './src/core/views/stateBrief.ts',
+    feat: './src/core/features/annotations.ts',
+    model: './src/core/model/annotation.ts',
     db: './src/core/runtime/db.ts',
   });
   const h = makeFakeHost({ name: 'standalone', settings: () => ({}) });
@@ -147,6 +150,44 @@ describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
 
 // 从前旧工程要报「元数据目录：.novelforge/」，好让 agent 自己拼路径；现在 agent 只说对象名（MCP 领域抽象设计稿 3.4），
 // 旧目录由 locator 换算，简报里不再出现任何元数据目录。
+// 被批文件已经不在：locator 认不出，annotations 退回原路径（设计稿 9.2 第 8 条）。旧技能写的 `.novelwarden/…`
+// 也得落到 `.novelforge/…` 那份批注上，与 locator 同一份映射，且绝不新建 `.novelwarden/`。
+describe('旧工程上被批文件删了：annotations 用 .novelwarden/ 路径或对象名都找得到批注', () => {
+  const CARD = '.novelforge/characters/旧卡.md';
+  const BODY = '---\nname: 旧卡\n---\n\n# 旧卡\n\n## 身份\n\n她不爱说话。\n';
+
+  test('open / reply 走通，输出里看不到元数据目录', async () => {
+    const ctx = makeCtx(legacy.project);
+    legacy.write(CARD, BODY);
+    legacy.project.invalidate();
+    const at = BODY.indexOf('她不爱说话。');
+    const anchor = bundle.model.makeAnchor(BODY, at, at + '她不爱说话。'.length);
+    assert.equal(anchor.ok, true);
+    await bundle.feat.addAnnotationTo(ctx.workspace, legacy.project, CARD, { mode: 'discuss', note: '这句还要吗？', ...anchor.anchor });
+    legacy.remove(CARD);
+    legacy.project.invalidate();
+    const tool = toolOf('annotations');
+    try {
+      const list = await tool.run(ctx, { action: 'list' });
+      assert.match(list.text, /^## character:旧卡 · 1 条$/m);
+      for (const target of ['.novelwarden/characters/旧卡.md', 'character:旧卡']) {
+        const open = await tool.run(ctx, { action: 'open', target });
+        assert.equal(open.error, undefined, open.error);
+        assert.match(open.text, /^# 批注：character:旧卡$/m, target);
+        assert.match(open.text, /读不到了/, target);
+        assert.doesNotMatch(open.text, /\.novel(warden|forge)?\//, target);
+      }
+      const reply = await tool.run(ctx, { action: 'reply', target: '.novelwarden/characters/旧卡.md', id: 'a1', text: '整张卡删了，这条不用改了。' });
+      assert.equal(reply.error, undefined, reply.error);
+      assert.match(reply.text, /等你看/);
+      assert.equal(legacy.has('.novelwarden'), false, '绝不能在旧工程旁静默新建 .novelwarden/');
+    } finally {
+      legacy.remove(legacy.project.annotationPathFor(CARD));
+      legacy.project.invalidate();
+    }
+  });
+});
+
 describe('stateBrief 不报元数据目录', () => {
   test('新旧工程都不输出元数据目录行，也不露出目录名', async () => {
     for (const p of [legacy.project, oldV1.project, modern.project]) {
