@@ -21,7 +21,7 @@ const bundle = loadBundle({
   stores: './src/core/stores.ts',
 });
 
-const { readWindowState, writeWindowState, rememberOpen } = loadModule(
+const { readWindowState, writeWindowState, rememberOpen, rememberClosed } = loadModule(
   'src/shells/standalone/windowState.ts'
 );
 
@@ -114,6 +114,8 @@ afterEach(async () => {
     hub.disconnect(c);
   }
   await hub.closeAll();
+  // closeAll 不清 lastOpen（服务关闭要留着它），用例之间各自从「没打开过」开始。
+  rememberClosed(windowDir);
 });
 
 after(() => {
@@ -480,6 +482,22 @@ describe('WorkspaceHub：启动', () => {
     assert.equal(hub.defaultRoot(), real(projA));
     const w = await openWindow();
     assert.equal(hub.snapshot(w.conn).currentId, real(projA));
+  });
+
+  test('服务关闭（closeAll）留着 lastOpen：重启后 bootstrap 把工程重新打开', async () => {
+    const w = await openWindow();
+    await w.send({ type: 'openFolder', path: projA });
+    hub.disconnect(w.conn);
+    await hub.closeAll();
+    assert.equal(readWindowState(windowDir).lastOpen, real(projA));
+
+    const restarted = new WorkspaceHub({ config, windowDir, idleMs: 20 });
+    try {
+      await restarted.bootstrap();
+      assert.equal(restarted.defaultRoot(), real(projA));
+    } finally {
+      await restarted.closeAll();
+    }
   });
 
   test('bootstrap 清掉已不存在的 lastOpen，保留 recents', async () => {

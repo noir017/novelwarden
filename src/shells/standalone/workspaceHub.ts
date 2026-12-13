@@ -480,7 +480,13 @@ export class WorkspaceHub {
     log.info('已关闭文件夹');
   }
 
-  /** 测试用：关掉所有工程，所有窗口回到空窗口。 */
+  /**
+   * 关掉所有工程，所有窗口回到空窗口（服务关闭时 `server.ts` 的 stop 调它，测试收尾也调它）。
+   *
+   * **不动 window.json 的 lastOpen**：服务关闭不是作者关了文件夹。从前这里清掉了 lastOpen，每次重启、重新部署之后
+   * {@link bootstrap} 都读不到它，工程不再自动打开，外部 agent 的 MCP 调用全落空，要作者回网页再点一次。
+   * 作者真的关文件夹走 `closeFolder`（{@link detach}），那里照旧清。
+   */
   async closeAll(): Promise<void> {
     for (const conn of this.conns) {
       conn.runtime = undefined;
@@ -489,7 +495,6 @@ export class WorkspaceHub {
       await rt.controller.closeAddons('服务关闭');
       this.teardown(rt);
     }
-    rememberClosed(this.windowDir);
   }
 
   activate(conn: WindowConn, id: string): void {
