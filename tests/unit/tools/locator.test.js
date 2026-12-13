@@ -619,6 +619,16 @@ describe('resolveForRead · 旧元数据目录', () => {
     assert.ok(!fs.existsSync(legacy.rel('.novelwarden')), '绝不新建 .novelwarden/');
   });
 
+  // 目录本身也走同一套映射：报「是目录」时报的是实际的旧目录，说明确实映射过去了。
+  test('目录也映射：.novelwarden、.novelwarden/、.novelwarden/characters', async () => {
+    err(await readOf(legacy.project, '.novelwarden'), /^\.novelforge 是目录/);
+    err(await readOf(legacy.project, '.novelwarden/'), /^\.novelforge 是目录/);
+    err(await readOf(legacy.project, '.novelwarden/characters'), /^\.novelforge\/characters 是目录/);
+    err(await readOf(oldV1.project, '.novelwarden/characters'), /^\.novel\/characters 是目录/);
+    err(await readOf(modern.project, '.novelwarden/characters'), /^\.novelwarden\/characters 是目录/);
+    assert.ok(!fs.existsSync(legacy.rel('.novelwarden')), '绝不新建 .novelwarden/');
+  });
+
   test('新工程不映射；工程根下真有 .novelwarden/ 时也不映射', async () => {
     assert.equal(ok(await readOf(modern.project, '.novelwarden/config.md')).relPath, '.novelwarden/config.md');
   });

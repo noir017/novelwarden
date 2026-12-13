@@ -178,7 +178,7 @@ agent 写角色卡、设定条目、全文大纲后，水位（`updatedThrough`�
 |---|---|
 | `src/core/tools/novel/locator.ts`（新） | `parseTarget`（零 I/O）、`resolveForRead`、`resolveForWrite`、`formatTarget` |
 | `src/core/tools/novel/catalog.ts`（新）、`sync.ts`（新） | 替代 `list.ts`、`summary.ts`；删 `characters.ts` `lore.ts` `extract.ts` `book.ts` |
-| `src/core/tools/novel/naming.ts` | 删 `resolveToolPath`，其余保留 |
+| `src/core/tools/novel/naming.ts` | 删旧元数据目录的路径映射（改由 locator 的 `mapLegacyMeta` 负责），其余保留 |
 | `src/core/controller/mcp.ts` | `chapterCreateTarget` 改读 `target`；回给 agent 的改动摘要经 `formatTarget` |
 | `src/core/views/stateBrief.ts` | 去掉「元数据目录」行，当前目标与待处理批注用对象名（ACP 扩展复用，自动跟上） |
 | `src/core/mcp/instructions.ts` | 删目录树与元数据目录说明，改为对象名速查 + 创作闭环 + 结构小节格式 + 批注与安全边界 |

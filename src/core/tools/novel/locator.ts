@@ -521,8 +521,6 @@ async function statOf(abs: string): Promise<Stat> {
 /**
  * 旧元数据目录的兼容映射：未迁移的旧工程实际目录是 `.novelforge/` 或 `.novel/`，agent 照旧技能传了 `.novelwarden/...` 时
  * 映射到实际目录——不改磁盘，也绝不因此新建 `.novelwarden/`（第 3 条）。工程根下真有 `.novelwarden/` 时不映射。
- *
- * 逻辑逐字搬自 `naming.ts` 的 `resolveToolPath`（那一份等其他工具改走 locator 之后删掉）。
  */
 function mapLegacyMeta(project: NovelProject, rel: string): string {
   const actualDir = project.novelDirName;

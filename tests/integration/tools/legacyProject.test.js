@@ -1,7 +1,8 @@
 /**
- * 旧工程元数据目录（`.novelforge/` / `.novel/`）兼容：
- * - `resolveToolPath` 将 `.novelwarden` / `.novelwarden/...` 映射到实际目录（仅当旧目录生效且工程根无 `.novelwarden/`）
- * - `list` / `read` / `write` / `edit` / `search` 经 `.novelwarden/...` 透明落到旧目录，且绝不新建 `.novelwarden/`
+ * 旧工程元数据目录（`.novelforge/` / `.novel/`）上调用工具：
+ * - `catalog` / `read` / `write` / `edit` / `search` 用对象名落到旧目录，回执里看不到目录名；旧技能写的 `.novelwarden/...`
+ *   路径由 locator 映射到实际目录（映射规则本身见 tests/unit/tools/locator.test.js「resolveForRead · 旧元数据目录」），
+ *   且绝不新建 `.novelwarden/`
  * - `buildStateBrief` 新旧工程都不报元数据目录（只按对象名说话，目录由 Novelwarden 换算）
  */
 const { describe, test, before, after } = require('node:test');
@@ -38,7 +39,6 @@ before(async () => {
     project: './src/core/model/project.ts',
     ws: './src/core/workspace/index.ts',
     tools: './src/core/tools/novel/index.ts',
-    naming: './src/core/tools/novel/naming.ts',
     stateBrief: './src/core/views/stateBrief.ts',
     db: './src/core/runtime/db.ts',
   });
@@ -77,29 +77,6 @@ after(() => {
   if (legacy) cleanup(legacy.dir, bundle && bundle.db);
   if (oldV1) cleanup(oldV1.dir, bundle && bundle.db);
   if (modern) cleanup(modern.dir, bundle && bundle.db);
-});
-
-describe('resolveToolPath 映射规则', () => {
-  test('旧工程 .novelforge/ 下自动映射 .novelwarden 前缀', () => {
-    const map = (p) => bundle.naming.resolveToolPath(legacy.project, p);
-    assert.equal(map('.novelwarden'), '.novelforge');
-    assert.equal(map('.novelwarden/'), '.novelforge');
-    assert.equal(map('.novelwarden/characters'), '.novelforge/characters');
-    assert.equal(map('./.novelwarden/config.md'), '.novelforge/config.md');
-    assert.equal(map('chapters/001.md'), 'chapters/001.md');
-    assert.equal(map('.novelforge/config.md'), '.novelforge/config.md');
-    assert.equal(map('.novelwarden-extra/a.md'), '.novelwarden-extra/a.md');
-    assert.equal(map('../../etc/passwd'), '../../etc/passwd');
-  });
-
-  test('旧工程 .novel/ 下自动映射为 .novel', () => {
-    assert.equal(bundle.naming.resolveToolPath(oldV1.project, '.novelwarden/characters'), '.novel/characters');
-  });
-
-  test('新工程 .novelwarden/ 保持原样不受影响', () => {
-    assert.equal(bundle.naming.resolveToolPath(modern.project, '.novelwarden/characters'), '.novelwarden/characters');
-    assert.equal(bundle.naming.resolveToolPath(modern.project, '.novelwarden/config.md'), '.novelwarden/config.md');
-  });
 });
 
 describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
