@@ -20,6 +20,8 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 
 改 `src/core/**` 必跑 `npm test`；改任何 TS 必过 `npm run typecheck`。单跑：`node --test --test-name-pattern="关键字" "tests/unit/**/*.test.js"`（glob 带引号）。F5 见 [.vscode/README.md](.vscode/README.md)。
 
+分级验证、取证标准、模块→测试索引与收尾清理见 [docs/verification.md](docs/verification.md)。
+
 ## 模块地图
 
 各目录均有 `README.md`（★ 为改动前必查）：
