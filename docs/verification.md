@@ -102,6 +102,7 @@ node scripts/gen-cli-skill.js --check
 - **ACP 组被跳过**：`extensions/acp/addon.ts` 不存在时 `acpAgents.test.js` 整组 skip，`0 fail` 不代表测过 ACP。
 - **取消类测试**：假模型不看 `signal`，取消后后续步骤照样拿到应答，断言要看调用次数而不只看结果。
 - **只跑了根 tsconfig**：单独 `npx tsc --noEmit` 漏掉 `media/`，要用 `npm run typecheck`。
+- **边跑边改**：测试现场用 esbuild 打包 `src/`（`tests/helpers/load.js`），`npm test` 没跑完就改同一个工作区的源码，结果混着新旧代码；要边改边跑基线，就在另一个 checkout 里跑。
 - **本机绿 ≠ CI 绿**：Node / Bun 版本不同，见第 1 节。
 
 已知偶发红（假阴性）：e2e「选中一章 → 切到单章目标并推状态 › 全书讨论不带单章流水线」是测试自身竞态（上一步迟到的推送被当成本步的），约五次挂一次；单独重跑 `npm run test:e2e` 能过即可，连续挂才是真问题。
