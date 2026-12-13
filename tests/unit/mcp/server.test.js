@@ -118,7 +118,7 @@ describe('tools/list', () => {
     const body = await (await post(h, rpc('tools/list'), { 'mcp-session-id': sid })).json();
     tools = Object.fromEntries(body.result.tools.map((t) => [t.name, t]));
     assert.deepEqual(Object.keys(tools), [
-      'list',
+      'catalog',
       'read',
       'search',
       'brief',
@@ -133,7 +133,7 @@ describe('tools/list', () => {
 
   test('参数 schema 原样给成 inputSchema', () => {
     assert.equal(tools.read.inputSchema.type, 'object');
-    assert.ok(tools.read.inputSchema.properties.path, JSON.stringify(tools.read.inputSchema));
+    assert.ok(tools.read.inputSchema.properties.target, JSON.stringify(tools.read.inputSchema));
   });
 
   test('查询只读，写盘有破坏性', () => {
@@ -240,7 +240,7 @@ describe('状态简报：变了才贴', () => {
 
   test('会话的第一次调用必贴', async () => {
     sid = await open(h);
-    const r = await call(h, sid, 'list');
+    const r = await call(h, sid, 'catalog');
     assert.ok(r.content[0].text.endsWith(b.brief), r.content[0].text);
   });
 
@@ -257,7 +257,7 @@ describe('状态简报：变了才贴', () => {
 
   test('另一条会话从头算', async () => {
     const other = await open(h);
-    const r = await call(h, other, 'list');
+    const r = await call(h, other, 'catalog');
     assert.ok(r.content[0].text.endsWith(b.brief), r.content[0].text);
   });
 });
@@ -416,7 +416,7 @@ describe('长调用走 SSE', () => {
     b.hold = () => new Promise((r) => setTimeout(r, 40));
     const h = makeHandler({ backend: b.backend, heartbeatMs: 10 });
     const sid = await open(h);
-    const text = await (await raw(h, rpc('tools/call', { name: 'list', arguments: {} }), { 'mcp-session-id': sid })).text();
+    const text = await (await raw(h, rpc('tools/call', { name: 'catalog', arguments: {} }), { 'mcp-session-id': sid })).text();
     assert.match(text, /^: running$/m);
     assert.equal(sseEvents(text).length, 1);
   });
@@ -424,7 +424,7 @@ describe('长调用走 SSE', () => {
   test('客户端只收 JSON：照旧回整份 JSON', async () => {
     const h = makeHandler({ backend: fakeBackend().backend });
     const sid = await open(h);
-    const res = await raw(h, rpc('tools/call', { name: 'list', arguments: {} }), { 'mcp-session-id': sid, accept: 'application/json' });
+    const res = await raw(h, rpc('tools/call', { name: 'catalog', arguments: {} }), { 'mcp-session-id': sid, accept: 'application/json' });
     assert.match(res.headers.get('content-type'), /^application\/json/);
     assert.equal((await res.json()).result.isError, false);
   });

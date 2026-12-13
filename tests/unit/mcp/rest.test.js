@@ -46,8 +46,8 @@ describe('HTTP REST /api/tools', () => {
     const body = await res.json();
     assert.equal(body.tools.length, 10);
     const byName = Object.fromEntries(body.tools.map((t) => [t.name, t]));
-    assert.equal(byName.list.readOnly, true);
-    assert.equal(byName.list.mutating, false);
+    assert.equal(byName.catalog.readOnly, true);
+    assert.equal(byName.catalog.mutating, false);
     assert.equal(byName.write.readOnly, false);
     assert.equal(byName.write.mutating, true);
     assert.equal(byName.sync.costly, true);
@@ -120,17 +120,17 @@ describe('HTTP REST POST /api/tools/:name', () => {
       },
     });
     const res = await h.handle(
-      new Request('http://127.0.0.1:36800/api/tools/list?project=%2Fbooks%2Fdemo', {
+      new Request('http://127.0.0.1:36800/api/tools/catalog?project=%2Fbooks%2Fdemo', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ path: 'chapters' }),
+        body: JSON.stringify({ scope: 'chapter' }),
       })
     );
     assert.equal(res.status, 200);
     assert.equal(seenProject, '/books/demo');
     const body = await res.json();
     assert.equal(body.ok, true);
-    assert.equal(body.text, 'ran list {"path":"chapters"}');
+    assert.equal(body.text, 'ran catalog {"scope":"chapter"}');
     assert.equal(body.brief, fb.brief);
   });
 
@@ -139,7 +139,7 @@ describe('HTTP REST POST /api/tools/:name', () => {
     fb.hold = () => new Promise((r) => setTimeout(r, 45));
     const h = makeRest({ backend: fb.backend, heartbeatMs: 15 });
     const res = await h.handle(
-      new Request('http://127.0.0.1:36800/api/tools/list', {
+      new Request('http://127.0.0.1:36800/api/tools/catalog', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
         body: '{}',
@@ -155,7 +155,7 @@ describe('HTTP REST POST /api/tools/:name', () => {
     assert.ok(m);
     const payload = JSON.parse(m[1]);
     assert.equal(payload.ok, true);
-    assert.equal(payload.text, 'ran list {}');
+    assert.equal(payload.text, 'ran catalog {}');
   });
 
   test('错误与防护：未知工具 404、坏 JSON 400、没工程 400、方法错 405、跨源 403', async () => {
@@ -178,12 +178,12 @@ describe('HTTP REST POST /api/tools/:name', () => {
     assert.equal(unknown.status, 404);
 
     const badJson = await h.handle(
-      new Request('http://127.0.0.1:36800/api/tools/list', { method: 'POST', body: '{bad' })
+      new Request('http://127.0.0.1:36800/api/tools/catalog', { method: 'POST', body: '{bad' })
     );
     assert.equal(badJson.status, 400);
 
     const noProj = await h.handle(
-      new Request('http://127.0.0.1:36800/api/tools/list', { method: 'POST', body: '{}' })
+      new Request('http://127.0.0.1:36800/api/tools/catalog', { method: 'POST', body: '{}' })
     );
     assert.equal(noProj.status, 400);
   });

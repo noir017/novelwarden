@@ -119,19 +119,40 @@ describe('批注：MCP 工具', () => {
     assert.match(r.text, /open/);
   });
 
+  test('annotations list 的分组标题是对象名、不带路径', async () => {
+    const r = await tool().run(ctx, { action: 'list' });
+    assert.match(r.text, /^## chapter:3 · 1 条$/m);
+    assert.match(r.text, /^## character:林晚 · 1 条$/m);
+    assert.doesNotMatch(r.text, /\.novelwarden|chapters\//);
+    assert.match(r.text, /target=/);
+  });
+
   test('open：全文原样、批注处插编号标记，说明与处理要求在末尾', async () => {
-    const r = await tool().run(ctx, { action: 'open', path: CHAPTER });
+    const r = await tool().run(ctx, { action: 'open', target: 'chapter:3' });
     assert.equal(r.error, undefined, r.error);
     assert.ok(r.text.includes('　　门开了。\n\n　　<a1>他缓缓抬起头，眼中闪过一丝复杂的情绪。</a1>\n\n　　她没说话。\n'), r.text);
     assert.match(r.text, /\[a1\] 修改 · 第 2 段\n作者：太套路，换成一个动作。/);
     assert.match(r.text, /- 修改：按作者的说明改写/);
-    assert.match(r.text, /改正文用 edit（path=chapters\/003-夜访\.txt）/);
     assert.match(r.text, /annotations reply/);
-    assert.equal(tool().intent({ action: 'open', path: CHAPTER }).gate, 'auto');
-    const none = await tool().run(ctx, { action: 'open', path: 'drafts/003-夜访.txt' });
+    assert.equal(tool().intent({ action: 'open', target: 'chapter:3' }).gate, 'auto');
+    const none = await tool().run(ctx, { action: 'open', target: 'drafts/003-夜访.txt' });
     assert.match(none.text, /没有待处理的批注/);
     const missing = await tool().run(ctx, { action: 'open' });
     assert.ok(missing.error);
+  });
+
+  test('annotations open 首行是「# 批注：chapter:3」，处理要求里写 target=chapter:3；路径点名同样换成对象名', async () => {
+    for (const target of ['chapter:3', CHAPTER]) {
+      const r = await tool().run(ctx, { action: 'open', target });
+      assert.equal(r.error, undefined, r.error);
+      assert.equal(r.text.split('\n')[0], '# 批注：chapter:3');
+      assert.match(r.text, /改正文用 edit（target=chapter:3）/);
+      assert.match(r.text, /annotations reply（target=chapter:3，id=批注编号）/);
+      assert.doesNotMatch(r.text, /path=/);
+    }
+    const sectioned = await tool().run(ctx, { action: 'open', target: 'character:林晚#身份' });
+    assert.equal(sectioned.error, undefined, sectioned.error);
+    assert.match(sectioned.text, /批注按整份算，#身份 不起作用/);
   });
 
   test('edit 照抄了标记：去掉照常改，说一声；批注跟到改后的字', async () => {
@@ -159,9 +180,9 @@ describe('批注：MCP 工具', () => {
   test('绕过网关改了、原文认不出了：list 标原文已改动，open 列在末尾', async () => {
     const now = t.read(CHAPTER);
     t.write(CHAPTER, now.replace('他把茶碗往桌上一磕。', '她抬眼看他。'));
-    const list = await tool().run(ctx, { action: 'list', path: CHAPTER });
+    const list = await tool().run(ctx, { action: 'list', target: CHAPTER });
     assert.match(list.text, /\[a1\] 修改 · 待处理 · 原文已改动/);
-    const open = await tool().run(ctx, { action: 'open', path: CHAPTER });
+    const open = await tool().run(ctx, { action: 'open', target: CHAPTER });
     assert.doesNotMatch(open.text, /<a1>/);
     assert.match(open.text, /\[a1\] 修改 · 原文找不到了/);
     assert.match(open.text, /批注时圈的是：「他把茶碗往桌上一磕。」/);
@@ -169,26 +190,53 @@ describe('批注：MCP 工具', () => {
   });
 
   test('reply：署 agent 的名字、变成等你看；编号不对当场报错；不给删除', async () => {
-    const r = await tool().run(ctx, { action: 'reply', path: CHAPTER, id: 'a1', text: '改成了一个动作。' });
+    const r = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a1', text: '改成了一个动作。' });
     assert.equal(r.error, undefined, r.error);
     assert.match(r.text, /等你看/);
+    assert.match(r.text, /已回复 chapter:3 的批注 a1/);
     const file = await bundle.views.readAnnotations(ws, project, CHAPTER);
     assert.equal(file.items[0].status, 'answered');
     assert.equal(file.items[0].replies[0].who, 'Claude Code');
 
-    const bad = await tool().run(ctx, { action: 'reply', path: CHAPTER, id: 'a9', text: '…' });
+    const bad = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a9', text: '…' });
     assert.match(bad.error, /没有编号 a9/);
-    const del = await tool().run(ctx, { action: 'delete', path: CHAPTER, id: 'a1' });
+    const del = await tool().run(ctx, { action: 'delete', target: 'chapter:3', id: 'a1' });
     assert.match(del.error, /有意的/);
     assert.equal(tool().intent({ action: 'list' }).gate, 'auto');
-    assert.equal(tool().intent({ action: 'reply', path: CHAPTER, id: 'a1', text: 'x' }).gate, 'mutating');
+    assert.equal(tool().intent({ action: 'reply', target: 'chapter:3', id: 'a1', text: 'x' }).gate, 'mutating');
   });
 
   test('read：有待处理批注的文件末尾提一句、指路 open', async () => {
-    const r = await bundle.tools.readTool.run(ctx, { path: CARD });
-    assert.match(r.text, /1 条待处理的批注：annotations open path=/);
-    const plain = await bundle.tools.readTool.run(ctx, { path: CHAPTER });
+    const r = await bundle.tools.readTool.run(ctx, { target: CARD });
+    assert.match(r.text, /1 条待处理的批注：annotations open target=character:林晚 /);
+    const plain = await bundle.tools.readTool.run(ctx, { target: 'chapter:3' });
     assert.doesNotMatch(plain.text, /待处理的批注/);
+  });
+
+  test('被批文件删了：list 给出旧路径，用这个路径 open / reply 能走通', async () => {
+    const GONE = 'chapters/009-删了.txt';
+    t.write(GONE, '　　这一章后来删了。\n');
+    project.invalidate();
+    await bundle.feat.addAnnotationTo(ws, project, GONE, { mode: 'discuss', note: '这段还要吗？', ...anchorOf(t.read(GONE), '这一章后来删了。') });
+    t.remove(GONE);
+    project.invalidate();
+    try {
+      const list = await tool().run(ctx, { action: 'list' });
+      assert.match(list.text, /^## chapters\/009-删了\.txt · 1 条$/m);
+      assert.match(list.text, /读不到了/);
+      // 对象名换不回来了（第 9 章已经没有正文）：只能照 list 给的旧路径点名。
+      assert.ok((await tool().run(ctx, { action: 'open', target: 'chapter:9' })).error);
+      const open = await tool().run(ctx, { action: 'open', target: GONE });
+      assert.equal(open.error, undefined, open.error);
+      assert.match(open.text, /^# 批注：chapters\/009-删了\.txt$/m);
+      assert.match(open.text, /读不到了/);
+      const reply = await tool().run(ctx, { action: 'reply', target: GONE, id: 'a1', text: '整章删了，这条不用改了。' });
+      assert.equal(reply.error, undefined, reply.error);
+      assert.match(reply.text, /等你看/);
+    } finally {
+      t.remove(project.annotationPathFor(GONE));
+      project.invalidate();
+    }
   });
 });
 

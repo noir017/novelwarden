@@ -120,12 +120,12 @@ describe('独立版 /mcp 授权令牌（开启 NOVELWARDEN_TOKEN）', () => {
     // 1. 不带 ?project 也落到令牌绑定的工程
     const r1 = await postMcp(
       `${fx.base}/mcp`,
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list', arguments: {} } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'catalog', arguments: {} } },
       authHeader
     );
     assert.equal(r1.status, 200);
     const b1 = await r1.json();
-    assert.equal(b1.result.content[0].text, 'ran:list:/books/a');
+    assert.equal(b1.result.content[0].text, 'ran:catalog:/books/a');
     assert.ok(!b1.result.content[0].text.includes('状态简报'));
     assert.deepEqual(fx.calls[fx.calls.length - 1].origin, { sessionId: 'sess-auth' });
 
@@ -140,7 +140,7 @@ describe('独立版 /mcp 授权令牌（开启 NOVELWARDEN_TOKEN）', () => {
     // 3. ?project 与令牌绑定不符回 403
     const r3 = await postMcp(
       `${fx.base}/mcp?project=${encodeURIComponent('/books/b')}`,
-      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list', arguments: {} } },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'catalog', arguments: {} } },
       authHeader
     );
     assert.equal(r3.status, 403);
@@ -183,17 +183,17 @@ describe('独立版 /mcp 授权令牌（未设 NOVELWARDEN_TOKEN）', () => {
 
     const granted = await postMcp(
       `${fx.base}/mcp`,
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list', arguments: {} } },
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'catalog', arguments: {} } },
       authHeader
     );
     assert.equal(granted.status, 200);
     const gb = await granted.json();
-    assert.equal(gb.result.content[0].text, 'ran:list:/books/local');
+    assert.equal(gb.result.content[0].text, 'ran:catalog:/books/local');
     assert.deepEqual(fx.calls[fx.calls.length - 1].origin, { sessionId: 'sess-local' });
 
     const mismatch = await postMcp(
       `${fx.base}/mcp?project=${encodeURIComponent('/books/other')}`,
-      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list', arguments: {} } },
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'catalog', arguments: {} } },
       authHeader
     );
     assert.equal(mismatch.status, 403);
@@ -203,7 +203,7 @@ describe('独立版 /mcp 授权令牌（未设 NOVELWARDEN_TOKEN）', () => {
       jsonrpc: '2.0',
       id: 3,
       method: 'tools/call',
-      params: { name: 'list', arguments: {} },
+      params: { name: 'catalog', arguments: {} },
     });
     assert.equal(plain.status, 200);
     const pb = await plain.json();

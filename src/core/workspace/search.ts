@@ -24,7 +24,7 @@ import * as path from 'node:path';
 import { scoped } from '../runtime/logger';
 import { decodeFileText } from '../model/importText';
 import { NovelProject } from '../model/project';
-import { ArtifactKind, kindOfPath, normalizeRel } from './kind';
+import { ArtifactKind, PathKind, kindOfPath, normalizeRel } from './kind';
 import { MAX_EDITABLE_BYTES, isInHistory, isInTrash, isInternalPath } from './guard';
 
 const log = scoped('工作区');
@@ -37,6 +37,12 @@ export interface SearchOptions {
   path?: string;
   /** 限定种类，如 `['chapter','plot']`。 */
   kinds?: ArtifactKind[];
+  /**
+   * 逐个文件的过滤：返回 false 的不读、不算进「扫了几个文件」。**扫描之前**就按路径判掉（零 I/O），
+   * 不做命中后过滤——后过滤的话，被丢的文件先吃掉 `limit` / `perFile` 的名额，`dropped` 也会算错。
+   * MCP 的 `search` 用它按对象种类与章号区间限定（tools/novel/search.ts）；与 `kinds` 同时给时两条都要过。
+   */
+  accept?: (kind: PathKind, rel: string) => boolean;
   /** 正则还是字面量。缺省字面量（作者搜的是人名地名，不是正则）。 */
   regex?: boolean;
   /** 每个文件最多返回几条命中。缺省 5。 */
@@ -113,7 +119,7 @@ export async function search(
     rootRel = normalized;
   }
 
-  const files = await collectFiles(project, rootRel, kinds);
+  const files = await collectFiles(project, rootRel, kinds, opts.accept);
   const hits: SearchHit[] = [];
   let scanned = 0;
   let dropped = 0;
@@ -193,7 +199,8 @@ interface Candidate {
 async function collectFiles(
   project: NovelProject,
   rootRel: string,
-  kinds: Set<ArtifactKind> | undefined
+  kinds: Set<ArtifactKind> | undefined,
+  accept: SearchOptions['accept']
 ): Promise<Candidate[]> {
   const out: Candidate[] = [];
   const rootAbs = rootRel === '' ? project.root : project.pathOf(rootRel);
@@ -235,6 +242,9 @@ async function collectFiles(
       if (k.kind === 'other' && !looksTextual(entry.name)) {
         continue;
       }
+      if (accept && !accept(k, childRel)) {
+        continue;
+      }
       out.push({ rel: childRel, kind: k.kind, no: k.no });
     }
   };
@@ -249,8 +259,11 @@ async function collectFiles(
  * 复用章节那条判据（数字前缀 + 扩展名不在二进制黑名单）不合适——它要求数字
  * 前缀，而工程根下的 `README.md` 没有。这里只看扩展名：黑名单之外、且有扩展名
  * 的当文本；无扩展名的一律跳过（`.gitignore` 之类不是作者要搜的东西）。
+ *
+ * MCP 的 `catalog scope=file` 列「对象以外的作者文件」用的是同一个判据（tools/novel/catalog.ts），
+ * 列得出的就搜得到。
  */
-function looksTextual(name: string): boolean {
+export function looksTextual(name: string): boolean {
   const ext = path.extname(name).toLowerCase();
   if (!ext) {
     return false;

@@ -14,21 +14,29 @@
  * | 近期连续性事实 | `finalizedFacts(N)`：近 3 章全列，更早 10 章只列提到本章角色的，整块不超过预算的 {@link BRIEF_FACTS_SHARE}；`includeEvidence` 时 `locateEvidence` 回正文取原文 |
  * | 相关设定 | 本章细纲「设定」一节点名的：一句话（`loreBrief`，跳过暗设）与剧透提醒 |
  * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
+ * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、上一章正文、点名的角色卡、设定、叙事线），给 agent 一轮并发 `read` |
  *
  * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），放不下的整行丢、末尾「省略」一节
  * 写明哪一块丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
+ *
+ * **「相关对象」不进预算分配**：它是后续一轮并发 `read` 的索引，被裁掉等于让 agent 回去猜对象名；条数有上限、最长几百字，先从
+ * 预算里扣掉，总是给（不受 `sections` 影响）。简报里只出对象名、不出路径（设计稿 3.4）：细纲、角色卡这些在元数据目录里，
+ * 目录名只有 Novelwarden 知道。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str } from '../schema';
 import { text } from './naming';
+import { formatTarget } from '../../workspace';
+import type { TargetIndex } from '../../workspace';
 import { NovelProject } from '../../model/project';
 import { Plot } from '../../model/plotFile';
-import { Chapter, CharacterCard } from '../../model/types';
+import { Chapter, CharacterCard, LoreEntry } from '../../model/types';
 import { describeSourcedState, sourcedStateOf } from '../../model/castState';
 import { locateEvidence } from '../../model/continuity';
 import { createLoreLookup, loreBrief } from '../../model/loreFile';
 import { sanitizeAliases } from '../../model/naming';
 import {
+  ContextThread,
   ThreadBook,
   ThreadFileBase,
   asOf,
@@ -44,6 +52,7 @@ import {
   threadStatus,
 } from '../../model/threadFile';
 import { timeContextText } from '../../model/timelineFile';
+import { PLOT_AHEAD } from '../../context/layers/focus';
 import { isLeadCard } from '../../context/layers/render';
 import { notYetFor } from '../../generation/chapterCheck';
 import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
@@ -70,6 +79,10 @@ const STATE_CHARS = 120;
 const EVIDENCE_CHARS = 160;
 /** 「省略」一节先留出这么多字。 */
 const FOOTER_RESERVE = 260;
+/** 「相关对象」里角色卡、设定、叙事线各最多列几个，多了说「等 N 个」。 */
+const RELATED_CARDS = 8;
+const RELATED_LORE = 6;
+const RELATED_THREADS = 5;
 
 /** 可裁的五块（`sections` 参数认的名字）。「禁止提前登场」跟着 `cast`。 */
 export const BRIEF_SECTIONS = ['time', 'threads', 'cast', 'facts', 'lore'] as const;
@@ -100,6 +113,7 @@ export const briefTool: ToolDef = {
     '给出：新鲜度告警（前面有没同步或同步后改过的章、跳号）、故事时间、进行中的叙事线与伏笔' +
     '（断线、逾期、本章计划埋或收的置顶，没到回收章的标「第 b 章前不要揭开」）、相关人物的处境（注明取自第几章、已同步还是未同步计划）与断档、' +
     '近期连续性事实、本章细纲点名的设定、后文才登场不能提前露脸的人。' +
+    '最后一节「相关对象」列出本章该看原文的对象名（本章与后 3 章细纲、上一章正文、点名的角色卡、设定、叙事线），要看原文就一轮并发 read。' +
     'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
     `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给，cast 含提前登场名单）；` +
     'includeEvidence=true 时每条连续性事实附正文原文段落；' +
@@ -160,6 +174,8 @@ export async function buildBrief(
   const plots = project.pairPlots(allPlots, chapters);
   const plot = project.plotFor(no, allPlots, chapters);
   const [cards, entries, book] = await Promise.all([project.listCharacters(), project.listLore(), project.readThreads()]);
+  // 写正文挑线同一个函数；叙事线一块与「相关对象」共用这一份（纯内存，不受 sections 影响）。
+  const contextThreads = manuscriptThreads(book, no, plotTextOf(plot));
 
   const head = headLines(index, no, plot, allPlots);
   const people = pickPeople(no, plot, plots, cards, opts.extra);
@@ -168,7 +184,7 @@ export async function buildBrief(
     blocks.push(timeBlock(book, no, index));
   }
   if (opts.keys.has('threads')) {
-    blocks.push(threadsBlock(book, no, plot));
+    blocks.push(threadsBlock(book, no, contextThreads));
   }
   if (opts.keys.has('cast')) {
     const castIndex = await buildCastIndex(project, allPlots, { beforeNo: no });
@@ -181,7 +197,18 @@ export async function buildBrief(
   if (opts.keys.has('lore')) {
     blocks.push(loreBlock(no, plot, entries));
   }
-  return render(head, blocks, opts.maxChars, opts.clamped);
+  const related = relatedLines(project, {
+    no,
+    plot,
+    plots,
+    index,
+    people,
+    notYet: notYetFor(plot, no, plots, cards),
+    entries,
+    book,
+    contextThreads,
+  });
+  return renderWithin(head, blocks, opts.maxChars, opts.clamped, related);
 }
 
 // ---------------------------------------------------------------- 切片头
@@ -192,8 +219,8 @@ function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, all
   const plotState = !plot
     ? '还没有细纲'
     : !row?.plot.filled
-      ? `${plot.relPath}（只有骨架，关键事件还空着）`
-      : `${plot.relPath}（${plot.sourceHash ? '已同步' : '计划'}）`;
+      ? `plot:${no}（只有骨架，关键事件还空着）`
+      : `plot:${no}（${plot.sourceHash ? '已同步' : '计划'}）`;
   const words = row?.chapter.exists ? row.chapter.words : 0;
   const chapterState = words > 0 ? `已有 ${words} 字（${row?.summary.stale ? '待同步' : '已同步'}；这是重写，旧稿不必照抄）` : '未写';
   lines.push(`目标：第 ${no} 章${plot?.title ? `《${plot.title}》` : ''}｜细纲：${plotState}｜正文：${chapterState}`);
@@ -202,7 +229,7 @@ function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, all
   }
   const orphans = allPlots.filter((p) => p.no === no && p !== plot);
   if (orphans.length > 0) {
-    lines.push(`⚠ 第 ${no} 章另有细纲没被认（正文改过名留下的孤儿，内容不作数）：${orphans.map((p) => p.relPath).join('、')}`);
+    lines.push(`⚠ 第 ${no} 章另有 ${orphans.length} 份孤儿细纲（正文改名留下的，内容不作数，作者在工程页处理）`);
   }
 
   const before = index.rows.filter((r) => r.no < no);
@@ -216,13 +243,13 @@ function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, all
     if (prev.chapter.words > 0 && prev.summary.stale) {
       lines.push(
         `⚠ 第 ${prev.no} 章${prev.summary.exists ? '同步之后正文又改过' : '正文还没同步'}：它的连续性事实不作数、人物处境按它的细纲${prev.summary.exists ? '旧快照' : '计划'}算。` +
-          `先 summary finalize 第 ${prev.no} 章再查更准。`
+          `先 sync chapter=${prev.no} 再查更准。`
       );
     }
   }
   const stale = before.filter((r) => r !== prev && r.chapter.words > 0 && r.summary.stale).map((r) => r.no);
   if (stale.length > 0) {
-    lines.push(`⚠ 更早还有 ${describeNos(stale)} 待同步：那几章的事实与处境可能是旧的（summary sync 可一并同步）。`);
+    lines.push(`⚠ 更早还有 ${describeNos(stale)} 待同步：那几章的事实与处境可能是旧的（用 sync 逐章同步；章多请作者在工程页批量同步）。`);
   }
   return lines;
 }
@@ -239,7 +266,7 @@ function timeBlock(book: ThreadBook, no: number, index: PipelineIndex): Block {
   if (no === 1 || !ctx) {
     const calendar = index.config.calendar?.trim() || '简单历（缺省）';
     const start = index.config.storyStart?.trim();
-    lines.push(`历法：${calendar}；故事起点（第 1 章那天）：${start || '没写'}（在 ${index.config.relPath} 的 frontmatter 里）`);
+    lines.push(`历法：${calendar}；故事起点（第 1 章那天）：${start || '没写'}（在 config 的 frontmatter 里）`);
     if (no > 1) {
       lines.push('前面各章细纲还没记「故事时间」：本章的时间按「时间地点」一节与前文正文自己接。');
     }
@@ -249,7 +276,11 @@ function timeBlock(book: ThreadBook, no: number, index: PipelineIndex): Block {
 
 // ---------------------------------------------------------------- 叙事线与伏笔
 
-function threadsBlock(book: ThreadBook, no: number, plot: Plot | undefined): Block {
+function plotTextOf(plot: Plot | undefined): string {
+  return plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
+}
+
+function threadsBlock(book: ThreadBook, no: number, contextThreads: readonly ContextThread[]): Block {
   const alerts: string[] = [];
   for (const full of book.threads) {
     const t = asOf(full, no);
@@ -283,13 +314,12 @@ function threadsBlock(book: ThreadBook, no: number, plot: Plot | undefined): Blo
       `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}`
     );
   }
-  const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
-  const lines = [...alerts, ...manuscriptThreads(book, no, plotText).map((c) => c.line)];
+  const lines = [...alerts, ...contextThreads.map((c) => c.line)];
   return {
     key: 'threads',
     title: '叙事线与伏笔',
     lines: lines.length > 0 ? lines : ['（没有进行中、与本章有关的叙事线）'],
-    howTo: 'brief sections=threads 单独看，或 read .novelwarden/threads/ 下的线文件',
+    howTo: 'brief sections=threads 单独看，或 read「相关对象」里的 thread:名',
   };
 }
 
@@ -379,7 +409,7 @@ function castBlock(
     key: 'cast',
     title: '相关人物（只给处境，不摊角色卡）',
     lines: lines.length > 0 ? lines : ['（本章细纲没排人、前两章也没人出场，又没有标「主角」的卡：用 characters 参数点名）'],
-    howTo: 'brief characters=… 只看某几个人，或 read 角色卡（写正文时别照搬「暗设」）',
+    howTo: 'brief characters=… 只看某几个人，或 read character:名（写正文时别照搬「暗设」）',
   };
 }
 
@@ -438,9 +468,11 @@ async function factsBlock(
     key: 'facts',
     title: `近期连续性事实（近 ${BRIEF_RECENT_FACTS} 章全列，再往前 ${BRIEF_EARLIER_FACTS} 章只列涉及本章角色的）`,
     lines: lines.length > 0 ? lines : ['（前面没有同步过、带连续性事实的章）'],
-    ...(notes.length > 0 ? { designNote: `连续性事实按设计没列：${notes.join('；')}（要查用 search 或 read 那几章的细纲）` } : {}),
+    ...(notes.length > 0
+      ? { designNote: `连续性事实按设计没列：${notes.join('；')}（要查用 search to=${no - 1}，或 read plot:N#连续性事实）` }
+      : {}),
     share: BRIEF_FACTS_SHARE,
-    howTo: 'brief sections=facts 单独看，或 read 对应章的细纲「连续性事实」',
+    howTo: 'brief sections=facts 单独看，或 read plot:N#连续性事实',
   };
 }
 
@@ -469,20 +501,128 @@ function loreBlock(no: number, plot: Plot | undefined, entries: Parameters<typeo
       lines.length > 0
         ? lines
         : [plot?.lore === undefined ? '（本章细纲没有「设定」一节）' : '（本章细纲没点名设定）'],
-    howTo: 'brief sections=lore 单独看，或 read .novelwarden/lore/ 下的条目（写正文时别照搬「暗设」）',
+    howTo: 'brief sections=lore 单独看，或 read lore:名（写正文时别照搬「暗设」）',
   };
+}
+
+// ---------------------------------------------------------------- 相关对象
+
+interface RelatedInput {
+  no: number;
+  plot: Plot | undefined;
+  /** 每个章号认下的那一份细纲（`pairPlots`）。 */
+  plots: readonly Plot[];
+  index: PipelineIndex;
+  people: readonly Person[];
+  notYet: readonly { name: string }[];
+  entries: readonly LoreEntry[];
+  book: ThreadBook;
+  contextThreads: readonly ContextThread[];
+}
+
+/**
+ * 「相关对象」：本章该看原文的对象名，已有的才列（设计稿第 5 节）。
+ *
+ * - `plot:N`（本章细纲）、`plot:N+1..N+PLOT_AHEAD`（后几章计划，别写穿；跳号的不补）、`chapter:N-1`（上一章有正文才列，
+ *   跳号时就是实际的上一章）。
+ * - 角色卡：人物一块挑的人里有卡的，剔掉后文才登场的（与「禁止提前登场」同一份名单）；卡片水位不早于本章的标剧透。
+ * - 设定：本章细纲「设定」一节点名、有条目的。叙事线：写正文挑的线（`manuscriptThreads`）加本章有计划事件的线。
+ *
+ * 对象名一律经 `formatTarget`（带两份列表：同号多份正文、孤儿细纲退回路径，章号点不准的不冒充对象名）。
+ */
+function relatedLines(project: NovelProject, x: RelatedInput): string[] {
+  const tindex: TargetIndex = { chapters: x.index.chapters, plots: x.index.plots };
+  const name = (rel: string) => formatTarget(project, rel, tindex);
+  const lines: string[] = [];
+  if (x.plot) {
+    lines.push(`- ${name(x.plot.relPath)}（本章细纲）`);
+  }
+  const ahead = x.plots.filter((p) => p.no > x.no && p.no <= x.no + PLOT_AHEAD);
+  if (ahead.length > 0) {
+    lines.push(`- ${ahead.map((p) => name(p.relPath)).join('、')}（后几章计划，别写穿）`);
+  }
+  const before = x.index.rows.filter((r) => r.no < x.no);
+  const prev = before[before.length - 1];
+  if (prev && prev.chapter.exists && prev.chapter.words > 0) {
+    lines.push(`- ${name(prev.chapter.relPath)}（上一章正文，接住结尾）`);
+  }
+
+  const later = new Set(x.notYet.map((n) => n.name));
+  const cards = x.people
+    .filter((p): p is Person & { card: CharacterCard } => !!p.card && !p.names.some((n) => later.has(n)))
+    .map((p) => {
+      const spoiler = (p.card.updatedThrough ?? 0) >= x.no ? `（⚠ 卡片水位第 ${p.card.updatedThrough} 章，可能写着本章之后的事）` : '';
+      return `${name(p.card.relPath)}${spoiler}`;
+    });
+  if (cards.length > 0) {
+    lines.push(`- ${capped(cards, RELATED_CARDS)}`);
+  }
+
+  const lookup = createLoreLookup(x.entries);
+  const loreRels = (x.plot?.lore ?? []).map((l) => lookup.find(l.name)?.relPath).filter((rel): rel is string => !!rel);
+  const lore = unique(loreRels.map(name));
+  if (lore.length > 0) {
+    lines.push(`- ${capped(lore, RELATED_LORE)}`);
+  }
+
+  const threadRels = [
+    ...x.contextThreads.map((c) => c.relPath),
+    ...plannedFor(x.book, x.no).map(({ line }) =>
+      line ? x.book.threads.find((t) => threadKey(t.name) === threadKey(line))?.relPath : x.book.unfiled.relPath
+    ),
+  ].filter((rel): rel is string => !!rel);
+  const threads = unique(threadRels.map(name));
+  if (threads.length > 0) {
+    lines.push(`- ${capped(threads, RELATED_THREADS)}`);
+  }
+  return lines;
+}
+
+function unique(list: readonly string[]): string[] {
+  return [...new Set(list)];
+}
+
+/** 最多列 max 个，多了说「等 N 个」（第 2 条）。 */
+function capped(list: readonly string[], max: number): string {
+  const head = list.slice(0, max).join('、');
+  return list.length > max ? `${head} 等 ${list.length} 个` : head;
 }
 
 // ---------------------------------------------------------------- 预算与渲染
 
 const PRIORITY: Block['key'][] = ['time', 'threads', 'cast', 'onstage', 'lore', 'facts'];
 
-function render(head: string[], blocks: Block[], maxChars: number, clamped?: string): string {
+const RELATED_TITLE = '## 相关对象（要看原文就一轮并发 read）';
+
+/**
+ * 按预算渲染，**保证不超 maxChars**：「省略」一节先按 {@link FOOTER_RESERVE} 留位，丢的块多了这一节会更长；超了就把超出的
+ * 字数加进留位、重排一次（丢的行只会更多，「省略」照样写明），几轮之内收敛。
+ */
+function renderWithin(head: string[], blocks: Block[], maxChars: number, clamped: string | undefined, related: string[]): string {
+  let reserve = FOOTER_RESERVE;
+  let out = render(head, blocks, maxChars, clamped, related, reserve);
+  for (let i = 0; i < 4 && out.length > maxChars; i++) {
+    reserve += out.length - maxChars;
+    out = render(head, blocks, maxChars, clamped, related, reserve);
+  }
+  return out;
+}
+
+function render(
+  head: string[],
+  blocks: Block[],
+  maxChars: number,
+  clamped: string | undefined,
+  related: string[],
+  reserve: number
+): string {
   const headText = head.join('\n');
+  // 「相关对象」先扣掉（见文件头）：它总是给，渲染在各块之后、「省略」之前。
+  const relatedText = related.length > 0 ? `${RELATED_TITLE}\n${related.join('\n')}` : '';
   const ordered = [...blocks].sort((a, b) => PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key));
   const titleCost = (b: Block) => b.title.length + 5;
   const full = ordered.map((b) => titleCost(b) + b.lines.reduce((n, l) => n + l.length + 1, 0));
-  const total = Math.max(0, maxChars - headText.length - FOOTER_RESERVE);
+  const total = Math.max(0, maxChars - headText.length - reserve - (relatedText ? relatedText.length + 2 : 0));
   // 单块封顶（`share`）：只在还有别的块时管——单要这一块就是要它占满。
   const cap = ordered.map((b) => (b.share !== undefined && ordered.length > 1 ? Math.floor(total * b.share) : Number.POSITIVE_INFINITY));
   const need = full.map((n, i) => Math.min(n, cap[i]));
@@ -530,6 +670,9 @@ function render(head: string[], blocks: Block[], maxChars: number, clamped?: str
     if (b.designNote) {
       omitted.push(`- ${b.designNote}`);
     }
+  }
+  if (relatedText) {
+    parts.push(relatedText);
   }
   if (clamped) {
     omitted.unshift(`- ${clamped}`);

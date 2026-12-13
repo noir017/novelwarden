@@ -57,12 +57,13 @@ export function locateLive(text: string, items: readonly Annotation[]): Map<stri
 /**
  * 「交给 Agent」那句话：一份文件的，或者全书的。Agent 页上同时挂了带标记全文的附件（`attachAnnotations`），这句话只说去处理；
  * 附件没挂上（还没选 agent、超了份数、复制给外面连进来的 agent）时照着后半句用 `annotations open` 自己看。
+ * 前端手上只有路径、换不成对象名：`target` 也认工程内相对路径（MCP 领域抽象设计稿 3.2）。
  */
 export function agentPrompt(scope: { path?: string; count: number }): string {
   const how =
     '照每条批注末尾的说明与处理要求改，改正文用 edit，每条处理完用 annotations reply 回一句改了什么；拿不准就不改，在回复里说清楚。';
   return scope.path
-    ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没有附件就先用 annotations open path=${scope.path} 看。${how}`
+    ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没有附件就先用 annotations open target=${scope.path} 看。${how}`
     : `处理全书 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没挂上的几份先用 annotations list 找、annotations open 看。${how}`;
 }
 

@@ -7,7 +7,9 @@
  * | brief 置顶新鲜度告警（第 N−1 章没同步）、断线 / 逾期 / 本章要收的伏笔带种子 | |
  * | brief 超预算整行丢，末尾写明省略了什么、怎么补查 | 第 2 条 |
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
- * | impact 给了不存在、带通配的路径、按章号认到某章：标题回显实际那一份并说明；那一章什么都没有就报错 | 回显一个不存在的路径，agent 拿去 read 又是一次白跑 |
+ * | brief 末尾「相关对象」：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线；不进预算、总是给 | 一轮并发 read 的索引 |
+ * | impact 只认 chapter / plot / character / lore；输出全用对象名：计划区 plot:N、已写区 chapter:N、档案 character: / lore: | 设计稿 3.4 |
+ * | check 全书：已同步细纲点名、还没有条目的设定（出现 1 章即列）与计划细纲要用的另列；同号多份正文查第一份并列出全部路径 | 设计稿 9.2 第 6 条 |
  * | check 单章五项硬伤 + 字数与同步；全书体检只是提示 | 第 4 条：不调模型 |
  * | write 新建 / 覆盖一章：全过一个字不加，有命中附「体检提示」、照常落盘；追加不查 | |
  * | 三个查询工具不写盘、不标 mutating / costly | 第 18 条 |
@@ -19,6 +21,7 @@ const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
 const { writeQueryNovel } = require('../../helpers/queryNovel');
+const { hash: hashOf } = require('../../helpers/load').loadModule('src/core/model/fs.ts');
 
 let bundle;
 let t;
@@ -66,13 +69,13 @@ describe('三个查询工具的性质', () => {
       assert.equal(!!tool(name).mutating, false);
       assert.equal(!!tool(name).costly, false);
       const reg = bundle.tools.createNovelTools(ctx);
-      assert.equal(reg.intent(name, name === 'brief' ? { chapter: 1 } : { path: 'chapters/001-入镇.txt' }).gate, 'auto');
+      assert.equal(reg.intent(name, name === 'impact' ? { target: 'chapter:1' } : { chapter: 1 }).gate, 'auto');
     });
   }
 
   test('排在读三件之后、write 之前', () => {
     const names = bundle.tools.NOVEL_TOOLS.map((x) => x.name);
-    assert.deepEqual(names.slice(0, 7), ['list', 'read', 'search', 'brief', 'check', 'impact', 'write']);
+    assert.deepEqual(names.slice(0, 7), ['catalog', 'read', 'search', 'brief', 'check', 'impact', 'write']);
   });
 
   test('write 的说明要求写前先查 brief', () => {
@@ -103,8 +106,9 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
 
   test('切片头：目标细纲状态与上一章；第 6 章没同步的告警置顶', () => {
     assert.ok(text.startsWith('# 第 7 章写前简报'), text);
-    assert.ok(text.includes('细纲：.novelwarden/summaries/007-沈家.md（计划）'));
+    assert.ok(text.includes('细纲：plot:7（计划）'), text);
     assert.ok(text.includes('⚠ 第 6 章正文还没同步'));
+    assert.ok(text.includes('先 sync chapter=6 再查更准'), text);
     assert.ok(text.indexOf('⚠ 第 6 章') < text.indexOf('## 故事时间'));
   });
 
@@ -221,24 +225,114 @@ describe('brief 边界', () => {
 });
 
 describe('check', () => {
-  test('单章：字数偏差、同步状态、五项全过', async () => {
-    const r = await run('check', { path: 'chapters/006-渡江.txt' });
+  test('单章：字数偏差、同步状态、五项全过；首行是对象名、不带路径', async () => {
+    const r = await run('check', { chapter: 6 });
     assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('# 体检：chapter:6《渡江》\n'), r.text);
     assert.ok(r.text.includes('字数：31（目标 100'), r.text);
-    assert.ok(r.text.includes('还没同步'));
+    assert.ok(r.text.includes('还没同步（sync chapter=6 同步）'), r.text);
     assert.ok(r.text.includes('硬伤：无'));
+    assert.equal(r.display.title, 'check chapter:6');
   });
 
   test('全书：待同步、节奏；只是提示', async () => {
     const r = await run('check', {});
     assert.ok(r.text.includes('不作门禁'), r.text);
-    assert.ok(r.text.includes('第 6 章《渡江》：还没同步'));
+    assert.ok(r.text.includes('- chapter:6《渡江》：还没同步'), r.text);
+    assert.ok(r.text.includes('用 sync 逐章同步'), r.text);
     assert.ok(r.text.includes('## 细纲节奏'));
+    assert.ok(!r.text.includes('.novelwarden'), r.text);
   });
 
-  test('path 不是正文、或没有这份正文：报错不抛', async () => {
-    assert.ok((await run('check', { path: '.novelwarden/config.md' })).error);
-    assert.ok((await run('check', { path: 'chapters/099-没有.txt' })).error);
+  test('chapter 没有正文、chapter 不是正整数、传了 path：报错不抛', async () => {
+    const missing = await run('check', { chapter: 99 });
+    assert.ok(missing.error && missing.error.includes('第 99 章还没有正文'), JSON.stringify(missing));
+    const plotOnly = await run('check', { chapter: 7 });
+    assert.ok(plotOnly.error, '只有细纲的章没有正文可查');
+    const reg = bundle.tools.createNovelTools(ctx);
+    assert.ok(reg.check('check', { chapter: 0 }).includes('chapter'));
+    assert.ok(reg.check('check', { chapter: 2.5 }));
+    assert.ok(reg.check('check', { chapter: '六' }));
+    assert.ok(reg.check('check', { path: 'x' }).includes('没有 path 这个参数'));
+    assert.equal(reg.check('check', { chapter: 6 }), undefined);
+    assert.equal(reg.check('check', {}), undefined);
+    assert.ok((await run('check', { chapter: -1 })).error);
+  });
+});
+
+describe('check：同号多份正文、还没有条目的设定', () => {
+  let t3;
+  let ctx3;
+  const checkIn = async (args) => {
+    const r = await tool('check').run(ctx3, args);
+    assert.equal(r.error, undefined, r.error);
+    return r.text;
+  };
+  const synced = (no, title, body, lore, cast = ['林昭']) => {
+    const rel = `${String(no).padStart(3, '0')}-${title}`;
+    t3.write(`chapters/${rel}.txt`, body);
+    t3.write(
+      `.novelwarden/summaries/${rel}.md`,
+      `---\nno: ${no}\ntitle: ${title}\nsourceHash: ${hashOf(body.trim())}\ncast: [${cast.join(', ')}]\n---\n\n# 第${no}章 ${title}\n\n## 梗概\n\n${title}。\n\n## 出场人物\n\n${cast.join('、')}\n\n## 关键事件\n\n- ${title}\n\n## 设定\n\n${lore}\n`
+    );
+  };
+
+  before(async () => {
+    t3 = await makeTempProject(bundle.project, { prefix: 'querytools-lore' });
+    t3.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n外来者。\n');
+    synced(1, '入镇', '林昭进了镇。雾很大。', '- 黑雾〔势力〕：镇外的一伙人\n- 寒潭〔地点〕：镇北的潭\n- 林昭：外来者');
+    synced(2, '夜探', '林昭夜里出门。雾里有人。', '- 黑雾〔势力〕：又出现了');
+    // 第 3 章只有计划细纲（还没写正文）：点名一个还没有条目的设定。
+    t3.write(
+      '.novelwarden/summaries/003-碑林.md',
+      '---\nno: 3\ntitle: 碑林\n---\n\n# 第3章 碑林\n\n## 梗概\n\n去碑林。\n\n## 关键事件\n\n- 找到碑\n\n## 设定\n\n- 镇妖碑〔地点〕：碑林正中\n'
+    );
+    // 第 5 章两份正文。
+    t3.write('chapters/005-甲.txt', '甲。');
+    t3.write('chapters/005-乙.txt', '乙。');
+    t3.project.invalidate();
+    ctx3 = { ...ctx, project: t3.project, workspace: new bundle.ws.Workspace(t3.project) };
+  });
+
+  after(() => {
+    if (t3) cleanup(t3.dir);
+  });
+
+  test('check 全书：已同步细纲点名、还没有条目的设定按出现章数降序列出，人名不算', async () => {
+    const text = await checkIn({});
+    const at = text.indexOf('## 已同步的细纲点名、还没有条目的设定（要建就 write target=lore:分类/名）');
+    assert.ok(at >= 0, text);
+    const lines = text.slice(at).split('\n').slice(1).filter((l) => l.startsWith('- ')).slice(0, 2);
+    assert.deepEqual(lines, ['- 黑雾〔势力〕：第 1、2 章', '- 寒潭〔地点〕：第 1 章']);
+    assert.ok(!text.slice(at).split('\n## ')[0].includes('林昭'), '人名不是设定');
+  });
+
+  test('check 全书：未写正文的计划细纲点名、还没有条目的设定单列', async () => {
+    const text = await checkIn({});
+    assert.ok(text.includes('## 后面几章计划要用、还没有条目的设定\n- 镇妖碑〔地点〕：第 3 章起（第 3 章）'), text);
+  });
+
+  test('check 全书：零个同步过的章，人物与设定都写「还没有同步过的章」', async () => {
+    const t4 = await makeTempProject(bundle.project, { prefix: 'querytools-nosync' });
+    try {
+      t4.write('chapters/001-甲.txt', '甲。');
+      t4.project.invalidate();
+      const r = await tool('check').run({ ...ctx, project: t4.project, workspace: new bundle.ws.Workspace(t4.project) }, {});
+      assert.ok(r.text.includes('人物：还没有同步过的章'), r.text);
+      assert.ok(r.text.includes('设定：还没有同步过的章'), r.text);
+    } finally {
+      cleanup(t4.dir);
+    }
+  });
+
+  test('check 单章：同号两份正文查第一份并列出两条路径', async () => {
+    const text = await checkIn({ chapter: 5 });
+    assert.ok(text.startsWith('# 体检：chapter:5'), text);
+    const m = /⚠ 第 5 章有 2 份正文：(\S+?)、(\S+?)，这里查的是 (\S+?)；请作者在工程页处理。/.exec(text);
+    assert.ok(m, text);
+    assert.deepEqual([m[1], m[2]].sort(), ['chapters/005-乙.txt', 'chapters/005-甲.txt']);
+    // 查的是排在第一的那一份（与流水线「路径排序第一份」同一个口径）。
+    assert.equal(m[3], m[1]);
   });
 });
 
@@ -279,15 +373,15 @@ describe('write 落盘之后的体检提示', () => {
   });
 
   test('check 单章看得到同一批硬伤', async () => {
-    const r = await run('check', { path: 'chapters/010-夜袭.txt' });
+    const r = await run('check', { chapter: 10 });
     assert.ok(r.text.includes('禁用词：「能量」'), r.text);
     assert.ok(r.text.includes('敏感词：「赌博」'), r.text);
   });
 });
 
-describe('impact：认路径', () => {
-  test('正文路径：分区输出', async () => {
-    const r = await run('impact', { path: 'chapters/004-交手.txt' });
+describe('impact：认对象名', () => {
+  test('正文：分区输出', async () => {
+    const r = await run('impact', { target: 'chapter:4' });
     assert.equal(r.error, undefined, r.error);
     assert.ok(r.text.includes('## 未定稿的计划细纲（优先调整区'), r.text);
     assert.ok(r.text.includes('## 已写正文的章（只读核对区'));
@@ -295,45 +389,133 @@ describe('impact：认路径', () => {
   });
 
   test('limit 超了说还有几条', async () => {
-    const r = await run('impact', { path: 'chapters/004-交手.txt', limit: 1 });
+    const r = await run('impact', { target: 'chapter:4', limit: 1 });
     assert.ok(r.text.includes('另有 1 条没列'), r.text);
   });
 
-  test('四种之外的路径、找不到的卡：报错不抛', async () => {
-    assert.ok((await run('impact', { path: '.novelwarden/config.md' })).error);
-    assert.ok((await run('impact', { path: '.novelwarden/characters/无名.md' })).error);
-    assert.ok((await run('impact', { path: '' })).error);
+  test('impact 计划区行写 plot:N，已写区行写 chapter:N，档案行写 character: / lore:', async () => {
+    const r = await run('impact', { target: 'chapter:4' });
+    assert.ok(r.text.startsWith('# 改动影响面：chapter:4《交手》 · 只看第 4 章之后'), r.text);
+    assert.ok(/^- plot:7《沈家》（计划）：/m.test(r.text), r.text);
+    assert.ok(/^- chapter:5《结盟》（已同步）：/m.test(r.text), r.text);
+    assert.ok(/^- character:林昭：已读到第 8 章/m.test(r.text), r.text);
+    const lore = await run('impact', { target: 'chapter:3' });
+    assert.ok(/^- lore:青玉佩：整合到第 7 章/m.test(lore.text), lore.text);
+    for (const text of [r.text, lore.text]) {
+      assert.ok(!text.includes('.novelwarden') && !text.includes('chapters/'), text);
+    }
+    assert.ok(r.text.includes('read plot:N#连续性事实'), r.text);
+    assert.equal(r.display.title, 'impact chapter:4');
   });
 
-  test('通配或不存在的正文路径按章号认到某章：标题回显实际那一份，并说明换了', async () => {
-    for (const path of ['chapters/004-*.txt', 'chapters/004-写错的名字.txt']) {
-      const r = await run('impact', { path });
-      assert.equal(r.error, undefined, r.error);
-      assert.ok(r.text.startsWith('# 改动影响面：第 4 章《交手》（chapters/004-交手.txt）'), r.text);
-      assert.ok(r.text.includes(`注意：「${path}」不存在，按章号认到第 4 章的 chapters/004-交手.txt`), r.text);
-      assert.equal(r.display.title, 'impact chapters/004-交手.txt');
+  test('impact 路径输入换算成对象名，首行不带路径', async () => {
+    const r = await run('impact', { target: 'chapters/004-交手.txt' });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('# 改动影响面：chapter:4《交手》 · 只看第 4 章之后'), r.text);
+    assert.equal(r.display.title, 'impact chapter:4');
+    const card = await run('impact', { target: '.novelwarden/characters/林昭.md' });
+    assert.ok(card.text.startsWith('# 改动影响面：character:林昭 · 只看第 0 章之后'), card.text);
+    // 不存在的路径不再按章号去猜别的文件：照 locator 报错。
+    const wrong = await run('impact', { target: 'chapters/004-写错的名字.txt' });
+    assert.ok(wrong.error && wrong.error.includes('不存在'), JSON.stringify(wrong));
+  });
+
+  test('impact target 带 #小节：照算整个对象并说明', async () => {
+    const r = await run('impact', { target: 'plot:4#状态变更' });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('按整个对象算，#状态变更 不起作用'), r.text);
+    assert.ok(r.text.includes('## 未定稿的计划细纲'), r.text);
+  });
+
+  test('chapter:7 只有细纲：照算，输出不含路径', async () => {
+    const r = await run('impact', { target: 'chapter:7' });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('# 改动影响面：chapter:7《沈家》'), r.text);
+    assert.ok(r.text.includes('第 7 章还没写正文'), r.text);
+    assert.ok(!r.text.includes('.novelwarden'), r.text);
+  });
+
+  test('那一章正文、细纲都没有：报错', async () => {
+    for (const target of ['chapter:88', 'plot:88']) {
+      const r = await run('impact', { target });
+      assert.ok(r.error && r.error.includes('第 88 章的正文与细纲都没有'), JSON.stringify(r));
     }
   });
 
-  test('存在的路径不另加说明；正文路径没有正文时落到那一章的细纲', async () => {
-    const exact = await run('impact', { path: 'chapters/004-交手.txt' });
-    assert.ok(!exact.text.includes('不存在，按章号认到'), exact.text);
-    const plotOnly = await run('impact', { path: 'chapters/007-沈家.txt' });
-    assert.equal(plotOnly.error, undefined, plotOnly.error);
-    assert.ok(plotOnly.text.includes('（.novelwarden/summaries/007-沈家.md）'), plotOnly.text);
-  });
-
-  test('那一章正文、细纲都没有：报错，不回显一个不存在的路径', async () => {
-    const r = await run('impact', { path: 'chapters/088-不存在.txt' });
-    assert.ok(r.error && r.error.includes('第 88 章的正文与细纲也都没有'), JSON.stringify(r));
-    const plot = await run('impact', { path: '.novelwarden/summaries/088-不存在.md' });
-    assert.ok(plot.error && plot.error.includes('没有这份细纲'), JSON.stringify(plot));
+  test('四种之外的对象、找不到的卡、空 target：报错不抛', async () => {
+    const config = await run('impact', { target: 'config' });
+    assert.ok(config.error && config.error.includes('impact 只认'), JSON.stringify(config));
+    assert.ok((await run('impact', { target: 'thread:夺牌' })).error);
+    assert.ok((await run('impact', { target: 'character:无名' })).error);
+    assert.ok((await run('impact', { target: '' })).error);
   });
 
   test('after / limit 的取值调用前就报', () => {
     const reg = bundle.tools.createNovelTools(ctx);
-    assert.ok(reg.check('impact', { path: 'chapters/004-交手.txt', after: -1 }));
-    assert.ok(reg.check('impact', { path: 'chapters/004-交手.txt', limit: 0 }));
+    assert.ok(reg.check('impact', { target: 'chapter:4', after: -1 }));
+    assert.ok(reg.check('impact', { target: 'chapter:4', limit: 0 }));
+    assert.ok(reg.check('impact', { path: 'chapters/004-交手.txt' }));
+  });
+});
+
+describe('brief：相关对象', () => {
+  const related = (text) => {
+    const from = text.indexOf('## 相关对象');
+    assert.ok(from >= 0, text);
+    const next = text.indexOf('\n## ', from + 1);
+    return text.slice(from, next < 0 ? undefined : next).trimEnd();
+  };
+
+  test('brief 相关对象：plot:7、后几章存在的细纲、chapter:6、本章与前文的角色卡、本章点名的设定、相关叙事线', async () => {
+    const text = await brief({ chapter: 7 });
+    const block = related(text);
+    assert.ok(block.startsWith('## 相关对象（要看原文就一轮并发 read）'), block);
+    for (const want of ['- plot:7（本章细纲）', '- plot:9（后几章计划，别写穿）', '- chapter:6（上一章正文，接住结尾）', 'character:沈青', 'character:沈秋', '- lore:青玉佩', 'thread:夺牌']) {
+      assert.ok(block.includes(want), `${want}\n${block}`);
+    }
+    // 渲染在各块之后、「省略」之前。
+    assert.ok(text.indexOf('## 相关对象') > text.indexOf('## 相关设定'), text);
+  });
+
+  test('brief 相关对象：角色卡水位不早于本章的标剧透', async () => {
+    const block = related(await brief({ chapter: 7 }));
+    assert.ok(block.includes('character:林昭（⚠ 卡片水位第 8 章，可能写着本章之后的事）'), block);
+    assert.ok(!block.includes('character:沈青（⚠'), block);
+  });
+
+  test('brief 相关对象不列后文才登场的人', async () => {
+    const text = await brief({ chapter: 3, characters: '沈秋' });
+    assert.ok(text.includes('沈秋〔你点名〕'), '人物一块照样看她');
+    assert.ok(!related(text).includes('character:沈秋'), related(text));
+  });
+
+  test('brief 第 1 章：没有上一章正文；跳号时只列存在的细纲', async () => {
+    const first = related(await brief({ chapter: 1 }));
+    assert.ok(!first.includes('chapter:0'), first);
+    assert.ok(first.includes('- plot:1（本章细纲）'), first);
+    const eight = related(await brief({ chapter: 8 }));
+    assert.ok(eight.includes('- plot:9（后几章计划，别写穿）'), eight);
+    assert.ok(!eight.includes('（本章细纲）'), eight);
+  });
+
+  test('brief maxChars=1000 时相关对象仍完整，被裁的是别的块', async () => {
+    const full = related(await brief({ chapter: 7 }));
+    const small = await brief({ chapter: 7, maxChars: 1000 });
+    assert.ok(small.length <= 1000, `${small.length} 字`);
+    assert.equal(related(small), full);
+    assert.ok(small.includes('## 省略'), small);
+  });
+
+  test('sections 只要一块时也给相关对象', async () => {
+    const text = await brief({ chapter: 7, sections: 'time' });
+    assert.ok(text.includes('## 相关对象'), text);
+  });
+
+  test('brief 全文不出现元数据目录路径', async () => {
+    for (const no of [1, 3, 7, 8, 11]) {
+      const text = await brief({ chapter: no });
+      assert.ok(!text.includes('.novelwarden'), `第 ${no} 章\n${text}`);
+    }
   });
 });
 

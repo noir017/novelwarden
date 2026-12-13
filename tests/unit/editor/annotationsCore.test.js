@@ -61,7 +61,7 @@ describe('agentPrompt', () => {
     const s = c.agentPrompt({ path: 'chapters/003-夜访.txt', count: 3 });
     assert.match(s, /^处理 chapters\/003-夜访\.txt 上的 3 条待处理批注。/);
     assert.match(s, /附件/);
-    assert.match(s, /annotations open path=chapters\/003-夜访\.txt/);
+    assert.match(s, /annotations open target=chapters\/003-夜访\.txt/);
     assert.match(s, /annotations reply/);
   });
 

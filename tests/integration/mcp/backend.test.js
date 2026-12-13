@@ -129,7 +129,7 @@ describe('查询', () => {
   let r;
   before(async () => {
     reset();
-    r = await call('read', { path: P1 });
+    r = await call('read', { target: 'plot:1' });
   });
 
   test('读得到', () => {

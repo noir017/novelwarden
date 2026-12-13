@@ -19,7 +19,7 @@ const intentOf = (name, args) => byName(name).intent(args);
 const PLOT = '.novelwarden/summaries/012-入宗.md';
 
 describe('读三件套：不问', () => {
-  for (const name of ['list', 'read', 'search']) {
+  for (const name of ['catalog', 'read', 'search']) {
     test(`${name} 没有 intent，也不标 mutating / costly`, () => {
       const tool = byName(name);
       // 注册表据此兜一个 auto——读工具不花钱不改东西，问一句只是让人麻木。
