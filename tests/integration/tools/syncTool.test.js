@@ -1,0 +1,352 @@
+/**
+ * `sync` 工具：同步一章（照正文反向更新那一章细纲，再记叙事线事件与故事时间）。MCP 里唯一调模型的工具。
+ *
+ * | 断言 | 为什么 |
+ * |---|---|
+ * | 参数只有必填的整数 chapter；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
+ * | 章号不是 ≥ 1 的整数：check 当场报错，不调模型 | 零 I/O，拿锁之前就回；第 0 章只能读和改 |
+ * | 只有细纲没正文 / 什么都没有 / 同号两份正文 / 正文是空的：各报各的，零调用 | 四种情况分开说，agent 才知道下一步做什么（第 4 条：不白烧） |
+ * | 有正文没细纲：照常同步，新建一份细纲 | 同步就是照正文整理细纲 |
+ * | 按章号同步：细纲记上正文指纹、旧版进回收站 | `sourceHash` 是「这一章写完」的判据；旧版要找得回来 |
+ * | 调几次记几次、气泡里说了；display 写 sync 第 N 章 | 第 4 条：账、气泡、回话三处是同一个数 |
+ * | 回执带「接下来 check」那一句，不写元数据目录 | 创作闭环；只按对象名说话 |
+ * | 已同步、正文没改：不调模型，说明要重算请作者在工程页点；正文改过就照常同步 | 超时重连后的重复调用不白烧 6–8 次 |
+ * | 没有可用模型：回 error，不回成功 | 从前回普通文本，agent 当成同步成功了 |
+ * | 模型回的东西解析不出：error 写着同步第 N 章失败 | 失败挂在章节上、细纲没动 |
+ * | 外层 signal 一断：长任务跟着停，任务表清空，回「已取消」 | 断链后任务照跑、锁不放，agent 再调什么都说「另一个任务在跑」 |
+ * | intent：标题同步第 N 章，detail 写预计次数 | 第 4 条：这条路上没有确认框 |
+ * | description 写着唯一调模型、一次一章，不提已经拿掉的工具 | 文案口径 |
+ */
+const { describe, test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadBundle } = require('../../helpers/load');
+const { makeTempProject } = require('../../helpers/tmpProject');
+const { makeFakeHost } = require('../../helpers/fakeHost');
+const { installFakeProvider } = require('../../helpers/fakeProvider');
+const { cleanup } = require('../../helpers/teardown');
+
+let bundle;
+let t;
+let project;
+let h;
+let fake;
+let ctx;
+let reports;
+let settings;
+/** 每次调模型时先调一下（测断链：第一次调用时把外层 signal 断掉）。 */
+let onModelCall;
+/** 模型回什么（测解析失败时换掉）。 */
+let reply;
+
+const PLOT1 = '.novelwarden/summaries/001-夜入青云.md';
+const CH1 = 'chapters/001-夜入青云.md';
+const SUMMARY_JSON = JSON.stringify({
+  梗概: '林昭夜入青云宗。',
+  出场人物: ['林昭'],
+  时间地点: '雨夜，山门外。',
+  关键事件: ['翻墙入宗'],
+  状态变更: '林昭进了宗门。',
+});
+
+const tool = () => bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'sync');
+const run = (args) => tool().run(ctx, args);
+
+function resetCtx() {
+  reports = [];
+  ctx = {
+    project,
+    workspace: new bundle.ws.Workspace(project),
+    drafts: { get: () => undefined, put: () => {}, bySession: () => [] },
+    sessionId: 's1',
+    signal: new AbortController().signal,
+    usage: { calls: 0, record(n) { this.calls += n; } },
+    report: (m) => reports.push(m),
+    onDelta: () => {},
+  };
+  fake.calls.length = 0;
+}
+
+async function refresh() {
+  project.invalidate();
+  await project.syncManifest();
+}
+
+before(async () => {
+  bundle = loadBundle({
+    host: './src/core/host.ts',
+    project: './src/core/model/project.ts',
+    ws: './src/core/workspace/index.ts',
+    plotFile: './src/core/model/plotFile.ts',
+    registry: './src/core/llm/registry.ts',
+    provider: './src/core/llm/provider.ts',
+    tools: './src/core/tools/novel/index.ts',
+    db: './src/core/runtime/db.ts',
+    progress: './src/core/runtime/progress.ts',
+  });
+  settings = {
+    providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
+    models: ['p/m'],
+    concurrency: 1,
+  };
+  h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
+  bundle.host.initHost(h.host);
+  reply = () => SUMMARY_JSON;
+  fake = installFakeProvider(bundle.registry, {
+    reply: () => {
+      onModelCall?.();
+      return reply();
+    },
+    errors: { LlmError: bundle.provider.LlmError, CancelledError: bundle.provider.CancelledError },
+  });
+
+  t = await makeTempProject(bundle.project, { prefix: 'syncTool', title: '青云剑录' });
+  project = t.project;
+  const ws = new bundle.ws.Workspace(project);
+  // 两章细纲，只有第 1 章写了正文：第 2 章是「有细纲、没正文」的那一种。
+  for (const [no, title] of [[1, '夜入青云'], [2, '藏书阁']]) {
+    await ws.writePlot({
+      no,
+      title,
+      upstreamHash: '',
+      done: false,
+      sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '进入宗门', 关键事件: '踩点、翻墙。' },
+    });
+  }
+  t.write(CH1, '# 夜入青云\n\n雨下了三天。山门在雨里，林昭在门外。\n');
+  await refresh();
+  resetCtx();
+});
+
+after(() => {
+  if (t) cleanup(t.dir, bundle && bundle.db);
+});
+
+describe('工具定义本身', () => {
+  test('参数只有必填的整数 chapter；costly、mutating', () => {
+    assert.equal(tool().costly, true);
+    assert.equal(tool().mutating, true);
+    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter']);
+    assert.equal(tool().parameters.properties.chapter.type, 'integer');
+    assert.deepEqual(tool().parameters.required, ['chapter']);
+  });
+
+  test('多给了 path / target：注册表在跑之前就拒，说清可用的是 chapter', () => {
+    const registry = bundle.tools.createNovelTools({ project, workspace: ctx.workspace, drafts: ctx.drafts, sessionId: 's1' });
+    for (const key of ['path', 'target']) {
+      const issue = registry.check('sync', { chapter: 1, [key]: PLOT1 });
+      assert.ok(issue && issue.includes(key) && issue.includes('chapter'), issue);
+    }
+  });
+
+  test('intent：标题写着同步第几章，detail 写预计调用次数', () => {
+    const i = tool().intent({ chapter: 12 });
+    assert.equal(i.gate, 'mutating');
+    assert.equal(i.title, '同步第 12 章');
+    assert.ok(i.detail.includes('预计 6–8 次调用，最多 12 次'), i.detail);
+  });
+
+  test('description 写着唯一调模型、一次一章、要重算去工程页，不提已经拿掉的工具与元数据目录', () => {
+    const d = tool().description;
+    for (const want of ['唯一调模型', '一次只同步一章', '工程页', 'check']) {
+      assert.ok(d.includes(want), want);
+    }
+    assert.doesNotMatch(d, /summary|finalize|rebuildGlobal|characters|extract|\.novelwarden\/|path=/);
+  });
+});
+
+describe('章号不对：当场报错，不调模型', () => {
+  for (const chapter of ['1', '十二', 0, -3, 1.5, null, undefined]) {
+    test(`chapter=${JSON.stringify(chapter)}`, async () => {
+      resetCtx();
+      const issue = tool().check({ chapter });
+      assert.equal(issue, 'chapter 要是 ≥ 1 的整数章号（细纲号 = 章号）。');
+      const r = await run({ chapter });
+      assert.equal(r.error, issue);
+      assert.equal(fake.calls.length, 0);
+    });
+  }
+});
+
+describe('没有可同步的东西：各报各的，零调用', () => {
+  test('只有细纲没正文：指路 write chapter:N', async () => {
+    resetCtx();
+    const r = await run({ chapter: 2 });
+    assert.equal(
+      r.error,
+      '第 2 章还没有正文（只有细纲 plot:2），没有可同步的东西：同步是照正文改细纲。先用 write 写 chapter:2。'
+    );
+    assert.equal(fake.calls.length, 0);
+    assert.equal(ctx.usage.calls, 0);
+  });
+
+  test('既没正文也没细纲：指路 catalog', async () => {
+    resetCtx();
+    const r = await run({ chapter: 9 });
+    assert.equal(r.error, '第 9 章既没有正文也没有细纲（catalog 看章节表）。');
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('同号两份正文：报歧义，列出两份，请作者先处理', async () => {
+    t.write('chapters/004-甲.md', '# 甲\n\n林昭在甲。\n');
+    t.write('chapters/004-乙.md', '# 乙\n\n林昭在乙。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 4 });
+    assert.ok(r.error.startsWith('第 4 章有 2 份正文：'), r.error);
+    assert.ok(r.error.includes('chapters/004-甲.md') && r.error.includes('chapters/004-乙.md'), r.error);
+    assert.ok(r.error.includes('工程页'), r.error);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('正文是空的：单独说，不与「没配模型」混成一句', async () => {
+    t.write('chapters/005-空.md', '  \n\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 5 });
+    assert.equal(r.error, '第 5 章正文是空的，没有可同步的东西。先用 write 写 chapter:5 再同步。');
+    assert.equal(fake.calls.length, 0);
+  });
+});
+
+describe('按章号同步', () => {
+  let r;
+  before(async () => {
+    resetCtx();
+    r = await run({ chapter: 1 });
+  });
+
+  test('没有 error，回执说的是第 1 章', () => {
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('第 1 章已同步'), r.text);
+  });
+
+  test('细纲照正文更新在原处，记上正文的指纹', async () => {
+    project.invalidate();
+    const plot = await project.readPlot(PLOT1);
+    const chapter = (await project.listChapters()).find((c) => c.order === 1);
+    assert.equal(plot.sourceHash, chapter.contentHash);
+  });
+
+  test('旧版细纲先复制一份进回收站', () => {
+    assert.ok(t.has('.novelwarden/.trash/.novelwarden/summaries/001-夜入青云.md'));
+  });
+
+  // 更新细纲 1 次 + 认叙事线 1 次 + 故事时间 1 次；没有角色卡，角色状态不调。
+  test('调了三次、记了三次，气泡里也说了；display 写着 sync 第 1 章', () => {
+    assert.equal(fake.calls.length, 3, String(fake.calls.length));
+    assert.equal(ctx.usage.calls, 3);
+    assert.deepEqual(reports, ['同步第 1 章：调用模型 3 次']);
+    assert.deepEqual(r.display, { title: 'sync 第 1 章', detail: '3 次调用' });
+  });
+
+  test('回执带「接下来 check」那一句，不写元数据目录', () => {
+    assert.ok(r.text.includes('接下来：check()'), r.text);
+    assert.ok(r.text.includes('character:名'), r.text);
+    assert.ok(!r.text.includes('.novelwarden/'), r.text);
+  });
+
+  test('长任务跑完，任务表里不留', () => {
+    assert.equal(bundle.progress.activeTasks().length, 0);
+  });
+});
+
+describe('已同步、正文没改过：不调模型', () => {
+  test('直接说明，要重算请作者在工程页点', async () => {
+    resetCtx();
+    const r = await run({ chapter: 1 });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.text, '第 1 章已同步，正文之后没改过，这一次没有调用模型。要重算请作者在工程页点「重新同步」。');
+    assert.deepEqual(r.display, { title: 'sync 第 1 章', detail: '已同步，未调模型' });
+    assert.equal(fake.calls.length, 0);
+    assert.equal(ctx.usage.calls, 0);
+  });
+
+  test('正文改过之后：照常同步', async () => {
+    t.write(CH1, '# 夜入青云\n\n雨下了三天。山门在雨里，林昭在门外，翻了进去。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 1 });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(fake.calls.length > 0);
+    assert.equal(ctx.usage.calls, fake.calls.length);
+  });
+});
+
+describe('有正文没细纲：照常同步', () => {
+  test('新建一份细纲，记上正文的指纹', async () => {
+    t.write('chapters/006-山门.md', '# 山门\n\n天亮时，林昭回到山门，守门弟子拦住了他。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 6 });
+    assert.equal(r.error, undefined, r.error);
+    project.invalidate();
+    const chapter = (await project.listChapters()).find((c) => c.order === 6);
+    const plot = await project.plotOfChapter(chapter);
+    assert.ok(plot, '应当新建了第 6 章的细纲');
+    assert.equal(plot.sourceHash, chapter.contentHash);
+  });
+});
+
+describe('同步不成', () => {
+  const CH7 = 'chapters/007-雨夜.md';
+  before(async () => {
+    t.write(CH7, '# 雨夜\n\n林昭在雨里等了一夜。\n');
+    await refresh();
+  });
+
+  test('没有可用模型：回 error，不回成功，零调用', async () => {
+    // 一个服务商都没配：resolveProvider 认不出模型（作者那边另有一条 toast）。
+    const { providers, models } = settings;
+    settings.providers = [];
+    settings.models = [];
+    try {
+      resetCtx();
+      const r = await run({ chapter: 7 });
+      assert.equal(r.error, '没有可用的模型：请作者在 Novelwarden 设置页配好模型后再同步。不要重试。');
+      assert.equal(fake.calls.length, 0);
+      assert.equal(ctx.usage.calls, 0);
+    } finally {
+      settings.providers = providers;
+      settings.models = models;
+    }
+  });
+
+  test('模型回的东西解析不出：error 写着同步第 N 章失败，细纲没记指纹', async () => {
+    reply = () => '这不是能解析的东西';
+    try {
+      resetCtx();
+      const r = await run({ chapter: 7 });
+      assert.ok(r.error && r.error.startsWith('同步第 7 章失败：'), JSON.stringify(r));
+      project.invalidate();
+      const chapter = (await project.listChapters()).find((c) => c.order === 7);
+      assert.equal(await project.finalizedPlotOf(chapter), undefined);
+    } finally {
+      reply = () => SUMMARY_JSON;
+    }
+  });
+
+  // 假模型不看 signal；真的服务商每次请求前查一次（llm/provider.ts），断了就抛 CancelledError。这里照那样子演：
+  // 第一次调用时把外层 signal 断掉，之后再来的调用当场抛。
+  test('外层 signal 一断：后面的步骤不再调模型，任务表清空，回「已取消」', async () => {
+    resetCtx();
+    const outer = new AbortController();
+    ctx.signal = outer.signal;
+    let reached = 0;
+    onModelCall = () => {
+      if (outer.signal.aborted) {
+        throw new bundle.provider.CancelledError();
+      }
+      reached += 1;
+      outer.abort();
+    };
+    let r;
+    try {
+      r = await run({ chapter: 7 });
+    } finally {
+      onModelCall = undefined;
+    }
+    assert.equal(r.error, '第 7 章的同步已取消（调用断开或作者停止）。已经落盘的部分见结果末尾的改动清单。');
+    assert.equal(reached, 1);
+    assert.equal(bundle.progress.activeTasks().length, 0);
+  });
+});

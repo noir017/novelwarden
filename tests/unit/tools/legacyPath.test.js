@@ -2,7 +2,7 @@
  * 旧工程元数据目录（`.novelforge/` / `.novel/`）兼容：
  * - `resolveToolPath` 将 `.novelwarden` / `.novelwarden/...` 映射到实际目录（仅当旧目录生效且工程根无 `.novelwarden/`）
  * - `list` / `read` / `write` / `edit` / `search` 经 `.novelwarden/...` 透明落到旧目录，且绝不新建 `.novelwarden/`
- * - `buildStateBrief` 在旧工程输出 `元数据目录：.novelforge/`（或 `.novel/`），新工程不打扰
+ * - `buildStateBrief` 新旧工程都不报元数据目录（只按对象名说话，目录由 Novelwarden 换算）
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -154,17 +154,14 @@ describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
   });
 });
 
-describe('stateBrief 旧目录提示', () => {
-  test('旧工程 .novelforge/ 与 .novel/ 输出实际元数据目录', async () => {
-    const b1 = await bundle.stateBrief.buildStateBrief(legacy.project);
-    assert.ok(b1.includes('元数据目录：.novelforge/'), b1);
-
-    const b2 = await bundle.stateBrief.buildStateBrief(oldV1.project);
-    assert.ok(b2.includes('元数据目录：.novel/'), b2);
-  });
-
-  test('新工程 .novelwarden/ 不输出元数据目录提示行', async () => {
-    const b = await bundle.stateBrief.buildStateBrief(modern.project);
-    assert.equal(b.includes('元数据目录：'), false, b);
+// 从前旧工程要报「元数据目录：.novelforge/」，好让 agent 自己拼路径；现在 agent 只说对象名（MCP 领域抽象设计稿 3.4），
+// 旧目录由 locator 换算，简报里不再出现任何元数据目录。
+describe('stateBrief 不报元数据目录', () => {
+  test('新旧工程都不输出元数据目录行，也不露出目录名', async () => {
+    for (const p of [legacy.project, oldV1.project, modern.project]) {
+      const b = await bundle.stateBrief.buildStateBrief(p);
+      assert.equal(b.includes('元数据目录'), false, b);
+      assert.doesNotMatch(b, /\.novel(warden|forge)?\//, b);
+    }
   });
 });

@@ -4,17 +4,20 @@
  * ```
  * # 当前工程
  * 《青云志》· 已写 99 章 · 31.2 万字（计划 300 章）
- * 当前目标：第 100 章（.novelwarden/summaries/100.md）
+ * 当前目标：第 100 章（plot:100）
  * 待同步：第 98、99 章（正文未同步或同步后改过）
  * 提醒：第 12、13 章的上游产物改过（⟳）
  * ```
  *
- * 只报客观事实（书名、进度、元数据目录、当前目标、待同步章、上游变更、节奏提醒、待处理批注），
+ * 只报客观事实（书名、进度、当前目标、待同步章、上游变更、节奏提醒、待处理批注），
  * 不由状态机推导「下一步」去指挥外部 agent。
+ *
+ * 只用对象名说话（MCP 领域抽象设计稿 3.4）：不报元数据目录，当前目标与待处理批注写成 `plot:N`、`chapter:N`、`character:名`……
+ * 换不成对象名的文件（对象以外的文件、同号多份正文）给路径，`annotations open target=` 两样都认。
  *
  * MCP server 把它贴在工具结果末尾，变了才贴（[mcp/server.ts](../mcp/server.ts)）。
  */
-import { NOVEL_DIR, type NovelProject } from '../model/project';
+import type { NovelProject } from '../model/project';
 import { basename } from 'node:path';
 import {
   CreationTarget,
@@ -24,6 +27,7 @@ import {
 } from '../model/pipeline';
 import { parsePlotFileName } from '../model/plotFile';
 import { parseChapterFileName } from '../model/chapterFile';
+import { formatTarget } from '../workspace/target';
 import { buildPipelineIndex, buildPlotPipeline } from './pipeline';
 import type { PipelineIndex, PlotPipeline } from './pipeline';
 import { rhythmOf } from './threads';
@@ -53,14 +57,12 @@ export async function buildStateBrief(
     `《${manifest.title || '未命名'}》· 已写 ${written.length} 章 · ${formatWords(words)}` +
       (config.totalChapters ? `（计划 ${config.totalChapters} 章）` : '')
   );
-  if (project.novelDirName !== NOVEL_DIR) {
-    lines.push(`元数据目录：${project.novelDirName}/`);
-  }
 
   const current = target ? await findPipeline(project, index, target) : undefined;
   if (current) {
-    const where = current.plot.exists ? current.plot.relPath : current.chapter.relPath || current.plot.relPath;
-    lines.push(`当前目标：${chapterLabel(current.no, current.title)}（${where}）`);
+    // 章号就在手上，不必换算：有细纲（或连正文也还没有）指细纲，只有正文的老工程指正文。
+    const obj = current.plot.exists || !current.chapter.exists ? 'plot' : 'chapter';
+    lines.push(`当前目标：${chapterLabel(current.no, current.title)}（${obj}:${current.no}）`);
   } else if (target) {
     const line = currentTargetLine(target);
     if (line) {
@@ -94,9 +96,13 @@ export async function buildStateBrief(
     .filter((f) => f.open > 0);
   if (annotated.length > 0) {
     const total = annotated.reduce((n, f) => n + f.open, 0);
-    const named = annotated.slice(0, STALE_LIST_LIMIT).map((f) => `${f.target}（${f.open}）`).join('、');
+    const named = annotated
+      .slice(0, STALE_LIST_LIMIT)
+      // 流水线索引里就有两份列表：同号多份正文、孤儿细纲认得出，给路径。
+      .map((f) => `${formatTarget(project, f.target, index)}（${f.open}）`)
+      .join('、');
     const rest = annotated.length > STALE_LIST_LIMIT ? `等 ${annotated.length} 份` : '';
-    lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations open path=… 看带标记的全文）`);
+    lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations open target=… 看带标记的全文）`);
   }
   return lines.join('\n');
 }

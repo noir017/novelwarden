@@ -1,20 +1,19 @@
 /**
- * Novelwarden 这套工具，按**它动的是什么**分：
+ * Novelwarden 这套工具（10 个），按**它动的是什么**分：
  *
  * | 工具 | 管什么 |
  * |---|---|
- * | `list` / `read` / `search` | 查：看目录、读文件、全文搜 |
+ * | `catalog` / `read` / `search` | 查：看全书有什么、读一个对象或其中一节、全文搜 |
  * | `brief` / `check` / `impact` | 查：写前简报、确定性体检、改动影响面（只读、不花钱） |
- * | `write` / `edit` | 落盘：写一份文件、改一段文字 |
- * | `summary` | 定稿与全文大纲 |
- * | `characters` | 角色卡 |
- * | `extract` | 提炼：文风、设定、叙事线 |
- * | `book` | 拆书：导入原稿、从已写正文补齐、从参考书学写法 |
- * | `annotations` | 作者留的批注：列出来、回一句话（改正文仍用 `edit`） |
+ * | `write` / `edit` | 落盘：写一个对象或其中一节（当场校验）、改一段文字 |
+ * | `sync` | 同步一章：照正文反向更新那一章细纲（唯一调模型的） |
+ * | `annotations` | 作者留的批注：列出来、看全文、回一句话（改正文仍用 `edit`） |
  *
- * 读写五个是**薄包装**：`Workspace` 的读写网关；三个查询工具是 `views/` 与 `generation/chapterCheck.ts` 已有聚合的只读口子。
- * 后六个是工程页按钮的口子（[actions.ts](actions.ts)），每个动作就是
- * 那颗按钮背后的同一个函数，途中的确认由调用方替作者答掉（`controller/mcp.ts`）。
+ * 全部以对象名 `target` 说话（`chapter:12`、`character:林默#身份`），磁盘布局只由 [locator.ts](locator.ts) 换算。
+ * 读写几个是 `Workspace` 读写网关的**薄包装**；三个查询工具是 `views/` 与 `generation/chapterCheck.ts` 已有聚合的只读口子。
+ * `sync` 跑的是工程页「同步」背后的同一个函数；角色卡、设定、叙事线定义这些事实由 agent 自己写，
+ * Novelwarden 管校验与记账。批量同步、重建全文大纲、建卡、设定整合、提炼、拆书只在工程页做。
+ * `annotations` 用 [actions.ts](actions.ts) 的动作表。
  *
  * ## 怎么分才算合理
  *
@@ -27,43 +26,36 @@
  * **删除、改名、移动。** `workspace` 上有 `remove` / `move`，但不暴露：收益接近零（作者要删东西
  * 会自己删），而一次误操作的收拾成本极高——章节改名会连带搬走草稿与细纲，作者要在好几处找回来。同理没有 `bash`、没有工程根之外的路径、没有裸 `fs`、没有初始化工程、
  * （AGENTS 第 25 条）。**审稿与修稿也不给**：报告要作者勾选之后才修稿，他在对话页自己做。
+ * **批量与整理动作也不给**：它们一次调几十次模型，作者在工程页点、看着确认框决定。
  */
 import type { ToolDef, ToolEnv } from '../types';
 import { ToolRegistry } from '../registry';
 import { annotationsTool } from './annotations';
-import { bookTool } from './book';
 import { briefTool } from './brief';
-import { charactersTool } from './characters';
 import { checkTool } from './check';
 import { editTool } from './edit';
-import { extractTool } from './extract';
 import { impactTool } from './impact';
 import { listTool } from './list';
-import { loreTool } from './lore';
 import { readTool } from './read';
 import { searchTool } from './search';
-import { summaryTool } from './summary';
+import { syncTool } from './sync';
 import { writeTool } from './write';
 
 export {
   annotationsTool,
-  bookTool,
   briefTool,
-  charactersTool,
   checkTool,
   editTool,
-  extractTool,
   impactTool,
   listTool,
-  loreTool,
   readTool,
   searchTool,
-  summaryTool,
+  syncTool,
   writeTool,
 };
 
 /**
- * 全部工具。**顺序即模型看到的顺序**：读在前、写在后、工程动作最后，让它先形成
+ * 全部工具。**顺序即模型看到的顺序**：读在前、写在后、同步与批注最后，让它先形成
  * 「先看一眼再动手」的路径（写前简报、体检、影响面紧跟在读三件之后）。
  */
 export const NOVEL_TOOLS: ToolDef[] = [
@@ -75,11 +67,7 @@ export const NOVEL_TOOLS: ToolDef[] = [
   impactTool,
   writeTool,
   editTool,
-  summaryTool,
-  charactersTool,
-  loreTool,
-  extractTool,
-  bookTool,
+  syncTool,
   annotationsTool,
 ];
 

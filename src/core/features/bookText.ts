@@ -3,7 +3,7 @@
  * 从参考书学写法 features/reference.ts）。
  *
  * 作者亲手点的入口可以选**本机任意一本**（`Host.pickHostFile`，没有这个能力的宿主退回工程里的清单）；
- * MCP 的 `book` 工具只认工程里的相对路径——外部 agent 不读工程外的文件。一整本书常常超过网关的 2 MiB
+ * 调用方给路径时只认工程里的相对路径——不读工程外的文件。一整本书常常超过网关的 2 MiB
  * 编辑上限（第 7 条那一层是给编辑器与模型上下文的），这里另有一道 {@link MAX_IMPORT_BYTES}：只读、只解码，
  * 不进编辑器，也不整份进上下文，更不写回原处。
  */
@@ -31,7 +31,7 @@ export interface BookText {
 /**
  * 挑一本。返回工程内的相对路径，或（作者在本机选的）绝对路径，交给 {@link readBookText}。
  *
- * - 给了 `relPath`（MCP 的 `book` 工具）：只认工程里能拆的 txt（`NovelProject.listImportableTexts`，
+ * - 给了 `relPath`（调用方给的工程内 txt）：只认工程里能拆的 txt（`NovelProject.listImportableTexts`，
  *   章节文件、草稿与隐藏目录除外）——不让它拿章节文件或工程外的路径来拆。
  * - 宿主能选本机文件：直接开选择器，从工程根起步。
  * - 否则从工程里的 txt 挑；一本都没有就说清楚该把 txt 放在哪，返回 undefined。

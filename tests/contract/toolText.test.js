@@ -16,6 +16,11 @@ const { loadBundle } = require('../helpers/load');
 /** 旧链路的说法。「卷」单列：它只在作为一个词出现时算（「卷入」「试卷」不算；「分卷」是 write 的 volume 参数，放行）。 */
 const STALE = ['中转站', '剧情段', '拆分', '拆成章节', '拆章', '卷纲', 'volumes/', 'manuscripts/', 'beatsHash'];
 const VOLUME = /(^|[^入试答画书分])卷(?![入])/;
+/**
+ * 已经从 MCP 拿掉的工具与动作的用法（2026-12-12 设计稿第 5 节：characters / lore / extract / book 全部、summary 的同步与重建）。
+ * 模型照着「summary finalize」去调，只会撞上「没有叫 summary 的工具」。`list` 不在这里：annotations 自己有 list 动作。
+ */
+const REMOVED = /\b(summary|characters|lore|extract|book)\s+(finalize|sync|rebuildGlobal|create|update|record|build|integrate|style|threads|threadsFromText|import|derive|learn|cleanAliases|merge)\b/;
 
 let bundle;
 
@@ -46,8 +51,8 @@ function assertClean(where, text) {
 }
 
 describe('工具说明不提旧链路', () => {
-  test('十四个工具都查到了', () => {
-    assert.equal(bundle.tools.NOVEL_TOOLS.length, 14);
+  test('十个工具都查到了', () => {
+    assert.equal(bundle.tools.NOVEL_TOOLS.length, 10);
   });
 
   test('描述、参数说明与枚举值', () => {
@@ -58,14 +63,27 @@ describe('工具说明不提旧链路', () => {
     }
   });
 
-  // 「拆分」仍在带 action 工具的拒绝清单里（拿着老提示词来的模型要听到「这是有意不给的」），
-  // 但不许出现在任何一个工具的可用动作枚举里——否则模型会照着列表去点它。
+  // 「拆分」不许出现在任何一个工具的可用动作枚举里——否则模型会照着列表去点它。
   test('哪个工具的可用动作里都没有 split', () => {
     const withAction = bundle.tools.NOVEL_TOOLS.filter((t) => t.parameters.properties.action);
-    assert.ok(withAction.length >= 6, withAction.map((t) => t.name).join(','));
+    assert.deepEqual(withAction.map((t) => t.name), ['annotations']);
     for (const tool of withAction) {
       assert.ok(!tool.parameters.properties.action.enum.includes('split'), tool.name);
     }
+  });
+
+  test('不提已经拿掉的工具用法', () => {
+    for (const tool of bundle.tools.NOVEL_TOOLS) {
+      for (const [where, text] of textsOf(tool)) {
+        assert.doesNotMatch(text, REMOVED, where);
+      }
+    }
+  });
+
+  // 「分卷」是 write 的 volume 参数要说的那个词，不能被「卷」那一条误伤。
+  test('「分卷」放行，单独的「卷」不放行', () => {
+    assert.doesNotThrow(() => assertClean('例', '新章要开新的分卷时传 volume'));
+    assert.throws(() => assertClean('例', '写进第二卷'));
   });
 });
 
@@ -74,5 +92,18 @@ describe('MCP 说明不提旧链路', () => {
     const text = String(bundle.instructions.MCP_INSTRUCTIONS);
     assert.ok(text.length > 0);
     assertClean('MCP_INSTRUCTIONS', text);
+  });
+
+  // 只按对象名说话：不写元数据目录、不教 path= 的写法，也不提已经拿掉的工具。
+  test('不写元数据目录、path 参数与已经拿掉的工具', () => {
+    const text = String(bundle.instructions.MCP_INSTRUCTIONS);
+    assert.doesNotMatch(text, /\.novel(warden|forge)?\//);
+    assert.doesNotMatch(text, /\bpath=/);
+    assert.doesNotMatch(text, REMOVED);
+    // 不查 `list`：批注的 list 动作照样要教。看目录的工具是 catalog。
+    assert.ok(text.includes('`catalog`'));
+    for (const name of ['`characters`', '`lore`', '`extract`', '`book`', '`summary`', '用 `list`']) {
+      assert.ok(!text.includes(name), name);
+    }
   });
 });

@@ -66,6 +66,8 @@ before(async () => {
     serialize: './src/core/controller/serialize.ts',
     plotFile: './src/core/model/plotFile.ts',
     db: './src/core/runtime/db.ts',
+    annoFeat: './src/core/features/annotations.ts',
+    annoModel: './src/core/model/annotation.ts',
   });
   bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
   t = await makeTempProject(bundle.project, { prefix: 'agentstate', title: '青云志' });
@@ -134,8 +136,10 @@ describe('选中一章 · 客观汇报目标与待同步状态', () => {
     assert.ok(text.includes('当前目标：第 1 章 · 北行'), text);
   });
 
-  test('报出目标的路径', () => {
-    assert.ok(text.includes(PLOT1), text);
+  // 只按对象名说话（设计稿 3.4）：目标写成 plot:N，不报元数据目录与路径。
+  test('报出目标的对象名', () => {
+    assert.ok(text.includes('当前目标：第 1 章 · 北行（plot:1）'), text);
+    assert.ok(!text.includes('.novelwarden/'), text);
   });
 
   test('写了正文未同步：报待同步清单', async () => {
@@ -187,11 +191,13 @@ describe('target 是还没落盘的下一章细纲', () => {
   const pending = '.novelwarden/summaries/002.md';
 
   test(
-    '认出目标章号与路径',
+    '认出目标章号，写成细纲的对象名',
     async () => {
       const s = await brief({ kind: 'manuscript', plotRelPath: pending });
       assert.ok(s.includes('当前目标：第 2 章'), s);
-      assert.ok(s.includes(pending), s);
+      // 细纲与正文都还没落盘：指向要写的那份细纲。
+      assert.ok(s.includes('（plot:2）'), s);
+      assert.ok(!s.includes(pending), s);
     }
   );
 });
@@ -283,8 +289,52 @@ describe('老工程 · 99 章成品、没有架构也没有细纲', () => {
   test('选中某一章按章号认，不推下一步', async () => {
     const rel = 'chapters/099-第99章.md';
     const s = await bundle.stateBrief.buildStateBrief(old, { kind: 'manuscript', plotRelPath: rel });
-    assert.ok(s.includes('当前目标：第 99 章') && s.includes(rel), s);
+    // 老工程只有正文、没有细纲：目标指正文。
+    assert.ok(s.includes('当前目标：第 99 章') && s.includes('（chapter:99）'), s);
     assert.ok(!s.includes('下一步'), s);
+  });
+});
+
+describe('待处理批注：用对象名点名，指路 annotations open target=', () => {
+  let t3;
+  let text;
+
+  before(async () => {
+    t3 = await makeTempProject(bundle.project, { prefix: 'agentstate-notes', title: '批注书' });
+    const p = t3.project;
+    const w = new bundle.ws.Workspace(p);
+    const CARD = '.novelwarden/characters/林晚.md';
+    const OTHER = 'notes/杂记.txt';
+    t3.write(CARD, '---\nname: 林晚\n---\n\n# 林晚\n\n## 性格\n\n她不爱说话。\n');
+    t3.write(OTHER, '随手记的一句。\n');
+    p.invalidate();
+    const add = (rel, quote) => {
+      const body = t3.read(rel);
+      const at = body.indexOf(quote);
+      const r = bundle.annoModel.makeAnchor(body, at, at + quote.length);
+      assert.equal(r.ok, true);
+      return bundle.annoFeat.addAnnotationTo(w, p, rel, { mode: 'delete', ...r.anchor });
+    };
+    await add(CARD, '她不爱说话。');
+    await add(OTHER, '随手记的一句。');
+    p.invalidate();
+    text = await bundle.stateBrief.buildStateBrief(p);
+  });
+
+  after(() => {
+    if (t3) cleanup(t3.dir);
+  });
+
+  test('对象写成对象名，对象以外的文件给路径', () => {
+    assert.ok(text.includes('待处理批注 2 条：'), text);
+    assert.ok(text.includes('character:林晚（1）'), text);
+    assert.ok(text.includes('notes/杂记.txt（1）'), text);
+  });
+
+  test('指路 annotations open target=，不写元数据目录', () => {
+    assert.ok(text.includes('（annotations open target=… 看带标记的全文）'), text);
+    assert.ok(!text.includes('path='), text);
+    assert.ok(!text.includes('.novelwarden/'), text);
   });
 });
 

@@ -25,7 +25,7 @@ novelwarden mcp list
 | `limit` | integer | 否 | 最多读几行。留空按上限 400 行。 |
 
 ```sh
-novelwarden mcp read --path .novelwarden/premise.md
+novelwarden mcp read --path "<值>"
 ```
 
 ## `search`（只读）
@@ -83,7 +83,7 @@ novelwarden mcp check
 | `limit` | integer | 否 | 每组最多几条，缺省 30。 |
 
 ```sh
-novelwarden mcp impact --path .novelwarden/premise.md
+novelwarden mcp impact --path "<值>"
 ```
 
 ## `write`（写盘）
@@ -97,7 +97,7 @@ novelwarden mcp impact --path .novelwarden/premise.md
 | `mode` | `create` \| `overwrite` \| `append` | 否 | 写入方式：create 新建（缺省，已存在会报错）、overwrite 整份替换、append 追加到末尾。 |
 
 ```sh
-novelwarden mcp write --path .novelwarden/premise.md --content "<值>"
+novelwarden mcp write --path "<值>" --content "<值>"
 ```
 
 ## `edit`（写盘）
@@ -112,74 +112,19 @@ novelwarden mcp write --path .novelwarden/premise.md --content "<值>"
 | `all` | boolean | 否 | 命中多处时是否全部替换。缺省 false：不唯一就报错，不猜改哪一处。 |
 
 ```sh
-novelwarden mcp edit --path .novelwarden/premise.md --old "<值>" --new "<值>"
+novelwarden mcp edit --path "<值>" --old "<值>" --new "<值>"
 ```
 
-## `summary`（写盘·调模型）
+## `sync`（写盘·调模型）
 
-同步与全文大纲。同步 = 照正文反向更新那一章的细纲，没有正文的章同步不了。可用的 action：finalize=同步一章（照正文反向更新它的细纲（含状态变更、连续性事实与设定），再把这一章在叙事线上发生的事件记进细纲（带原文证据，正文里新长出来的线与伏笔也认出来）、把这一章的故事时间记进细纲）（调模型，要 path）；sync=把所有没同步、或同步后正文又改过的章逐章同步（照正文更新细纲，含状态变更、叙事线事件与故事时间）；给了 limit 只同步按章号最前面的那几章（调模型）；rebuildGlobal=从同步过的各章细纲重建全文大纲（调模型）。同步一章要调几次模型、跑一两分钟：待同步的章多时，sync 分批传 limit（如 limit=5，按章号从前往后同步那几章），或逐章 finalize，别一次同步几十章——客户端等不到结果会超时断开，断开即取消（已经更新的细纲保留）。
+同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定），再把这一章在叙事线上发生的事件（带原文证据，正文里新长出来的线与伏笔也认出来）和故事时间记进细纲。这是唯一调模型的工具：一章约 6–8 次调用、一两分钟，一次只同步一章；待同步的章很多时请作者在工程页批量同步。没有正文的章同步不了；已同步、正文之后没改过的章直接跳过、不调模型（要重算请作者在工程页点）。正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `action` | `finalize` \| `sync` \| `rebuildGlobal` | 是 | 要执行哪个动作。 |
-| `path` | string | 否 | 那一章的章节路径或细纲路径（按章号认到同一章）。 |
-| `limit` | integer | 否 | sync 这一次最多同步几章（正整数，按章号从前往后取）。缺省不限。 |
+| `chapter` | integer | 是 | 要同步的章号（细纲号 = 章号），≥ 1 的整数。 |
 
 ```sh
-novelwarden mcp summary --action finalize
-```
-
-## `characters`（写盘·调模型）
-
-角色卡。出场人物以各章同步过的细纲为准：先同步（summary finalize）再建卡、更新卡。可用的 action：extract=通读已写正文，提取主要角色写成角色卡（调模型）；create=给一位还没有卡的出场人物建卡（调模型，要 name）；createAll=给同步过的章里所有还没有卡的出场人物建卡（调模型）；update=按新出场的章增量更新一张角色卡（调模型，要 path）；rebuild=按全部出场章重写一张角色卡（调模型，要 path）；updateAll=把所有角色卡按新出场的章增量更新一遍（调模型）；rebuildAll=按全部出场章重写所有角色卡（调模型）；cleanAliases=清理角色卡别名里的泛称与别人的名字（只改 aliases，正文不动）（不调模型）；mergeDuplicates=找出指向同一个人的重复角色卡并合并（每组留出场最多的那张，其余并进去）（不调模型）。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `extract` \| `create` \| `createAll` \| `update` \| `rebuild` \| `updateAll` \| `rebuildAll` \| `cleanAliases` \| `mergeDuplicates` | 是 | 要执行哪个动作。 |
-| `path` | string | 否 | 那张角色卡的工程内相对路径。 |
-| `name` | string | 否 | 出场人物的名字，与细纲里的写法一致。 |
-
-```sh
-novelwarden mcp characters --action extract
-```
-
-## `lore`（写盘·调模型）
-
-设定条目（地点、势力、物品、概念……）。出现在哪几章以各章同步过的细纲为准：先同步再建条目、整合。可用的 action：record=记设定：给了 path 就单独记那一章（只换细纲的「设定」一节），没给就补记所有同步过、还没记过设定的章（调模型）；build=给同步过的章里出现过、还没有条目的设定建条目；给了 name 就建那一条，没给就建出现 2 章以上的全部（调模型）；integrate=把同步过的章里的新内容并进设定条目；给了 path 就整合那一条，没给就是有新内容的全部（调模型）。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `record` \| `build` \| `integrate` | 是 | 要执行哪个动作。 |
-| `path` | string | 否 | 章节路径（record），或设定条目的工程内相对路径（integrate）。 |
-| `name` | string | 否 | 名录里还没有条目的设定名字，与细纲里的写法一致。 |
-
-```sh
-novelwarden mcp lore --action record
-```
-
-## `extract`（写盘·调模型）
-
-从已写的正文、全书走向与各章细纲梗概里提炼一份参考材料。可用的 action：style=从已写的正文里提取文风指南（写进 style.md，覆盖已有的那份；旧版存进历史版本）（调模型）；threads=从全书走向与各章细纲梗概排出叙事线（剧情线，伏笔挂在线下；一条线一个文件，写进 .novelwarden/threads/；已有的不动、同名跳过）（调模型）；threadsFromText=从已写正文补记叙事线：同步过、细纲里还没有「叙事线」一节的章按章号逐章认这一章在叙事线上发生了什么，事件写进各章细纲、新线与新伏笔定义写进 .novelwarden/threads/（一条线都没有时先从全书走向与各章细纲梗概排一次）（调模型）。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `style` \| `threads` \| `threadsFromText` | 是 | 要执行哪个动作。 |
-
-```sh
-novelwarden mcp extract --action style
-```
-
-## `book`（写盘·调模型）
-
-拆书：作者有写好的稿子要接上来，或想学别人的书怎么写。txt 要先放在工程里。典型顺序：import 导入原稿 → derive 从已写正文补齐细纲、角色卡、架构与大纲。可用的 action：import=导入原稿：把一本 txt 按章标题切成章节，接在已有章节之后（导入本身不调模型；导入完接着从已写正文补齐，那一步要调模型）（调模型，要 path）；derive=从已写正文补齐：照第 1 章起连续写成的正文，补上缺的细纲（梗概就是情节大纲那一条）、角色卡、架构几件、设定条目与全文大纲（只补空白，已有的不动；动手前报调用次数）（调模型）；learn=从一本参考书学文风：归纳文风指南写进 style.md（只学怎么写，不复述原书的情节与人名，原文不进工程）（调模型，要 path）。
-
-| 参数 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| `action` | `import` \| `derive` \| `learn` | 是 | 要执行哪个动作。 |
-| `path` | string | 否 | 工程里那本 txt 的相对路径。 |
-
-```sh
-novelwarden mcp book --action import
+novelwarden mcp sync --chapter 1
 ```
 
 ## `annotations`（写盘）

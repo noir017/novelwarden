@@ -6,8 +6,8 @@
  *
  * | 调用的性质（工具自报的 `gate`） | 这里做什么 |
  * |---|---|
- * | `auto`（list / read / search、查技能） | 直接跑，只进日志。不占生成位、不进对话页 |
- * | `mutating`（generate / write / edit / 工程动作……） | 占生成位、走 `runTask`（看得见、能停），在对话页挂一条工具条；**不等人点**，每一步记账、可撤销 |
+ * | `auto`（catalog / read / search / brief / check / impact、annotations list / open） | 直接跑，只进日志。不占生成位、不进对话页 |
+ * | `mutating`（write / edit / sync、annotations reply） | 占生成位、走 `runTask`（看得见、能停），在对话页挂一条工具条；**不等人点**，每一步记账、可撤销 |
  *
  * ## 不等人点，靠撤销兜底（第 19 / 25 条）
  *
@@ -22,16 +22,18 @@
  * （{@link undoAgentStepFor}）就按文件放回改之前那一版；之后又被改过的不盖。宿主（Claude Code 之类）自己那一层
  * 「让不让调这个工具」的权限照旧是宿主的事。
  *
+ * 回给 agent 的改动清单用对象名（`plot:12`、`character:林默`，经 `formatTarget` 换算；设计稿 3.4），
+ * 对话页工具条、改动账与按文件撤销仍记真实路径。
+ *
  * ## 对话页上的样子
  *
  * 外部 agent 的调用挂在当前会话里一个标着 MCP 的气泡上，连着几次调用接在同一个气泡里，
- * 作者在中间说了话就另起一个。正文照旧流进那一条工具条下的卡片（`toolDelta`），**不回给
- * 外部 agent**：它拿到的只有形状与 draftId（`tools/novel/generate.ts`）。
+ * 作者在中间说了话就另起一个。
  *
  * ## 写前简报的软提醒
  *
- * 这一条 MCP 会话查过哪几章的 `brief` 记在会话的小本子上（`McpSessionMemo`，会话没了就没了）。新建一章正文（`write`
- * mode=create 落在章节根下）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
+ * 这一条 MCP 会话查过哪几章的 `brief` 记在会话的小本子上（`McpSessionMemo`，会话没了就没了）。新建一章正文（`write
+ * target=chapter:N`、mode=create）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
  * 不拦、不重试；没有会话 id 的请求（REST、CLI）没有小本子，不提醒。
  */
 import type { ChatController } from './index';
@@ -39,6 +41,7 @@ import type { AddonMcpTurnBinding } from '../addons/types';
 import type { McpBackend, McpCallResult, McpSessionMemo } from '../mcp/server';
 import { createNovelTools } from '../tools/novel';
 import { briefedChapter } from '../tools/novel/brief';
+import { loadTargetIndex } from '../tools/novel/locator';
 import { briefReminder, chapterCreateTarget } from '../tools/novel/write';
 import type { ToolRun } from '../tools/types';
 import { buildStateBrief } from '../views/stateBrief';
@@ -47,6 +50,8 @@ import { describeError, scoped } from '../runtime/logger';
 import { AgentCall, newAgentCall, withAgentCall } from '../runtime/agentCall';
 import { AgentAnswer, AgentStepChanges, FileChange, hasChanges, normalizeAgentStep } from '../model/agentStep';
 import { ChatTurn, TurnToolCall, makeTurnId, nowIso } from '../model/session';
+import { formatTarget } from '../workspace';
+import type { TargetIndex } from '../workspace';
 import { ChangeJournal, withJournal } from '../workspace/journal';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
 import { askArtifact, describeArtifactOf, pushPipeline } from './chat';
@@ -210,7 +215,14 @@ async function callTool(
       const step: AgentStepChanges = { ...(await journal.finish()), ...(call.external.length > 0 ? { external: call.external } : {}) };
       settled = step;
       recordStep(row, step, call);
-      ledger = describeStepForAgent(step, call.answers);
+      // 同号多份正文、孤儿细纲要靠两份列表才认得出（认不出就给路径），所以有改动时现读一次；读不出就不带，名字照样换得出。
+      const index: TargetIndex | undefined = hasChanges(step)
+        ? await loadTargetIndex(c.project).catch((err) => {
+            log.debug('改动清单换对象名时读章节列表失败，按单份算', describeError(err));
+            return undefined;
+          })
+        : undefined;
+      ledger = describeStepForAgent(step, call.answers, (rel) => formatTarget(c.project, rel, index));
       if (hasChanges(step)) {
         log.info(`Agent「${intent.title}」改了 ${step.files.length} 份文件`, step.files.map((f) => `${f.status} ${f.path}`).join('｜'));
       }
@@ -285,7 +297,7 @@ async function callTool(
       c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
     }
     await persistSession(c, session);
-    // write / edit / 工程动作会真的改磁盘，流水线必须刷。
+    // write / edit / sync 会真的改磁盘，流水线必须刷。
     await pushPipeline(c);
     if (isVisible()) {
       if (managed) {
@@ -564,12 +576,16 @@ function recordStep(row: TurnToolCall, step: AgentStepChanges, call: AgentCall):
 
 /**
  * 回给 agent 的那份清单：改了哪几份、替作者答了什么。**要短**——它每走一步都重烧一遍上下文，所以每样只列前几条，
- * 问题只留第一行。没有改动也没有代答就是空串。
+ * 问题只留第一行。没有改动也没有代答就是空串。`name` 把路径说成对象名（缺省原样给路径）：agent 只按对象说话。
  */
-export function describeStepForAgent(step: AgentStepChanges, answers: readonly AgentAnswer[]): string {
+export function describeStepForAgent(
+  step: AgentStepChanges,
+  answers: readonly AgentAnswer[],
+  name: (rel: string) => string = (rel) => rel
+): string {
   const parts: string[] = [];
   if (hasChanges(step)) {
-    const lines = step.files.slice(0, AGENT_LIST_LIMIT).map((f) => `- ${describeChange(f)}`);
+    const lines = step.files.slice(0, AGENT_LIST_LIMIT).map((f) => `- ${describeChange(f, name)}`);
     if (step.files.length > AGENT_LIST_LIMIT) {
       lines.push(`- 另有 ${step.files.length - AGENT_LIST_LIMIT} 份`);
     }
@@ -591,11 +607,11 @@ export function describeStepForAgent(step: AgentStepChanges, answers: readonly A
   return parts.join('\n');
 }
 
-function describeChange(f: FileChange): string {
+function describeChange(f: FileChange, name: (rel: string) => string): string {
   const words =
     f.wordsBefore !== undefined && f.wordsAfter !== undefined ? `，${f.wordsBefore} → ${f.wordsAfter} 字` : f.wordsAfter !== undefined ? `，${f.wordsAfter} 字` : '';
   const verb = f.status === 'created' ? '新建' : f.status === 'deleted' ? '删除（进回收站）' : '修改';
-  return `${verb} ${f.path}${words}${f.unsaved ? `（改之前那一版没存下：${f.unsaved}）` : ''}`;
+  return `${verb} ${name(f.path)}${words}${f.unsaved ? `（改之前那一版没存下：${f.unsaved}）` : ''}`;
 }
 
 function settleRow(row: TurnToolCall, r: { ok: boolean; summary: string; elapsedMs: number; text: string }): void {
