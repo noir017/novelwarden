@@ -21,6 +21,11 @@ const VOLUME = /(^|[^入试答画书分])卷(?![入])/;
  * 模型照着「summary finalize」去调，只会撞上「没有叫 summary 的工具」。`list` 不在这里：annotations 自己有 list 动作。
  */
 const REMOVED = /\b(summary|characters|lore|extract|book)\s+(finalize|sync|rebuildGlobal|create|update|record|build|integrate|style|threads|threadsFromText|import|derive|learn|cleanAliases|merge)\b/;
+/**
+ * 已经拿掉的工具名本身。`lore` 不在这里：它同时是对象种类（`lore:势力/黑雾`、catalog 的 scope），用法由 REMOVED 管。
+ * 看目录的旧工具 `list` 只按「把它当工具用」的说法查：annotations 自己有 list 动作，照样要教。
+ */
+const REMOVED_NAMES = ['`characters`', '`extract`', '`book`', '`summary`', '用 `list`', '`list` 工具', 'list 工具'];
 
 let bundle;
 
@@ -50,6 +55,16 @@ function assertClean(where, text) {
   assert.ok(!VOLUME.test(text), `${where} 里还有「卷」：${text}`);
 }
 
+/** 只按对象名说话：不写元数据目录、不教 path= 的写法，也不提已经拿掉的工具。 */
+function assertObjectNamesOnly(where, text) {
+  assert.doesNotMatch(text, /\.novel(warden|forge)?\//, where);
+  assert.doesNotMatch(text, /\bpath=/, where);
+  assert.doesNotMatch(text, REMOVED, where);
+  for (const name of REMOVED_NAMES) {
+    assert.ok(!text.includes(name), `${where} 里还有「${name}」：${text}`);
+  }
+}
+
 describe('工具说明不提旧链路', () => {
   test('十个工具都查到了', () => {
     assert.equal(bundle.tools.NOVEL_TOOLS.length, 10);
@@ -72,12 +87,20 @@ describe('工具说明不提旧链路', () => {
     }
   });
 
-  test('不提已经拿掉的工具用法', () => {
+  test('不写元数据目录、path 参数与已经拿掉的工具', () => {
     for (const tool of bundle.tools.NOVEL_TOOLS) {
       for (const [where, text] of textsOf(tool)) {
-        assert.doesNotMatch(text, REMOVED, where);
+        assertObjectNamesOnly(where, text);
       }
     }
+  });
+
+  // 守卫自己要能拦住：免得正则写错了、上面那条永远绿。
+  test('守卫拦得住旧写法', () => {
+    for (const bad of ['见 .novelwarden/characters/', 'read path=chapters/001.txt', 'summary finalize 定稿', '用 `list` 看目录', '`characters` 建卡']) {
+      assert.throws(() => assertObjectNamesOnly('例', bad), bad);
+    }
+    assert.doesNotThrow(() => assertObjectNamesOnly('例', 'annotations list 列出批注；lore:势力/黑雾；catalog scope=lore'));
   });
 
   // 「分卷」是 write 的 volume 参数要说的那个词，不能被「卷」那一条误伤。
@@ -94,16 +117,11 @@ describe('MCP 说明不提旧链路', () => {
     assertClean('MCP_INSTRUCTIONS', text);
   });
 
-  // 只按对象名说话：不写元数据目录、不教 path= 的写法，也不提已经拿掉的工具。
   test('不写元数据目录、path 参数与已经拿掉的工具', () => {
     const text = String(bundle.instructions.MCP_INSTRUCTIONS);
-    assert.doesNotMatch(text, /\.novel(warden|forge)?\//);
-    assert.doesNotMatch(text, /\bpath=/);
-    assert.doesNotMatch(text, REMOVED);
-    // 不查 `list`：批注的 list 动作照样要教。看目录的工具是 catalog。
+    assertObjectNamesOnly('MCP_INSTRUCTIONS', text);
+    // 看目录的工具是 catalog；`lore` 作为工具名只在说明里查（说明不会把它当对象种类写成反引号单词）。
     assert.ok(text.includes('`catalog`'));
-    for (const name of ['`characters`', '`lore`', '`extract`', '`book`', '`summary`', '用 `list`']) {
-      assert.ok(!text.includes(name), name);
-    }
+    assert.ok(!text.includes('`lore`'), '`lore`');
   });
 });
