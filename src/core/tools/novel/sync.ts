@@ -30,7 +30,7 @@
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { bool, int, objectSchema } from '../schema';
 import { chapterArg } from './naming';
-import { describeFinalize, finalizeChapterInTask } from '../../features/finalize';
+import { describeFinalizeResult, finalizeChapterInTask, isUnchanged } from '../../features/finalize';
 import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
 import { freshnessOf } from '../../model/syncFresh';
 import type { Chapter } from '../../model/types';
@@ -47,6 +47,7 @@ const CALLS = describeCalls({ low: FINALIZE_CALLS.low, high: FINALIZE_CALLS.high
 const SYNC_DESCRIPTION =
   '同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定），再把这一章在叙事线上发生的事件（带原文证据，' +
   '正文里新长出来的线与伏笔也认出来）和故事时间记进细纲。这是唯一调模型的工具：一章约 6–8 次调用、一两分钟，一次只同步一章；' +
+  '同步过、之后只改了一部分的章先花 1 次判断改动影不影响剧情，不影响就不再完整同步；' +
   '待同步的章很多时请作者在工程页批量同步。没有正文的章同步不了；已同步、正文之后没改过的章直接跳过、不调模型（要重算请作者在工程页点）。' +
   '正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。' +
   '作者说过这一章同步之后只改了文字、没改剧情（或改动明显只是措辞、错字）时带 plotUnchanged: true：不调模型，' +
@@ -71,7 +72,9 @@ export const syncTool: ToolDef = {
       gate: 'mutating',
       title: no === undefined ? '同步一章' : `同步第 ${no} 章`,
       // 第 4 条：这条路上没有确认框，预计次数写在对话页工具条上。
-      detail: `照正文更新${no === undefined ? '这一章' : `第 ${no} 章`}的细纲（状态变更、连续性事实、设定）、叙事线事件与故事时间；${CALLS}。已同步、正文没改过就不调模型。`,
+      detail:
+        `照正文更新${no === undefined ? '这一章' : `第 ${no} 章`}的细纲（状态变更、连续性事实、设定）、叙事线事件与故事时间；${CALLS}。` +
+        '同步过、之后只改了一部分的章先判断 1 次改动影不影响剧情，不影响就只花这 1 次；已同步（含只有微改）就不调模型。',
     };
   },
 
@@ -145,9 +148,15 @@ export const syncTool: ToolDef = {
       if (outcome.calls > 0) {
         ctx.report(`同步第 ${no} 章：调用模型 ${outcome.calls} 次`);
       }
+      if (isUnchanged(outcome)) {
+        return {
+          text: describeFinalizeResult(no, outcome),
+          display: { title: `sync 第 ${no} 章`, detail: `判定未改剧情，${outcome.calls} 次调用` },
+        };
+      }
       return {
         text:
-          `${describeFinalize(no, outcome)}\n` +
+          `${describeFinalizeResult(no, outcome)}\n` +
           '接下来：check() 看全书有没有未建卡的人物、细纲点名还没有条目的设定；需要的自己用 write 补 character:名、lore:名、thread:名。',
         display: { title: `sync 第 ${no} 章`, detail: `${outcome.calls} 次调用` },
       };

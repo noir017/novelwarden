@@ -48,6 +48,8 @@ export interface ViewState {
   paragraphStyle: ParagraphStyle;
   /** 一键排版遇到句号（。）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
   breakOnPeriod?: boolean;
+  /** 工程级「同步前先判断改动」开关（`project.json` 的 `syncJudge`，缺省开）。 */
+  syncJudge?: boolean;
   /** 可选扩展注入的外部 agent 列表与状态（未安装对应扩展时缺席）。 */
   agents?: unknown[];
   /** 对话页当前普通会话 id（刷新还原用）。 */

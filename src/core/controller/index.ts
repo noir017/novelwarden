@@ -794,6 +794,13 @@ export class ChatController {
         await this.gitSync.setEnabled(msg.enabled === true);
         return;
 
+      case 'setSyncJudge':
+        if (await this.project.isInitialized()) {
+          await this.project.setSyncJudge(msg.enabled === true);
+        }
+        await this.pushState();
+        return;
+
       case 'gitSyncNow':
         await this.gitSync.syncNow();
         return;
@@ -934,6 +941,7 @@ export class ChatController {
       // 流水线索引那一趟已经读过 config.md，不另读。
       paragraphStyle: book.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE,
       breakOnPeriod: book.breakOnPeriod ?? false,
+      syncJudge: await this.project.readSyncJudge(),
       chatSessionId: this.current.id,
     };
     for (const addon of this.addons) {

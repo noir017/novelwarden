@@ -54,6 +54,7 @@ import { SummaryOutcome, summarizeChapter } from './summarize';
 import { ModelRunner, ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
 import { describeThreads } from './threads';
 import { describeTimeOutcome } from './storyTime';
+import { EditVerdict, JUDGE_CALLS, judgeBeforeSync, planEditJudge } from './editJudge';
 
 export type { ModelRunner } from './finalizeSteps';
 
@@ -80,24 +81,40 @@ export interface FinalizeOptions {
    */
   transcribe?: TranscribeCall;
   /** 走到第几步了（任务条上那一行）。 */
-  onStep?(step: 'summary' | 'threads' | 'time'): void;
+  onStep?(step: 'judge' | 'summary' | 'threads' | 'time'): void;
 }
 
 export interface FinalizeOutcome extends ThreadsAndTimeOutcome {
-  /** 实际调了几次模型（三步合计，写 3–5 次，加上转写的）。 */
+  /** 实际调了几次模型（三步合计，写 3–5 次，加上转写的；先判断过改动的再加那 1 次）。 */
   calls: number;
   summary: SummaryOutcome;
+  /** 同步前先问过「影不影响剧情」，答的是影响（所以接着完整同步了）。 */
+  judge?: EditVerdict;
+}
+
+/** 同步前先问过，判定只改了文字、不影响剧情：没有完整同步，标回了已同步（features/editJudge.ts）。 */
+export interface UnchangedOutcome {
+  unchanged: true;
+  calls: number;
+  reason: string;
+}
+
+export type FinalizeResult = FinalizeOutcome | UnchangedOutcome;
+
+export function isUnchanged(o: FinalizeResult): o is UnchangedOutcome {
+  return (o as UnchangedOutcome).unchanged === true;
 }
 
 /**
- * 定稿一章。没有可用的模型、正文是空的时返回 undefined（已经说过原因）；模型返回解析不出时抛错
+ * 定稿一章。同步过、之后正文改过的章先问一句改动影不影响剧情（features/editJudge.ts），不影响就标回已同步、
+ * 不再往下走。没有可用的模型、正文是空的时返回 undefined（已经说过原因）；模型返回解析不出时抛错
  * （失败已经挂在章节上，细纲没动）。
  */
 export async function finalizeChapter(
   project: NovelProject,
   chapter: Chapter,
   opts: FinalizeOptions = {}
-): Promise<FinalizeOutcome | undefined> {
+): Promise<FinalizeResult | undefined> {
   let summaryRunner = opts.summary;
   if (!summaryRunner) {
     const llm = await resolveProvider();
@@ -107,6 +124,17 @@ export async function finalizeChapter(
       return undefined;
     }
     summaryRunner = singleModel(llm);
+  }
+  let judge: EditVerdict | undefined;
+  const plan = await planEditJudge(project, chapter);
+  if (plan) {
+    opts.onStep?.('judge');
+    judge = await summaryRunner.run(`第 ${chapter.order} 章 · 判断改动`, (llm) =>
+      judgeBeforeSync(project, chapter, llm, opts.signal, plan)
+    );
+    if (judge && !judge.affects) {
+      return { unchanged: true, calls: judge.calls, reason: judge.reason };
+    }
   }
   const transcribe = opts.transcribe ?? poolTranscriber(opts.signal ?? new AbortController().signal, summaryRunner);
   opts.onStep?.('summary');
@@ -123,7 +151,7 @@ export async function finalizeChapter(
     onStep: opts.onStep,
     transcribe,
   });
-  return { ...rest, calls: summary.calls + rest.calls, summary };
+  return { ...rest, calls: summary.calls + rest.calls + (judge?.calls ?? 0), summary, ...(judge ? { judge } : {}) };
 }
 
 /**
@@ -135,6 +163,9 @@ export function describeFinalize(no: number, o: FinalizeOutcome): string {
   const parts = [
     `第 ${no} 章已同步：细纲照正文${o.summary.trashed ? '更新（旧版已放进回收站）' : '整理了一份'}，${o.summary.facts.length} 条连续性事实`,
   ];
+  if (o.judge) {
+    parts.unshift(`先判断了一次改动：影响剧情${o.judge.reason ? `（${o.judge.reason}）` : ''}，所以完整同步`);
+  }
   if (o.summary.dropped.length > 0) {
     parts.push(`另有 ${o.summary.dropped.length} 条在正文里找不到依据，没有收`);
   }
@@ -150,6 +181,17 @@ export function describeFinalize(no: number, o: FinalizeOutcome): string {
   return `${parts.join('；')}。`;
 }
 
+/** 「第 3 章判定只改了文字……」或 {@link describeFinalize}。 */
+export function describeFinalizeResult(no: number, o: FinalizeResult): string {
+  if (isUnchanged(o)) {
+    return (
+      `第 ${no} 章判定只改了文字、不影响剧情${o.reason ? `（${o.reason}）` : ''}：没有完整同步，细纲照旧，标回已同步` +
+      `（调用 ${o.calls} 次）。判断错了就右键「同步」重来。`
+    );
+  }
+  return describeFinalize(no, o);
+}
+
 /**
  * 单章定稿套一层长任务（进度条上那一行「同步第 N 章」，分细纲 / 叙事线 / 故事时间三步报进度；第 11 条：不闷着干活）。
  * 不弹完成提示，结果原样交回：工程页那条路由 {@link finalizeChapterTask} 弹提示，MCP 的 `sync` 把它说给 agent 听。
@@ -161,7 +203,7 @@ export async function finalizeChapterInTask(
   project: NovelProject,
   chapter: Chapter,
   opts: Pick<FinalizeOptions, 'summary' | 'threads' | 'signal'> = {}
-): Promise<FinalizeOutcome | undefined> {
+): Promise<FinalizeResult | undefined> {
   const { signal: outer, ...runners } = opts;
   return runTask(
     `同步第 ${chapter.order} 章`,
@@ -171,14 +213,18 @@ export async function finalizeChapterInTask(
         ...runners,
         signal,
         onStep: (step) => {
-          if (step === 'threads') {
+          if (step === 'judge') {
+            report({ message: `《${chapter.title}》 · 判断改动影不影响剧情`, current: 0, total: 3 });
+          } else if (step === 'summary') {
+            report({ message: `《${chapter.title}》 · 细纲`, current: 0, total: 3 });
+          } else if (step === 'threads') {
             report({ message: `《${chapter.title}》 · 叙事线`, current: 1, total: 3 });
           } else if (step === 'time') {
             report({ message: `《${chapter.title}》 · 故事时间`, current: 2, total: 3 });
           }
         },
       });
-      report({ message: outcome ? '完成' : '未同步', current: 3, total: 3 });
+      report({ message: !outcome ? '未同步' : isUnchanged(outcome) ? '判定未改剧情' : '完成', current: 3, total: 3 });
       return outcome;
     },
     { scope: '同步', ...(outer ? { signal: outer } : {}) }
@@ -198,7 +244,8 @@ export async function finalizeChapterTask(
   if (!outcome) {
     return 0;
   }
-  getHost().toast(describeFinalize(chapter.order, outcome), outcome.threadsError || outcome.timeError ? 'error' : 'info');
+  const failed = !isUnchanged(outcome) && (outcome.threadsError || outcome.timeError);
+  getHost().toast(describeFinalizeResult(chapter.order, outcome), failed ? 'error' : 'info');
   return outcome.calls;
 }
 
@@ -213,10 +260,16 @@ export async function askFinalizeChapterTask(project: NovelProject, chapter: Cha
   const plot = await project.plotOfChapter(chapter);
   const verb = freshnessOf(plot?.sourceHash, chapter) === 'fresh' ? '重新同步' : '同步';
   const { why, ...calls } = FINALIZE_CALLS;
+  // 同步过、之后只改了一部分：先问 1 次改动影不影响剧情（features/editJudge.ts），确认框照实报。
+  const plan = verb === '同步' ? await planEditJudge(project, chapter) : undefined;
+  const estimate = plan ? { low: JUDGE_CALLS, high: JUDGE_CALLS + calls.high, max: JUDGE_CALLS + calls.max } : calls;
+  const first = plan
+    ? `先问 ${JUDGE_CALLS} 次同步之后的改动（${plan.measure.hunks.length} 处、约 ${plan.measure.changed} 字）影不影响剧情：不影响就直接标回已同步；影响再`
+    : '';
   const answer = await askCall({
-    message: `${verb}第 ${chapter.order} 章《${chapter.title}》：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。`,
+    message: `${verb}第 ${chapter.order} 章《${chapter.title}》：${first}照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(estimate)}。`,
     actions: [verb],
-    detail: `${why}。\n旧版细纲先复制一份进 .novelwarden/.trash/。`,
+    detail: `${plan ? `判断改动 ${JUDGE_CALLS} 次（不转写）；完整同步时：` : ''}${why}。\n旧版细纲先复制一份进 .novelwarden/.trash/。`,
     tasks: ['plotSummary', 'characterCard', 'transcribe'],
     // 定稿认叙事线带几条线、几条伏笔随详细度（`recordThreads`）。
     contextDetail: true,

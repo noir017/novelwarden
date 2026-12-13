@@ -43,6 +43,7 @@ import { renderWorkbench, installWorkbench } from './workbench';
 import { installPrompt, renderPrompt } from './prompt';
 import { installSettings, renderSettings } from './settings';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
+import { installSyncJudge, renderSyncJudge } from './syncJudge';
 import { renderState, setBusy } from './state';
 import { restoreDraft, store, vscode } from './store';
 import { installTabs, isTabActive, showTab } from './tabs';
@@ -74,6 +75,7 @@ installCheckpoints();
 installLogs();
 installSettings();
 installGitSync();
+installSyncJudge();
 installWorkbench();
 installMenubar();
 installMobileNav();
@@ -93,6 +95,7 @@ onAnyMessage((rawMsg) => {
       renderState(msg.state);
       renderChatBar();
       syncGitSyncAvailability();
+      renderSyncJudge(msg.state);
       break;
 
     case 'tab':

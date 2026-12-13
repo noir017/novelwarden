@@ -972,6 +972,7 @@ export class NovelProject {
         chapters: parsed.chapters ?? [],
         globalSummaryThrough: parsed.globalSummaryThrough,
         ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
+        ...(parsed.syncJudge === false ? { syncJudge: false as const } : {}),
       };
     } catch {
       return { version: MANIFEST_VERSION, title: '未命名', author: '', chapters: [] };
@@ -994,6 +995,22 @@ export class NovelProject {
       manifest.gitAutoSync = true;
     } else {
       delete manifest.gitAutoSync;
+    }
+    await this.writeManifest(manifest);
+  }
+
+  /** 读工程级「同步前先判断改动」开关（`project.json` 的 `syncJudge`），缺省开。 */
+  async readSyncJudge(): Promise<boolean> {
+    return (await this.readManifest()).syncJudge !== false;
+  }
+
+  /** 写工程级「同步前先判断改动」开关。开着时省略该键（缺省就是开）。 */
+  async setSyncJudge(enabled: boolean): Promise<void> {
+    const manifest = await this.readManifest();
+    if (enabled) {
+      delete manifest.syncJudge;
+    } else {
+      manifest.syncJudge = false;
     }
     await this.writeManifest(manifest);
   }

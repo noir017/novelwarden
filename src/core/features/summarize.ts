@@ -47,6 +47,8 @@ import { GLOBAL_SYSTEM, REFINE_SYSTEM, STAGE_SYSTEM, SUMMARY_JSON_CONTRACT, SUMM
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
 import { Workspace } from '../workspace';
+import { JUDGE_CALLS, judgeBeforeSync, planEditJudge } from './editJudge';
+import { describeChapterRuns } from '../model/threadFile';
 
 const log = scoped('同步');
 const globalLog = scoped('全文大纲');
@@ -324,7 +326,7 @@ export async function summarizeChapter(
  * 这一次照样从正文重新摘，把旧的给它只会让它照抄已经对不上的句子。「设定」一节给：那是计划用到的，
  * 要改成实际出现的。
  */
-function renderPlanForPrompt(plan: Plot): string {
+export function renderPlanForPrompt(plan: Plot): string {
   const sections = PLOT_SECTION_KEYS.filter((key) => key !== '连续性事实' && plan.sections[key].trim()).map(
     (key) => `## ${key}\n${plan.sections[key].trim()}`
   );
@@ -390,12 +392,29 @@ export async function syncSummaries(project: NovelProject, opts: TaskRunOptions 
 
   const lanes = Math.min(readConfig().concurrency, stale.length);
   const each = FINALIZE_CALLS;
-  const calls: CallEstimate = { low: stale.length * each.low, high: stale.length * each.high, max: stale.length * each.max };
+  // 同步过、之后只改了一部分的章先各问 1 次改动影不影响剧情（features/editJudge.ts）：不影响的只花这 1 次。
+  let judged = 0;
+  for (const chapter of stale) {
+    if (await planEditJudge(project, chapter)) {
+      judged++;
+    }
+  }
+  const others = stale.length - judged;
+  const calls: CallEstimate = {
+    low: judged * JUDGE_CALLS + others * each.low,
+    high: judged * (JUDGE_CALLS + each.high) + others * each.high,
+    max: judged * (JUDGE_CALLS + each.max) + others * each.max,
+  };
+  const judgeNote =
+    judged > 0
+      ? `其中 ${judged} 章同步过、之后只改了一部分，先各问 ${JUDGE_CALLS} 次改动影不影响剧情，不影响就直接标回已同步、不再完整同步。`
+      : '';
   const answer = await askCall({
-    message: `有 ${stale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。现在同步？`,
+    message: `有 ${stale.length} 章写了正文还没同步（或同步后正文又改过），逐章同步：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${judgeNote}${describeCalls(calls)}。现在同步？`,
     actions: ['开始同步'],
     detail:
       `每章 ${each.low}–${each.high} 次（${each.why}）。\n` +
+      (judged > 0 ? `先判断改动的章另加 ${JUDGE_CALLS} 次（不转写）。\n` : '') +
       (lanes > 1 ? `照正文更新细纲并发 ${lanes} 路；` : '照正文更新细纲逐章串行（并发数为 1）；') +
       '叙事线与故事时间按章号逐章串行（要一章一章往后推）。\n每章的旧版细纲先复制一份进 .novelwarden/.trash/。',
     tasks: ['plotSummary', 'characterCard', 'transcribe'],
@@ -424,7 +443,13 @@ export async function syncSummaries(project: NovelProject, opts: TaskRunOptions 
         const startedAt = Date.now();
         // 转写（2026-10-25 起）：几章几步共用一个转写池，第一次用到时才建；那一档一个可用的模型都没有时用定稿那一档。
         const transcribe = poolTranscriber(signal, pool);
-        const { ok: okCount, failed, updated, calls: summaryCalls } = await summarizeChapters(project, stale, { pool, lanes, signal, report, transcribe });
+        const {
+          ok: okCount,
+          failed,
+          updated,
+          unchanged,
+          calls: summaryCalls,
+        } = await summarizeChapters(project, stale, { pool, lanes, signal, report, transcribe, judge: true });
         used += summaryCalls;
         if (signal.aborted) {
           log.warn(`同步被取消，已更新 ${okCount} 章细纲，叙事线与故事时间一章都没走`);
@@ -461,6 +486,10 @@ export async function syncSummaries(project: NovelProject, opts: TaskRunOptions 
         }
 
         report({ message: '收尾', current: updated.length, total: updated.length });
+        const unchangedNote =
+          unchanged.length > 0
+            ? `${describeChapterRuns(unchanged.map((u) => u.chapter.order))}判定只改了文字、不影响剧情，标回已同步（没有完整同步）`
+            : '';
         const notes = [
           failed.length > 0 ? `第 ${failed.map((f) => f.no).join('、')} 章细纲没更新成` : '',
           partial.length > 0 ? `第 ${partial.join('、')} 章的叙事线或故事时间没更新成（挂了黄 ❗）` : '',
@@ -470,10 +499,16 @@ export async function syncSummaries(project: NovelProject, opts: TaskRunOptions 
             `同步结束：${okCount} 章已同步，${notes.join('；')}`,
             failed.map((f) => `第 ${f.no} 章：${f.reason}`).join('\n')
           );
-          getHost().toast(`${okCount} 章已同步；${notes.join('；')}；${describeSynced(results)}。可在日志页看原因。`);
+          getHost().toast(
+            `${okCount} 章已同步；${notes.join('；')}；${[unchangedNote, describeSynced(results)].filter(Boolean).join('；')}。可在日志页看原因。`
+          );
         } else if (okCount > 0) {
           log.info(`同步结束：${okCount} 章全部同步`, `总耗时 ${elapsed(startedAt)}`);
-          getHost().toast(`已同步 ${okCount} 章：细纲照正文更新；${describeSynced(results)}。`);
+          getHost().toast(
+            updated.length > 0
+              ? `已同步 ${okCount} 章：细纲照正文更新；${[unchangedNote, describeSynced(results)].filter(Boolean).join('；')}。`
+              : `已同步 ${okCount} 章：${unchangedNote}。`
+          );
         }
       },
       { scope: '同步', signal: opts.signal }
@@ -546,11 +581,18 @@ export async function summarizeChapters(
     report: (p: { message?: string; current?: number; total?: number }) => void;
     /** 转写那一次怎么调（2026-10-25 起）。缺省现建一个，转写那一档没有可用的模型时用 `pool`。 */
     transcribe?: TranscribeCall;
+    /**
+     * 同步过、之后正文改过的章先问一句改动影不影响剧情（features/editJudge.ts），不影响就标回已同步、不更新细纲。
+     * 「立即同步」开，「从已写正文补齐」不开。
+     */
+    judge?: boolean;
   }
 ): Promise<{
   ok: number;
   failed: { no: number; reason: string }[];
   updated: { chapter: Chapter; summary: SummaryOutcome }[];
+  /** 判定只改了文字、标回已同步的章（没有更新细纲，也不走后两步）。 */
+  unchanged: { chapter: Chapter; reason: string }[];
   /** 实际调了几次模型（写的加转写的；没成的也算发出去的那几次）。 */
   calls: number;
 }> {
@@ -560,6 +602,9 @@ export async function summarizeChapters(
   const startedAt = Date.now();
   const failed: { no: number; reason: string }[] = [];
   const updated: { chapter: Chapter; summary: SummaryOutcome }[] = [];
+  const unchanged: { chapter: Chapter; reason: string }[] = [];
+  // 每章判断过一次就记下：换模型重试时不再问第二遍，花掉的那 1 次照记。
+  const judgeCalls = new Map<string, number>();
   // 并发下「正在跑哪几章」是变动的，用一个集合维护，报进度时现拼。
   const running = new Set<number>();
   let done = 0;
@@ -577,9 +622,16 @@ export async function summarizeChapters(
     [...stale],
     lanes,
     (chapter) =>
-      pool.run(`第 ${chapter.order} 章`, (llm) =>
-        summarizeChapter(project, chapter, llm, signal, pool.primaryBudget, transcribe)
-      ),
+      pool.run(`第 ${chapter.order} 章`, async (llm): Promise<SummaryOutcome | { unchanged: string } | undefined> => {
+        if (opts.judge && !judgeCalls.has(chapter.relPath)) {
+          const verdict = await judgeBeforeSync(project, chapter, llm, signal);
+          judgeCalls.set(chapter.relPath, verdict?.calls ?? 0);
+          if (verdict && !verdict.affects) {
+            return { unchanged: verdict.reason };
+          }
+        }
+        return summarizeChapter(project, chapter, llm, signal, pool.primaryBudget, transcribe);
+      }),
     {
       signal,
       onStart: (chapter) => {
@@ -593,10 +645,13 @@ export async function summarizeChapters(
       onSettled: (result, chapter, _index, finished) => {
         running.delete(chapter.order);
         done = finished;
+        calls += judgeCalls.get(chapter.relPath) ?? 0;
         if (result.status === 'fulfilled') {
           okCount++;
           // 空章、没有可用的模型时第一步交回 undefined（已经说过原因），没有可接着走的。
-          if (result.value) {
+          if (result.value && 'unchanged' in result.value) {
+            unchanged.push({ chapter, reason: result.value.unchanged });
+          } else if (result.value) {
             calls += result.value.calls;
             updated.push({ chapter, summary: result.value });
           }
@@ -639,7 +694,8 @@ export async function summarizeChapters(
   // 完成顺序是乱的，汇报前按章号排回来——「第 7、3、12 章失败」没法读。
   failed.sort((a, b) => a.no - b.no);
   updated.sort((a, b) => a.chapter.order - b.chapter.order);
-  return { ok: okCount, failed, updated, calls };
+  unchanged.sort((a, b) => a.chapter.order - b.chapter.order);
+  return { ok: okCount, failed, updated, unchanged, calls };
 }
 
 /**

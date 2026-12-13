@@ -324,6 +324,8 @@ export type InMessage =
   | { type: 'setBreakOnPeriod'; enabled: boolean }
   /** 工程级设置：开启/关闭 Git 自动同步（写进 `.novelwarden/project.json`）。 */
   | { type: 'setGitAutoSync'; enabled: boolean }
+  /** 工程级设置：同步前先问一次模型改动影不影响剧情（写进 `.novelwarden/project.json`，缺省开）。 */
+  | { type: 'setSyncJudge'; enabled: boolean }
   /** 立即执行一次 Git 自动同步（跳过节流等待）。 */
   | { type: 'gitSyncNow' };
 

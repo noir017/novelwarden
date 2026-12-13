@@ -17,7 +17,7 @@
 | [novel/catalog.ts](novel/catalog.ts) | 看全书有什么：按对象（章、细纲、角色卡、设定、叙事线）列，取代按目录列文件的旧 `list` |
 | [novel/writePlan.ts](novel/writePlan.ts) | `write` 的落盘计划（纯函数）：磁盘原文 + 入参 → 要落盘的全文，只换动到的小节与可写字段，机器字段沿用磁盘 |
 | [novel/writeRules.ts](novel/writeRules.ts) | `write` / `edit` 落盘前的当场校验（纯函数）：格式认不出拒写并给标准写法，内容疑似越界只提示 |
-| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步 |
+| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步 |
 
 ## 谁绑、谁跑
 
