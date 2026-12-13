@@ -1,6 +1,6 @@
 # MCP 领域抽象重构与外部写作技能解耦设计
 
-> 2026-12-13 修订：方向、工具清单与写入规则已与作者确认；各工具实现细则待调研后补进第 9 节。
+> 2026-12-13 修订：方向、工具清单、写入规则与第 9 节拍板项均已与作者确认，进入施工。
 > 关联约束：[docs/CONSTRAINTS.md](../../CONSTRAINTS.md)（第 1、2、3、4、7、8、14、18、19、24、25、28 条）；[2026-12-02-single-source-design.md](2026-12-02-single-source-design.md)。
 
 ## 1. 底层思想
@@ -79,14 +79,14 @@
 ## 4. 分卷
 
 - `write` 的 `volume` 参数**只在新建 `chapter:N` / `plot:N` 且另一侧不存在时生效**；正文与细纲同落该子目录。
-- 不传 `volume`：沿用 `subdirForNewChapter`（跟上一章；接在全书最后且有作者新建的空卷时落进空卷）。
+- 不传 `volume`：沿用 `subdirForNewChapter`（跟上一章；接在全书最后且有作者新建的空卷时落进**第一个**空卷，按卷序号排）。
 - 另一侧已存在且 `volume` 与它不同：拒写（第 8 条，正文与细纲同目录）。
 - 连续性：新章的卷只能是前一章或后一章所在的卷；开新卷只能接在全书最后。否则拒写——移动是作者的事（第 25 条），放错 agent 挪不回来。
 - 卷名只能是一级目录名，不含 `/`、`..`；同名已存在即复用。
 - 移动章节、卷改名由作者在工程页做。
 - 卷级规划照旧写在 `premise#分卷走向`。
-- **顺带修复**：`listVolumes` 按卷名 `localeCompare` 排序，中文数字按拼音排（实测：`第二卷 第三卷 第十卷 第十一卷 第四卷 第一卷`），`subdirForNewChapter` 挑空卷因此会挑错。改为有章的卷按卷内最小章号排、空卷排最后。
-- 契约测试 `tests/contract/toolText.test.js` 放行「分卷」一词，工具说明直接写「分卷」。
+- **顺带修复**：`listVolumes` 按卷名 `localeCompare` 排序，中文数字按拼音排（实测：`第二卷 第三卷 第十卷 第十一卷 第四卷 第一卷`），`subdirForNewChapter` 挑空卷因此会挑错。改为有章的卷按卷内最小章号排、空卷按卷序号排在最后；`subdirForNewChapter` 改挑第一个空卷。
+- 契约测试 `tests/contract/toolText.test.js` 只放行「分卷」一词（正则排除字加「分」），工具说明里不出现「第二卷」这类例子。
 
 ## 5. 工具清单（10 个）
 
@@ -112,7 +112,7 @@
 - `check`：`path` 改为整数 `chapter`。
 - `impact`：只认 `chapter` / `plot` / `character` / `lore`。
 - `write`：`title` 只在新建 `chapter` / `plot` 时用，另一侧已存在则沿用镜像文件名并在回执说明；写正文后的五项硬伤提示与未查 `brief` 软提醒保留。
-- `sync`：没有正文报错；长任务随调用断链取消（沿用 `runTask`）；途中确认照旧由调用方代答。
+- `sync`：已同步且正文没改过的章直接跳过（不提供强制重算，要重算由作者在工程页点）；没有正文、同号多份、正文为空、没配模型分开报错；长任务随调用断链取消；预计调用次数写进工具条 `intent.detail`（第 4 条）。
 - 去掉的 MCP 动作（`characters` 全部、`lore` 全部、`extract` 全部、`book` 全部、`summary sync` / `rebuildGlobal`）不再出现在 `NOVEL_TOOLS`；对应 feature 与工程页按钮不动。
 
 ## 6. 写入强化
@@ -132,9 +132,10 @@
 
 ### 6.2 保护机器字段
 
-- 现状：`write` 整份覆盖细纲时正文原样落盘（`write.ts:145`），落盘后只补记 `upstreamHash`（`handlers/plot.ts:57`）；agent 没把 frontmatter 抄全，`sourceHash` / `cast` 即丢失，这一章变回「未同步」，连续性事实不再作数。
-- 改为：小节写入与整份覆盖都走保留机器字段的渲染路线（`handlers/plot.ts` 的 Artifact 渲染：标题、目标字数、`writtenFrom`、`sourceHash`、`cast` 沿用磁盘那份），只换动到的部分。
-- 整份覆盖时 `content` 里带的机器字段一律忽略并在回执说明。
+- 现状（已实测）：`write` 整份覆盖一份已同步细纲，`sourceHash` / `cast` / `writtenFrom` / `upstreamHash` 全丢，这一章退回「待同步」；content 里写的 `sourceHash` 会原样落盘，等于能伪造同步。
+- `Handler` 契约里已没有渲染（`handlers/types.ts:35-48`，`handlers/plot.ts` 头注释过时），所以在工具层做：读盘 → 只改动到的小节与白名单字段 → 整份交回 `ws.write`（`writePlan.ts`，纯函数）。
+- 整份覆盖时：保留磁盘 frontmatter，只按 content 改白名单字段，机器字段一律忽略并在回执说明；细纲的设定 / 叙事线 / 故事时间三节 content 没写就沿用磁盘那份（这三节在不在本身表示「同步时判过没有」）。
+- 结构化对象（细纲、角色卡、设定、线文件、config、premise）不许整份 `append`，指路 `#小节`。
 
 ### 6.3 当场校验
 
@@ -147,17 +148,17 @@
 
 - 只能新建 3.1 的九类对象。
 - 细纲不许自定义小节（同步会抹掉）。
-- 角色卡、设定、线文件里写「第 N 章」拒写，提示这类内容归那一章细纲的状态变更或叙事线。
+- 角色卡、设定、线文件里写「第 N 章」**只提示不拒写**（会误伤「《剑经》第三章」这类书中书），提示这类内容归那一章细纲的状态变更或叙事线。原则：格式认不出拒写（确定判断），内容疑似越界只提示（启发式）。
 - 机器字段不可写（3.5）。
 
 ### 6.5 水位
 
-agent 写角色卡、设定条目后，`updatedThrough` 自动记为**写入时已有正文的最后一章**（agent 可能读过未同步的章，取已写正文比取已同步更保守），`brief` 剧透提醒与 `impact` 档案滞后提示据此保持准确。
+agent 写角色卡、设定条目、全文大纲后，水位（`updatedThrough`；全文大纲是 `globalSummaryThrough`）自动记为**写入时从第 1 章起连续同步到的最后一章**。这个数同时是工程页「更新角色卡 / 整合设定」的起点，记得比它大会让那几章以后同步了也不再被整合。
 
 ### 6.6 回执说后果
 
-- 改了已同步章细纲的事实小节：回执附「第 N 章已同步；正文再改并重新同步时，这一节照正文重新生成（现在的内容作为参考）」。
-- agent 写的档案按作者写的算：工程页的机器整理不覆盖（沿用 `bodyHash` 判作者改动的机制）。
+- 改了已同步章细纲的事实小节：回执按节说明重新同步时的命运（见第 7 节）。
+- 设定条目：agent 写的按作者写的算，工程页整合不覆盖（`bodyHash` 对不上即判作者改过，`loreMaterial.ts:86`）。角色卡没有这套保护，作者在工程页选「全部直接采纳」会覆盖 agent 写的卡——与作者手写的卡同等待遇，不另加。
 
 ## 7. 谁写什么
 
@@ -165,7 +166,7 @@ agent 写角色卡、设定条目后，`updatedThrough` 自动记为**写入时�
 |---|---|
 | 正文 `chapter:N` | agent |
 | 细纲计划小节（梗概、出场人物、时间地点、关键事件、看点） | agent 排；`sync` 照正文改写 |
-| 细纲事实小节（状态变更、连续性事实、设定、叙事线、故事时间） | `sync` 生成；agent 可勘误，重新同步那一章时照正文重算——要长期成立的事实得写进正文 |
+| 细纲事实小节（状态变更、连续性事实、设定、叙事线、故事时间） | `sync` 生成；agent 可勘误。重新同步那一章时：状态变更、设定把现内容交给模型作参考；连续性事实整节照正文重写，勘误丢失；叙事线不带证据的行原样保留；故事时间带〔依据〕〔推测〕〔推不出〕的行照正文重推，不带的算作者写的不动。要长期成立的事实得写进正文 |
 | 角色卡、设定条目、叙事线定义 | agent；`sync` 只追加新线与新伏笔定义 |
 | `config` / `premise` / `style` / `global` | agent |
 
@@ -195,13 +196,41 @@ agent 写角色卡、设定条目后，`updatedThrough` 自动记为**写入时�
 - `references/write-chapter.md` 全部改为对象名调用；派单删「落盘路径」字段；原 `characters` / `lore` / `extract` 步骤改为「`sync` → `check` → 自己写卡与设定」。
 - 去 AI 味、拆书、Colab 去 AI 推理等写作方法论不动。
 
-## 9. 实现细则（待调研补全）
+## 9. 实现细则
 
-逐工具调研后补：函数签名与改动点、各结构小节的确切格式与拒写文案、小节插入位置、模板、受影响测试清单与新增测试。
+逐工具细则（签名、报错文案、测试用例清单）在施工交接材料里，本节只记定下来的接口与规则。
+
+### 9.1 模块落点
+
+| 模块 | 内容 |
+|---|---|
+| `tools/novel/locator.ts`（新） | `parseTarget`（零 I/O）、`labelOfParsed`、`resolveForRead`、`resolveForWrite(project, p, { title, volume })`、`checkVolume`；小节与字段表 `SECTIONS_OF` / `FIELDS_OF` / `MACHINE_FIELDS`（全工程唯一一份）；旧元数据目录前缀映射从 `naming.ts` 挪进来 |
+| `workspace/` 层（`kindOfPath` 旁） | `formatTarget` / `describeTarget` 纯函数：路径 → 对象名，供 views（`stateBrief`、`annotations`）与 tools 共用，不让 views 反向依赖 tools |
+| `model/markdown.ts` | `sectionSpan` / `spliceSection` / `appendToSection`：按标准位置插节，`read #小节` 与 `edit #小节` 共用同一套行号 |
+| `model/project.ts`、`chapterFile.ts` | `volumeLayout()`；`listVolumes` 新排序；`subdirForNewChapter` 挑第一个空卷；`chapterFileName` 纯函数（落点与 `createChapter` 逐字一致） |
+| `tools/novel/writeRules.ts`（新） | 各结构小节与字段的严格校验、拒写文案、「认出 N 条」回执（现有解析器什么都收，不能直接判「认不出」） |
+| `tools/novel/writePlan.ts`（新） | 纯函数：磁盘原文 + 入参 → 要落盘的全文 |
+| `tools/novel/catalog.ts`、`sync.ts`（新） | 见第 5 节 |
+| `tools/` 层常量 `SINGLE_SOURCE_RULES` | 「一类信息只写一处」五行，`catalog` 与 `mcp/instructions.ts` 共用 |
+
+### 9.2 拍板项
+
+1. `#纯数字` 是行号，只有 `read` 认；搜索命中 `chapter:12#48` 可原样交给 `read`。
+2. 第 0 章（`000-楔子.txt`）：`chapter:0` 只能读和改已有文件，`plot:0` 报错。
+3. 角色卡、设定的对象名用文件 slug（零 I/O 可逆）；新建时名字须 `sanitizeFileName(名) === 名`。
+4. `config` 可写字段：`genre` `subGenre` `audience` `structure` `pov` `totalChapters` `wordsPerChapter` `calendar` `start`；顺带修覆盖 config 丢 `paragraphStyle` 等字段的现有 bug。
+5. 文风指南、全文大纲不分小节，整份读写。
+6. `check` 遇同号多份正文：查第一份并列出全部路径。全书体检的「还没有条目的设定」按出现 1 章即列（与 `features/lore.ts:77` 一致）。
+7. `search` 不含草稿；设了 `from` / `to` 时在扫描前过滤文件，没有章号的种类须在 `kinds` 里点名才搜。
+8. `annotations` 解析失败但输入像路径时退回原路径（被批文件删了也能打开、回复）。
+9. `actions.ts` 的 `REFUSED` 只留删除、改名、移动；`countedBy` / `handed` / `toInt` 删掉。
+10. agent 不能在工程里新建笔记类文件；测试里新建 `notes/`、`world.md` 的用例改写 `style` / `premise`。
+11. `instructions.ts` 每种格式只留一行示例；12 处运行时文案里的 `summary finalize` / `用 list` / `path=` 一并改成新口径。
+12. MCP 不提供批量同步：导入、批量同步都在工程页。
 
 ## 10. 施工与验收
 
-一次交付，施工顺序：`locator` 与分卷 → `write` / `edit` 写入强化 → 只读工具 → `sync` 与工具删减 → 配套层 → 测试 → 外部写作技能。
+一次交付，分三步：地基（`locator`、`formatTarget`、小节工具函数、分卷与排序修复）→ 三路并行（写入强化 / 只读工具 / `sync`、删减与配套）→ 合并联调；外部写作技能在合并后由作者过目再更新。
 
 验收：
 
