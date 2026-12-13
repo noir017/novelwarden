@@ -258,7 +258,6 @@ export async function runTurn(
           draft,
           art,
           raw: () => assistantTurn.content,
-          open: true,
         });
         if (r.relPath) {
           assistantTurn.acceptedTo = r.relPath;
@@ -278,7 +277,7 @@ export async function runTurn(
 }
 
 /** 为写正文草稿生成卡片展示摘要。 */
-export async function describeArtifactOf(
+async function describeArtifactOf(
   c: ChatController,
   raw: string,
   draft: Draft
@@ -315,40 +314,31 @@ export async function targetHasContent(c: ChatController, target: CreationTarget
   return !!chapter && chapter.wordCount > 0;
 }
 
-/** 弹出落盘确认卡并写入正文（经 workspace/ 网关，守第 3 / 7 / 19 条）。 */
-export async function askArtifact(
+/** 弹出落盘确认卡并写入正文（经 workspace/ 网关，守第 3 / 7 / 19 条），写完打开那一章。只有对话页自己的单章生成走这里。 */
+async function askArtifact(
   c: ChatController,
   ask: {
     turnId: string;
     draft: Draft;
     art: SerializedArtifact;
-    byAgent?: boolean;
-    callId?: string;
     raw?: () => string;
-    open?: boolean;
-    signal?: AbortSignal;
   }
 ): Promise<{ verdict: GateVerdict; relPath?: string; message: string }> {
   const { art, draft } = ask;
   const what = art.overwrites ? '覆盖' : art.append ? '追加' : '写入';
-  const verdict = await askGate(
-    c,
-    {
-      turnId: ask.turnId,
-      callId: ask.callId,
-      name: 'artifact',
-      title: `${ask.byAgent ? 'Agent 要把生成的正文' : '把这段正文'}${what}到「${art.where}」`,
-      detail: artifactDetail(art),
-      skip: '不采纳',
-      ...(art.replay
-        ? {
-            danger: `开头与上一章结尾大段重合，可能把上一章最后一场又演了一遍：\n「${clipQuote(art.replay)}」`,
-            confirm: '确定仍要写入',
-          }
-        : {}),
-    },
-    ask.signal
-  );
+  const verdict = await askGate(c, {
+    turnId: ask.turnId,
+    name: 'artifact',
+    title: `把这段正文${what}到「${art.where}」`,
+    detail: artifactDetail(art),
+    skip: '不采纳',
+    ...(art.replay
+      ? {
+          danger: `开头与上一章结尾大段重合，可能把上一章最后一场又演了一遍：\n「${clipQuote(art.replay)}」`,
+          confirm: '确定仍要写入',
+        }
+      : {}),
+  });
   if (verdict !== 'proceed') {
     return { verdict, message: '作者没有采纳这份正文，磁盘上什么都没变。' };
   }
@@ -365,9 +355,7 @@ export async function askArtifact(
   if (result.skipped || !result.relPath) {
     return { verdict, message: result.message };
   }
-  if (ask.open !== false) {
-    await getHost().openFile(result.relPath);
-  }
+  await getHost().openFile(result.relPath);
   await c.pushState();
   return { verdict, relPath: result.relPath, message: result.message };
 }

@@ -54,7 +54,7 @@ import { formatTarget, kindOfPath } from '../workspace';
 import type { TargetIndex } from '../workspace';
 import { ChangeJournal, withJournal } from '../workspace/journal';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
-import { askArtifact, describeArtifactOf, pushPipeline } from './chat';
+import { pushPipeline } from './chat';
 import { persistSession } from './persist';
 import { serializeSession, serializeTurn } from './serialize';
 
@@ -64,11 +64,6 @@ const log = scoped('MCP');
 const ARGS_LIMIT = 800;
 /** 返回那一段的上限。工具按契约本就回短文本，这道闸只防写坏了的那一个。 */
 const RESULT_LIMIT = 2000;
-/**
- * `generate` 产出的正文上限。这是**产物本身**（一章三千字、一份大纲六千字），截短了那张卡
- * 就没意义了；仍然要有个头：它随会话落盘。
- */
-const OUTPUT_LIMIT = 20000;
 /** 替作者答掉的那一问随会话落盘：问题与说明各留多长（说明里可能列着几十章）。 */
 const QUESTION_LIMIT = 300;
 const ANSWER_DETAIL_LIMIT = 600;
@@ -161,7 +156,7 @@ async function callTool(
     return { text: issue, isError: true };
   }
 
-  // 与对话页的单步创作共用同一把锁：两条路同时跑会让草稿与流式内容互相盖。
+  // 与对话页的单步创作共用同一把锁：那边正在流式出稿、这边又改同一章，落盘会互相盖。
   const action = typeof args.action === 'string' && args.action.trim() ? ` ${args.action.trim()}` : '';
   const lease = c.beginGeneration(`Agent 调用「${name}${action}」`);
   if (!lease) {
@@ -242,29 +237,19 @@ async function callTool(
         }
         task.report({ message: intent.title });
 
-        const { r, note } = await withAgentCall(call, () =>
-          withJournal(journal, async () => {
-            const r = await tools.invoke(name, args, {
+        // 十个工具都自己落盘（经网关、写前存版），没有要替作者「采纳」的草稿，也不往对话页流正文。
+        const r = await withAgentCall(call, () =>
+          withJournal(journal, () =>
+            tools.invoke(name, args, {
               signal: lease.signal,
               report: (message) => c.toast(message),
-              onDelta: (delta) => {
-                row.output = (row.output ?? '') + delta;
-                if (isVisible()) {
-                  c.post({ type: 'toolDelta', turnId: turn.id, callId: row.callId, text: delta, ...sidField });
-                }
-              },
               usage: { record: (calls) => log.info(`${name} 调了 ${calls} 次模型`) },
-            });
-            // 产出了东西就直接落盘（第 19 条：外部 agent 这条路上不等人点，靠撤销兜底）。结论要回给外部 agent：不说的话它
-            // 不知道那份产物落没落盘，下一步多半是再生成一遍。
-            const note =
-              r.draftIds.length > 0 ? await adopt(c, session, turn.id, row, r.draftIds, lease.signal) : undefined;
-            return { r, note };
-          })
+            })
+          )
         );
         settleRow(row, {
           ok: r.ok,
-          summary: [r.error ?? r.display?.detail ?? firstLine(r.text), note?.summary].filter(Boolean).join(' · '),
+          summary: r.error ?? r.display?.detail ?? firstLine(r.text),
           elapsedMs: r.elapsedMs,
           text: r.text,
         });
@@ -277,7 +262,7 @@ async function callTool(
             const k = f.status === 'created' ? kindOfPath(c.project, f.path) : undefined;
             return k?.kind === 'chapter' && k.no === remind.no;
           });
-        const text = [r.text, note?.text, ledgerText, made ? briefReminder(remind.no) : ''].filter(Boolean).join('\n\n');
+        const text = [r.text, ledgerText, made ? briefReminder(remind.no) : ''].filter(Boolean).join('\n\n');
         return { text, isError: !r.ok };
       },
       { scope: 'MCP' }
@@ -290,9 +275,6 @@ async function callTool(
   } finally {
     signal.removeEventListener('abort', relay);
     await settle().catch((err) => log.warn('结 Agent 这一步的改动账失败', describeError(err)));
-    if (row.output) {
-      row.output = clip(row.output, OUTPUT_LIMIT);
-    }
     if (isVisible()) {
       postRow(c, turn.id, row, managed ? session.id : undefined);
     }
@@ -534,36 +516,6 @@ function openTurn(c: ChatController): ChatTurn {
   turns.push(turn);
   c.post({ type: 'turnDone', turn: serializeTurn(turn) });
   return turn;
-}
-
-/**
- * 产出的草稿：直接落盘（落盘卡片那一问由 `askGate` 替作者答掉，记在这一步的代答里）。返回接在工具结果后面的那句话与
- * 工具条摘要上那半句；解析不出可落盘的形状（讨论类的产出）就没有。**不打开文件**：外部 agent 可能连着写好几份，一次次抢编辑器。
- */
-async function adopt(
-  c: ChatController,
-  session: ChatController['current'],
-  turnId: string,
-  row: TurnToolCall,
-  draftIds: string[],
-  signal: AbortSignal
-): Promise<{ text: string; summary: string } | undefined> {
-  const draftId = draftIds[draftIds.length - 1];
-  const draft = c.drafts.get(draftId);
-  if (!draft) {
-    return undefined;
-  }
-  const art = draft.mode === 'write' ? await describeArtifactOf(c, draft.raw, draft) : undefined;
-  if (!art) {
-    return draft.mode === 'write'
-      ? { text: '没有落盘：生成内容为空或无法解析为有效产物。', summary: '未落盘' }
-      : undefined;
-  }
-  session.drafts = c.drafts.bySession(session.id);
-  const r = await askArtifact(c, { turnId, draft, art, byAgent: true, callId: row.callId, open: false, signal });
-  return r.relPath
-    ? { text: `${r.message}这份产物已经落盘，**不要再写一遍**。`, summary: `已写入 ${r.relPath}` }
-    : { text: `没有落盘：${r.message}`, summary: '未落盘' };
 }
 
 /** 把这一步的改动账与代答记到那一行上。代答截短（它随会话落盘）；没有就不留这两个键。 */
