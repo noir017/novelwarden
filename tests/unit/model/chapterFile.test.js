@@ -90,3 +90,32 @@ describe('extractH1 只看首行', () => {
     assert.equal(markdown.stripH1('第一行\n\n# 后面的'), '第一行\n\n# 后面的');
   });
 });
+
+describe('chapterFileName：新建一章的文件名', () => {
+  let chapterFile;
+
+  before(() => {
+    chapterFile = loadModule('src/core/model/chapterFile.ts');
+  });
+
+  test('三位前缀 + 词干，缺省 .txt', () => {
+    assert.equal(chapterFile.chapterFileName(3, '雪夜'), '003-雪夜.txt');
+    assert.equal(chapterFile.chapterFileName(12, '入镇', '.md'), '012-入镇.md');
+  });
+
+  test('没有词干就是纯序号名', () => {
+    assert.equal(chapterFile.chapterFileName(3, ''), '003.txt');
+  });
+
+  test('超过三位不截断，第 0 章是 000', () => {
+    assert.equal(chapterFile.chapterFileName(1234, ''), '1234.txt');
+    assert.equal(chapterFile.chapterFileName(0, '序'), '000-序.txt');
+  });
+
+  test('与 parseChapterFileName 互逆', () => {
+    for (const [no, stem] of [[3, '雪夜'], [7, ''], [45, '归-来']]) {
+      const parsed = chapterFile.parseChapterFileName(chapterFile.chapterFileName(no, stem));
+      assert.deepEqual([parsed.order, parsed.stem, parsed.ext], [no, stem, '.txt']);
+    }
+  });
+});

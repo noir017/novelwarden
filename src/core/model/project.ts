@@ -7,7 +7,8 @@
  * - 细纲按路径配对（第 8 条）：`listPlots` 递归扫 `summaries/`；`plotPathForChapter` / `plotMirrorOf` 算正文的镜像、
  *   `chapterPathForPlot` 反推；`plotOfChapter` / `plotFor` / `getPlot` 有正文只认镜像那一份、没有正文按章号认计划，
  *   `resolvePlot` 不冒认别的正文的细纲。新一章落点 `subdirForNewChapter` / `plotPathOfNo`：跟上一章同一个子目录，
- *   接在最后、又有一卷还空着时落进那一卷；分卷 `listVolumes` 是章节根下的一级目录。
+ *   接在最后、又有卷还空着时落进第一个空卷；分卷 `listVolumes` 是章节根下的一级目录，布局（各卷章号区间、卷序、
+ *   空卷）由 `volumeLayout` 一次算出。
  * - 定稿的查询：`finalizedPlotOf`（`sourceHash` 对得上正文才算），`staleChapters` / `finalizedFacts` 都从它取。
  * - 草稿按章节路径镜像、`nextPlotNo` / `nextChapterNo`、`.novelforge` / `.novel` → `.novelwarden` 的迁移检测、
  *   各区目录的递归扫描，以及回收站落点 `trashPathFor`（保留原相对路径、同名加序号，第 6 条；放在这一层是因为
@@ -55,7 +56,7 @@ import {
 import { SettingDoc, isFallbackChapterTitle, isLoreListFilled } from './pipeline';
 import { ThreadBook, ThreadsMark, UNFILED_NAME, markOfJudged, parseThreadFile, parseUnfiledFile } from './threadFile';
 import { assembleThreadBook, judgedThreadChapters } from './plotThreads';
-import { assembleTimeline } from './timelineFile';
+import { assembleTimeline, parseNumber } from './timelineFile';
 import {
   countWords,
   exists,
@@ -85,6 +86,25 @@ const EXPORT_DIR = '导出';
 
 /** 递归扫描的深度上限。防御性的：正常工程不会有这么深的卷/册嵌套。 */
 const MAX_TREE_DEPTH = 8;
+
+/** 分卷布局里的一章：章号与它所在的子目录（相对章节根与 `summaries/` 的同一段，`''` 是根）。见 {@link NovelProject.volumeLayout}。 */
+export interface VolumeSlot {
+  no: number;
+  dir: string;
+}
+
+/** {@link NovelProject.volumeLayout} 的结果。 */
+export interface VolumeLayout {
+  slots: readonly VolumeSlot[];
+  /** 卷（`dir` 的第一段，根是 `''`）→ 卷内的章号区间。只记有章的卷（正文或细纲在里面）。 */
+  spans: ReadonlyMap<string, { from: number; to: number }>;
+  /** 章节根下的一级目录，有章的按最小章号、其余按卷序号排。 */
+  volumes: readonly string[];
+  /** `volumes` 里正文与细纲都还没有的卷，顺序同上。 */
+  empty: readonly string[];
+  /** 全书最大的章号；一章都没有是 0。 */
+  last: number;
+}
 
 /**
  * 小说工程的数据访问层。
@@ -416,8 +436,10 @@ export class NovelProject {
   /**
    * 还没有正文、也还没有细纲的第 N 章落在哪个子目录（相对章节根与 `summaries/` 的同一段，`''` = 根）：
    *
-   * - **接在全书最后、又有一卷还空着**（作者右键「新建卷」刚建的，正文与细纲都还没有）：落进空着的最后一卷
-   *   （{@link listVolumes} 的顺序）——新的一卷从这一章开始（2026-10-23 作者定：新建的默认放进最新一卷）。
+   * - **接在全书最后、又有一卷还空着**（作者右键「新建卷」刚建的，正文与细纲都还没有）：落进**第一个**空卷
+   *   （按卷序号排，{@link volumeLayout}）——新的一卷从这一章开始（2026-10-23 作者定：新建的默认放进最新一卷；
+   *   2026-12-13 MCP 分卷设计稿第 4 节改为「第一个」：预建了第二卷、第三卷时下一章该进第二卷。从前按拼音排卷名、
+   *   取最后一个，`第一卷 第二卷` 碰巧挑对，`第二卷 第三卷` 就挑成了第三卷）。
    * - 否则**跟上一章放在一起**。上一章 = 章号比它小的里面最大的那一章；它有正文看正文所在的子目录，
    *   只有细纲看细纲所在的子目录。前面一章都没有就是根。
    *
@@ -425,42 +447,117 @@ export class NovelProject {
    * 补中间空着的章号时仍跟上一章，不会被拉进最新的一卷。
    */
   async subdirForNewChapter(no: number): Promise<string> {
-    const [plots, chapters, volumes] = await Promise.all([this.listPlots(), this.listChapters(), this.listVolumes()]);
-    let best: { no: number; dir: string } | undefined;
-    let last = 0;
+    const layout = await this.volumeLayout();
+    if (no > layout.last && layout.empty.length > 0) {
+      return layout.empty[0];
+    }
+    let best: VolumeSlot | undefined;
+    for (const slot of layout.slots) {
+      // slots 按章号升序；同号取第一份（正文按路径排的第一份），与流水线同一个口径。
+      if (slot.no < no && (!best || slot.no > best.no)) {
+        best = slot;
+      }
+    }
+    return best?.dir ?? '';
+  }
+
+  /**
+   * 全书的分卷布局：每一章落在哪个子目录、各卷的章号区间、卷的顺序、哪些卷还空着。{@link subdirForNewChapter}、
+   * {@link listVolumes} 与 MCP 的 `volume` 参数（tools/novel/locator.ts）共用这一份，落点与界面上的卷序才说的是同一件事。
+   *
+   * - `slots`：一章一条（同号多份正文各一条），按章号升序。有正文看正文所在的子目录，只有细纲看细纲所在的子目录；
+   *   `dir` 相对章节根与 `summaries/` 的同一段，`''` 是根。不在章节根 / `summaries/` 下的（配置被改坏）不进来。
+   * - `spans`：按卷（`dir` 的第一段，根是 `''`）记章号区间。
+   * - `volumes`：章节根下的一级目录（空的也在，{@link listVolumes} 就是它）。有章的卷按卷内最小章号排（章号全书连续，
+   *   卷的先后跟着章走）；其余按卷序号（卷名里第一段数字，中文数字也认）排在后面，取不到序号的最后、按名字排。
+   *   从前一律按卷名 `localeCompare`，中文数字按拼音排成「第二卷 第三卷 第十卷 第十一卷 第四卷 第一卷」。
+   * - `empty`：`volumes` 里正文与细纲都还没有的卷（顺序同上）。细纲占着的卷不算空，哪怕那是一份没配上正文的孤儿。
+   * - `last`：全书最大的章号（正文与细纲都算），0 是一章都没有。
+   *
+   * 只多读一次章节根目录；章节、细纲两份列表有缓存，并发调用合并成同一次扫描。
+   */
+  async volumeLayout(): Promise<VolumeLayout> {
+    const [plots, chapters, names] = await Promise.all([this.listPlots(), this.listChapters(), this.readVolumeDirs()]);
+    const slots: VolumeSlot[] = [];
     const used = new Set<string>();
-    const consider = (candidate: number, dir: string | undefined) => {
-      last = Math.max(last, candidate);
-      if (dir === undefined) {
+    let last = 0;
+    const dirOf = (under: string): string => {
+      const parent = path.posix.dirname(under);
+      return parent === '.' ? '' : parent;
+    };
+    const consider = (no: number, under: string | undefined) => {
+      last = Math.max(last, no);
+      if (under === undefined) {
         return;
       }
-      used.add(dir.split('/')[0]);
-      if (candidate < no && (!best || candidate > best.no)) {
-        best = { no: candidate, dir };
-      }
+      const dir = dirOf(under);
+      used.add(volumeOfDir(dir));
+      slots.push({ no, dir });
     };
     const written = new Set<number>();
     for (const chapter of chapters) {
-      const under = this.underChapters(chapter.relPath);
       written.add(chapter.order);
-      consider(chapter.order, under === undefined ? undefined : path.posix.dirname(under));
+      consider(chapter.order, this.underChapters(chapter.relPath));
     }
     for (const plot of plots) {
       const under = this.underPlots(plot.relPath);
       if (!written.has(plot.no)) {
         // 正文在的章看正文：上一轮已经按正文算过了，细纲只补「还没有正文」的那几号。
-        consider(plot.no, under === undefined ? undefined : path.posix.dirname(under));
+        consider(plot.no, under);
       } else if (under !== undefined) {
         // 落点仍看正文，但细纲占着的卷也不算空。
-        used.add(under.split('/')[0]);
+        used.add(volumeOfDir(dirOf(under)));
       }
     }
-    const empty = no > last ? volumes.filter((v) => !used.has(v)) : [];
-    if (empty.length > 0) {
-      return empty[empty.length - 1];
+    // 稳定排序：同号的几条保持「正文按路径排」的先后。
+    slots.sort((a, b) => a.no - b.no);
+    const spans = new Map<string, { from: number; to: number }>();
+    for (const slot of slots) {
+      const vol = volumeOfDir(slot.dir);
+      const span = spans.get(vol);
+      if (span) {
+        span.from = Math.min(span.from, slot.no);
+        span.to = Math.max(span.to, slot.no);
+      } else {
+        spans.set(vol, { from: slot.no, to: slot.no });
+      }
     }
-    const dir = best?.dir ?? '';
-    return dir === '.' ? '' : dir;
+    const byName = (a: string, b: string) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true });
+    const byOrdinal = (a: string, b: string) => {
+      const x = volumeOrdinal(a);
+      const y = volumeOrdinal(b);
+      if (x !== undefined && y !== undefined && x !== y) {
+        return x - y;
+      }
+      if ((x === undefined) !== (y === undefined)) {
+        return x === undefined ? 1 : -1;
+      }
+      return byName(a, b);
+    };
+    const filled = names.filter((n) => spans.has(n));
+    const others = names.filter((n) => !spans.has(n));
+    filled.sort((a, b) => (spans.get(a)?.from ?? 0) - (spans.get(b)?.from ?? 0) || byOrdinal(a, b));
+    others.sort(byOrdinal);
+    return {
+      slots,
+      spans,
+      volumes: [...filled, ...others],
+      empty: others.filter((n) => !used.has(n)),
+      last,
+    };
+  }
+
+  /**
+   * 正文或细纲落在哪一卷：章节根（或 `summaries/`）下第一级目录名，直接在根下是 `''`，两边都不在是 undefined。
+   * 先认细纲：`chaptersDir` 配成 `.` 时 `summaries/` 也在章节根下面，先认章节会把元数据目录当成一卷。纯计算，不碰磁盘。
+   */
+  volumeOf(relPath: string): string | undefined {
+    const under = this.underPlots(relPath) ?? this.underChapters(relPath);
+    if (under === undefined) {
+      return undefined;
+    }
+    const parent = path.posix.dirname(under);
+    return parent === '.' ? '' : volumeOfDir(parent);
   }
 
   /**
@@ -1266,21 +1363,23 @@ export class NovelProject {
   }
 
   /**
-   * 分卷（2026-10-23）：章节根下的一级目录名，空的也在内（作者右键「新建卷」刚建好、还没往里放章）。
-   * 按名字排（数字按大小：`第2卷` 在 `第10卷` 前面）。一卷就是一个目录，卷里还可以再分子目录；
-   * 细纲在 `summaries/` 下镜像同一个目录，卷只是收纳——章号全书连续，不按卷重排。
+   * 分卷（2026-10-23）：章节根下的一级目录名，空的也在内（作者右键「新建卷」刚建好、还没往里放章）。一卷就是一个目录，
+   * 卷里还可以再分子目录；细纲在 `summaries/` 下镜像同一个目录，卷只是收纳——章号全书连续，不按卷重排。
+   * 顺序见 {@link volumeLayout}：有章的卷按卷内最小章号，空卷按卷序号排在后面。
    */
   async listVolumes(): Promise<string[]> {
+    return [...(await this.volumeLayout()).volumes];
+  }
+
+  /** 章节根下的一级目录名（不排序；隐藏目录与 `node_modules` 不算）。读不了章节根就是空的。 */
+  private async readVolumeDirs(): Promise<string[]> {
     let entries: import('node:fs').Dirent[];
     try {
       entries = await fs.readdir(this.chaptersDir, { withFileTypes: true });
     } catch {
       return [];
     }
-    return entries
-      .filter((e) => e.isDirectory() && !isIgnoredDir(e.name))
-      .map((e) => e.name)
-      .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN', { numeric: true }));
+    return entries.filter((e) => e.isDirectory() && !isIgnoredDir(e.name)).map((e) => e.name);
   }
 
   async readStyleGuide(): Promise<string> {
@@ -1439,6 +1538,20 @@ export async function listMarkdownDeep(dir: string): Promise<string[]> {
 
 function baseName(absPath: string): string {
   return path.basename(absPath).replace(/\.md$/i, '');
+}
+
+/** 子目录（相对章节根，`''` 是根）→ 它属于哪一卷：第一段。根还是 `''`。 */
+function volumeOfDir(dir: string): string {
+  return dir.split('/')[0];
+}
+
+/**
+ * 卷序号：卷名里第一段数字（阿拉伯、全角或中文数字，`第十一卷` → 11、`卷三` → 3、`Vol2` → 2）。取不到是 undefined。
+ * 只给空卷排序用——有章的卷按章号排，用不着它。
+ */
+function volumeOrdinal(name: string): number | undefined {
+  const m = /[0-9０-９]+|[零〇一二两三四五六七八九十百千万廿卅]+/u.exec(name);
+  return m ? parseNumber(m[0]) : undefined;
 }
 
 /**

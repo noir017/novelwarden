@@ -6,7 +6,8 @@
  * | 用例组 | 钉的是什么 |
  * |---|---|
  * | 新章的落点 | 没有空卷时跟上一章；右键「新建卷」（`newFolder` 落在章节根，问的是卷名、toast 说卷）之后接在最后的新章落进那一卷——细纲与「新建章节文件」都是；卷里有了章就照旧跟上一章；补中间空着的章号不被拉进新卷；卷里再建的子目录照旧叫文件夹 |
- * | 卷的列表 | `listVolumes` 只要一级目录，空的也在，名字里的数字按大小排 |
+ * | 卷的列表 | `listVolumes` 只要一级目录，空的也在；有章的卷按卷内最小章号排，空卷按卷序号（中文数字也认）排在后面 |
+ * | 多个空卷 | 接在最后的新章进**第一个**空卷（按卷序号）；新书预建两卷时第 1 章进第一卷；`volumeLayout` 的区间、空卷与 `volumeOf` |
  * | 工程树 | 每行的 `volume`（有正文看正文、只有细纲看细纲，卷里再分的子目录算在这一卷）；`volumes` 按最小章号排、空卷殿后、根下的章是「未分卷」、只有细纲的卷也算；`latest` 与真正的落点一致；一卷都没有是空数组 |
  */
 const { describe, test, before, after } = require('node:test');
@@ -134,8 +135,104 @@ describe('卷的列表', () => {
 
   after(() => cleanup(t.dir));
 
-  test('只要一级目录，空的也在，数字按大小排', () => {
-    assert.deepEqual(volumes, ['第2卷', '第3卷', '第10卷']);
+  // 第10卷里是第 1 章、第2卷里是第 2 章：卷的先后跟着章走，不看卷名；第3卷是空卷，排在后面。
+  test('只要一级目录，空的也在；有章的卷按最小章号排，空卷殿后', () => {
+    assert.deepEqual(volumes, ['第10卷', '第2卷', '第3卷']);
+  });
+
+  test('空卷之间按卷序号排：中文数字按大小，不按拼音；取不到序号的排最后', async () => {
+    const e = await makeTempProject(bundle.project, { prefix: 'volumes-ordinal', title: '空卷' });
+    try {
+      for (const name of ['番外', '第十一卷', '第一卷', '第十卷', '第四卷', '第二卷', '第三卷', '卷五']) {
+        fs.mkdirSync(e.rel(`chapters/${name}`), { recursive: true });
+      }
+      e.project.invalidate();
+      assert.deepEqual(await e.project.listVolumes(), ['第一卷', '第二卷', '第三卷', '第四卷', '卷五', '第十卷', '第十一卷', '番外']);
+    } finally {
+      cleanup(e.dir);
+    }
+  });
+});
+
+describe('多个空卷：接在最后的新章进第一个空卷', () => {
+  let t;
+  let fresh;
+  let layout;
+  let tree;
+
+  before(async () => {
+    // 第一卷写了两章，作者又预建了第三卷、第二卷（建的先后与名字的拼音顺序都和卷序不一样）。
+    t = await makeTempProject(bundle.project, { prefix: 'volumes-empty', title: '空卷' });
+    t.write('chapters/第一卷/001-甲.md', CH);
+    t.write('chapters/第一卷/上/002-乙.md', CH);
+    fs.mkdirSync(t.rel('chapters/第三卷'), { recursive: true });
+    fs.mkdirSync(t.rel('chapters/第二卷'), { recursive: true });
+    t.project.invalidate();
+    layout = await t.project.volumeLayout();
+    tree = await bundle.projectView.buildProjectTree(t.project);
+
+    // 新书：初始化后先建好第一卷、第二卷，一章都还没写。
+    fresh = await makeTempProject(bundle.project, { prefix: 'volumes-fresh', title: '新书' });
+    fs.mkdirSync(fresh.rel('chapters/第二卷'), { recursive: true });
+    fs.mkdirSync(fresh.rel('chapters/第一卷'), { recursive: true });
+    fresh.project.invalidate();
+  });
+
+  after(() => {
+    cleanup(t.dir);
+    cleanup(fresh.dir);
+  });
+
+  test('接在最后：进第二卷，不进第三卷', async () => {
+    assert.equal(await t.project.subdirForNewChapter(3), '第二卷');
+    assert.equal(await t.project.plotPathForNewChapter(3, '丙'), '.novelwarden/summaries/第二卷/003-丙.md');
+  });
+
+  test('补中间空着的章号仍跟上一章（卷里的子目录也跟着走）', async () => {
+    t.write('chapters/第一卷/005-戊.md', CH);
+    t.project.invalidate();
+    try {
+      assert.equal(await t.project.subdirForNewChapter(3), '第一卷/上');
+      assert.equal(await t.project.subdirForNewChapter(6), '第二卷');
+    } finally {
+      t.remove('chapters/第一卷/005-戊.md');
+      t.project.invalidate();
+    }
+  });
+
+  test('新书预建第一卷、第二卷：第 1 章进第一卷', async () => {
+    assert.equal(await fresh.project.subdirForNewChapter(1), '第一卷');
+  });
+
+  test('volumeLayout：每章的子目录、各卷区间、卷序、空卷、最大章号；listVolumes 就是它的卷序', async () => {
+    assert.deepEqual(layout.slots, [
+      { no: 1, dir: '第一卷' },
+      { no: 2, dir: '第一卷/上' },
+    ]);
+    assert.deepEqual([...layout.spans], [['第一卷', { from: 1, to: 2 }]]);
+    assert.deepEqual(layout.volumes, ['第一卷', '第二卷', '第三卷']);
+    assert.deepEqual(layout.empty, ['第二卷', '第三卷']);
+    assert.equal(layout.last, 2);
+    assert.deepEqual(await t.project.listVolumes(), layout.volumes);
+  });
+
+  test('volumeOf：正文与细纲都认，根下是空串，章节区以外是 undefined', () => {
+    assert.equal(t.project.volumeOf('chapters/第一卷/上/002-乙.md'), '第一卷');
+    assert.equal(t.project.volumeOf('.novelwarden/summaries/第二卷/003.md'), '第二卷');
+    assert.equal(t.project.volumeOf('chapters/009.txt'), '');
+    assert.equal(t.project.volumeOf('.novelwarden/summaries/009.md'), '');
+    assert.equal(t.project.volumeOf('README.md'), undefined);
+  });
+
+  test('工程树：空卷按卷序号排，「新章落这里」是第一个空卷', () => {
+    assert.deepEqual(
+      tree.volumes.map(({ name, latest }) => [name, latest]),
+      [
+        ['第一卷', false],
+        ['第二卷', true],
+        ['第三卷', false],
+      ]
+    );
   });
 });
 

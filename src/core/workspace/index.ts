@@ -36,7 +36,6 @@ import {
   countWords,
   exists,
   hash,
-  pad3,
   readText,
   readTextIfExists,
   sanitizeFileName,
@@ -47,7 +46,7 @@ import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
 import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
 import { setConfigBreakOnPeriod, setConfigParagraphStyle, setConfigStoryTime } from '../model/settingFile';
 import type { ParagraphStyle } from '../model/paragraphFormat';
-import { isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
+import { chapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
 import { isFallbackChapterTitle } from '../model/pipeline';
 import { endsMidSentence } from '../model/manuscriptCheck';
 import {
@@ -912,7 +911,7 @@ export class Workspace {
   /** 新建章节的落点与内容（标题行规则见 {@link createChapter}）。 */
   private chapterFileOf(order: number, title: string, content: string, dir?: string, ext = '.txt'): { rel: string; text: string } {
     const stem = safeStem(title);
-    const fileName = stem ? `${pad3(order)}-${stem}${ext}` : `${pad3(order)}${ext}`;
+    const fileName = chapterFileName(order, stem, ext);
     const parent = dir ? normalizeRel(dir) : this.project.relPath(this.project.chaptersDir);
     const rel = parent ? `${parent}/${fileName}` : fileName;
     const text = isMarkdownExt(ext) && stem ? `# ${stem}\n\n${content.trim()}\n` : `${content.trim()}\n`;

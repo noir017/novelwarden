@@ -86,6 +86,18 @@ export function isChapterFileName(fileName: string): boolean {
   return parseChapterFileName(fileName) !== undefined;
 }
 
+/**
+ * 新建一章的文件名：`NNN-词干.txt`，没有词干就是 `NNN.txt`（{@link parseChapterFileName} 的逆运算）。
+ *
+ * 词干由调用方先清洗好（`sanitizeFileName`；回落标题「第 N 章」不进文件名）。`Workspace.createChapter` 与 MCP 预先算
+ * 落点（tools/novel/locator.ts）都用它，算出来的路径与真正落盘的才逐字一致。前缀补到三位，与 `model/fs.ts` 的 `pad3`
+ * 同一个规矩（这里不引 fs.ts：本文件保持零依赖）。
+ */
+export function chapterFileName(no: number, safeStem: string, ext = '.txt'): string {
+  const prefix = String(no).padStart(3, '0');
+  return safeStem ? `${prefix}-${safeStem}${ext}` : `${prefix}${ext}`;
+}
+
 export function isMarkdownExt(ext: string): boolean {
   return MARKDOWN_EXTENSIONS.has(ext.toLowerCase());
 }
