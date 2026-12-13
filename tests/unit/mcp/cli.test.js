@@ -141,13 +141,19 @@ describe('runMcpCli 对接 McpRestHandler', () => {
     assert.equal(one.code, 0, one.err);
     assert.ok(one.out.includes('read（只读）'));
 
+    // guide 一次给齐使用说明与工具一览，接入的 agent 不必再单调 tools。
     const gd = await h.run(['guide']);
     assert.equal(gd.code, 0, gd.err);
-    assert.equal(gd.out.trimEnd(), mcp.MCP_INSTRUCTIONS);
+    assert.ok(gd.out.startsWith(mcp.MCP_INSTRUCTIONS), 'guide 开头是完整的使用说明');
+    const listed = gd.out.slice(mcp.MCP_INSTRUCTIONS.length);
+    assert.match(listed, /## 工具一览（\d+ 个/);
+    assert.ok(listed.includes('write') && listed.includes('[写盘]') && listed.includes('[只读]'), '工具一览带读写标记');
 
     const gdJson = await h.run(['guide', '--json']);
     assert.equal(gdJson.code, 0, gdJson.err);
-    assert.equal(JSON.parse(gdJson.out).instructions, mcp.MCP_INSTRUCTIONS);
+    const gdBody = JSON.parse(gdJson.out);
+    assert.equal(gdBody.instructions, mcp.MCP_INSTRUCTIONS);
+    assert.ok(Array.isArray(gdBody.tools) && gdBody.tools.some((tool) => tool.name === 'write'), 'JSON 也带工具表');
 
     const help = await h.run(['--help']);
     assert.equal(help.code, 0, help.err);
