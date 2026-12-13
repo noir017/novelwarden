@@ -90,7 +90,7 @@ describe('唯一命中就改', () => {
 
   before(async () => {
     resetCtx();
-    r = await run({ path: NOTE_REL, old: '北境', new: '南岭' });
+    r = await run({ target: 'lore:门派', old: '北境', new: '南岭' });
   });
 
   test('没有 error', () => {
@@ -103,9 +103,11 @@ describe('唯一命中就改', () => {
     assert.ok(!file.text.includes('北境'), file.text);
   });
 
+  // 输出一律用对象名（设计稿 3.4），不报元数据目录里的路径。
   test('返回文本说了替换几处、改的是哪份', () => {
     assert.ok(r.text.includes('1 处'), r.text);
-    assert.ok(r.text.includes(NOTE_REL), r.text);
+    assert.ok(r.text.includes('lore:门派'), r.text);
+    assert.ok(!r.text.includes(NOTE_REL), r.text);
   });
 
   test('display 给界面画一行', () => {
@@ -118,7 +120,7 @@ describe('命中多处', () => {
 
   before(async () => {
     resetCtx();
-    r = await run({ path: PLOT_REL, old: '林昭', new: '林昀' });
+    r = await run({ target: 'plot:1', old: '林昭', new: '林昀' });
   });
 
   test('没给 all 就报错', () => {
@@ -142,7 +144,7 @@ describe('命中多处', () => {
 
   test('给了 all=true 就全换', async () => {
     resetCtx();
-    const ok = await run({ path: PLOT_REL, old: '林昭', new: '林昀', all: true });
+    const ok = await run({ target: 'plot:1', old: '林昭', new: '林昀', all: true });
     assert.equal(ok.error, undefined, ok.error);
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(!plot.sections.关键事件.includes('林昭'), plot.sections.关键事件);
@@ -156,7 +158,7 @@ describe('命中多处', () => {
 
   test('把 old 写长一点让它唯一也行', async () => {
     resetCtx();
-    const ok = await run({ path: PLOT_REL, old: '林昀失手', new: '林昀被发现' });
+    const ok = await run({ target: 'plot:1', old: '林昀失手', new: '林昀被发现' });
     assert.equal(ok.error, undefined, ok.error);
     const plot = await project.readPlot(PLOT_REL);
     assert.ok(plot.sections.关键事件.includes('林昀被发现'), plot.sections.关键事件);
@@ -184,7 +186,7 @@ describe('改细纲之后，同号那一章的正文挂 ⟳', () => {
     await project.syncManifest();
     before_ = await bundle.views.buildPlotPipelineView(project, PLOT_REL);
 
-    await run({ path: PLOT_REL, old: '最后翻墙进去', new: '最后从后山溜进去' });
+    await run({ target: 'plot:1', old: '最后翻墙进去', new: '最后从后山溜进去' });
     after_ = await bundle.views.buildPlotPipelineView(project, PLOT_REL);
   });
 
@@ -240,7 +242,7 @@ describe('改一份定稿过的细纲：正文挂 ⟳，这一章仍算定稿过
     );
     sourceHashBefore = (await project.readPlot(FINAL_REL)).sourceHash;
 
-    await run({ path: FINAL_REL, old: '翻到第三块令牌', new: '翻到半块令牌' });
+    await run({ target: 'plot:2', old: '翻到第三块令牌', new: '翻到半块令牌' });
     after_ = await bundle.views.buildPlotPipelineView(project, FINAL_REL);
   });
 
@@ -267,7 +269,7 @@ describe('找不到要替换的内容', () => {
 
   before(async () => {
     resetCtx();
-    r = await run({ path: PLOT_REL, old: '这段话根本不在文件里', new: 'x' });
+    r = await run({ target: 'plot:1', old: '这段话根本不在文件里', new: 'x' });
   });
 
   test('给 error', () => {
@@ -288,46 +290,46 @@ describe('找不到要替换的内容', () => {
 describe('守卫照旧拦着', () => {
   test('越界路径给 error', async () => {
     resetCtx();
-    const r = await run({ path: '../../etc/passwd', old: 'a', new: 'b' });
+    const r = await run({ target: '../../etc/passwd', old: 'a', new: 'b' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('不存在的文件给 error 而不是抛', async () => {
     resetCtx();
-    const r = await run({ path: '.novelwarden/summaries/999-没有这一章.md', old: 'a', new: 'b' });
+    const r = await run({ target: '.novelwarden/summaries/999-没有这一章.md', old: 'a', new: 'b' });
     assert.ok(r.error, JSON.stringify(r));
   });
 
   test('回收站里的东西改不了', async () => {
     resetCtx();
-    const r = await run({ path: '.novelwarden/.trash/x.md', old: 'a', new: 'b' });
+    const r = await run({ target: '.novelwarden/.trash/x.md', old: 'a', new: 'b' });
     assert.ok(r.error, JSON.stringify(r));
   });
 });
 
 describe('参数本身', () => {
-  test('path 必填', async () => {
+  test('target 必填', async () => {
     resetCtx();
     const r = await run({ old: 'a', new: 'b' });
-    assert.ok(r.error && r.error.includes('path'), JSON.stringify(r));
+    assert.ok(r.error && r.error.includes('target'), JSON.stringify(r));
   });
 
   test('old 不能是空串', async () => {
     resetCtx();
-    const r = await run({ path: NOTE_REL, old: '', new: 'b' });
+    const r = await run({ target: 'lore:门派', old: '', new: 'b' });
     assert.ok(r.error && r.error.includes('old'), JSON.stringify(r));
   });
 
   test('new 缺席就 error', async () => {
     resetCtx();
-    const r = await run({ path: NOTE_REL, old: '青云宗' });
+    const r = await run({ target: 'lore:门派', old: '青云宗' });
     assert.ok(r.error && r.error.includes('new'), JSON.stringify(r));
   });
 
   // 删掉一段是合法的编辑。
   test('new 是空串表示删掉这一段', async () => {
     resetCtx();
-    const r = await run({ path: NOTE_REL, old: '在南岭', new: '' });
+    const r = await run({ target: 'lore:门派', old: '在南岭', new: '' });
     assert.equal(r.error, undefined, r.error);
     const file = await ctx.workspace.read(NOTE_REL);
     assert.ok(!file.text.includes('南岭'), file.text);
@@ -345,7 +347,7 @@ describe('工具定义本身', () => {
 
   test('参数是扁平的四个标量', () => {
     const props = tool().parameters.properties;
-    assert.deepEqual(Object.keys(props).sort(), ['all', 'new', 'old', 'path']);
+    assert.deepEqual(Object.keys(props).sort(), ['all', 'new', 'old', 'target']);
     assert.ok(Object.values(props).every((p) => p.type !== 'object'), JSON.stringify(props));
   });
 
@@ -356,5 +358,82 @@ describe('工具定义本身', () => {
 
   test('描述里说清了 old 要逐字相同且唯一', () => {
     assert.ok(tool().description.includes('唯一'), tool().description);
+  });
+});
+
+/**
+ * 带 `#小节` 的 edit（设计稿 6.1、6.3）：只在这一节里匹配；改完先过守卫再落盘——程序记的账改不了，改到的结构小节只校验
+ * 这次新出现的行（老文件里原有的不规范行不挡这次修改），可写字段照 `write #字段` 的规矩校验。
+ */
+describe('#小节：只在这一节里改，改完当场校验', () => {
+  before(() => {
+    resetCtx();
+    // 「状态变更」里先放一行手写的、认不出是谁的老行：它不该挡住后面对别的行的修改。
+    const text = t.read(PLOT_REL);
+    t.write(PLOT_REL, text.replace(/## 状态变更\n\n[^\n]*\n/, '## 状态变更\n\n一段手写的老话\n- 林昀：受伤\n'));
+    t.write('.novelwarden/characters/林昀.md', '---\nname: 林昀\ngender: 男\n---\n\n# 林昀\n\n## 身份\n\n外门弟子。\n');
+    project.invalidate();
+  });
+
+  test('只换这一节里的：别的节里同样的字不动', async () => {
+    const r = await run({ target: 'plot:1#关键事件', old: '林昀', new: '林默', all: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('已替换 2 处：plot:1#关键事件'), r.text);
+    const plot = await project.readPlot(PLOT_REL);
+    assert.ok(plot.sections.关键事件.includes('林默') && !plot.sections.关键事件.includes('林昀'), plot.sections.关键事件);
+    assert.equal(plot.sections.出场人物, '林昀');
+  });
+
+  test('这一节里没有、节外有：报错并说在节外出现几处', async () => {
+    const r = await run({ target: 'plot:1#看点', old: '林昀', new: 'x' });
+    assert.ok(r.error && r.error.includes('old 在「看点」这一节之外出现'), JSON.stringify(r));
+  });
+
+  test('这一节还没有：指路 write', async () => {
+    const r = await run({ target: 'plot:1#设定', old: 'a', new: 'b' });
+    assert.ok(r.error && r.error.includes('一节还没有') && r.error.includes('write'), JSON.stringify(r));
+  });
+
+  test('改到结构小节：老的不规范行不挡，新写的行要合格', async () => {
+    const good = await run({ target: 'plot:1#状态变更', old: '林昀：受伤', new: '林昀：重伤' });
+    assert.equal(good.error, undefined, good.error);
+    assert.ok(good.text.includes('认出 1 条状态变更：林昀'), good.text);
+    const before_ = t.read(PLOT_REL);
+    const bad = await run({ target: 'plot:1#状态变更', old: '- 林昀：重伤', new: '- 重伤了一整晚' });
+    assert.ok(bad.error && bad.error.includes('认不出是谁的'), JSON.stringify(bad));
+    assert.equal(t.read(PLOT_REL), before_);
+  });
+
+  test('改 frontmatter 里程序记的账：拒，磁盘不动', async () => {
+    const rel = '.novelwarden/summaries/002-藏书阁.md';
+    const hash = (await project.readPlot(rel)).sourceHash;
+    const before_ = t.read(rel);
+    const r = await run({ target: 'plot:2', old: `sourceHash: ${hash}`, new: 'sourceHash: forged' });
+    assert.ok(r.error && r.error.includes('程序记的账（sourceHash）'), JSON.stringify(r));
+    assert.equal(t.read(rel), before_);
+  });
+
+  test('改可写字段：照 write #字段 的规矩校验', async () => {
+    const bad = await run({ target: 'character:林昀', old: 'gender: 男', new: 'gender: 一个说不清楚的性别写法' });
+    assert.ok(bad.error && bad.error.includes('8'), JSON.stringify(bad));
+    const good = await run({ target: 'character:林昀', old: 'gender: 男', new: 'gender: 女' });
+    assert.equal(good.error, undefined, good.error);
+    assert.ok(good.text.includes('gender 改为：女'), good.text);
+  });
+
+  test('字段本身不是 edit 的目标：指路 write', async () => {
+    const r = await run({ target: 'character:林昀#gender', old: '女', new: '男' });
+    assert.ok(r.error && r.error.includes('write(target="character:林昀#gender")'), JSON.stringify(r));
+  });
+
+  test('细纲里改出一个自定义小节：拒', async () => {
+    const r = await run({ target: 'plot:1#看点', old: '第三块令牌', new: '第三块令牌\n\n## 场景节拍\n\n一二三' });
+    assert.ok(r.error && r.error.includes('同步时会被抹掉'), JSON.stringify(r));
+  });
+
+  test('角色卡里新写「第 N 章」：照常改，回执提示', async () => {
+    const r = await run({ target: 'character:林昀#身份', old: '外门弟子。', new: '第 3 章起是内门弟子。' });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('plot:N#状态变更'), r.text);
   });
 });

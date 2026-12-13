@@ -139,12 +139,13 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
       recordFile: mainRecord,
       turns: [
         {
+          // agent 只新建书里的对象（笔记类文件请作者自己建）：新建一条叙事线。
           callHttpMcp: {
             name: 'write',
             arguments: {
-              path: 'notes/acp-note.md',
+              target: 'thread:托管测试线',
               mode: 'create',
-              content: '# 托管笔记\n第一句原文。\n',
+              content: '## 意图\n\n第一句原文。\n',
             },
           },
           usage: { inputTokens: 120, outputTokens: 45, totalTokens: 165 },
@@ -153,7 +154,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
           callHttpMcp: {
             name: 'edit',
             arguments: {
-              path: 'notes/acp-note.md',
+              target: 'thread:托管测试线',
               old: '第一句原文。',
               new: '第一句已修改。',
             },
@@ -203,9 +204,9 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
           callHttpMcp: {
             name: 'write',
             arguments: {
-              path: 'notes/bg-note.md',
+              target: 'thread:后台测试线',
               mode: 'create',
-              content: '# 后台落盘\n切走会话后照样写入。\n',
+              content: '## 意图\n\n后台落盘：切走会话后照样写入。\n',
             },
           },
         },
@@ -308,10 +309,10 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
     assert.equal(calls1.length, 1, '工具条应落在 agent 轮里');
     assert.equal(calls1[0].name, 'write');
     assert.ok(
-      calls1[0].changes?.files?.some((f) => f.path === 'notes/acp-note.md' && f.status === 'created'),
+      calls1[0].changes?.files?.some((f) => f.path === '.novelwarden/threads/托管测试线.md' && f.status === 'created'),
       '改动账应记下新建文件'
     );
-    const notePath = path.join(projectDir, 'notes', 'acp-note.md');
+    const notePath = path.join(projectDir, '.novelwarden', 'threads', '托管测试线.md');
     assert.ok(fs.readFileSync(notePath, 'utf8').includes('第一句原文。'));
 
     // 校验记录：子进程环境变量不含 NOVELWARDEN_TOKEN / NOVELFORGE_TOKEN，且拿到授权令牌
@@ -337,7 +338,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
     const calls2 = toolCallsOf(turn2);
     assert.equal(calls2.length, 1);
     assert.equal(calls2[0].name, 'edit');
-    const mod = calls2[0].changes?.files?.find((f) => f.path === 'notes/acp-note.md' && f.status === 'modified');
+    const mod = calls2[0].changes?.files?.find((f) => f.path === '.novelwarden/threads/托管测试线.md' && f.status === 'modified');
     assert.ok(mod, '改动账应记下修改');
     assert.ok(mod.before, '应有改前历史版本快照 ID');
     assert.ok(fs.readFileSync(notePath, 'utf8').includes('第一句已修改。'));
@@ -433,7 +434,7 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
     assert.notEqual(normalSess.session.id, bgId);
 
     // 后台会话仍完成 MCP 写入并把轮次落盘到 sessions/<bgId>.json
-    const bgNote = path.join(projectDir, 'notes', 'bg-note.md');
+    const bgNote = path.join(projectDir, '.novelwarden', 'threads', '后台测试线.md');
     const noteText = await waitForFileContent(bgNote, (c) => c.includes('切走会话后照样写入'), 'bg note');
     assert.ok(noteText.includes('后台落盘'));
 

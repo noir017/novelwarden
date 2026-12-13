@@ -107,9 +107,9 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', { skip: ACP_SKI
             callHttpMcp: {
               name: 'write',
               arguments: {
-                path: 'notes/node-note.md',
+                target: 'thread:Node回落测试线',
                 mode: 'create',
-                content: '# Node 回落测试\n正文内容。\n',
+                content: '## 意图\n\nNode 回落测试：正文内容。\n',
               },
             },
           },
@@ -203,7 +203,7 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', { skip: ACP_SKI
     assert.ok(turn && !turn.error, `不应报错：${turn?.error}`);
     const calls = (turn.segments ?? []).filter((s) => s.kind === 'tool').map((s) => s.call);
     assert.equal(calls[0]?.name, 'write');
-    const notePath = path.join(projectDir, 'notes', 'node-note.md');
+    const notePath = path.join(projectDir, '.novelwarden', 'threads', 'Node回落测试线.md');
     assert.ok(fs.readFileSync(notePath, 'utf8').includes('Node 回落测试'));
 
     const rec = JSON.parse(fs.readFileSync(recordFile, 'utf8'));

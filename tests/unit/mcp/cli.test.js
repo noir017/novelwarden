@@ -133,7 +133,8 @@ describe('runMcpCli 对接 McpRestHandler', () => {
 
     const tl = await h.run(['tools']);
     assert.equal(tl.code, 0, tl.err);
-    assert.ok(tl.out.includes('generate'));
+    // 列出的是真实的工具表（generate 早已删掉，edit 的说明里也不再提它，所以不再拿它当探针）。
+    assert.ok(tl.out.includes('write'));
     assert.ok(tl.out.includes('novelwarden mcp guide'));
 
     const one = await h.run(['tools', 'read']);

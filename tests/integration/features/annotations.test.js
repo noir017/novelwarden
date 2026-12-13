@@ -136,7 +136,7 @@ describe('批注：MCP 工具', () => {
 
   test('edit 照抄了标记：去掉照常改，说一声；批注跟到改后的字', async () => {
     const r = await bundle.tools.editTool.run(ctx, {
-      path: CHAPTER,
+      target: CHAPTER,
       old: '<a1>他缓缓抬起头，眼中闪过一丝复杂的情绪。</a1>',
       new: '<a1>他把茶碗往桌上一磕。</a1>',
     });
@@ -149,11 +149,12 @@ describe('批注：MCP 工具', () => {
     assert.match(t.read(project.annotationPathFor(CHAPTER)), /^- 位置：\d+-\d+$/m);
   });
 
+  // agent 只新建书里的对象：新建一章（草稿类文件请作者自己建）。
   test('write 照抄了标记：新文件里没有的标记去掉', async () => {
-    const r = await bundle.tools.writeTool.run(ctx, { path: 'drafts/新写的.txt', content: '<a3>一句</a3>话。\n', mode: 'create' });
+    const r = await bundle.tools.writeTool.run(ctx, { target: 'chapter:9', title: '新写的', content: '<a3>一句</a3>话。\n', mode: 'create' });
     assert.equal(r.error, undefined, r.error);
     assert.match(r.text, /2 个批注标记已去掉/);
-    assert.equal(t.read('drafts/新写的.txt'), '一句话。\n');
+    assert.equal(t.read('chapters/009-新写的.txt'), '一句话。\n');
   });
 
   test('绕过网关改了、原文认不出了：list 标原文已改动，open 列在末尾', async () => {

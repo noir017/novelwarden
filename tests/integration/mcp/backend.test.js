@@ -151,7 +151,7 @@ describe('write：不等人点，直接落盘', () => {
     reset();
     before1 = t.read(P1);
     onGate = async () => assert.fail('外部 agent 这条路上不该推卡片');
-    r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
+    r = await call('write', { target: 'plot:1', content: P1_NEW, mode: 'overwrite' });
   });
 
   test('气泡标 MCP，挂一条工具条', () => {
@@ -243,7 +243,7 @@ describe('撤销这一步', () => {
 describe('连着几次调用', () => {
   test('接在上一次的同一个气泡里', async () => {
     reset();
-    await call('write', { path: P2, content: P2_NEW, mode: 'overwrite' });
+    await call('write', { target: 'plot:2', content: P2_NEW, mode: 'overwrite' });
     const turns = mcpTurns();
     assert.equal(turns.length, 1);
     assert.equal(turns[0].segments.length, 2);
@@ -251,7 +251,7 @@ describe('连着几次调用', () => {
 
   test('作者说了话之后另起一个气泡', async () => {
     controller.current.turns.push({ id: 'u-x', role: 'user', content: '先停一下', at: new Date().toISOString() });
-    await call('write', { path: P2, content: P2_NEW + '\n补充一行。\n', mode: 'overwrite' });
+    await call('write', { target: 'plot:2', content: P2_NEW + '\n补充一行。\n', mode: 'overwrite' });
     assert.equal(mcpTurns().length, 2);
     assert.equal(controller.current.turns.at(-1).mcp, true);
   });
@@ -261,7 +261,7 @@ describe('生成位被占', () => {
   test('当场回 isError，不排队；说清是对话页的生成占着、跑了多久', async () => {
     const lease = controller.beginGeneration();
     try {
-      const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
+      const r = await call('write', { target: 'plot:1', content: P1_NEW, mode: 'overwrite' });
       assert.equal(r.isError, true);
       assert.ok(r.text.startsWith('Novelwarden 当前正在运行「对话页的生成」（已运行 1 秒）'), r.text);
       assert.ok(r.text.includes('请等它结束再试，或者请作者在 Novelwarden 的进度条上先取消它'), r.text);
@@ -286,7 +286,7 @@ describe('生成位被占', () => {
     );
     await ready;
     try {
-      const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
+      const r = await call('write', { target: 'plot:1', content: P1_NEW, mode: 'overwrite' });
       assert.equal(r.isError, true);
       assert.ok(
         r.text.startsWith('Novelwarden 当前正在运行「同步章节细纲」（已运行 1 秒，进度 2/9，由Agent 调用「summary sync」发起）'),
@@ -338,7 +338,7 @@ describe('edit：不等人点，改完撤销得了', () => {
   before(async () => {
     reset();
     onGate = async () => assert.fail('不该问作者');
-    r = await call('edit', { path: P1, old: '第 1 章要达成的事', new: '离开宗门' });
+    r = await call('edit', { target: 'plot:1', old: '第 1 章要达成的事', new: '离开宗门' });
     const turn = mcpTurns().at(-1);
     row = turn.segments.at(-1).call;
   });
@@ -363,10 +363,11 @@ describe('edit：不等人点，改完撤销得了', () => {
 // 参数本来就不对的调用：不该先在对话页弹一张「改「」里的一段文字」，再等作者答完才报错。
 describe('参数不对：当场回话，不问、不占生成位', () => {
   const cases = [
-    ['edit 什么都没给', 'edit', {}, 'path 是必填的'],
-    ['edit 缺 new', 'edit', { path: P1, old: '进入宗门' }, 'new 是必填的'],
+    ['edit 什么都没给', 'edit', {}, 'target 是必填的'],
+    ['edit 缺 new', 'edit', { target: 'plot:1', old: '进入宗门' }, 'new 是必填的'],
     ['summary 认不出的动作', 'summary', { action: 'explode' }, '认不出动作「explode」'],
-    ['write 缺 content', 'write', { path: P1 }, 'content'],
+    ['write 缺 content', 'write', { target: 'plot:1' }, 'content'],
+    ['write 的 target 用了自由写法', 'write', { target: '第12章', content: 'x' }, 'chapter:12'],
   ];
   for (const [label, name, args, want] of cases) {
     test(label, async () => {
@@ -383,7 +384,7 @@ describe('参数不对：当场回话，不问、不占生成位', () => {
     const lease = controller.beginGeneration();
     try {
       const r = await call('edit', {});
-      assert.ok(r.text.includes('path 是必填的'), r.text);
+      assert.ok(r.text.includes('target 是必填的'), r.text);
     } finally {
       lease.release();
     }
@@ -398,7 +399,7 @@ describe('generate 正文接着写：落盘追加在已有正文后面', () => {
     t.write(CH, '# 夜入青云\n\n雨下了三天。\n');
     project.invalidate();
     onGate = async () => 'proceed';
-    r = await call('write', { path: CH, content: '林昭翻过了墙。', mode: 'append' });
+    r = await call('write', { target: 'chapter:1', content: '林昭翻过了墙。', mode: 'append' });
   });
 
   test('原有的正文还在，新写的接在后面', async () => {
@@ -464,7 +465,7 @@ describe('写前简报的软提醒', () => {
 
   test('没查过 brief 就新建第 N 章：照常落盘，末尾附一行提醒', async () => {
     const memo = new Map();
-    const r = await callWith('write', { path: 'chapters/005-雨夜.txt', content: '雨下了一夜。' }, memo);
+    const r = await callWith('write', { target: 'chapter:5', title: '雨夜', content: '雨下了一夜。' }, memo);
     assert.equal(r.isError, false, r.text);
     assert.ok(t.has('chapters/005-雨夜.txt'), '没落盘');
     const last = r.text.trim().split('\n').pop();
@@ -475,7 +476,7 @@ describe('写前简报的软提醒', () => {
     const memo = new Map();
     const b = await callWith('brief', { chapter: 6 }, memo);
     assert.equal(b.isError, false, b.text);
-    const r = await callWith('write', { path: 'chapters/006-晴.txt', content: '天晴了。' }, memo);
+    const r = await callWith('write', { target: 'chapter:6', title: '晴', content: '天晴了。' }, memo);
     assert.equal(r.isError, false, r.text);
     assert.ok(!r.text.includes('brief(chapter='), r.text);
   });
@@ -483,23 +484,31 @@ describe('写前简报的软提醒', () => {
   test('查的是别的章：照样提醒', async () => {
     const memo = new Map();
     await callWith('brief', { chapter: 6 }, memo);
-    const r = await callWith('write', { path: 'chapters/007-风.txt', content: '起风了。' }, memo);
+    const r = await callWith('write', { target: 'chapter:7', title: '风', content: '起风了。' }, memo);
     assert.ok(r.text.includes('brief(chapter=7)'), r.text);
   });
 
   test('覆盖、写细纲、没有会话小本子（REST / CLI）：都不提醒', async () => {
     const memo = new Map();
-    const over = await callWith('write', { path: 'chapters/005-雨夜.txt', content: '雨停了。', mode: 'overwrite' }, memo);
+    const over = await callWith('write', { target: 'chapter:5', content: '雨停了。', mode: 'overwrite' }, memo);
     assert.ok(!over.text.includes('brief(chapter='), over.text);
-    const plot = await callWith('write', { path: '.novelwarden/summaries/008-雾.md', content: '## 梗概\n\n起雾\n' }, memo);
+    const plot = await callWith('write', { target: 'plot:8', title: '雾', content: '## 梗概\n\n起雾\n' }, memo);
     assert.ok(!plot.text.includes('brief(chapter='), plot.text);
-    const bare = await call('write', { path: 'chapters/009-雪.txt', content: '下雪了。' });
+    const bare = await call('write', { target: 'chapter:9', title: '雪', content: '下雪了。' });
     assert.ok(!bare.text.includes('brief(chapter='), bare.text);
   });
 
   test('新建失败（已存在）不提醒', async () => {
-    const r = await callWith('write', { path: 'chapters/009-雪.txt', content: '又下雪了。' }, new Map());
+    const r = await callWith('write', { target: 'chapter:9', content: '又下雪了。' }, new Map());
     assert.equal(r.isError, true, r.text);
     assert.ok(!r.text.includes('brief(chapter='), r.text);
+  });
+
+  // 落点由 locator 在写入时算（这一章照第 8 章细纲的文件名落成 008-雾.txt），提醒按「新建的是不是第 N 章」认，不比路径。
+  test('照细纲镜像落盘的新章：照样提醒', async () => {
+    const r = await callWith('write', { target: 'chapter:8', content: '雾里有人。' }, new Map());
+    assert.equal(r.isError, false, r.text);
+    assert.ok(t.has('chapters/008-雾.txt'), r.text);
+    assert.ok(r.text.trim().split('\n').pop().includes('brief(chapter=8)'), r.text);
   });
 });

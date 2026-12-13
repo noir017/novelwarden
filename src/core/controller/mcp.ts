@@ -31,7 +31,7 @@
  * ## 写前简报的软提醒
  *
  * 这一条 MCP 会话查过哪几章的 `brief` 记在会话的小本子上（`McpSessionMemo`，会话没了就没了）。新建一章正文（`write`
- * mode=create 落在章节根下）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
+ * mode=create、target 是 `chapter:N`）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
  * 不拦、不重试；没有会话 id 的请求（REST、CLI）没有小本子，不提醒。
  */
 import type { ChatController } from './index';
@@ -48,6 +48,7 @@ import { AgentCall, newAgentCall, withAgentCall } from '../runtime/agentCall';
 import { AgentAnswer, AgentStepChanges, FileChange, hasChanges, normalizeAgentStep } from '../model/agentStep';
 import { ChatTurn, TurnToolCall, makeTurnId, nowIso } from '../model/session';
 import { ChangeJournal, withJournal } from '../workspace/journal';
+import { kindOfPath } from '../workspace';
 import { describeUndo, undoAgentStep } from '../features/agentUndo';
 import { askArtifact, describeArtifactOf, pushPipeline } from './chat';
 import { persistSession } from './persist';
@@ -200,7 +201,7 @@ async function callTool(
   const call = newAgentCall();
   const journal = new ChangeJournal(c.project, `Agent：${intent.title} 之前`);
   // 新建一章正文、这一会话又没查过那一章的 brief：落盘之后附一行提醒（见文件头）。
-  const created = name === 'write' && memo ? chapterCreateTarget(c.project, args) : undefined;
+  const created = name === 'write' && memo ? chapterCreateTarget(args) : undefined;
   const remind = created && memo && !briefedChapters(memo).has(created.no) ? created : undefined;
   let settled: AgentStepChanges | undefined;
   /** 结账（只结一次）：改动与代答记到那一行上，回一段给 agent 的清单。出错的那条路上也结——改了一半的也要退得回去。 */
@@ -257,7 +258,14 @@ async function callTool(
           text: r.text,
         });
         const ledgerText = await settle();
-        const made = remind && r.ok && settled?.files.some((f) => f.status === 'created' && f.path === remind.rel);
+        // 新建前不知道落点（写入时由 locator 算出来，镜像细纲、分卷），所以按「这一步新建的文件是不是第 N 章正文」认。
+        const made =
+          remind &&
+          r.ok &&
+          settled?.files.some((f) => {
+            const k = f.status === 'created' ? kindOfPath(c.project, f.path) : undefined;
+            return k?.kind === 'chapter' && k.no === remind.no;
+          });
         const text = [r.text, note?.text, ledgerText, made ? briefReminder(remind.no) : ''].filter(Boolean).join('\n\n');
         return { text, isError: !r.ok };
       },

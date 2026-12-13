@@ -1,0 +1,135 @@
+/**
+ * agent 写角色卡、设定条目、全文大纲之后的水位（设计稿 6.5）：记成**写入时从第 1 章起连续同步到的最后一章**
+ * （与工程页「更新角色卡 / 整合设定」的起点同一个口径，`integrationWatermark`），只升不降。
+ *
+ * | 钉的是 | 为什么 |
+ * |---|---|
+ * | 第 1、2 章同步过、第 3 章是空文件：记 2 | 空章不挡，没同步的章之后不算 |
+ * | 一章都没同步：不写水位 | 0 不是信息 |
+ * | 原来记得更大：不降 | 工程页整合到哪是它自己的账 |
+ * | 全文大纲记进 manifest 的 globalSummaryThrough，frontmatter 的 through 跟着 | impact 按 manifest 算全文大纲覆盖到第几章 |
+ * | edit 改卡同样记 | 「写」不分整份还是一段 |
+ * | agent 写的设定正文算作者的（bodyHash 对不上），工程页整合不覆盖 | 设计稿 6.6 |
+ */
+const { describe, test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadBundle } = require('../../helpers/load');
+const { makeTempProject } = require('../../helpers/tmpProject');
+const { makeFakeHost } = require('../../helpers/fakeHost');
+const { cleanup } = require('../../helpers/teardown');
+
+let bundle;
+let t;
+let project;
+let ctx;
+let ws;
+
+const tool = (name) => bundle.tools.NOVEL_TOOLS.find((x) => x.name === name);
+const ok = async (name, args) => {
+  const r = await tool(name).run(ctx, args);
+  assert.equal(r.error, undefined, `${JSON.stringify(args)}｜${r.error}`);
+  return r;
+};
+const fm = (rel) => bundle.md.parseMarkdown(t.read(rel)).frontmatter;
+
+before(async () => {
+  bundle = loadBundle({
+    host: './src/core/host.ts',
+    project: './src/core/model/project.ts',
+    ws: './src/core/workspace/index.ts',
+    plotFile: './src/core/model/plotFile.ts',
+    md: './src/core/model/markdown.ts',
+    loreMaterial: './src/core/views/loreMaterial.ts',
+    tools: './src/core/tools/novel/index.ts',
+    db: './src/core/runtime/db.ts',
+  });
+  const h = makeFakeHost({ name: 'standalone', settings: () => ({}) });
+  h.setReviewVerdict('apply');
+  bundle.host.initHost(h.host);
+  t = await makeTempProject(bundle.project, { prefix: 'writewater', title: '青云剑录' });
+  project = t.project;
+  ws = new bundle.ws.Workspace(project);
+  await ws.createChapter(1, '入镇', '林默走进青崖镇。');
+  await ws.createChapter(2, '渡江', '林默和阿青渡江。');
+  await ws.createChapter(3, '空着', '');
+  await project.syncManifest();
+  ctx = {
+    project,
+    workspace: ws,
+    drafts: { get: () => undefined, put: () => {}, bySession: () => [] },
+    sessionId: 's1',
+    signal: new AbortController().signal,
+    usage: { record() {} },
+    report: () => {},
+    onDelta: () => {},
+  };
+});
+
+after(() => {
+  if (t) cleanup(t.dir, bundle && bundle.db);
+});
+
+describe('一章都没同步', () => {
+  test('写角色卡不记水位', async () => {
+    const r = await ok('write', { target: 'character:路人', content: '## 身份\n\n过路的。\n' });
+    assert.equal(fm('.novelwarden/characters/路人.md').updatedThrough, undefined);
+    assert.ok(!r.text.includes('水位'), r.text);
+  });
+});
+
+describe('第 1、2 章同步过，第 3 章是空文件', () => {
+  before(async () => {
+    for (const no of [1, 2]) {
+      const chapter = (await project.listChapters()).find((c) => c.order === no);
+      await ws.finalizePlot(chapter, { ...bundle.plotFile.emptyPlotSections(), 梗概: `第 ${no} 章`, 出场人物: '林默' }, [
+        { name: '林默', aliases: [] },
+      ]);
+    }
+  });
+
+  test('前提：连续同步到第 2 章', async () => {
+    assert.equal(await bundle.loreMaterial.integrationWatermark(project), 2);
+  });
+
+  test('新建角色卡：updatedThrough 记 2，回执说一句', async () => {
+    const r = await ok('write', { target: 'character:林默#身份', content: '青崖镇的少年。' });
+    assert.equal(fm('.novelwarden/characters/林默.md').updatedThrough, '2');
+    assert.ok(r.text.includes('角色卡的水位记到第 2 章'), r.text);
+  });
+
+  test('原来记得更大：不降，也不提', async () => {
+    t.write('.novelwarden/characters/阿青.md', '---\nname: 阿青\nupdatedThrough: 5\n---\n\n# 阿青\n\n## 身份\n\n渔家女。\n');
+    project.invalidate();
+    const r = await ok('write', { target: 'character:阿青#身份', content: '渔家女，会水。', mode: 'overwrite' });
+    assert.equal(fm('.novelwarden/characters/阿青.md').updatedThrough, '5');
+    assert.ok(!r.text.includes('水位'), r.text);
+  });
+
+  test('设定条目同样记；agent 写的正文算作者的（工程页整合不覆盖）', async () => {
+    await ok('write', { target: 'lore:黑雾', content: '## 概要\n\n会吞人的雾。\n' });
+    const entry = (await project.listLore()).find((e) => e.slug === '黑雾');
+    assert.equal(entry.updatedThrough, 2);
+    assert.equal(bundle.loreMaterial.loreOwnedByMachine(entry), false);
+  });
+
+  test('edit 改卡同样记（原来是 1 的升到 2）', async () => {
+    t.write('.novelwarden/characters/周叔.md', '---\nname: 周叔\nupdatedThrough: 1\n---\n\n# 周叔\n\n## 身份\n\n船夫。\n');
+    project.invalidate();
+    const r = await ok('edit', { target: 'character:周叔', old: '船夫。', new: '老船夫。' });
+    assert.equal(fm('.novelwarden/characters/周叔.md').updatedThrough, '2');
+    assert.ok(r.text.includes('水位记到第 2 章'), r.text);
+  });
+
+  test('全文大纲：manifest 的 globalSummaryThrough 与 frontmatter 的 through 都记 2', async () => {
+    const r = await ok('write', { target: 'global', content: '## 主线进展\n\n林默到了青崖镇，渡了江。\n', mode: 'overwrite' });
+    assert.equal((await project.readManifest()).globalSummaryThrough, 2);
+    assert.equal(fm(project.relPath(project.globalSummaryPath)).through, '2');
+    assert.ok(r.text.includes('全文大纲的水位记到第 2 章'), r.text);
+  });
+
+  test('全文大纲追加：只记 manifest（追加改不了 frontmatter），已经是 2 就不再提', async () => {
+    const r = await ok('write', { target: 'global', content: '补一句。', mode: 'append' });
+    assert.equal((await project.readManifest()).globalSummaryThrough, 2);
+    assert.ok(!r.text.includes('水位'), r.text);
+  });
+});
