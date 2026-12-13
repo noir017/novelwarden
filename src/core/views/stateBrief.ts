@@ -27,11 +27,10 @@ import {
 } from '../model/pipeline';
 import { parsePlotFileName } from '../model/plotFile';
 import { parseChapterFileName } from '../model/chapterFile';
-import { formatTarget } from '../workspace/target';
 import { buildPipelineIndex, buildPlotPipeline } from './pipeline';
 import type { PipelineIndex, PlotPipeline } from './pipeline';
 import { rhythmOf } from './threads';
-import { listAnnotationFiles } from './annotations';
+import { annotatedRefOf, listAnnotationFiles } from './annotations';
 
 /** 清单最多点名几章，超了写「等 N 章」。 */
 export const STALE_LIST_LIMIT = 5;
@@ -96,11 +95,12 @@ export async function buildStateBrief(
     .filter((f) => f.open > 0);
   if (annotated.length > 0) {
     const total = annotated.reduce((n, f) => n + f.open, 0);
-    const named = annotated
-      .slice(0, STALE_LIST_LIMIT)
-      // 流水线索引里就有两份列表：同号多份正文、孤儿细纲认得出，给路径。
-      .map((f) => `${formatTarget(project, f.target, index)}（${f.open}）`)
-      .join('、');
+    // 与 `annotations list / open` 首行同一个对象名（同号多份正文、孤儿细纲、被批文件已删的退回路径）。
+    const named = (
+      await Promise.all(
+        annotated.slice(0, STALE_LIST_LIMIT).map(async (f) => `${await annotatedRefOf(project, f.target)}（${f.open}）`)
+      )
+    ).join('、');
     const rest = annotated.length > STALE_LIST_LIMIT ? `等 ${annotated.length} 份` : '';
     lines.push(`待处理批注 ${total} 条：${named}${rest}（annotations open target=… 看带标记的全文）`);
   }

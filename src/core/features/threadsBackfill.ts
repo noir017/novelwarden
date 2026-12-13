@@ -15,7 +15,7 @@
  *   没排成不挡补记（线照样能从正文里认出来，完成提示说一句）。没有情节大纲就不排：线全靠从正文里认。
  * - 走「定稿」档（`plotSummary`）的池，同立即同步、写完即定稿；排线走「剧情细纲」档（`plotOutline`）。不带思考深度（第 26 条）。
  *
- * 入口：工程页「叙事线」页签标题旁的「从正文补记」与右键（叙事线落后于定稿时才给）、agent 的 `extract threadsFromText`；
+ * 入口：工程页「叙事线」页签标题旁的「从正文补记」与右键（叙事线落后于定稿时才给）；
  * 「从已写正文补齐」（features/derive.ts）在补完架构与情节大纲之后接上它（{@link planThreadsBackfill} + {@link runThreadsBackfill}，
  * 次数并进它的确认框）。
  */
@@ -230,7 +230,7 @@ export function describeBackfill(o: ThreadsBackfillOutcome, plan: Pick<ThreadsBa
 }
 
 /**
- * 工程页「从正文补记」与 agent 的 `extract threadsFromText`：先问一句（章数与次数），再按章串行补记。返回实际调用次数（取消、没有
+ * 工程页「从正文补记」：先问一句（章数与次数），再按章串行补记。返回实际调用次数（取消、没有
  * 要补的章时是 0）。
  */
 export async function backfillThreads(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {

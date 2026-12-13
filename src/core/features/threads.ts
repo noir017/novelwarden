@@ -17,7 +17,7 @@
  *   1 次）。排的那一次不重来：没排成挂红 ❗ 在叙事线目录上（第 16 条），作者再点一次。
  *
  * 不进主按钮（第 20 条只推一个下一步，设计稿 ⚑8）：入口是工程页（七期那一行，第 8 个提交换成「叙事线」组
- * 标题旁的按钮）与 agent 的 `extract threads`；批量拆细纲开跑时一条线都没有，先排一次（features/pipelineBatch.ts）。
+ * 标题旁的按钮）；批量拆细纲开跑时一条线都没有，先排一次（features/pipelineBatch.ts）。
  *
  * ## 定稿时认事件、归并
  *
@@ -166,7 +166,7 @@ export async function hasThreadPlanSource(project: NovelProject): Promise<boolea
 }
 
 /**
- * 从全书走向与各章细纲梗概排叙事线：工程页按钮与 agent 的 `extract threads` 共用。**不弹框、
+ * 从全书走向与各章细纲梗概排叙事线：工程页「从大纲排出叙事线」与「从正文补记」（threadsBackfill.ts）共用。**不弹框、
  * 不开任务、不抛**（取消单列）：确认与进度条归调用方；失败挂在叙事线目录上（第 16 条）。只新建线，同名跳过（第 19 条）。
  * 两者都空返回 error，不调模型。
  */
@@ -337,7 +337,7 @@ export async function planThreadsFromOutline(
 }
 
 /**
- * 工程页「从大纲排出叙事线」与 agent 的 `extract threads`：先问一句（调用次数），再排。返回实际调用次数（取消、没有
+ * 工程页「从大纲排出叙事线」：先问一句（调用次数），再排。返回实际调用次数（取消、没有
  * 情节大纲时是 0）。
  */
 export async function generateThreads(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {

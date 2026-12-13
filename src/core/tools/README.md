@@ -13,6 +13,10 @@
 | [registry.ts](registry.ts) | ★ 一组 `ToolDef` + 一份环境 = 一个能被调用的工具集。执行、兜异常、记日志；`specOf` 给出对外的声明 |
 | [novel/](novel/index.ts) | Novelwarden 这套 10 个工具：查三件（`catalog` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`，按对象名或小节写、当场校验）、`sync`（同步一章，唯一调模型）、`annotations`（`actions.ts` 把一张动作表变成一个工具） |
 | [novel/locator.ts](novel/locator.ts) | ★ 对象名 → 路径的唯一换算（`parseTarget` / `resolveForRead` / `resolveForWrite`、小节与字段表）；反方向 `formatTarget` 在 `workspace/target.ts` |
+| [novel/rules.ts](novel/rules.ts) | 「一类信息只写一处」的单源规则，`catalog` 总览开头与 MCP 说明共用这一份 |
+| [novel/catalog.ts](novel/catalog.ts) | 看全书有什么：按对象（章、细纲、角色卡、设定、叙事线）列，取代按目录列文件的旧 `list` |
+| [novel/writePlan.ts](novel/writePlan.ts) | `write` 的落盘计划（纯函数）：磁盘原文 + 入参 → 要落盘的全文，只换动到的小节与可写字段，机器字段沿用磁盘 |
+| [novel/writeRules.ts](novel/writeRules.ts) | `write` / `edit` 落盘前的当场校验（纯函数）：格式认不出拒写并给标准写法，内容疑似越界只提示 |
 | [novel/sync.ts](novel/sync.ts) | 同步一章：参数只有整数 `chapter`，跑工程页「同步」背后的同一个函数；已同步且正文没改过的不调模型 |
 
 ## 谁绑、谁跑
