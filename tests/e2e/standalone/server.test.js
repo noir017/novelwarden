@@ -946,7 +946,10 @@ describe('多窗口：每个窗口各开一个工程', () => {
   after(() => {
     winA?.ws.close();
     winB?.ws.close();
-    fs.rmSync(libDir, { recursive: true, force: true });
+    // 书库里的书被服务按需加载着（sqlite 开着），Windows 上删不掉（EBUSY）：删不掉就留给系统临时目录。
+    try {
+      fs.rmSync(libDir, { recursive: true, force: true });
+    } catch {}
   });
 
   test('不带工程的首页跳到最近操作的那个工程', () => {
