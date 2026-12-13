@@ -2,7 +2,10 @@
   "mcpServers": {
     "novelwarden": {
       "type": "http",
-      "url": "http://127.0.0.1:36800/mcp"
+      "url": "${NOVELWARDEN_MCP_URL:-http://127.0.0.1:36800/mcp}",
+      "headers": {
+        "Authorization": "Bearer ${NOVELWARDEN_TOKEN:-}"
+      }
     }
   }
 }
