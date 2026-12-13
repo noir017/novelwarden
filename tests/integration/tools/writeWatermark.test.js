@@ -8,6 +8,7 @@
  * | 一章都没同步：不写水位 | 0 不是信息 |
  * | 原来记得更大：不降 | 工程页整合到哪是它自己的账 |
  * | 全文大纲记进 manifest 的 globalSummaryThrough，frontmatter 的 through 跟着 | impact 按 manifest 算全文大纲覆盖到第几章 |
+ * | agent 写 global 之后 catalog 总览与 impact 显示同一个新水位 | 两处都读 manifest，写完不该一处新一处旧 |
  * | edit 改卡同样记 | 「写」不分整份还是一段 |
  * | agent 写的设定正文算作者的（bodyHash 对不上），工程页整合不覆盖 | 设计稿 6.6 |
  */
@@ -120,11 +121,30 @@ describe('第 1、2 章同步过，第 3 章是空文件', () => {
     assert.ok(r.text.includes('水位记到第 2 章'), r.text);
   });
 
+  // 先钉住「写之前两处都没有水位」，下面那条才证明新水位是这次写进去的。
+  const globalSeen = async () => {
+    const catalog = (await ok('catalog', {})).text;
+    const impact = (await ok('impact', { target: 'chapter:1' })).text;
+    return {
+      catalog: /global 全文大纲：已写（上次记到第 (\d+) 章）/.exec(catalog)?.[1],
+      impact: /global：覆盖到第 (\d+) 章/.exec(impact)?.[1],
+    };
+  };
+
+  test('写 global 之前：catalog 与 impact 都没有全文大纲水位', async () => {
+    assert.equal((await project.readManifest()).globalSummaryThrough ?? 0, 0);
+    assert.deepEqual(await globalSeen(), { catalog: undefined, impact: undefined });
+  });
+
   test('全文大纲：manifest 的 globalSummaryThrough 与 frontmatter 的 through 都记 2', async () => {
     const r = await ok('write', { target: 'global', content: '## 主线进展\n\n林默到了青崖镇，渡了江。\n', mode: 'overwrite' });
     assert.equal((await project.readManifest()).globalSummaryThrough, 2);
     assert.equal(fm(project.relPath(project.globalSummaryPath)).through, '2');
     assert.ok(r.text.includes('全文大纲的水位记到第 2 章'), r.text);
+  });
+
+  test('写 global 之后：catalog 总览与 impact 显示同一个新水位', async () => {
+    assert.deepEqual(await globalSeen(), { catalog: '2', impact: '2' });
   });
 
   test('全文大纲追加：只记 manifest（追加改不了 frontmatter），已经是 2 就不再提', async () => {
