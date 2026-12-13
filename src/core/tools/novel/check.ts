@@ -18,6 +18,7 @@ import { formatTarget } from '../../workspace';
 import { latinAcronyms } from '../../model/manuscriptCheck';
 import { describeRhythmIssue, isFallbackChapterTitle } from '../../model/pipeline';
 import { NovelProject } from '../../model/project';
+import { freshnessOf } from '../../model/syncFresh';
 import type { Plot } from '../../model/plotFile';
 import type { Chapter } from '../../model/types';
 import { isLeadCard } from '../../context/layers/render';
@@ -108,16 +109,18 @@ async function chapterCheck(project: NovelProject, chapter: Chapter, dup?: strin
     lines.push(`字数：${words}（plot:${no} 与 config 都没写目标字数）`);
   }
   const mirror = await project.plotOfChapter(chapter);
-  const synced = !!mirror?.sourceHash && mirror.sourceHash === chapter.contentHash;
+  const freshness = freshnessOf(mirror?.sourceHash, chapter);
   lines.push(
     `同步：${
       words === 0
         ? '还没写'
-        : synced
+        : freshness === 'fresh'
           ? '已同步'
-          : mirror?.sourceHash
-            ? `同步之后正文又改过（sync chapter=${no} 重新同步）`
-            : `还没同步（sync chapter=${no} 同步）`
+          : freshness === 'minor'
+            ? `已同步（之后正文有微改，${chapter.minorChars ?? 0} 字，按已同步算）`
+            : freshness === 'stale'
+              ? `同步之后正文又改过（sync chapter=${no} 重新同步）`
+              : `还没同步（sync chapter=${no} 同步）`
     }`
   );
   lines.push(hits.length > 0 ? `硬伤：\n${hits.map((h) => `- ${h}`).join('\n')}` : '硬伤：无（五项全过）');

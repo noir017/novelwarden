@@ -30,6 +30,7 @@ import { scoped } from '../runtime/logger';
 import { pad3, sanitizeFileName } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { Plot, isPlotFilled, isPlotUpstreamStale, parsePlotFileName, plotContentHash } from '../model/plotFile';
+import { isSynced } from '../model/syncFresh';
 import { BookConfig } from '../model/settingFile';
 import {
   ChapterGap,
@@ -136,7 +137,7 @@ export async function buildPlotPipeline(
     upstreamStale: chapterStale,
     chapterExists: !!chapter,
     summaryExists: finalized,
-    summaryStale: !chapter || !finalized || plot!.sourceHash !== chapter.contentHash,
+    summaryStale: !chapter || !isSynced(plot?.sourceHash, chapter),
     markedDone: !!plot?.done,
   };
 

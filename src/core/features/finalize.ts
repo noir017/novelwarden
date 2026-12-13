@@ -45,6 +45,7 @@ import { scoped } from '../runtime/logger';
 import { runTask } from '../runtime/progress';
 import { FINALIZE_CALLS, describeCalls } from '../model/pipeline';
 import { NovelProject } from '../model/project';
+import { freshnessOf } from '../model/syncFresh';
 import { Chapter } from '../model/types';
 import { askCall } from './askCall';
 import { poolTranscriber } from './poolIO';
@@ -208,9 +209,9 @@ export async function finalizeChapterTask(
  * 失败换同档其余。取消返回 0。
  */
 export async function askFinalizeChapterTask(project: NovelProject, chapter: Chapter): Promise<number> {
-  // 定稿过、正文没再改过的是「重新定稿」，与右键菜单上的字同一个判据。
+  // 定稿过、正文没再改过的是「重新定稿」，与右键菜单上的字同一个判据（有微改的照常叫「同步」：正文确实变了）。
   const plot = await project.plotOfChapter(chapter);
-  const verb = plot?.sourceHash && plot.sourceHash === chapter.contentHash ? '重新同步' : '同步';
+  const verb = freshnessOf(plot?.sourceHash, chapter) === 'fresh' ? '重新同步' : '同步';
   const { why, ...calls } = FINALIZE_CALLS;
   const answer = await askCall({
     message: `${verb}第 ${chapter.order} 章《${chapter.title}》：照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(calls)}。`,

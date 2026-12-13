@@ -1,4 +1,5 @@
 import { plotLabel } from '../../model/pipeline';
+import { isSynced } from '../../model/syncFresh';
 import { stateOf } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
@@ -410,9 +411,9 @@ export const manuscriptFull: LayerFn = async (a, spec) => {
   }
 };
 
-/** 这一章定稿过、而且定稿之后正文没再改过（细纲的 `sourceHash` 对得上正文）。 */
+/** 这一章定稿过、而且定稿之后正文没再改过或只有微改（判据在 model/syncFresh.ts）。 */
 function isFinalized(ref: ChapterRef): boolean {
-  return !!ref.plot?.sourceHash && !!ref.chapter && ref.plot.sourceHash === ref.chapter.contentHash;
+  return !!ref.chapter && isSynced(ref.plot?.sourceHash, ref.chapter);
 }
 
 /**

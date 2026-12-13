@@ -20,6 +20,7 @@ import { askCall } from './askCall';
 import { NovelProject } from '../model/project';
 import { Plot } from '../model/plotFile';
 import { Chapter } from '../model/types';
+import { isSynced } from '../model/syncFresh';
 import {
   LoreLine,
   createLoreLookup,
@@ -126,9 +127,9 @@ export async function checkLore(
   return result.lines;
 }
 
-/** 这一章能不能单独记设定：定稿过，而且记下的 `sourceHash` 对得上正文。 */
+/** 这一章能不能单独记设定：定稿过，而且记下的 `sourceHash` 对得上正文（或之后只有微改）。 */
 function freshFinalized(chapter: Chapter, plot: Plot | undefined): plot is Plot {
-  return !!plot?.sourceHash && plot.sourceHash === chapter.contentHash;
+  return !!plot && isSynced(plot.sourceHash, chapter);
 }
 
 /**

@@ -1,4 +1,5 @@
 import { plotLabel } from '../../model/pipeline';
+import { freshnessOf } from '../../model/syncFresh';
 import { hasContent, stringifySections } from '../../model/markdown';
 import { sectionLine } from '../../model/plotFile';
 import { SETTING_DOC_HEADING, SETTING_FILE_DOCS, SETTING_SECTION_KEYS, SettingFileDoc } from '../../model/settingFile';
@@ -82,7 +83,7 @@ export const plotPrev: LayerFn = async (a, spec) => {
       continue;
     }
     const planned = !plot.sourceHash;
-    const drifted = !!plot.sourceHash && !!chapter && plot.sourceHash !== chapter.contentHash;
+    const drifted = !!chapter && freshnessOf(plot.sourceHash, chapter) === 'stale';
     a.admit({
       id: `plot:${plot.relPath}`,
       kind: 'plotSummary',

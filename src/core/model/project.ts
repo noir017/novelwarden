@@ -42,6 +42,7 @@ import {
 } from './markdown';
 import { isChapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from './chapterFile';
 import { Plot, isPlotFileName, parsePlotFile, parsePlotFileName, plotFileName } from './plotFile';
+import { isSynced } from './syncFresh';
 import { loreCategoryOfSlug } from './loreFile';
 import {
   BookConfig,
@@ -926,12 +927,12 @@ export class NovelProject {
   }
 
   /**
-   * 这一章定稿过、而且对得上的那份细纲：正文镜像的那份细纲的 `sourceHash` 等于正文现在的 `contentHash`。
-   * 没定稿过、或定稿之后正文又改过，都是 undefined。
+   * 这一章定稿过、而且对得上的那份细纲：正文镜像的那份细纲的 `sourceHash` 等于正文现在的 `contentHash`，
+   * 或者之后正文只有微改（判据在 model/syncFresh.ts）。没定稿过、或定稿之后正文又改过（不止微改），都是 undefined。
    */
   async finalizedPlotOf(chapter: Chapter): Promise<Plot | undefined> {
     const plot = await this.plotOfChapter(chapter);
-    return plot?.sourceHash && plot.sourceHash === chapter.contentHash ? plot : undefined;
+    return plot && isSynced(plot.sourceHash, chapter) ? plot : undefined;
   }
 
   /**

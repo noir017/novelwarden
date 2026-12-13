@@ -1,6 +1,7 @@
 import { NovelProject } from '../model/project';
 import { hash } from '../model/fs';
 import { Plot, PLOT_SECTION_KEYS } from '../model/plotFile';
+import { isSynced } from '../model/syncFresh';
 import { parseContinuityFacts } from '../model/continuity';
 import { createLoreLookup, loreCategoryOfSlug, loreMentionIn, loreThin, splitLoreHidden } from '../model/loreFile';
 import { LoreEntry } from '../model/types';
@@ -33,7 +34,7 @@ export async function integrationWatermark(project: NovelProject): Promise<numbe
       continue;
     }
     const plot = await project.plotOfChapter(chapter);
-    if (!plot?.sourceHash || plot.sourceHash !== chapter.contentHash) {
+    if (!isSynced(plot?.sourceHash, chapter)) {
       return chapter.order - 1;
     }
     through = chapter.order;

@@ -55,6 +55,7 @@ import { decodeFileText } from '../model/importText';
 import { asArray, asString, extractH1, parseMarkdown } from '../model/markdown';
 import { NovelProject } from '../model/project';
 import { Plot, isPlotUpstreamStale, parsePlotFile, plotContentHash } from '../model/plotFile';
+import { isSynced } from '../model/syncFresh';
 import { BookFindScope, isBookFindScope } from '../model/bookFindScope';
 import { fileHits } from '../model/bookFind';
 import { compileSearch, replaceSelectedIn } from '../model/textFind';
@@ -216,11 +217,11 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
 
   // ---- 2. 替换之前的指纹链判断（第 18 条）
   const chapters = await project.listChapters();
-  const chapterByPlot = new Map<string, { rel: string; contentHash: string }>();
+  const chapterByPlot = new Map<string, { rel: string; contentHash: string; minorOf?: string }>();
   for (const c of chapters) {
     const mirror = project.plotMirrorOf(c.relPath);
     if (mirror && !chapterByPlot.has(mirror)) {
-      chapterByPlot.set(mirror, { rel: c.relPath, contentHash: c.contentHash });
+      chapterByPlot.set(mirror, { rel: c.relPath, contentHash: c.contentHash, minorOf: c.minorOf });
     }
   }
   const chainBefore = new Map<string, ChainBefore>();
@@ -233,12 +234,12 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
       chapterLabel: chapter ? bookFileLabel(project, chapter.rel) : undefined,
       upstream: !plot.upstreamHash ? 'none' : isPlotUpstreamStale(plot) ? 'stale' : 'fresh',
       writtenFresh: !!chapter && !!plot.writtenFrom && plot.writtenFrom === plotContentHash(plot),
-      sourceFresh: !!chapter && !!plot.sourceHash && plot.sourceHash === chapter.contentHash,
+      sourceFresh: !!chapter && isSynced(plot.sourceHash, chapter),
     });
   }
   // 要换的正文：替换之前它镜像的那份细纲定稿过、对得上它没有（细纲也在这一次里的，上面已经算过；没在的这里读一次）。
   // 写完之后正文换了、细纲没换（不在这一次里，或者在、却被跳过了）的，就是「只改了正文」。
-  const contentHashOf = new Map(chapters.map((c) => [c.relPath, c.contentHash]));
+  const chapterOf = new Map(chapters.map((c) => [c.relPath, c]));
   const finalizedBodies = new Map<string, { mirror: string; fresh: boolean }>();
   for (const p of prepared.filter((x) => x.kind === 'chapter')) {
     const mirror = project.plotMirrorOf(p.rel);
@@ -251,8 +252,7 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
       continue;
     }
     const plot = await project.readPlot(mirror);
-    const bodyHash = contentHashOf.get(p.rel);
-    finalizedBodies.set(p.rel, { mirror, fresh: !!plot?.sourceHash && !!bodyHash && plot.sourceHash === bodyHash });
+    finalizedBodies.set(p.rel, { mirror, fresh: isSynced(plot?.sourceHash, chapterOf.get(p.rel)) });
   }
 
   // ---- 3. 逐份存一版历史、经网关写

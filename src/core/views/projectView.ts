@@ -8,6 +8,7 @@ import { stripH1 } from '../model/markdown';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import { SETTING_DOCS, SETTING_DOC_LABEL, SettingDoc, chapterLabel } from '../model/pipeline';
 import { NovelProject } from '../model/project';
+import { freshnessOf } from '../model/syncFresh';
 import { PLOT_SECTION_KEYS, parsePlotFileName } from '../model/plotFile';
 import { stateOf } from '../model/castState';
 import { buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo, nextWritableChapterNo } from './pipeline';
@@ -394,10 +395,10 @@ export async function buildPlotSummaryView(
         : '这一章还没有细纲。',
     };
   }
-  // 与 staleChapters() / buildProjectTree 同一套判据：以 sourceHash 为准。
+  // 与 staleChapters() / buildProjectTree 同一套判据（model/syncFresh.ts）：只有微改的不算过期。
   // 正文没了（细纲成了孤儿）也算过期——浮窗里那句提示总比默认「新鲜」诚实。
   const finalized = !!plot.sourceHash;
-  const stale = finalized && (!chapter || plot.sourceHash !== chapter.contentHash);
+  const stale = freshnessOf(plot.sourceHash, chapter) === 'stale';
 
   // 没内容的小节（占位文字读回来就是空串）在浮窗里是纯噪声，滤掉。
   const sections = PLOT_SECTION_KEYS.map((name) => ({ name: name as string, text: plot.sections[name].trim() })).filter(

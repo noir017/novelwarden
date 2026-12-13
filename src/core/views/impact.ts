@@ -22,6 +22,7 @@ import { parseContinuityFacts } from '../model/continuity';
 import { createLoreLookup, loreMentionsIn, normalizeLoreName } from '../model/loreFile';
 import { normalizeName, sanitizeAliases } from '../model/naming';
 import { Plot } from '../model/plotFile';
+import { freshnessOf, isSynced } from '../model/syncFresh';
 import { NovelProject } from '../model/project';
 import { threadKey } from '../model/threadFile';
 import { Chapter, CharacterCard, LoreEntry } from '../model/types';
@@ -184,7 +185,7 @@ async function chapterImpact(
     return report(ctx, { ...target, label, title }, after, warnings, [], archives, { facts: 0, keywords: [] });
   }
   const plot = self.plot;
-  const synced = !!self.chapter && !!plot.sourceHash && plot.sourceHash === self.chapter.contentHash;
+  const synced = !!self.chapter && isSynced(plot.sourceHash, self.chapter);
   if (self.chapter && !synced) {
     warnings.push(
       plot.sourceHash
@@ -435,11 +436,12 @@ function addHit(ctx: Ctx, row: Row, reason: string, strong: boolean): void {
   let hit = ctx.hits.get(row.no);
   if (!hit) {
     const ch = row.chapter;
+    const freshness = ch ? freshnessOf(row.plot.sourceHash, ch) : 'none';
     const state = !ch
       ? '计划'
-      : row.plot.sourceHash && row.plot.sourceHash === ch.contentHash
+      : freshness === 'fresh' || freshness === 'minor'
         ? '已同步'
-        : row.plot.sourceHash
+        : freshness === 'stale'
           ? '同步后改过'
           : '待同步';
     hit = {

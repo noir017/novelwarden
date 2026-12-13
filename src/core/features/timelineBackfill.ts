@@ -22,6 +22,7 @@ import { CancelledError } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { NovelProject } from '../model/project';
 import { Chapter } from '../model/types';
+import { isSynced } from '../model/syncFresh';
 import { CallEstimate, describeCalls } from '../model/pipeline';
 import { describeChapterRuns } from '../model/threadFile';
 import { TimelineEntry, TimelineWriteMode, isMachineEntry } from '../model/timelineFile';
@@ -136,7 +137,7 @@ export async function planTimeline(
     if (!wanted) {
       continue;
     }
-    if (plot.sourceHash !== chapter.contentHash) {
+    if (!isSynced(plot.sourceHash, chapter)) {
       stale.push(no);
       continue;
     }

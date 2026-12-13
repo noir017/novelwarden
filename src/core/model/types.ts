@@ -19,6 +19,13 @@ export interface Chapter {
   wordCount: number;
   /** 正文内容的 hash，与细纲的 `sourceHash` 比对：对不上就是定稿之后正文又改过。 */
   contentHash: string;
+  /**
+   * 同步之后正文只有微改时，是那一次同步的指纹（细纲的 `sourceHash`）：判据见 model/syncFresh.ts，
+   * 扫章节时现算、不落盘。没同步过、没改过、改得不止微改都没有。
+   */
+  minorOf?: string;
+  /** 有 `minorOf` 时，相对同步那一版改了几个字（不计空白）。 */
+  minorChars?: number;
 }
 
 /** 定稿过的细纲里的一位出场人物（frontmatter `cast` 的一项）。 */

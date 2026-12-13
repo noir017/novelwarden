@@ -30,6 +30,7 @@
 | [quote.ts](quote.ts) | ★ 零依赖引文归一与定位（`normalizeQuote` / `indexText` / `quoteFound` / `locateQuote`），批注、原文证据与编辑器跳转共用。 |
 | [annotation.ts](annotation.ts) | ★ 批注：五种预设模式与给 agent 的缺省意思、批注文件的格式（容错解析、往返渲染）、按位置 + 原文定位（`locateAnnotation`）、跟着正文改动挪（`followTextChange`）、给 agent 的带标记全文（`renderAnnotatedView`）。前端也打包它。 |
 | [textHunks.ts](textHunks.ts) | 两份文字之间改了哪几处（行级 LCS + 行内公共前后缀，`diffHunks`），批注跟着正文挪用它。纯函数、零 import。 |
+| [syncFresh.ts](syncFresh.ts) | ★ 一章同步过没有、之后正文改了多少的唯一判据（`freshnessOf` / `isSynced`：`none` / `fresh` / `minor` / `stale`）与微改的量法（第 18 条 (c)）。纯函数。 |
 | [rhythm.ts](rhythm.ts) | 节奏体检：认「看点」每行行首的类型，逐章找连着没兑现、同类连用、没钩子、什么都没变；只进提醒。 |
 | [manuscriptCheck.ts](manuscriptCheck.ts) | 写完一章之后的确定性检查（禁用词、停在半句、比喻词计数、后几章人物提前登场校验）。 |
 | [sensitiveWords.ts](sensitiveWords.ts) | 自定义敏感词表 `.novelwarden/sensitive.txt` 的解析（写作体检用），坏行跳过并记原因。 |

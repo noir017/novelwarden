@@ -24,6 +24,7 @@ import { CancelledError } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { NovelProject } from '../model/project';
 import { Chapter } from '../model/types';
+import { isSynced } from '../model/syncFresh';
 import { CallEstimate, THREADS_JUDGE_CALLS, describeCalls, threadsBackfillCalls } from '../model/pipeline';
 import { describeChapterRuns, isThreadsJudged } from '../model/threadFile';
 import { withCallChoice } from '../runtime/callScope';
@@ -87,7 +88,7 @@ export async function planThreadsBackfill(
     if (isThreadsJudged(mark, no)) {
       continue;
     }
-    if (plot.sourceHash === chapter.contentHash) {
+    if (isSynced(plot.sourceHash, chapter)) {
       fresh.push(chapter);
     } else {
       stale.push(no);

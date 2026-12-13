@@ -40,6 +40,7 @@ import { describeError, scoped } from '../../runtime/logger';
 import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
 import type { NovelProject } from '../../model/project';
 import { parsePlotFileName } from '../../model/plotFile';
+import { isSynced } from '../../model/syncFresh';
 import { foreshadowingOf } from '../../model/threadFile';
 import { assembleTimeline } from '../../model/timelineFile';
 import { chapterCheckMaterial, describeHardHits, hardHits } from '../../generation/chapterCheck';
@@ -450,7 +451,7 @@ export async function watermark(project: NovelProject, kind: ObjectKind, planned
 
 // ---------------------------------------------------------------- 同步状态
 
-/** 这一章写之前是不是「已同步」：细纲记的 `sourceHash` 正是现在这份正文的指纹。 */
+/** 这一章写之前是不是「已同步」：细纲记的 `sourceHash` 对得上现在这份正文（或之后只有微改）。 */
 async function syncedBefore(project: NovelProject, rel: string): Promise<boolean> {
   try {
     const chapter = (await project.listChapters()).find((c) => c.relPath === rel);
@@ -458,7 +459,7 @@ async function syncedBefore(project: NovelProject, rel: string): Promise<boolean
       return false;
     }
     const plot = await project.plotOfChapter(chapter);
-    return !!plot?.sourceHash && plot.sourceHash === chapter.contentHash;
+    return isSynced(plot?.sourceHash, chapter);
   } catch {
     return false;
   }
