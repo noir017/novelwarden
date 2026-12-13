@@ -87,8 +87,9 @@ function exampleFor(spec) {
       parts.push(`--${key} 1`);
     } else if (p.type === 'boolean') {
       parts.push(`--${key} true`);
-    } else if (key === 'path' || key === 'target') {
-      parts.push(`--${key} .novelwarden/premise.md`);
+    } else if (key === 'target') {
+      // 对象名对 read / write / edit / impact 都合法；不写目录路径（工具只按对象名说话）。
+      parts.push('--target chapter:1');
     } else {
       parts.push(`--${key} "<值>"`);
     }
@@ -109,7 +110,7 @@ function renderSkillFiles() {
   const skillMd = [
     '---',
     'name: novelwarden-cli',
-    'description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API 操作运行中的 Novelwarden 独立版服务：查工程状态与进度、读写检索工程文件、调用同步、全文大纲、角色卡、设定、叙事线、拆书与批注等工程整理工具。适用于无原生 MCP 连接或需要命令行操控 Novelwarden 的场景。',
+    'description: 通过 Novelwarden CLI（novelwarden mcp）或同端口 HTTP API 操作运行中的 Novelwarden 独立版服务：查工程状态与全书目录、按对象名读写检索正文 / 细纲 / 角色卡 / 设定 / 叙事线、写前简报、体检、影响面、单章同步与批注。适用于无原生 MCP 连接或需要命令行操控 Novelwarden 的场景。',
     '---',
     '',
     '<!-- 由 scripts/gen-cli-skill.js 从源码自动生成，修改工具后运行 npm run skill:cli 更新，勿手改。 -->',
@@ -145,7 +146,7 @@ function renderSkillFiles() {
     'novelwarden mcp <工具名> [--<参数> <值> ...] [--project DIR] [--json] [--no-stream]',
     '```',
     '',
-    '- 长任务（如 `summary`、`characters`、`lore`、`book`）默认走 SSE 心跳保活，不会因空闲超时断开；按 `Ctrl+C` 断开连接即中断服务端任务。',
+    '- 长任务（`sync` 同步一章，约一两分钟）默认走 SSE 心跳保活，不会因空闲超时断开；按 `Ctrl+C` 断开连接即中断服务端任务。',
     '- 参数传递：`--<参数> <值>` 自动还原布尔、无前导零数字与 JSON 数组/对象（`001` 这类前导零保留为字符串）；长文本或多行 Markdown 可用 `--<参数>-file <路径|->` 按纯文本读入，或用 `--data @payload.json` / `--data -`（stdin）。',
     '- 纯 HTTP 直调（如 `curl`）：`GET /api/guide`、`GET /api/status`、`GET /api/tools`、`POST /api/tools/<工具名>[?project=DIR]`，鉴权头为 `Authorization: Bearer $NOVELWARDEN_TOKEN`。',
     '',

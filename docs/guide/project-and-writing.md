@@ -50,20 +50,20 @@
     - **Codex**（可用）：`npm install -g @agentclientprotocol/codex-acp`，终端 `codex login` 或设 `OPENAI_API_KEY`。
     - **Gemini CLI**（实验性，待实测）：`npm install -g @google/gemini-cli`，终端完成登录。
     - **Antigravity (`agy`)**（可用，标「不受控」）：`agy acp` 无法在启动期关掉原生写盘且 `write_file` 不经权限审批直接落盘，界面会标注「不受控」。
-  - **额度与计费**：托管会话的思考、对话与多步规划消耗的是该 agent 自己账号的额度；当它调用 Novelwarden 的工程整理工具（如同步、角色卡、设定、叙事线、拆书）时，Novelwarden 内部触发的模型调用照常走你在「模型配置」里配的服务商并正常计数。
+  - **额度与计费**：托管会话的思考、对话与多步规划消耗的是该 agent 自己账号的额度；当它调用 `sync` 同步一章时（MCP 里唯一调模型的工具），Novelwarden 内部触发的模型调用照常走你在「模型配置」里配的服务商并正常计数。批量同步、建卡、设定整合、拆书只在工程页做。
 
 - **HTTP API 与 CLI 工具**：同端口额外挂了 `/api/status`、`/api/tools`、`POST /api/tools/<工具名>`（鉴权与 `?project=` 规则同 `/mcp`，指向已初始化工程目录时按需加载），并自带 CLI 子命令调用：
 
   ```sh
   novelwarden mcp status                                  # 查已打开工程与状态简报
   novelwarden mcp tools                                   # 列全部工具（加工具名看参数）
-  novelwarden mcp read --path .novelwarden/premise.md     # 直接调工具（call 的简写）
-  novelwarden mcp call summary --action sync --project /path/to/book
+  novelwarden mcp read --target premise                   # 直接调工具（call 的简写）
+  novelwarden mcp call sync --chapter 12 --project /path/to/book
   ```
 
   作者在编辑器里留的[批注](editor.md#批注)，agent 经 `annotations` 工具看带标记的全文（`open`）、回复。
 
-  三个只读查询不花钱：写或重写第 N 章前 agent 先查 `brief`（只看第 N 章之前的写前简报，补写旧章不剧透）；`check` 给一章正文做确定性硬伤体检，不给路径就做全书体检；`impact` 在改一章、一张角色卡或一条设定前列出后文可能被波及的章与档案。agent 新建或覆盖一章正文后，结果末尾有硬伤时会附一行「体检提示」，只提示、不拦落盘。
+  三个只读查询不花钱：写或重写第 N 章前 agent 先查 `brief`（只看第 N 章之前的写前简报，补写旧章不剧透）；`check` 给一章正文做确定性硬伤体检，不给章号就做全书体检；`impact` 在改一章、一张角色卡或一条设定前列出后文可能被波及的章与档案。agent 新建或覆盖一章正文后，结果末尾有硬伤时会附一行「体检提示」，只提示、不拦落盘。
 
   服务地址与工程目录也可用 `NOVELWARDEN_URL` / `NOVELWARDEN_PROJECT` 指定；开启鉴权时令牌通过 `NOVELWARDEN_TOKEN` 环境变量传入。
 

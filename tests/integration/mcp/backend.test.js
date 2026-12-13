@@ -15,6 +15,8 @@
  * | edit | 不问；之后又被改过的，撤销跳过不盖 |
  * | 参数不对 | 当场回 isError：不问、不占生成位、不进对话页 |
  * | 正文 writeMode=continue | 落盘那一问写追加，落盘接在已有正文后面 |
+ * | sync | 同步一章：落盘、记账、回给 agent 的改动清单写对象名、撤销得了；已同步且正文没改过的不调模型 |
+ * | 改动清单 | 回给 agent 的那份写对象名（`plot:1`、`character:沈青`），工具条与改动账仍记真实路径 |
  * | 简报 | 与状态机同一句「下一步」 |
  * | 写前简报的软提醒 | 新建一章正文、这一会话没查过那一章的 brief：照常落盘，末尾附一行；查过、覆盖、没有会话小本子都不提醒 |
  */
@@ -187,7 +189,9 @@ describe('write：不等人点，直接落盘', () => {
   test('返回里没有正文，只有形状、结论与改动清单', () => {
     assert.equal(r.isError, false);
     assert.ok(!r.text.includes('踩点、失手'), r.text);
-    assert.ok(r.text.includes(`修改 ${P1}`), r.text);
+    // 改动清单只按对象名说话（设计稿 3.4）；真实路径留在改动账与工具条上。
+    assert.ok(r.text.includes('修改 plot:1'), r.text);
+    assert.ok(!r.text.includes(`修改 ${P1}`), r.text);
     assert.ok(r.text.includes('撤销'), r.text);
   });
 
@@ -272,14 +276,14 @@ describe('生成位被占', () => {
 
   // 从前一律说「对话页里正在跑另一个生成任务」：agent 以为是作者在用，其实是它自己上一次断开的调用开的长任务还在跑。
   test('另一次 agent 调用开了长任务：报那个长任务的名字、进度与谁发起的', async () => {
-    const lease = controller.beginGeneration('Agent 调用「summary sync」');
+    const lease = controller.beginGeneration('Agent 调用「sync」');
     let finish;
     let started;
     const ready = new Promise((r) => (started = r));
-    // 照真实的样子套两层：MCP 外壳那一行，里面是 feature 自己开的长任务。
+    // 照真实的样子套两层：MCP 外壳那一行，里面是 sync 开的「同步第 N 章」（features/finalize.ts 的 finalizeChapterInTask）。
     const running = bundle.progress.runTask('MCP', () =>
-      bundle.progress.runTask('同步章节细纲', async ({ report }) => {
-        report({ message: '第 3 章《山门》', current: 2, total: 9 });
+      bundle.progress.runTask('同步第 3 章', async ({ report }) => {
+        report({ message: '《山门》 · 叙事线', current: 1, total: 3 });
         started();
         await new Promise((r) => (finish = r));
       })
@@ -289,7 +293,7 @@ describe('生成位被占', () => {
       const r = await call('write', { path: P1, content: P1_NEW, mode: 'overwrite' });
       assert.equal(r.isError, true);
       assert.ok(
-        r.text.startsWith('Novelwarden 当前正在运行「同步章节细纲」（已运行 1 秒，进度 2/9，由Agent 调用「summary sync」发起）'),
+        r.text.startsWith('Novelwarden 当前正在运行「同步第 3 章」（已运行 1 秒，进度 1/3，由Agent 调用「sync」发起）'),
         r.text
       );
       assert.ok(!r.text.includes('对话页'), r.text);
@@ -365,7 +369,10 @@ describe('参数不对：当场回话，不问、不占生成位', () => {
   const cases = [
     ['edit 什么都没给', 'edit', {}, 'path 是必填的'],
     ['edit 缺 new', 'edit', { path: P1, old: '进入宗门' }, 'new 是必填的'],
-    ['summary 认不出的动作', 'summary', { action: 'explode' }, '认不出动作「explode」'],
+    ['sync 章号不是整数', 'sync', { chapter: '十二' }, 'chapter'],
+    ['sync 章号是 0', 'sync', { chapter: 0 }, 'chapter 要是 ≥ 1 的整数章号'],
+    ['sync 多给了 path', 'sync', { chapter: 1, path: P1 }, 'path'],
+    ['annotations 认不出的动作', 'annotations', { action: 'explode' }, '认不出动作「explode」'],
     ['write 缺 content', 'write', { path: P1 }, 'content'],
   ];
   for (const [label, name, args, want] of cases) {
@@ -408,45 +415,88 @@ describe('generate 正文接着写：落盘追加在已有正文后面', () => {
   });
 });
 
-// 工程动作背后的 feature 自己弹的确认框：外部 agent 这条路上替作者答掉（第一颗按钮），答了什么记下来，改动撤销得了。
-describe('工程动作：功能层的确认框替作者答', () => {
-  const CARD = '.novelwarden/characters/林昭.md';
-  const RAW = '---\nname: 林昭\naliases: [她, 阿昭]\n---\n\n# 林昭\n\n## 身份\n主角。\n';
+// sync 这条路上没有功能层的确认框（只有工程页右键与批量同步才弹），所以这里守的是落盘、记账、改动清单与撤销。
+// 「途中的确认替作者答、回给 agent」的说法由下面「改动清单」一节的 describeStepForAgent 用例守着。
+describe('sync：同步一章，落盘、记账、撤销得了', () => {
+  const CH = 'chapters/001-夜入青云.md';
   let r;
   let row;
   let turn;
+  let before1;
+  let modelCalls = 0;
   before(async () => {
     reset();
-    t.write(CARD, RAW);
-    project.invalidate();
-    h.answers.length = 0;
-    r = await call('characters', { action: 'cleanAliases' });
+    before1 = t.read(P1);
+    replyFn = () => {
+      modelCalls += 1;
+      return PLOT_JSON;
+    };
+    onGate = async () => assert.fail('外部 agent 这条路上不该推卡片');
+    r = await call('sync', { chapter: 1 });
     turn = mcpTurns().at(-1);
     row = turn.segments.at(-1).call;
   });
 
-  test('没问真宿主，也没推卡片', () => {
-    assert.equal(gates.length, 0);
-    assert.ok(!h.confirms.some((c) => c.message.includes('不该当别名')), JSON.stringify(h.confirms.map((c) => c.message)));
-  });
-
-  test('照第一颗按钮做了：别名清掉了「她」', () => {
+  test('照正文更新了第 1 章的细纲：记上正文的指纹', async () => {
     assert.equal(r.isError, false, r.text);
-    assert.ok(!t.read(CARD).includes('她,'), t.read(CARD));
-    assert.ok(t.read(CARD).includes('阿昭'), t.read(CARD));
+    project.invalidate();
+    const chapter = (await project.listChapters()).find((c) => c.relPath === CH);
+    const plot = await project.readPlot(P1);
+    assert.equal(plot.sourceHash, chapter.contentHash);
   });
 
-  test('那一问记在那一行上，也回给了 agent', () => {
-    const a = row.answers.find((x) => x.kind === 'confirm');
-    assert.ok(a.question.includes('不该当别名'), a.question);
-    assert.equal(a.answer, '清理');
-    assert.ok(r.text.includes('途中的确认已按缺省作答'), r.text);
+  test('工具条标题写着同步第几章，改动账记真实路径', () => {
+    assert.equal(row.title, '同步第 1 章');
+    assert.ok(row.changes.files.some((f) => f.path === P1 && f.status === 'modified'), JSON.stringify(row.changes));
+    assert.equal(gates.length, 0);
   });
 
-  test('撤销：卡片回到原样', async () => {
-    assert.deepEqual(row.changes.files.map((f) => [f.path, f.status]), [[CARD, 'modified']]);
+  test('回给 agent 的改动清单写对象名，不写元数据目录', () => {
+    assert.ok(r.text.includes('修改 plot:1'), r.text);
+    assert.ok(!r.text.includes('.novelwarden/'), r.text);
+    assert.ok(r.text.includes('check()'), r.text);
+  });
+
+  test('已同步、正文没改过：再调一次不调模型，说明怎么重算', async () => {
+    const n = modelCalls;
+    assert.ok(n > 0, '第一次同步应当调过模型');
+    const again = await call('sync', { chapter: 1 });
+    assert.equal(again.isError, false, again.text);
+    assert.equal(modelCalls, n);
+    assert.ok(again.text.includes('已同步，正文之后没改过'), again.text);
+    assert.ok(again.text.includes('工程页'), again.text);
+  });
+
+  test('撤销：细纲回到同步之前那一版', async () => {
     await controller.handle({ type: 'undoAgentStep', turnId: turn.id, callId: row.callId });
-    assert.equal(t.read(CARD), RAW);
+    assert.equal(t.read(P1), before1);
+  });
+
+  after(() => {
+    replyFn = () => PLOT_JSON;
+  });
+});
+
+describe('改动清单：回给 agent 的那份写对象名', () => {
+  test('新建一张角色卡：清单写 character:名，工具条记真实路径', async () => {
+    reset();
+    const CARD = '.novelwarden/characters/沈青.md';
+    const r = await call('write', { path: CARD, content: '# 沈青\n\n## 身份\n\n师姐。\n' });
+    assert.equal(r.isError, false, r.text);
+    assert.ok(r.text.includes('新建 character:沈青'), r.text);
+    assert.ok(!r.text.includes(`新建 ${CARD}`), r.text);
+    const call0 = mcpTurns().at(-1).segments.at(-1).call;
+    assert.deepEqual(call0.changes.files.map((f) => [f.path, f.status]), [[CARD, 'created']]);
+  });
+
+  test('describeStepForAgent：路径按给的换算说，代答照样列出；不给换算就是路径', () => {
+    const { describeStepForAgent } = bundle.mcpCtl;
+    const step = { files: [{ path: P1, status: 'modified', wordsBefore: 10, wordsAfter: 12 }] };
+    const answers = [{ kind: 'confirm', question: '清理不该当别名的词？\n详情', answer: '清理' }];
+    const named = describeStepForAgent(step, answers, (rel) => (rel === P1 ? 'plot:1' : rel));
+    assert.ok(named.includes('- 修改 plot:1，10 → 12 字'), named);
+    assert.ok(named.includes('途中的确认已按缺省作答：\n- 清理不该当别名的词？ → 清理'), named);
+    assert.ok(describeStepForAgent(step, []).includes(`- 修改 ${P1}`));
   });
 });
 

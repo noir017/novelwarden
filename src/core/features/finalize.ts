@@ -28,7 +28,7 @@
  *
  * ## 用哪个模型
  *
- * 单章入口（主按钮、章节工作台、MCP 的 `summary finalize`）用对话页选定的那个。批量入口
+ * 单章入口（主按钮、章节工作台、MCP 的 `sync`）用对话页选定的那个。批量入口
  * 走「细纲」那一档（`plotSummary`），失败换同档其余。工程页章节右键
  * 先弹确认框（`askFinalizeChapterTask`），缺省仍是对话页那个，可以为这一次换一个、或按分档。
  *
@@ -150,16 +150,19 @@ export function describeFinalize(no: number, o: FinalizeOutcome): string {
 }
 
 /**
- * 单章定稿的外壳：进度、日志、完成提示。主按钮、章节工作台、工程页右键与 VS Code 的
- * 「定稿这一章」命令共用这一份（第 11 条：不闷着干活）。`runners` 缺省用对话页选定的那个。返回实际调用次数。
+ * 单章定稿套一层长任务（进度条上那一行「同步第 N 章」，分细纲 / 叙事线 / 故事时间三步报进度；第 11 条：不闷着干活）。
+ * 不弹完成提示，结果原样交回：工程页那条路由 {@link finalizeChapterTask} 弹提示，MCP 的 `sync` 把它说给 agent 听。
+ *
+ * `signal` 是调用方手里的取消信号（MCP 调用断链）：它一断，任务跟着停，不留占着生成位的幽灵任务。生成位被占时
+ * `controller/mcp.ts` 的 `describeBusy` 报的就是这一行的名字与进度。取消时抛 `CancelledError`。
  */
-export async function finalizeChapterTask(
+export async function finalizeChapterInTask(
   project: NovelProject,
   chapter: Chapter,
-  runners: Pick<FinalizeOptions, 'summary' | 'threads'> = {}
-): Promise<number> {
-  let calls = 0;
-  await runTask(
+  opts: Pick<FinalizeOptions, 'summary' | 'threads' | 'signal'> = {}
+): Promise<FinalizeOutcome | undefined> {
+  const { signal: outer, ...runners } = opts;
+  return runTask(
     `同步第 ${chapter.order} 章`,
     async ({ signal, report }) => {
       report({ message: `《${chapter.title}》 · 细纲`, current: 0, total: 3 });
@@ -175,17 +178,27 @@ export async function finalizeChapterTask(
         },
       });
       report({ message: outcome ? '完成' : '未同步', current: 3, total: 3 });
-      if (outcome) {
-        calls = outcome.calls;
-        getHost().toast(
-          describeFinalize(chapter.order, outcome),
-          outcome.threadsError || outcome.timeError ? 'error' : 'info'
-        );
-      }
+      return outcome;
     },
-    { scope: '同步' }
+    { scope: '同步', ...(outer ? { signal: outer } : {}) }
   );
-  return calls;
+}
+
+/**
+ * 单章定稿的外壳：进度、日志、完成提示。主按钮、章节工作台、工程页右键与 VS Code 的
+ * 「定稿这一章」命令共用这一份。`runners` 缺省用对话页选定的那个。返回实际调用次数。
+ */
+export async function finalizeChapterTask(
+  project: NovelProject,
+  chapter: Chapter,
+  runners: Pick<FinalizeOptions, 'summary' | 'threads'> = {}
+): Promise<number> {
+  const outcome = await finalizeChapterInTask(project, chapter, runners);
+  if (!outcome) {
+    return 0;
+  }
+  getHost().toast(describeFinalize(chapter.order, outcome), outcome.threadsError || outcome.timeError ? 'error' : 'info');
+  return outcome.calls;
 }
 
 /**

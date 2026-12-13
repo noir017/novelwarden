@@ -9,7 +9,7 @@
 | [workspace/](workspace/README.md) | ★ **工程的唯一读写网关**（`list` / `read` / `write` / `edit` / `move` / `remove` / `search`）；新代码不许绕过 `guard.ts` 直接写盘。 |
 | [context/](context/README.md) | ★ 上下文装配：`write` / `discuss` 两套配方、token 粗估与分层预算装配器。 |
 | [generation/](generation/README.md) | ★ 极简单章生成：`generate.ts` 单次流式出稿、`continuation.ts` 确定性体检与手动续写拼接、`accept.ts` 仅正文落盘、`drafts.ts` 会话草稿存储。 |
-| [tools/](tools/README.md) | ★ **工具层**：契约、schema 校验、注册表与 `novel/` 的 14 个工具（无 `generate` / `pipeline`、无删除 / 改名 / 移动）。 |
+| [tools/](tools/README.md) | ★ **工具层**：契约、schema 校验、注册表与 `novel/` 的 10 个工具（按对象名寻址；无 `generate` / `pipeline`、无删除 / 改名 / 移动）。 |
 | [mcp/](mcp/README.md) | ★ **把工具端给外部 agent**：MCP 协议、Streamable HTTP 与 REST 接口，执行端在 `controller/mcp.ts`；本项目不自带循环。 |
 | [features/](features/README.md) | 功能编排：定稿与同步、叙事线、故事时间、全文大纲、角色卡、设定名录、文风、拆书（含 `derive` 补齐）、全书替换、批注、存档点。 |
 | [llm/](llm/README.md) | 模型接入：`LlmProvider` 接口、OpenAI / Anthropic 协议实现、provider 注册表 |

@@ -35,7 +35,7 @@ export interface ImportOutcome {
 const NONE: ImportOutcome = { imported: 0, calls: 0 };
 
 export interface ImportOptions {
-  /** MCP 的 `book` 工具给的工程内相对路径：只认工程里能拆的 txt（`pickBookText`）。 */
+  /** 调用方给的工程内相对路径：只认工程里能拆的 txt（`pickBookText`）。不给就让作者挑。 */
   path?: string;
   /**
    * 欢迎页「导入写好的书」：作者在本机选的那本的绝对路径。给了就不弹选择器，也不再问切分结果——

@@ -85,36 +85,46 @@ describe('edit：动手的那一档', () => {
   });
 });
 
-describe('带 action 的工程动作：缺省归 mutating', () => {
-  const i = () => intentOf('summary', { action: 'sync' });
+describe('sync：同步一章，动手的那一档', () => {
+  const i = () => intentOf('sync', { chapter: 3 });
 
   test('归 mutating', () => {
     assert.equal(i().gate, 'mutating');
   });
 
-  // 标题就是动作的说法，作者在框里读到的是中文动作名而不是英文。
-  test('标题是那个动作的说法', () => {
-    assert.ok(i().title.includes('同步'), i().title);
+  // 标题写着哪一章，作者在工具条上读到的是「同步第 3 章」而不是工具名。
+  test('标题写着同步第几章', () => {
+    assert.equal(i().title, '同步第 3 章');
   });
 
-  test('调模型的动作提醒了随后还会告诉他调几次', () => {
-    assert.ok(i().detail.includes('预计调用几次'), i().detail);
+  // 第 4 条：这条路上没有确认框，预计次数写在工具条上。
+  test('detail 写着预计调用次数', () => {
+    assert.ok(i().detail.includes('预计 6–8 次调用'), i().detail);
+    assert.ok(i().detail.includes('第 3 章'), i().detail);
   });
 
-  test('不调模型的动作不提调用次数', () => {
-    assert.equal(intentOf('characters', { action: 'cleanAliases' }).detail.includes('预计调用几次'), false);
+  // 意图在参数校验之前就算（MCP 执行端先报意图再 check）：章号不对也得说得出一句，不抛。
+  test('章号不对：标题退回「同步一章」，照样归 mutating', () => {
+    for (const chapter of [undefined, '3', 0, -1, 2.5]) {
+      const x = intentOf('sync', { chapter });
+      assert.equal(x.gate, 'mutating');
+      assert.equal(x.title, '同步一章');
+    }
   });
+});
 
-  test('作用对象（path / name）写进框里', () => {
-    assert.ok(intentOf('summary', { action: 'finalize', path: PLOT }).detail.includes(PLOT));
-    assert.ok(intentOf('characters', { action: 'create', name: '林昭' }).detail.includes('林昭'));
+describe('annotations：带 action 的那一个', () => {
+  test('查询的两个动作归 auto，回复归 mutating', () => {
+    assert.equal(intentOf('annotations', { action: 'list' }).gate, 'auto');
+    assert.equal(intentOf('annotations', { action: 'open' }).gate, 'auto');
+    assert.equal(intentOf('annotations', { action: 'reply' }).gate, 'mutating');
   });
 
   // 认不出的动作执行时会被拒，但记账的那一步不能因此跳过。
   test('认不出的动作也归 mutating，标题写着工具与动作名', () => {
-    const x = intentOf('summary', { action: 'delete' });
+    const x = intentOf('annotations', { action: 'delete' });
     assert.equal(x.gate, 'mutating');
-    assert.equal(x.title, '执行 summary delete');
+    assert.equal(x.title, '执行 annotations delete');
   });
 });
 
