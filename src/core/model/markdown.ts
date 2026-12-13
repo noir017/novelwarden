@@ -220,63 +220,272 @@ export function rewriteFrontmatter(
  *
  * 与 {@link rewriteFrontmatter} 同一个理由：机器只改一节时，
  * 整份重渲染会抹掉作者自加的小节与排版。小节名按 `pickSections` 同一套宽松规则认
- * （忽略空白与常见标点）；没有这一节就追加在末尾。
+ * （忽略空白与常见标点）；没有这一节就追加在末尾，同名两节只换第一节（定稿的老口径；要按标准位置插、
+ * 要对同名两节报错的走 {@link spliceSection}）。
  */
 export function replaceSection(text: string, key: string, value: string): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
-  const want = normalizeKey(key);
-  const start = lines.findIndex((line) => {
-    const m = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
-    return !!m && normalizeKey(m[2].replace(/[:：]\s*$/, '')) === want;
-  });
+  const span = spansIn(text, lines, key, exactSectionMatch)[0];
   const content = value.trim() || SECTION_PLACEHOLDER;
-  if (start === -1) {
+  if (!span) {
     const head = text.replace(/\s+$/, '');
     return `${head}${eol}${eol}## ${key}${eol}${eol}${content.split('\n').join(eol)}${eol}`;
   }
-  const level = /^(#{2,3})/.exec(lines[start])![1].length;
-  let end = start + 1;
-  while (end < lines.length) {
-    const h = /^(#{1,3})\s+/.exec(lines[end]);
-    if (h && h[1].length <= level) {
-      break;
-    }
-    end++;
-  }
-  const replaced = [lines[start], '', ...content.split('\n'), ...(end < lines.length ? [''] : [])];
-  const out = [...lines.slice(0, start), ...replaced, ...lines.slice(end)];
-  const joined = out.join(eol);
-  return end < lines.length ? joined : `${joined.replace(/\s+$/, '')}${eol}`;
+  return replaceSpan(lines, span, content.split('\n'), eol);
 }
 
 /** 删掉某一节（标题行到下一个同级或更高级标题之前），其余一个字不动。没有这一节原样返回。 */
 export function removeSection(text: string, key: string): string {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
-  const want = normalizeKey(key);
-  const start = lines.findIndex((line) => {
-    const m = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
-    return !!m && normalizeKey(m[2].replace(/[:：]\s*$/, '')) === want;
-  });
-  if (start === -1) {
+  const span = spansIn(text, lines, key, exactSectionMatch)[0];
+  if (!span) {
     return text;
   }
-  const level = /^(#{2,3})/.exec(lines[start])![1].length;
-  let end = start + 1;
-  while (end < lines.length) {
-    const h = /^(#{1,3})\s+/.exec(lines[end]);
-    if (h && h[1].length <= level) {
-      break;
-    }
-    end++;
-  }
+  const { start, end } = span;
   let from = start;
   while (from > 0 && !lines[from - 1].trim()) {
     from--;
   }
   const out = [...lines.slice(0, from), ...(end < lines.length ? ['', ...lines.slice(end)] : [''])];
   return out.join(eol);
+}
+
+// ---------------------------------------------------------------- 按小节定位与改写
+//
+// MCP 按小节读写（`read plot:12#状态变更`、`write character:林默#身份`、`edit` 限定在一节里）与定稿补记共用
+// 同一套「哪几行是这一节」：read 报的行号、edit 匹配的范围、write 换掉的那一段必须是同一段，否则 agent 照着
+// read 的行号去改会差一截。所以认标题、算节尾都只在 {@link spansIn} 里写一次。
+
+/**
+ * 一节在文件里的位置。行号按 `text.split(/\r?\n/)` 的 0 基下标算（含 frontmatter），**下标 + 1 就是文件的真实行号**，
+ * 与 `read` 的行号口径一致。
+ */
+export interface SectionSpan {
+  /** 标题那一行。 */
+  start: number;
+  /** 节尾（不含）：下一个同级或更高级标题那一行；一直到文末时等于行数。 */
+  end: number;
+  /** 标题级别，2 或 3。 */
+  level: number;
+  /** 标题文字：去掉 `#`、首尾空白与末尾的冒号，原样大小写。 */
+  heading: string;
+}
+
+/**
+ * 认小节标题：`key` 是要找的小节名，`heading` 是文件里的标题文字（{@link SectionSpan.heading}）。
+ * 大多数小节用 {@link exactSectionMatch}；设定条目的「暗设」按前缀认（`## 暗设（未揭示）`）、叙事线的「意图」认别名，
+ * 由调用方给（tools/novel/locator.ts 的 `sectionMatchOf`）。
+ */
+export type SectionMatch = (key: string, heading: string) => boolean;
+
+/** 小节名归一：去掉空白与常见标点、转小写（「语言 习惯」=「语言习惯」）。`pickSections` 与按小节改写共用。 */
+export function normalizeSectionKey(s: string): string {
+  return s.replace(/[\s·・、,，.。:：/-]/g, '').toLowerCase();
+}
+
+/** 缺省的认法：归一之后相等（与 {@link pickSections}、{@link replaceSection} 同一套）。 */
+export const exactSectionMatch: SectionMatch = (key, heading) => normalizeSectionKey(heading) === normalizeSectionKey(key);
+
+const SECTION_HEADING = /^(#{2,3})\s+(.+?)\s*$/;
+const ANY_HEADING_AT_MOST_3 = /^(#{1,3})\s+/;
+
+/** frontmatter 之后的第一行（0 基）。没有 frontmatter 是 0。 */
+function bodyStartLine(text: string): number {
+  const match = FM_FENCE.exec(text.replace(/^﻿/, ''));
+  if (!match) {
+    return 0;
+  }
+  const newlines = (match[0].match(/\n/g) ?? []).length;
+  return match[0].endsWith('\n') ? newlines : newlines + 1;
+}
+
+/** 第 i 行如果是 `##` / `###` 标题，给出级别与标题文字。第一行的 BOM 不算进标题。 */
+function headingAt(lines: readonly string[], i: number): { level: number; heading: string } | undefined {
+  const line = i === 0 ? lines[0].replace(/^﻿/, '') : lines[i];
+  const m = SECTION_HEADING.exec(line);
+  return m ? { level: m[1].length, heading: m[2].replace(/[:：]\s*$/, '') } : undefined;
+}
+
+/** 节尾：从 start 往下找第一个同级或更高级（`#` 到 level 个 `#`）的标题。 */
+function sectionEnd(lines: readonly string[], start: number, level: number): number {
+  let end = start + 1;
+  while (end < lines.length) {
+    const h = ANY_HEADING_AT_MOST_3.exec(lines[end]);
+    if (h && h[1].length <= level) {
+      break;
+    }
+    end++;
+  }
+  return end;
+}
+
+/**
+ * 唯一的「找小节」：frontmatter 里的行不算（YAML 注释 `## x` 不是小节），按文件顺序给出所有对得上的节。
+ * `lines` 必须是 `text.split(/\r?\n/)`。
+ */
+function spansIn(text: string, lines: readonly string[], key: string, match: SectionMatch): SectionSpan[] {
+  const out: SectionSpan[] = [];
+  for (let i = bodyStartLine(text); i < lines.length; i++) {
+    const h = headingAt(lines, i);
+    if (h && match(key, h.heading)) {
+      out.push({ start: i, end: sectionEnd(lines, i, h.level), level: h.level, heading: h.heading });
+    }
+  }
+  return out;
+}
+
+/** 文件里所有叫这个名字的节（按出现顺序）。一节都没有是空数组。 */
+export function sectionSpans(text: string, key: string, match: SectionMatch = exactSectionMatch): SectionSpan[] {
+  return spansIn(text, text.split(/\r?\n/), key, match);
+}
+
+/**
+ * 这一节在哪。没有是 undefined；**同名的节出现了两次返回 `'dup'`**——歧义不猜（设计稿 3.3），
+ * 由调用方请作者先合并，而不是挑一节去改、让另一节悄悄留着旧内容。
+ */
+export function sectionSpan(text: string, key: string, match: SectionMatch = exactSectionMatch): SectionSpan | 'dup' | undefined {
+  const spans = sectionSpans(text, key, match);
+  return spans.length > 1 ? 'dup' : spans[0];
+}
+
+/**
+ * 把 span 那一节的正文换成 contentLines（标题行原样留着）。节后还有内容时与下一节隔一个空行；
+ * 一直到文末时去掉尾部空白、只留一个换行。{@link replaceSection} 与 {@link spliceSection} 共用。
+ */
+function replaceSpan(lines: readonly string[], span: SectionSpan, contentLines: readonly string[], eol: string): string {
+  const { start, end } = span;
+  const replaced = [lines[start], '', ...contentLines, ...(end < lines.length ? [''] : [])];
+  const joined = [...lines.slice(0, start), ...replaced, ...lines.slice(end)].join(eol);
+  return end < lines.length ? joined : `${joined.replace(/\s+$/, '')}${eol}`;
+}
+
+/** BOM 不属于正文：改写前摘下、改完原样接回去（{@link rewriteFrontmatter} 同一个理由）。 */
+function splitBom(text: string): { bom: string; rest: string } {
+  return text.startsWith('﻿') ? { bom: '﻿', rest: text.slice(1) } : { bom: '', rest: text };
+}
+
+/** 新节插在哪一行之前（等于行数表示接在文末），以及跟谁用同一级标题。 */
+function insertionPoint(
+  text: string,
+  lines: readonly string[],
+  key: string,
+  order: readonly string[],
+  match: SectionMatch
+): { at: number; level: number } {
+  const idx = order.findIndex((k) => normalizeSectionKey(k) === normalizeSectionKey(key));
+  const after = idx < 0 ? [] : order.slice(idx + 1);
+  const before = (idx < 0 ? [...order] : order.slice(0, idx)).reverse();
+  // 标准顺序里排在它后面、文件里已有的最近一节：插在那一节前面。
+  for (const k of after) {
+    const s = spansIn(text, lines, k, match)[0];
+    if (s) {
+      return { at: s.start, level: s.level };
+    }
+  }
+  // 后面一节都没有：接在前面最近一节的节尾。
+  for (const k of before) {
+    const s = spansIn(text, lines, k, match)[0];
+    if (s) {
+      return { at: s.end, level: s.level };
+    }
+  }
+  // 标准顺序里一节都没有：插在前言（H1 与它下面那几行）之后、第一个小节之前，不把前言吞进新节；没有小节就接文末。
+  for (let i = bodyStartLine(text); i < lines.length; i++) {
+    if (headingAt(lines, i)) {
+      return { at: i, level: 2 };
+    }
+  }
+  return { at: lines.length, level: 2 };
+}
+
+/**
+ * 只换这一节的正文，其余字节不动（BOM、换行符原样）。`value` 为空写占位 {@link SECTION_PLACEHOLDER}。
+ *
+ * **小节不存在时插在标准位置**（`order` 是这种文件的小节顺序，以 tools/novel/locator.ts 的 `SECTIONS_OF` 为准）：
+ * 排在它后面、文件里已有的最近一节之前；后面都没有就接在前面最近一节的节尾；都没有就插在第一个小节之前
+ * （前言之后），一个小节都没有接文末。不追加到文末——细纲的「叙事线」接在「故事时间」后面，同步与工程页都认，
+ * 但作者打开文件会看到顺序乱了。
+ *
+ * 同名的节出现两次返回 `'dup'`，不改。
+ */
+export function spliceSection(
+  text: string,
+  key: string,
+  value: string,
+  order: readonly string[],
+  match: SectionMatch = exactSectionMatch
+): string | 'dup' {
+  const { bom, rest } = splitBom(text);
+  const eol = rest.includes('\r\n') ? '\r\n' : '\n';
+  const lines = rest.split(/\r?\n/);
+  const contentLines = (value.trim() || SECTION_PLACEHOLDER).split(/\r?\n/);
+  const spans = spansIn(rest, lines, key, match);
+  if (spans.length > 1) {
+    return 'dup';
+  }
+  if (spans.length === 1) {
+    return `${bom}${replaceSpan(lines, spans[0], contentLines, eol)}`;
+  }
+  const { at, level } = insertionPoint(rest, lines, key, order, match);
+  const block = [`${'#'.repeat(level)} ${key}`, '', ...contentLines];
+  if (at >= lines.length) {
+    const head = rest.replace(/\s+$/, '');
+    return `${bom}${head ? `${head}${eol}${eol}` : ''}${block.join(eol)}${eol}`;
+  }
+  const prefix = lines.slice(0, at);
+  const gap = prefix.length > 0 && prefix[prefix.length - 1].trim() ? [''] : [];
+  return `${bom}${[...prefix, ...gap, ...block, '', ...lines.slice(at)].join(eol)}`;
+}
+
+/** 这一节算不算空：空白、占位（{@link hasContent}）与「无」「（无）」都算——追加时直接换掉，不留着接在后面。 */
+function isBlankSection(content: string): boolean {
+  const t = content.trim();
+  return !hasContent(t) || t === '无' || t === '（无）' || t === '(无)';
+}
+
+/**
+ * 往这一节末尾追加几行（接在最后一行有字的下面，不另隔空行——列表接着列表）。
+ * 「这一节」只算它自己的正文：节里夹着的下级标题（`### 补记`）及其内容不动，追加落在下级标题之前。
+ * 自己的正文是空的、占位或「无」时直接换成 `value`；没有这一节同 {@link spliceSection}（按标准位置插）。
+ * `value` 为空原样返回；同名的节出现两次返回 `'dup'`。
+ */
+export function appendToSection(
+  text: string,
+  key: string,
+  value: string,
+  order: readonly string[],
+  match: SectionMatch = exactSectionMatch
+): string | 'dup' {
+  if (!value.trim()) {
+    return text;
+  }
+  const { bom, rest } = splitBom(text);
+  const lines = rest.split(/\r?\n/);
+  const spans = spansIn(rest, lines, key, match);
+  if (spans.length > 1) {
+    return 'dup';
+  }
+  const span = spans[0];
+  if (!span) {
+    return spliceSection(text, key, value, order, match);
+  }
+  const eol = rest.includes('\r\n') ? '\r\n' : '\n';
+  const valueLines = value.trim().split(/\r?\n/);
+  let ownEnd = span.start + 1;
+  while (ownEnd < span.end && !/^#{1,6}\s/.test(lines[ownEnd])) {
+    ownEnd++;
+  }
+  if (isBlankSection(lines.slice(span.start + 1, ownEnd).join('\n'))) {
+    return `${bom}${replaceSpan(lines, { ...span, end: ownEnd }, valueLines, eol)}`;
+  }
+  let last = ownEnd - 1;
+  while (last > span.start && !lines[last].trim()) {
+    last--;
+  }
+  const out = [...lines.slice(0, last + 1), ...valueLines, ...lines.slice(last + 1)];
+  return `${bom}${out.join(eol)}`;
 }
 
 // ---------------------------------------------------------------- frontmatter 取值
@@ -371,18 +580,14 @@ export function pickSections<K extends string>(body: string, keys: readonly K[])
   const found = splitSections(body);
   const normalizedIndex = new Map<string, string>();
   for (const [name, content] of found) {
-    normalizedIndex.set(normalizeKey(name), content);
+    normalizedIndex.set(normalizeSectionKey(name), content);
   }
 
   const result = {} as Record<K, string>;
   for (const key of keys) {
-    result[key] = normalizedIndex.get(normalizeKey(key)) ?? '';
+    result[key] = normalizedIndex.get(normalizeSectionKey(key)) ?? '';
   }
   return result;
-}
-
-function normalizeKey(s: string): string {
-  return s.replace(/[\s·・、,，.。:：/-]/g, '').toLowerCase();
 }
 
 /**
