@@ -353,6 +353,24 @@ describe('read', () => {
     assert.ok(r.text.includes('4\ttargetWords: 2000'), r.text);
   });
 
+  // 与 write / edit 按字段改写是同一个定位（model 的 frontmatterFieldSpan）：块状数组连同下面的 `- 项` 一起算，
+  // 后面的键不算进来；字段名在 target 里大小写写歪了照样认（parseTarget 归一成规范写法）。
+  test('read #字段：块状数组连同各项一起读，不带下一个键', async () => {
+    const CARD = '.novelwarden/characters/块数组.md';
+    t.write(CARD, '---\nname: 块数组\naliases:\n  - 阿块\n  - 小块\ntags: [配角]\n---\n\n# 块数组\n\n## 身份\n\n路人。\n');
+    project.invalidate();
+    try {
+      for (const target of ['character:块数组#aliases', 'character:块数组#Aliases']) {
+        const r = await run(toolOf('read'), { target });
+        assert.equal(r.error, undefined, r.error);
+        assert.deepEqual(r.text.split('\n').slice(1), ['3\taliases:', '4\t  - 阿块', '5\t  - 小块'], r.text);
+      }
+    } finally {
+      t.remove(CARD);
+      project.invalidate();
+    }
+  });
+
   test('read 负 offset 配 #小节：从这一节末尾倒数', async () => {
     const r = await run(toolOf('read'), { target: 'plot:30#关键事件', offset: -1 });
     assert.deepEqual(r.text.split('\n').slice(1), ['20\t- 雪落在灯罩上']);

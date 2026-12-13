@@ -15,7 +15,7 @@
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
-import { sectionSpan, sectionSpans } from '../../model/markdown';
+import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
 import { openAnnotationCount } from '../../views/annotations';
 import { isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf } from './locator';
 import type { ResolvedTarget } from './locator';
@@ -161,8 +161,10 @@ function windowOf(text: string, lines: readonly string[], r: ResolvedTarget): Wi
     return { lo: 1, hi: total };
   }
   if (r.field) {
-    const span = frontmatterFieldSpan(lines, r.section);
-    return span ? { ...span, section: r.section } : { missing: r.section };
+    // 与 write / edit 按字段改写同一个定位（model 的 frontmatterFieldSpan，0 基、end 不含）。r.section 已是
+    // parseTarget 归一后的规范字段名，按解析器的口径区分大小写：磁盘上大小写写歪的键解析器本来也不认。
+    const span = frontmatterFieldSpan(text, r.section);
+    return span ? { lo: span.start + 1, hi: span.end, section: r.section } : { missing: r.section };
   }
   const match = sectionMatchOf(r.kind);
   const span = sectionSpan(text, r.section, match);
@@ -179,33 +181,6 @@ function windowOf(text: string, lines: readonly string[], r: ResolvedTarget): Wi
     hi--;
   }
   return { lo: span.start + 1, hi, section: r.section };
-}
-
-/**
- * frontmatter 里 `field:` 那一行（1 基、含两端）；块式数组（`aliases:` 下面缩进的 `- a`）连同后面的缩进行一起算。
- * 没有 frontmatter 或没有这个字段是 undefined。字段名大小写不敏感（与 parseTarget 认字段同口径）。
- */
-function frontmatterFieldSpan(lines: readonly string[], field: string): { lo: number; hi: number } | undefined {
-  if (lines.length === 0 || lines[0].replace(/^\uFEFF/, '').trim() !== '---') {
-    return undefined;
-  }
-  const close = lines.findIndex((l, i) => i > 0 && l.trim() === '---');
-  if (close < 0) {
-    return undefined;
-  }
-  const key = field.toLowerCase();
-  for (let i = 1; i < close; i++) {
-    const m = /^([A-Za-z_][\w-]*)\s*:/.exec(lines[i]);
-    if (!m || m[1].toLowerCase() !== key) {
-      continue;
-    }
-    let end = i;
-    while (end + 1 < close && /^\s+\S/.test(lines[end + 1])) {
-      end++;
-    }
-    return { lo: i + 1, hi: end + 1 };
-  }
-  return undefined;
 }
 
 /**
