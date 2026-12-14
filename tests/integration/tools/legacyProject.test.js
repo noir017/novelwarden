@@ -156,14 +156,14 @@ describe('旧工程上被批文件删了：annotations 用 .novelwarden/ 路径�
   const CARD = '.novelforge/characters/旧卡.md';
   const BODY = '---\nname: 旧卡\n---\n\n# 旧卡\n\n## 身份\n\n她不爱说话。\n';
 
-  test('open / reply 走通，输出里看不到元数据目录', async () => {
+  test('open / done 走通，输出里看不到元数据目录', async () => {
     const ctx = makeCtx(legacy.project);
     legacy.write(CARD, BODY);
     legacy.project.invalidate();
     const at = BODY.indexOf('她不爱说话。');
     const anchor = bundle.model.makeAnchor(BODY, at, at + '她不爱说话。'.length);
     assert.equal(anchor.ok, true);
-    await bundle.feat.addAnnotationTo(ctx.workspace, legacy.project, CARD, { mode: 'discuss', note: '这句还要吗？', ...anchor.anchor });
+    await bundle.feat.addAnnotationTo(ctx.workspace, legacy.project, CARD, { mode: 'other', note: '这句还要吗？', ...anchor.anchor });
     legacy.remove(CARD);
     legacy.project.invalidate();
     const tool = toolOf('annotations');
@@ -177,9 +177,9 @@ describe('旧工程上被批文件删了：annotations 用 .novelwarden/ 路径�
         assert.match(open.text, /读不到了/, target);
         assert.doesNotMatch(open.text, /\.novel(warden|forge)?\//, target);
       }
-      const reply = await tool.run(ctx, { action: 'reply', target: '.novelwarden/characters/旧卡.md', id: 'a1', text: '整张卡删了，这条不用改了。' });
-      assert.equal(reply.error, undefined, reply.error);
-      assert.match(reply.text, /等你看/);
+      const done = await tool.run(ctx, { action: 'done', target: '.novelwarden/characters/旧卡.md', id: 'a1' });
+      assert.equal(done.error, undefined, done.error);
+      assert.match(done.text, /已删掉 character:旧卡 的批注 a1/);
       assert.equal(legacy.has('.novelwarden'), false, '绝不能在旧工程旁静默新建 .novelwarden/');
     } finally {
       legacy.remove(legacy.project.annotationPathFor(CARD));

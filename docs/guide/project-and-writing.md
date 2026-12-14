@@ -64,7 +64,7 @@
   novelwarden mcp call sync --chapter 12 --project 我的书
   ```
 
-  作者在编辑器里留的[批注](editor.md#批注)，agent 经 `annotations` 工具看带标记的全文（`open`）、回复。
+  作者在编辑器里留的[批注](editor.md#批注)，agent 经 `annotations` 工具看带标记的全文（`open`），改完删掉（`done`）。
 
   三个只读查询不花钱：写或重写第 N 章前 agent 先查 `brief`（只看第 N 章之前的写前简报，补写旧章不剧透）；`check` 给一章正文做确定性硬伤体检，不给章号就做全书体检；`impact` 在改一章、一张角色卡或一条设定前列出后文可能被波及的章与档案。agent 新建或覆盖一章正文后，结果末尾有硬伤时会附一行「体检提示」，只提示、不拦落盘。
 

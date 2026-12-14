@@ -6,7 +6,7 @@
  * |---|---|
  * | 跟着改动挪 | 前面改了平移、后面改了不动；压在上面就撑开 / 缩小（不像镜像层那几层压上就丢）；整段删掉才没了；紧挨着两头的插入算外面 |
  * | 定位 | 编辑区里按位置与原文找（与 agent 那边同一个函数），找不到的不在结果里 |
- * | 交给 Agent | 一份文件 / 全书两种说法：全文在附件里，没有附件就 annotations open；改完 reply |
+ * | 交给 Agent | 一份文件 / 全书两种说法：全文在附件里，没有附件就 annotations open；改完 done 删掉 |
  */
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -57,12 +57,13 @@ describe('locateLive', () => {
 });
 
 describe('agentPrompt', () => {
-  test('一份文件：附件里是带标记的全文，没有附件就 open；改完 reply', () => {
+  test('一份文件：附件里是带标记的全文，没有附件就 open；改完 done 删掉', () => {
     const s = c.agentPrompt({ path: 'chapters/003-夜访.txt', count: 3 });
     assert.match(s, /^处理 chapters\/003-夜访\.txt 上的 3 条待处理批注。/);
     assert.match(s, /附件/);
     assert.match(s, /annotations open target=chapters\/003-夜访\.txt/);
-    assert.match(s, /annotations reply/);
+    assert.match(s, /annotations done 删掉/);
+    assert.doesNotMatch(s, /reply|回复/);
   });
 
   test('全书：没挂上的几份 list 找、open 看', () => {

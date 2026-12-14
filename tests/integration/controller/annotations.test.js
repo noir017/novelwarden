@@ -89,7 +89,7 @@ describe('批注：消息', () => {
 
   test('出错回 ok: false 与原因，不抛', async () => {
     posted = [];
-    await controller.handle({ type: 'annotationOp', requestId: 'op2', path: CH, op: { kind: 'reply', id: 'a9', text: '…' } });
+    await controller.handle({ type: 'annotationOp', requestId: 'op2', path: CH, op: { kind: 'close', id: 'a9' } });
     const done = lastOf('annotationOpDone');
     assert.equal(done.ok, false);
     assert.match(done.error, /没有编号 a9/);
@@ -137,7 +137,7 @@ describe('批注：消息', () => {
     assert.equal(block.type, 'resource');
     assert.ok(block.text.includes('　　<a1>门开了。</a1>\n\n　　他缓缓抬起头。'), block.text);
     assert.match(block.text, /\[a1\] 删除 · 第 1 段/);
-    assert.match(block.text, /annotations reply/);
+    assert.match(block.text, /annotations done/);
     assert.deepEqual(notes, []);
     mgr.pending = [];
   });

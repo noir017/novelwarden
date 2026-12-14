@@ -11,8 +11,8 @@
  * | 加 | Ctrl+Alt+M 弹小框（批的那段字摆在上面），Alt+1 挑「删除」，Enter 发出 `annotationOp add`（原文与位置按编辑区里的字）；「其它」不写说明发不出去；记住上一次挑的模式 |
  * | 跟着字走 | 在批过的那段里打字，那一段跟着撑开（不像查找那几层压上就丢）；保存成了不再发 `reanchor`（网关写盘时挪好了），重问一次批注 |
  * | 磁盘上变过 | 来一次 `state` 推送就再问一次（带指纹） |
- * | 鼠标底下是哪一条 | 右键批过的字，菜单最前面回复、改、删掉、在批注面板里看；停在上面弹卡片（底下一行说右键）。批注的高亮是几个 class 拼的，从前一次都没认出来 |
- * | 手指点批过的字 | 软键盘开着也弹卡片，底下一排修改、回复、删掉、面板；「修改」按下不夺焦点，弹改批注的小框（带着原来的模式与说明），保存发 `edit`；正文滚动不收，打字、按在卡片外面收；鼠标点不弹这一张 |
+ * | 鼠标底下是哪一条 | 右键批过的字，菜单最前面改、删掉、在批注面板里看；停在上面弹卡片（底下一行说右键）。批注的高亮是几个 class 拼的，从前一次都没认出来 |
+ * | 手指点批过的字 | 软键盘开着也弹卡片，底下一排修改、删掉、面板；「修改」按下不夺焦点，弹改批注的小框（带着原来的模式与说明），保存发 `edit`；正文滚动不收，打字、按在卡片外面收；鼠标点不弹这一张 |
  * | 面板 | 工具栏「批注 N」；点开列出这一条（模式、轮到谁、第几段、说明）；「圈选中的字」发 `reanchor`；「删掉」发 `close`；「交给 Agent」把指令填进 Agent 页的输入框、切过去、不替作者发，同时挂上带标记全文的附件（`attachAnnotations`） |
  * | 菜单 | 「编辑」菜单里「加批注…」带着 Ctrl+Alt+M，「批注面板」 |
  */
@@ -29,13 +29,11 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
 const ITEM = {
   id: 'a1',
   mode: 'modify',
-  status: 'open',
   quote: QUOTE,
   start: TEXT.indexOf(QUOTE),
   end: TEXT.indexOf(QUOTE) + QUOTE.length,
   time: '2026-11-30 14:32',
   note: '太套路，换成一个动作。',
-  replies: [],
 };
 
 function harness() {
@@ -60,7 +58,7 @@ function harness() {
     marks: () =>
       [...ui.doc.querySelectorAll('#wbEditor .ed-mirror:not(.ed-mirror-probe) mark.ed-hl-ann')].map((m) => [
         m.textContent,
-        [...m.classList].find((c) => /^ed-hl-ann-(delete|modify|add|discuss|other)$/.test(c)),
+        [...m.classList].find((c) => /^ed-hl-ann-(delete|modify|add|other)$/.test(c)),
       ]),
     key(init, target = area()) {
       const ev = new ui.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
@@ -158,7 +156,7 @@ describe('批注：编辑区', { skip: JSDOM_SKIP }, () => {
     h.key({ ctrlKey: true, altKey: true, key: 'm', code: 'KeyM' });
     const again = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
     assert.ok(h.ui.doc.querySelector('.ann-chip-delete.active'));
-    h.key({ altKey: true, key: '5', code: 'Digit5' }, again);
+    h.key({ altKey: true, key: '4', code: 'Digit4' }, again);
     const ok = h.ui.doc.querySelector('.ann-form-overlay .modal-foot .primary');
     assert.equal(ok.disabled, true);
     const count = h.ops().length;
@@ -204,11 +202,11 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     spot = { block: [...block.parentElement.children].indexOf(block), col, offset: TEXT.indexOf(QUOTE) };
   });
 
-  test('鼠标右键批过的字：菜单最前面回复、改、删掉、在批注面板里看', () => {
+  test('鼠标右键批过的字：菜单最前面改、删掉、在批注面板里看', () => {
     mouse();
     const p = at(spot.block, spot.col + 2);
     const menu = h.ui.rightClick(h.area(), p.clientX, p.clientY);
-    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 5), ['回复修改批注 a1…', '改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…']);
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 4), ['改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…']);
     h.ui.closeMenu();
   });
 
@@ -224,13 +222,13 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     assert.equal(h.ui.doc.querySelector('.ann-tip'), null);
   });
 
-  test('软键盘开着也弹：卡片底下一排修改、回复、删掉、面板', () => {
+  test('软键盘开着也弹：卡片底下一排修改、删掉、面板', () => {
     h.ui.doc.body.classList.add('kb-open');
     tap(2);
     h.ui.doc.body.classList.remove('kb-open');
     assert.ok(touchTip(), '手指点批过的字没弹卡片');
     assert.match(touchTip().querySelector('.ann-tip-note').textContent, /太套路/);
-    assert.deepEqual(labels(), ['修改', '回复', '删掉', '面板']);
+    assert.deepEqual(labels(), ['修改', '删掉', '面板']);
   });
 
   test('正文滚动不收（跟着挪）；打字收', () => {
@@ -284,7 +282,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     let note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
     let reset = h.ui.doc.querySelector('.ann-form-overlay .ann-form-reset');
     assert.equal(reset.disabled, true);
-    h.ui.doc.querySelector('.ann-form-overlay .ann-chip-discuss').click();
+    h.ui.doc.querySelector('.ann-form-overlay .ann-chip-add').click();
     note.value = '第一行\n第二行未写完';
     note.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
     assert.equal(reset.disabled, false);
@@ -299,7 +297,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     note = h.ui.doc.querySelector('.ann-form-overlay .ann-form-note');
     reset = h.ui.doc.querySelector('.ann-form-overlay .ann-form-reset');
     assert.equal(note.value, '第一行\n第二行未写完');
-    assert.ok(h.ui.doc.querySelector('.ann-form-overlay .ann-chip-discuss.active'));
+    assert.ok(h.ui.doc.querySelector('.ann-form-overlay .ann-chip-add.active'));
     assert.equal(reset.disabled, false);
 
     // 点「复原」：清空输入、恢复初值并清掉暂存
@@ -368,7 +366,7 @@ describe('批注：面板与交给 Agent', { skip: JSDOM_SKIP }, () => {
     assert.ok(panel, '面板没开');
     assert.ok(h.ui.doc.getElementById('wbSide').classList.contains('an-open'));
     const item = panel.querySelector('.ann-item');
-    assert.match(item.querySelector('.ann-item-head').textContent, /修改待处理第 2 段a1/);
+    assert.match(item.querySelector('.ann-item-head').textContent, /修改第 2 段a1/);
     assert.equal(item.querySelector('.ann-note').textContent, '太套路，换成一个动作。');
   });
 

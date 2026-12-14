@@ -15,7 +15,7 @@ export function annotationsMenuEntries(): MenuEntry[] {
       kbd: shortcutLabel('annotate'),
       disabled: !status.canAdd,
       detail: status.canAdd
-        ? '给选中的字加批注（没选中就是光标那一段）：删除、修改、增加、讨论或其它，agent 读了去改'
+        ? '给选中的字加批注（没选中就是光标那一段）：删除、修改、增加或其它，agent 读了去改'
         : status.reason,
       run: () => commandAnnotations('add'),
     },

@@ -198,7 +198,7 @@ async function overview(project: NovelProject): Promise<{ text: string; count: n
   out.push(namesLine('设定', byName(entries.map((e) => formatTarget(project, e.relPath, tindex))), 'lore'));
   out.push(namesLine('叙事线', threadPaths.map((rel) => formatTarget(project, rel, tindex)), 'thread'));
 
-  const openNotes = annotationFiles.reduce((n, f) => n + f.items.filter((i) => i.status === 'open').length, 0);
+  const openNotes = annotationFiles.reduce((n, f) => n + f.items.length, 0);
   const others: string[] = [];
   if (openNotes > 0) {
     others.push(`- 待处理批注 ${openNotes} 条：annotations list`);

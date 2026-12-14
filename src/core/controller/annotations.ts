@@ -1,6 +1,6 @@
 /**
  * 批注的后端一半（格式在 `model/annotation.ts`，读在 `views/annotations.ts`，写在 `features/annotations.ts`，消息在
- * `protocol/annotations.ts`）：编辑区要一份文件的批注、面板要全书的、作者加 / 改 / 回复 / 完成一条。
+ * `protocol/annotations.ts`）：编辑区要一份文件的批注、面板要全书的、作者加 / 改 / 删一条。
  *
  * **不调模型**（第 4 条）。写都经网关（存历史版本）；作者点的那一下就是要改的全部，所以不弹覆盖审阅。
  * 做完广播那一份的新批注（两个视图、两块编辑区都认），不必等文件监听转一圈。
@@ -13,12 +13,10 @@ import { hash } from '../model/fs';
 import { annotatableReason, listAnnotationFiles, readRaw } from '../views/annotations';
 import { describeEditorFile } from '../views/editorLabel';
 import {
-  AUTHOR_NAME,
   addAnnotationTo,
   closeAnnotation,
   editAnnotation,
   reanchorAnnotation,
-  replyToAnnotation,
 } from '../features/annotations';
 import { normalizeRel } from '../workspace/kind';
 
@@ -61,7 +59,7 @@ function labelOf(c: ChatController, rel: string): string {
   }
 }
 
-/** 加、改、回复、完成一条。出错回一句给前端（它 toast），不抛。 */
+/** 加、改、删、重新圈定一条。出错回一句给前端（它 toast），不抛。 */
 export async function annotationOp(c: ChatController, requestId: string, path: string, op: AnnotationOp): Promise<void> {
   const target = normalizeRel(path) ?? path;
   try {
@@ -74,12 +72,9 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
       case 'edit':
         await editAnnotation(c.workspace, c.project, target, op.id, { mode: op.mode, note: op.note });
         break;
-      case 'reply':
-        await replyToAnnotation(c.workspace, c.project, target, op.id, AUTHOR_NAME, op.text);
-        break;
       case 'close':
         await closeAnnotation(c.workspace, c.project, target, op.id);
-        log.info(`${target} 的批注 ${op.id} 点了完成`);
+        log.info(`${target} 的批注 ${op.id} 删掉了`);
         break;
       case 'reanchor':
         await reanchorAnnotation(c.workspace, c.project, target, op.id, { quote: op.quote, start: op.start, end: op.end });

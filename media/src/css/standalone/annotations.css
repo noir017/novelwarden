@@ -11,7 +11,6 @@
  * | 删除 | 红色删除线 + 淡红底 |
  * | 修改 | 黄底 |
  * | 增加 | 绿色下划线 + 淡绿底（补写在这段之后） |
- * | 讨论 | 蓝色虚下划线 + 淡蓝底 |
  * | 其它 | 灰底 |
  *
  * 只碰底色与 text-decoration（highlight.css 的规矩：<mark> 不许加内边距、边框、字重），线的颜色明写（镜像里的字是透明的）。
@@ -26,8 +25,6 @@
   --nf-ann-modify-bg: rgba(226, 192, 141, 0.3);
   --nf-ann-add: #73c991;
   --nf-ann-add-bg: rgba(115, 201, 145, 0.16);
-  --nf-ann-discuss: #4daafc;
-  --nf-ann-discuss-bg: rgba(77, 170, 252, 0.16);
   --nf-ann-other-bg: rgba(160, 160, 160, 0.22);
   --nf-ann-current-bg: rgba(255, 210, 90, 0.42);
 }
@@ -38,8 +35,6 @@
   --nf-ann-modify-bg: rgba(255, 196, 0, 0.28);
   --nf-ann-add: #2e8b57;
   --nf-ann-add-bg: rgba(46, 139, 87, 0.12);
-  --nf-ann-discuss: #0066bf;
-  --nf-ann-discuss-bg: rgba(0, 102, 191, 0.1);
   --nf-ann-other-bg: rgba(110, 110, 110, 0.16);
   --nf-ann-current-bg: rgba(255, 170, 0, 0.4);
 }
@@ -50,8 +45,6 @@
   --nf-ann-modify-bg: rgba(190, 140, 30, 0.26);
   --nf-ann-add: #3d7a3a;
   --nf-ann-add-bg: rgba(61, 122, 58, 0.14);
-  --nf-ann-discuss: #2a5d9f;
-  --nf-ann-discuss-bg: rgba(42, 93, 159, 0.12);
   --nf-ann-other-bg: rgba(110, 90, 60, 0.16);
   --nf-ann-current-bg: rgba(200, 130, 20, 0.38);
 }
@@ -71,14 +64,6 @@
 :where(.ed-mirror) mark.ed-hl-ann-add {
   background: var(--nf-ann-add-bg);
   text-decoration: underline solid var(--nf-ann-add);
-  text-decoration-thickness: 2px;
-  text-underline-offset: 3px;
-  text-decoration-skip-ink: none;
-}
-
-:where(.ed-mirror) mark.ed-hl-ann-discuss {
-  background: var(--nf-ann-discuss-bg);
-  text-decoration: underline dashed var(--nf-ann-discuss);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
   text-decoration-skip-ink: none;
@@ -117,25 +102,14 @@
   color: var(--nf-ann-add);
 }
 
-.ann-badge-discuss {
-  background: var(--nf-ann-discuss-bg);
-  color: var(--nf-ann-discuss);
-}
-
 .ann-badge-other {
   background: var(--nf-ann-other-bg);
 }
 
-.ann-status,
 .ann-where,
 .ann-id {
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
-}
-
-.ann-status-answered {
-  color: var(--vscode-textLink-foreground);
-  font-weight: 600;
 }
 
 .ann-id {
@@ -182,12 +156,6 @@
   white-space: pre-wrap;
 }
 
-.ann-tip-reply {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--vscode-descriptionForeground);
-}
-
 .ann-tip-foot {
   margin-top: 4px;
   padding-top: 3px;
@@ -200,7 +168,7 @@
   margin-top: 6px;
 }
 
-/* 手指点出来的卡片底下那一排：修改｜回复｜完成或删掉｜面板 */
+/* 手指点出来的卡片底下那一排：修改｜删掉｜面板 */
 .ann-tip-actions {
   display: flex;
   flex-wrap: wrap;
@@ -212,7 +180,7 @@
   margin-top: 0;
 }
 
-/* ---- 加批注 / 回复 / 改的小框（外观复用 .modal 那一套，css/view/modal.css） */
+/* ---- 加批注 / 改的小框（外观复用 .modal 那一套，css/view/modal.css） */
 
 .ann-form {
   max-width: 460px;
@@ -303,12 +271,6 @@ body.nf-focus .wb-side.an-open {
   outline-offset: -2px;
 }
 
-.ann-filter {
-  flex: none;
-  width: auto;
-  margin-left: auto;
-}
-
 .ann-panel-where {
   font-size: 12px;
   word-break: break-all;
@@ -347,10 +309,6 @@ body.nf-focus .wb-side.an-open {
   border-left-color: var(--nf-ann-add);
 }
 
-.ann-item-discuss {
-  border-left-color: var(--nf-ann-discuss);
-}
-
 .ann-item.picked {
   background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.15));
 }
@@ -369,13 +327,6 @@ body.nf-focus .wb-side.an-open {
 
 .ann-note {
   margin-top: 4px;
-  white-space: pre-wrap;
-}
-
-.ann-reply {
-  margin-top: 3px;
-  font-size: 12px;
-  color: var(--vscode-descriptionForeground);
   white-space: pre-wrap;
 }
 

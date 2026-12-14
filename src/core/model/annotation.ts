@@ -1,5 +1,5 @@
 /**
- * 批注：作者在内置编辑器里选中一段、标上「删除 / 修改 / 增加 / 讨论 / 其它」，外部 agent 读了去改，改完回一句话。
+ * 批注：作者在内置编辑器里选中一段、标上「删除 / 修改 / 增加 / 其它」，外部 agent 读了去改，改完把这一条删掉（`done`）。
  *
  * **纯类型 + 纯函数**（与 review.ts 同类，只 import 同样零 import 的 review.ts、textHunks.ts）：前端要拿同一份模式表画菜单、
  * 拿同一个定位函数在编辑区里找批注，给 agent 看的带标记全文也出自这里——界面上悬停看到的提示与 agent 收到的是同一句。
@@ -19,26 +19,24 @@
  *
  * # 批注：chapters/第一卷/003-夜访.txt
  *
- * ## a3 · 修改 · 待处理
+ * ## a3 · 修改
  * > 他缓缓抬起头，眼中闪过一丝复杂的情绪。
  * - 位置：1203-1222
  * - 时间：2026-11-30 14:32
  *
  * 太套路，换成一个具体动作。
- *
- * ### 回复 · Claude Code · 2026-11-30 14:40
- * 改成「他把茶碗往桌上一磕」，删了「复杂的情绪」。
  * ```
  *
- * - **一条一节**：`## 编号 · 模式 · 状态`，三样认得出几样算几样（模式认不出当「其它」，状态认不出当「待处理」，没有编号
- *   就按顺序补一个）。作者手改坏了也不抛（第 1 条），认不出的段落算进说明里，不丢字。
+ * - **一条一节**：`## 编号 · 模式`，认得出几样算几样（模式认不出当「其它」，没有编号就按顺序补一个）。作者手改坏了
+ *   也不抛（第 1 条），认不出的段落算进说明里，不丢字。
  * - **原文**：`>` 开头的几行，多行原样拼回，是批注此刻圈住的那段字。**位置**是它在被批文件里的下标（`\r\n` 归一成 `\n`
  *   之后的 UTF-16 下标，`end` 不含）；原文被删光了只剩一个数（一个点）。时间是加批注的那一刻。
  * - **说明**：其余的字，作者随手改。以 `#` 开头的行写盘时前面加 `\`，免得被认成下一条。
- * - **回复**：`### 回复 · 谁 · 时间`。谁是「作者」就是作者自己的回复，其余是 agent 的。
- * - `nextId`：编号只增不减。删掉最后一条再加一条不会撞上旧编号——agent 手里可能还拿着那个旧编号来回话。
+ * - `nextId`：编号只增不减。删掉最后一条再加一条不会撞上旧编号——agent 手里可能还拿着那个旧编号来 `done`。
  * - **旧格式**（2026-12 之前）记的是原文前后各 20 字（`- 前文：` / `- 后文：`），没有位置：照样读、照旧法定位一次，
  *   下次写回时换成位置。
+ * - **更旧的写法**（2026-12-15 之前）：标题里的状态（待处理 / 等你看）不认、一律当还没处理；`### 回复 · 谁 · 时间`
+ *   按「谁：内容」并进说明末尾（不丢字，下次写回就是说明的一部分）；模式「讨论」当「其它」，说明前加「讨论：」。
  *
  * ## 位置怎么跟着正文走
  *
@@ -47,11 +45,10 @@
  * （`workspace/annotationFiles.ts`）。所以 agent 改过的那段，作者验收时高亮的就是改后的字；绕过网关改的（外部编辑器、
  * git pull）位置会对不上，那时按原文找离旧位置最近的一处，再找不到才算「原文已改动」。
  *
- * ## 状态只有两种：轮到谁
+ * ## 没有状态：在文件里就是还没处理
  *
- * 「待处理」轮到 agent；agent 回了话变成「等你看」（删改增其它是改完了等验收，讨论是回了看法等你接话）。作者点「完成」
- * 这一条就从文件里移掉（旧版在历史版本里），点「回复 / 重开」补一句又回到「待处理」。「原文已改动」不是状态，是定位的结果，
- * 每次现算。
+ * agent 照着改完就把这一条删掉（`annotations done`），作者不想要了也直接删。删之前强制存一版历史版本，agent 那一步
+ * 在 Agent 页上连正文一起撤销得了。「原文已改动」不是状态，是定位的结果，每次现算。
  *
  * ## 给 agent 看的样子
  *
@@ -63,7 +60,7 @@ import { TextChange, diffHunks } from './textHunks';
 
 // ---------------------------------------------------------------- 模式
 
-export type AnnotationMode = 'delete' | 'modify' | 'add' | 'discuss' | 'other';
+export type AnnotationMode = 'delete' | 'modify' | 'add' | 'other';
 
 export interface AnnotationModeSpec {
   mode: AnnotationMode;
@@ -71,8 +68,6 @@ export interface AnnotationModeSpec {
   label: string;
   /** 不写说明时 agent 照着办的那句（悬停提示也是它）。 */
   brief: string;
-  /** 这一种要不要改文件。讨论只回话。 */
-  edits: boolean;
   /** 说明必填（其它）。 */
   needsNote: boolean;
 }
@@ -88,42 +83,31 @@ export const ANNOTATION_MODES: readonly AnnotationModeSpec[] = [
     mode: 'delete',
     label: '删除',
     brief: '删掉圈住的字，前后接顺；紧挨着的衔接可以顺手调，不另写新内容。',
-    edits: true,
     needsNote: false,
   },
   {
     mode: 'modify',
     label: '修改',
     brief: '按作者的说明改写圈住的字；没写说明就保留它在情节里的作用、换个更好的写法。前后衔接可以一起调。',
-    edits: true,
     needsNote: false,
   },
   {
     mode: 'add',
     label: '增加',
     brief: '在圈住的字后面补写；作者写了补什么就照着补，没写就按上下文补出这里缺的内容，篇幅照需要来。',
-    edits: true,
-    needsNote: false,
-  },
-  {
-    mode: 'discuss',
-    label: '讨论',
-    brief: '不改正文，只回复你的看法或回答作者的问题。',
-    edits: false,
     needsNote: false,
   },
   {
     mode: 'other',
     label: '其它',
     brief: '照作者的说明做。',
-    edits: true,
     needsNote: true,
   },
 ];
 
 /** 每一种模式都要守的那条：以批注处为中心，别处不借机改，牵连别的文件的说出来由作者定。 */
 export const ANNOTATION_SCOPE_RULE =
-  '以批注处为中心改，前后衔接可以一起调，别处不借机改；牵连到别的文件（后文、细纲、叙事线、角色卡）的写进回复，由作者决定。';
+  '以批注处为中心改，前后衔接可以一起调，别处不借机改；牵连到别的文件（后文、细纲、叙事线、角色卡）的在对话里说出来，由作者决定。';
 
 export function modeSpec(mode: AnnotationMode): AnnotationModeSpec {
   return ANNOTATION_MODES.find((m) => m.mode === mode) ?? ANNOTATION_MODES[ANNOTATION_MODES.length - 1];
@@ -140,41 +124,18 @@ export function parseMode(raw: string | undefined): AnnotationMode | undefined {
   if (hit) {
     return hit.mode;
   }
-  // 「其他」与「其它」都是常见写法。
-  return t === '其他' ? 'other' : undefined;
+  // 「其他」与「其它」都是常见写法；「讨论」是取消了的旧模式（读成其它，见 {@link LEGACY_DISCUSS_LABEL}）。
+  return t === '其他' || isLegacyDiscuss(t) ? 'other' : undefined;
 }
 
-// ---------------------------------------------------------------- 状态
+/** 取消了的旧模式「讨论」：读成「其它」，说明前加这几个字，agent 看得出作者原本只是想问一句。 */
+const LEGACY_DISCUSS_LABEL = '讨论';
 
-export type AnnotationStatus = 'open' | 'answered';
-
-export const ANNOTATION_STATUS_LABEL: Record<AnnotationStatus, string> = {
-  open: '待处理',
-  answered: '等你看',
-};
-
-function parseStatus(raw: string): AnnotationStatus | undefined {
-  const t = raw.trim();
-  if (t === '待处理' || t === 'open') {
-    return 'open';
-  }
-  if (t === '等你看' || t === '已处理' || t === '已回复' || t === 'answered') {
-    return 'answered';
-  }
-  return undefined;
+function isLegacyDiscuss(t: string): boolean {
+  return t === LEGACY_DISCUSS_LABEL || t.toLowerCase() === 'discuss';
 }
 
 // ---------------------------------------------------------------- 数据
-
-/** 回复里「谁」写这两个字就是作者自己。 */
-export const AUTHOR_NAME = '作者';
-
-export interface AnnotationReply {
-  /** `作者`，或 agent 的名字。 */
-  who: string;
-  time: string;
-  text: string;
-}
 
 /** 一段字在一份文件里的位置（`end` 不含）。 */
 export interface TextRange {
@@ -190,7 +151,6 @@ export interface AnnotationAnchor extends TextRange {
 export interface Annotation {
   id: string;
   mode: AnnotationMode;
-  status: AnnotationStatus;
   /** 此刻圈住的那段字。空串：批的字被删光了，只剩一个点（`start === end`）。 */
   quote: string;
   /** 位置。手写的、旧格式的没有。 */
@@ -202,7 +162,6 @@ export interface Annotation {
   /** 加批注的那一刻（本地时间 `YYYY-MM-DD HH:mm`）。 */
   time: string;
   note: string;
-  replies: AnnotationReply[];
 }
 
 export interface AnnotationDoc {
@@ -213,12 +172,8 @@ export interface AnnotationDoc {
 
 /** 一条批注的原文最长多少字。选了半章去批，定位与 agent 那边都没法用。 */
 export const ANNOTATION_QUOTE_MAX = 4000;
-/** 说明与一条回复最长多少字。 */
+/** 说明最长多少字。 */
 export const ANNOTATION_NOTE_MAX = 2000;
-
-export function isAuthorReply(reply: AnnotationReply): boolean {
-  return reply.who.trim() === AUTHOR_NAME;
-}
 
 /** 这一条有没有可用的位置。 */
 export function hasPosition(item: Partial<TextRange>): item is TextRange {
@@ -253,12 +208,15 @@ export function parseAnnotationDoc(text: string): AnnotationDoc {
   }
 
   const items: Annotation[] = [];
-  let cur: { item: Annotation; phase: 'head' | 'note' | 'reply'; body: string[]; reply?: AnnotationReply } | undefined;
+  let cur: Cursor | undefined;
   const flush = () => {
     if (!cur) {
       return;
     }
     closeBody(cur);
+    if (cur.discuss) {
+      cur.item.note = `${LEGACY_DISCUSS_LABEL}：${cur.item.note}`.replace(/：$/, '');
+    }
     items.push(cur.item);
     cur = undefined;
   };
@@ -268,7 +226,7 @@ export function parseAnnotationDoc(text: string): AnnotationDoc {
     const h2 = /^##(?!#)\s*(.*)$/.exec(line);
     if (h2) {
       flush();
-      cur = { item: headOf(h2[1]), phase: 'head', body: [] };
+      cur = { ...headOf(h2[1]), phase: 'head', body: [] };
       continue;
     }
     if (!cur) {
@@ -277,9 +235,10 @@ export function parseAnnotationDoc(text: string): AnnotationDoc {
     }
     const h3 = /^###(?!#)\s*(.*)$/.exec(line);
     if (h3 && /^回复/.test(h3[1].trim())) {
+      // 旧写法的回复：并进说明末尾（closeBody），不丢字。
       closeBody(cur);
       const parts = h3[1].trim().split(SEP_RE);
-      cur.reply = { who: (parts[1] ?? '').trim() || 'agent', time: (parts[2] ?? '').trim(), text: '' };
+      cur.replyWho = (parts[1] ?? '').trim() || 'agent';
       cur.phase = 'reply';
       cur.body = [];
       continue;
@@ -352,17 +311,27 @@ function applyMeta(item: Annotation, key: string, raw: string): void {
   }
 }
 
-function headOf(raw: string): Annotation {
+interface Cursor {
+  item: Annotation;
+  /** 旧模式「讨论」（读成其它，说明前加字）。 */
+  discuss: boolean;
+  phase: 'head' | 'note' | 'reply';
+  body: string[];
+  /** 正在读的旧回复是谁写的。 */
+  replyWho?: string;
+}
+
+/** 标题行：编号、模式。旧写法里的状态（待处理 / 等你看）与认不出的字一样不认。 */
+function headOf(raw: string): { item: Annotation; discuss: boolean } {
   const item: Annotation = {
     id: '',
     mode: 'other',
-    status: 'open',
     quote: undefined as unknown as string,
     time: '',
     note: '',
-    replies: [],
   };
   let modeSeen = false;
+  let discuss = false;
   for (const token of raw.trim().split(SEP_RE)) {
     if (!token) {
       continue;
@@ -374,23 +343,21 @@ function headOf(raw: string): Annotation {
     const mode = parseMode(token);
     if (mode && !modeSeen) {
       item.mode = mode;
+      discuss = isLegacyDiscuss(token.trim());
       modeSeen = true;
-      continue;
-    }
-    const status = parseStatus(token);
-    if (status) {
-      item.status = status;
     }
   }
-  return item;
+  return { item, discuss };
 }
 
-function closeBody(cur: { item: Annotation; phase: string; body: string[]; reply?: AnnotationReply }): void {
+function closeBody(cur: Cursor): void {
   const text = trimBlankLines(cur.body).join('\n');
-  if (cur.phase === 'reply' && cur.reply) {
-    cur.reply.text = text;
-    cur.item.replies.push(cur.reply);
-    cur.reply = undefined;
+  if (cur.phase === 'reply' && cur.replyWho !== undefined) {
+    if (text) {
+      const line = `${cur.replyWho}：${text}`;
+      cur.item.note = cur.item.note ? `${cur.item.note}\n\n${line}` : line;
+    }
+    cur.replyWho = undefined;
   } else if (cur.phase === 'note') {
     cur.item.note = text;
   }
@@ -416,7 +383,7 @@ function trimBlankLines(lines: string[]): string[] {
 export function renderAnnotationDoc(target: string, doc: AnnotationDoc): string {
   const out: string[] = ['---', `nextId: ${doc.nextId}`, '---', '', `# 批注：${target}`];
   for (const item of doc.items) {
-    out.push('', `## ${item.id} · ${modeSpec(item.mode).label} · ${ANNOTATION_STATUS_LABEL[item.status]}`);
+    out.push('', `## ${item.id} · ${modeSpec(item.mode).label}`);
     if (item.quote) {
       for (const l of item.quote.split('\n')) {
         out.push(l ? `> ${l}` : '>');
@@ -438,12 +405,6 @@ export function renderAnnotationDoc(target: string, doc: AnnotationDoc): string 
     }
     if (item.note.trim()) {
       out.push('', ...escapeBody(item.note));
-    }
-    for (const reply of item.replies) {
-      out.push('', `### 回复 · ${reply.who || 'agent'}${reply.time ? ` · ${reply.time}` : ''}`);
-      if (reply.text.trim()) {
-        out.push(...escapeBody(reply.text));
-      }
     }
   }
   return `${out.join('\n')}\n`;
@@ -486,12 +447,10 @@ export function addAnnotation(
   const item: Annotation = {
     id: `a${doc.nextId}`,
     mode: input.mode,
-    status: 'open',
     quote: input.quote,
     ...(hasPosition(input) ? { start: input.start, end: input.end } : {}),
     time: stampOf(now),
     note: clip(input.note ?? '', ANNOTATION_NOTE_MAX),
-    replies: [],
   };
   doc.nextId += 1;
   doc.items.push(item);
@@ -510,17 +469,6 @@ export function setAnchor(item: Annotation, anchor: AnnotationAnchor): void {
   }
   delete item.before;
   delete item.after;
-}
-
-/**
- * 回一句话。作者回的：回到「待处理」（轮到 agent）；agent 回的：变成「等你看」。空话不记。
- */
-export function replyAnnotation(item: Annotation, who: string, text: string, now: Date): void {
-  const body = clip(text, ANNOTATION_NOTE_MAX).trim();
-  if (body) {
-    item.replies.push({ who: who.trim() || 'agent', time: stampOf(now), text: body });
-  }
-  item.status = who.trim() === AUTHOR_NAME ? 'open' : 'answered';
 }
 
 export function removeAnnotation(doc: AnnotationDoc, id: string): boolean {
@@ -732,7 +680,7 @@ const TRAILING_GAP = 4;
  * 正文的一处改动之后，批注圈住的这一段挪到哪里（网关写盘时用，见 {@link followTextChange}）。
  *
  * 与编辑区里打字时的规则（前端 `annotationsCore.ts` 的 `mapLiveRange`）不一样的地方是有意的：这里的改动是 agent 改的、
- * 整份写回的，**压在批注上的改动把换进来的字并进批注**——作者验收「等你看」时要看到的正是改成了什么。
+ * 整份写回的，**压在批注上的改动把换进来的字并进批注**——agent 改了却没删的那条（拿不准、留给作者），作者看到的正是改成了什么。
  *
  * - 整个在前面（含紧挨着开头的插入）：平移。
  * - 整个在后面（含紧挨着末尾的插入）：不动。`trailing`（「增加」模式）时，紧挨末尾（中间只隔几个空白）的插入算进来。
@@ -868,15 +816,13 @@ export function stripAnnotationMarkers(text: string, fileText: string): { text: 
 export const ANNOTATED_VIEW_MAX_CHARS = 60_000;
 /** 只给批注前后段落时，每条前后各留几行。 */
 const VIEW_CONTEXT_LINES = 6;
-/** 末尾每条带最近几条来回。 */
-const VIEW_REPLY_LIMIT = 4;
 
 export interface AnnotatedViewOptions {
   /** 被批文件的工程相对路径。 */
   path: string;
   /** 给人看的称呼（「第 3 章 夜访」），可以不给。 */
   label?: string;
-  /** 末尾「怎么处理」那几行（模式的意思之后）：给 MCP 的是「用 edit 改、用 reply 回」，给内置修稿的另写。 */
+  /** 末尾「怎么处理」那几行（模式的意思之后）：给 MCP 的是「用 edit 改、用 done 删」，给内置修稿的另写。 */
   how?: readonly string[];
   /** 全文超过这么多字只给批注前后的段落。缺省 {@link ANNOTATED_VIEW_MAX_CHARS}。 */
   maxChars?: number;
@@ -884,7 +830,7 @@ export interface AnnotatedViewOptions {
 
 export interface AnnotatedView {
   text: string;
-  /** 待处理的几条（标进正文的与找不到位置的都算）。 */
+  /** 几条批注（标进正文的与找不到位置的都算；在文件里的都是还没处理的）。 */
   open: number;
   /** 找不到位置、只列在末尾的几条。 */
   lost: number;
@@ -893,16 +839,15 @@ export interface AnnotatedView {
 }
 
 /**
- * 一份文件的待处理批注给 agent 看的样子：**全文原样，批注处插上编号标记，说明与该怎么处理集中写在末尾**。
+ * 一份文件的批注给 agent 看的样子：**全文原样，批注处插上编号标记，说明与该怎么处理集中写在末尾**。
  *
- * - 只标「待处理」的：「等你看」的不标，免得 agent 重做一遍。重开的那条在末尾带上最近几轮来回。
  * - 找不到位置的不硬插，列在末尾、写明批注时圈的是什么（第 2 条）。
  * - 几条重叠、嵌套照样标：标记带编号，交错着也分得清；字被删光的那条是 `<aN></aN>` 一个点。
  * - 全文超过 `maxChars` 只给批注前后各几行，略去的地方写明行号与字数，开头也说一句。
  */
 export function renderAnnotatedView(text: string | undefined, items: readonly Annotation[], opts: AnnotatedViewOptions): AnnotatedView {
   const body = (text ?? '').replace(/\r\n?/g, '\n');
-  const open = items.filter((i) => i.status === 'open');
+  const open = items;
   const style = markerStyleFor(body);
   const located = open.map((item) => ({ item, hit: text === undefined ? undefined : locateAnnotation(body, item) }));
   const placed = located.filter((l): l is { item: Annotation; hit: AnchorHit } => !!l.hit);
@@ -953,7 +898,7 @@ export function renderAnnotatedView(text: string | undefined, items: readonly An
   for (const item of lost) {
     out.push('', ...describeItem(item, '原文找不到了'));
     if (item.quote) {
-      out.push(`批注时圈的是：「${clipQuoteText(item.quote, 200)}」——确实不在了就在回复里说一声。`);
+      out.push(`批注时圈的是：「${clipQuoteText(item.quote, 200)}」——确实不在了就在对话里说一声，这一条留给作者删。`);
     }
   }
 
@@ -972,13 +917,6 @@ function describeItem(item: Annotation, where: string): string[] {
   const spec = modeSpec(item.mode);
   const out = [`[${item.id}] ${spec.label} · ${where}`];
   out.push(`作者：${item.note.trim() || `（没写说明，按下面「${spec.label}」的意思办）`}`);
-  const replies = item.replies.slice(-VIEW_REPLY_LIMIT);
-  if (replies.length > 0) {
-    out.push(`之前的来回${item.replies.length > replies.length ? `（更早的 ${item.replies.length - replies.length} 条略）` : ''}：`);
-    for (const r of replies) {
-      out.push(`  ${isAuthorReply(r) ? '作者' : r.who}（${r.time}）：${r.text.replace(/\s*\n\s*/g, ' ')}`);
-    }
-  }
   return out;
 }
 

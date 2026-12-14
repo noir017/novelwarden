@@ -152,7 +152,7 @@ describe('tools/list', () => {
   test('带 action 的工具：action 必填且是枚举', () => {
     const schema = tools.annotations.inputSchema;
     assert.deepEqual(schema.required, ['action']);
-    assert.deepEqual(schema.properties.action.enum, ['list', 'open', 'reply']);
+    assert.deepEqual(schema.properties.action.enum, ['list', 'open', 'done']);
   });
 
   // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」开关。

@@ -119,12 +119,12 @@ export const SHORTCUTS = [
   {
     id: 'annotateMode',
     keys: ['Alt+1'],
-    also: ['Alt+2', 'Alt+3', 'Alt+4', 'Alt+5'],
+    also: ['Alt+2', 'Alt+3', 'Alt+4'],
     label: '挑批注的模式',
     group: '编辑',
     scope: 'context',
     where: '加批注的小框里',
-    note: 'Alt+1 到 Alt+5 依次是删除、修改、增加、讨论、其它',
+    note: 'Alt+1 到 Alt+4 依次是删除、修改、增加、其它',
   },
 
   // ---------------------------------------------------------------- 段落

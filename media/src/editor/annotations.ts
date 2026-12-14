@@ -1,25 +1,24 @@
 /**
- * 批注（独立版内置编辑器）：选中一段、标上「删除 / 修改 / 增加 / 讨论 / 其它」，可以附一句说明；外部 agent 经 MCP 的
- * `annotations` 工具读了去改、回一句话。格式与定位在 core 的 `model/annotation.ts`，跟着改动挪、交给 Agent 那句话在
+ * 批注（独立版内置编辑器）：选中一段、标上「删除 / 修改 / 增加 / 其它」，可以附一句说明；外部 agent 经 MCP 的
+ * `annotations` 工具读了去改，改完把那一条删掉。格式与定位在 core 的 `model/annotation.ts`，跟着改动挪、交给 Agent 那句话在
  * `annotationsCore.ts`，批注面板在 `annotationsPanel.ts`。**不调模型**（第 4 条）。
  *
- * - **加**：右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`）、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：五颗模式按钮
- *   （`Alt+1`…`Alt+5` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、桌面端 `Enter` 加 / `Shift+Enter` 换行、触屏端 `Enter` 直接换行、`Esc` 取消；
+ * - **加**：右键「加批注…」、触屏选字浮条上的「批注」（`selectionBar.ts`）、`Ctrl+Alt+M`（Mac 上 ⌥⌘M）、「编辑 → 加批注…」、批注面板上的「＋」。弹一个小框：四颗模式按钮
+ *   （`Alt+1`…`Alt+4` 也能挑，记住上一次挑的）、一句说明（「其它」必填）、桌面端 `Enter` 加 / `Shift+Enter` 换行、触屏端 `Enter` 直接换行、`Esc` 取消；
  *   未提交的内容按操作上下文暂存，误关重开不丢失，点「复原」恢复初始状态。
  *   没选中就批光标所在那一段（`makeAnchor`）。原文与位置按编辑区里的字算——没保存的字也算。
- * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、轮到谁、
- *   说明、最近的回复）；右键这段字给「回复…」「完成 / 删掉」「在批注面板里看」。**手指点在上面**弹同一张卡片（软键盘开着也弹），
- *   底下一排「修改｜回复｜完成或删掉｜面板」；卡片跟着点的那个字走（键盘弹起、正文滚动时重摆），打字、点别处、滚出编辑区就收。
+ * - **看**：高亮镜像层的 `annotations` 图层，一种模式一个颜色（删除是删除线）；鼠标停在上面弹一张小卡片（模式、说明）；
+ *   右键这段字给「改…」「删掉」「在批注面板里看」。**手指点在上面**弹同一张卡片（软键盘开着也弹），
+ *   底下一排「修改｜删掉｜面板」；卡片跟着点的那个字走（键盘弹起、正文滚动时重摆），打字、点别处、滚出编辑区就收。
  * - **跟着字走**：作者在编辑区里改字，批过的那段跟着挪、跟着伸缩（`mapLiveRange`，不是镜像层那条「压上就丢」）。磁盘上的位置
  *   由网关在每次写盘时挪好（core 的 `workspace/annotationFollow.ts`，保存也是一次写盘），所以保存回执到了、或者磁盘上变过
- *   （agent 改了正文、回了话，下一次 `state` 推送）就重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标
+ *   （agent 改了正文、删了一条，下一次 `state` 推送）就重问一次批注（带指纹，没变只回指纹），重新定位。找不到的不画，面板上标
  *   「原文已改动」，可以「圈选中的字」重新圈定（{@link reanchorToSelection}）。
  */
 import { el } from '../dom';
 import { projectStorageKey, toast } from '../globals';
 import type { MenuItem } from '../globals';
 import {
-  ANNOTATION_STATUS_LABEL,
   clipQuoteText,
   makeAnchor,
   modeSpec,
@@ -423,7 +422,7 @@ function saveFormDraft(key: string | undefined, draft: FormDraft | undefined): v
   writeDraftStore(store);
 }
 
-/** 小框：挑模式、写一句说明。回作者填的，取消回 undefined。`reply` 是回复 / 改说明用的变体（不挑模式）。 */
+/** 小框：挑模式、写一句说明。回作者填的，取消回 undefined。`pickMode: false` 是只改说明的变体（不挑模式）。 */
 export function annotationForm(spec: {
   title: string;
   quote?: string;
@@ -625,21 +624,6 @@ export async function addAnnotationAt(pane: Pane | undefined): Promise<void> {
   }
 }
 
-/** 回复一条（作者）：回到「待处理」，轮到 agent。 */
-export async function replyAnnotation(path: string, item: Annotation): Promise<void> {
-  const answer = await annotationForm({
-    title: `回复批注 ${item.id}（${modeSpec(item.mode).label}）`,
-    quote: item.quote,
-    pickMode: false,
-    placeholder: '还要怎么改；发出去之后这一条回到「待处理」，轮到 agent',
-    submit: '回复',
-    draftKey: `reply:${path}:${item.id}`,
-  });
-  if (answer?.note) {
-    await sendAnnotationOp(path, { kind: 'reply', id: item.id, text: answer.note });
-  }
-}
-
 /** 改模式或说明。 */
 export async function editAnnotationNote(path: string, item: Annotation): Promise<void> {
   const answer = await annotationForm({
@@ -657,11 +641,11 @@ export async function editAnnotationNote(path: string, item: Annotation): Promis
   }
 }
 
-/** 完成（等你看的）/ 删掉（还没处理的）：从文件里移掉，旧版在历史版本里。 */
+/** 删掉：从文件里移掉，旧版在历史版本里。 */
 export function closeAnnotation(path: string, item: Annotation): void {
   void sendAnnotationOp(path, { kind: 'close', id: item.id }).then((r) => {
     if (r.ok) {
-      toast(item.status === 'answered' ? `批注 ${item.id} 已完成。` : `批注 ${item.id} 已删掉（「版本」里找得回来）。`);
+      toast(`批注 ${item.id} 已删掉（「版本」里找得回来）。`);
     }
   });
 }
@@ -716,8 +700,7 @@ interface TipAction {
 function tipActions(path: string, item: Annotation): TipAction[] {
   return [
     { label: '修改', run: () => void editAnnotationNote(path, item) },
-    { label: '回复', run: () => void replyAnnotation(path, item) },
-    { label: item.status === 'answered' ? '完成' : '删掉', run: () => closeAnnotation(path, item) },
+    { label: '删掉', run: () => closeAnnotation(path, item) },
     { label: '面板', run: () => openPanel?.(path, item.id) },
   ];
 }
@@ -730,15 +713,10 @@ function buildTip(item: Annotation, actions?: TipAction[]): HTMLElement {
   const head = el('div', 'ann-tip-head');
   head.append(
     el('span', `ann-badge ann-badge-${item.mode}`, m.label),
-    el('span', `ann-status ann-status-${item.status}`, ANNOTATION_STATUS_LABEL[item.status]),
     el('span', 'ann-id', item.id)
   );
   box.appendChild(head);
   box.appendChild(item.note ? el('div', 'ann-tip-note', item.note) : el('div', 'ann-tip-note ann-empty', m.brief));
-  const last = item.replies[item.replies.length - 1];
-  if (last) {
-    box.appendChild(el('div', 'ann-tip-reply', `${last.who}：${clipQuoteText(last.text, 80)}`));
-  }
   if (actions) {
     const row = el('div', 'ann-tip-actions');
     for (const action of actions) {
@@ -755,7 +733,7 @@ function buildTip(item: Annotation, actions?: TipAction[]): HTMLElement {
     }
     box.appendChild(row);
   } else {
-    box.appendChild(el('div', 'ann-tip-foot', '右键这段字：回复、完成、在批注面板里看'));
+    box.appendChild(el('div', 'ann-tip-foot', '右键这段字：改、删掉、在批注面板里看'));
   }
   return box;
 }
@@ -924,12 +902,8 @@ function menuItems(pane: Pane, at: { x: number; y: number }): MenuItem[] {
     const { item } = hit;
     const label = `${modeSpec(item.mode).label}批注 ${item.id}`;
     out.push(
-      { label: `回复${label}…`, run: () => void replyAnnotation(file.path, item) },
       { label: `改${label}…`, run: () => void editAnnotationNote(file.path, item) },
-      {
-        label: item.status === 'answered' ? `完成${label}` : `删掉${label}`,
-        run: () => closeAnnotation(file.path, item),
-      },
+      { label: `删掉${label}`, run: () => closeAnnotation(file.path, item) },
       { label: '在批注面板里看', run: () => openPanel?.(file.path, item.id) }
     );
   }

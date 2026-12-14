@@ -3,7 +3,7 @@
  * （`tools/novel/annotations.ts`）都调这里，**不为外部 agent 另开一条路**。
  *
  * 一律经网关 `write`（存历史版本、外部 agent 那一步的改动账记得到，第 7 / 25 条），`review: false`——作者点的那一下、
- * agent 回的那句话就是这一次要改的全部，覆盖之前没有什么可审的；带读到时的 hash 当乐观锁。同一份批注文件的写与「正文写盘时
+ * agent 的那次 `done` 就是这一次要改的全部，覆盖之前没有什么可审的；带读到时的 hash 当乐观锁。同一份批注文件的写与「正文写盘时
  * 批注跟着挪」排同一个队（`workspace/annotationFollow.ts`）。不调模型（第 4 条）。
  *
  * 正文改了之后批注的位置由网关挪（同上），这里不管；作者「重新圈定」一条（{@link reanchorAnnotation}）是唯一手动改位置的口子。
@@ -11,7 +11,6 @@
 import type { NovelProject } from '../model/project';
 import {
   ANNOTATION_NOTE_MAX,
-  AUTHOR_NAME,
   Annotation,
   AnnotationAnchor,
   AnnotationDoc,
@@ -24,7 +23,6 @@ import {
   parseAnnotationDoc,
   removeAnnotation,
   renderAnnotationDoc,
-  replyAnnotation,
   setAnchor,
 } from '../model/annotation';
 import { hash } from '../model/fs';
@@ -59,8 +57,8 @@ async function mutate<T>(
     if (changed) {
       await migrateLegacy(ws, target, doc);
       if (opts.snapshot && raw !== undefined) {
-        // 删掉一条（完成）：跳过节流强制存一版——历史版本的节流按「改了几个字」算，一条短批注总在门槛以下，
-        // 不强制的话点完成之后就找不回来了。存不下不挡（snapshotNow 绝不抛）。
+        // 删掉一条：跳过节流强制存一版——历史版本的节流按「改了几个字」算，一条短批注总在门槛以下，
+        // 不强制的话删了就找不回来了。存不下不挡（snapshotNow 绝不抛）。
         await snapshotNow(project, rel);
       }
       await ws.write(
@@ -137,30 +135,13 @@ export async function editAnnotation(
 }
 
 /**
- * 回一句话。`who` 是 {@link AUTHOR_NAME} 时是作者回的（回到「待处理」，轮到 agent），否则是 agent 回的（变成「等你看」）。
- * 返回这一条现在的样子。
+ * 删掉一条：agent 处理完（MCP `annotations done`）或作者不要了。旧版在历史版本里；agent 删的那一步记在它的改动账上，
+ * 在 Agent 页上与正文一起撤销得了。返回删掉的那一条。
  */
-export async function replyToAnnotation(
-  ws: Workspace,
-  project: NovelProject,
-  targetRel: string,
-  id: string,
-  who: string,
-  text: string,
-  now = new Date()
-): Promise<Annotation> {
+export async function closeAnnotation(ws: Workspace, project: NovelProject, targetRel: string, id: string): Promise<Annotation> {
   return mutate(ws, project, targetRel, (doc) => {
     const item = mustFind(doc, id, targetRel);
-    replyAnnotation(item, who, text, now);
-    return { changed: true, value: { ...item, replies: [...item.replies] } };
-  });
-}
-
-/** 作者点「完成」（或删掉）：这一条从文件里移掉，旧版在历史版本里。 */
-export async function closeAnnotation(ws: Workspace, project: NovelProject, targetRel: string, id: string): Promise<void> {
-  await mutate(ws, project, targetRel, (doc) => {
-    mustFind(doc, id, targetRel);
-    return { changed: removeAnnotation(doc, id), value: undefined };
+    return { changed: removeAnnotation(doc, id), value: { ...item } };
   }, { snapshot: true });
 }
 
@@ -186,9 +167,7 @@ export async function reanchorAnnotation(
 function mustFind(doc: AnnotationDoc, id: string, targetRel: string): Annotation {
   const item = findAnnotation(doc, id);
   if (!item) {
-    throw new Error(`${targetRel} 上没有编号 ${id} 的批注（可能已经被作者点了完成）。`);
+    throw new Error(`${targetRel} 上没有编号 ${id} 的批注（可能已经删掉了）。`);
   }
   return item;
 }
-
-export { AUTHOR_NAME };

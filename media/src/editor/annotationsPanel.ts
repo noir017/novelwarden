@@ -5,7 +5,7 @@
  * - **本文件**：编辑区当前那份文件的批注，按它在文里的先后排；位置按编辑区里的字（没保存的也算），找不到的标「原文已改动」。
  *   顶上「＋ 批注选中的字」。
  * - **全书**：全书有批注的文件，一份一组，位置按磁盘（后端 `views/annotations.ts` 定位好给）。点一条就打开那份、选中那一段。
- * - 每条：模式、轮到谁、第几段、原文、说明、最近两条回复；「回复…」「改…」「完成 / 删掉」，「本文件」那一页还有「圈选中的字」
+ * - 每条：模式、第几段、原文、说明；「改…」「删掉」，「本文件」那一页还有「圈选中的字」
  *   （原文改得认不出了、圈错了地方，改圈编辑区里选中的那段）。
  * - **交给 Agent**：把一句指令填进 Agent 页的输入框（`nf-agent-prefill`，view.js 的 `agent.ts` 接），**不替作者发**，同时给这几份
  *   各挂一个「批注」附件（`attachAnnotations`：发送那一刻按磁盘生成带 `<aN>` 标记的全文，托管 agent 第一轮就拿到全文）；没有
@@ -16,7 +16,7 @@
  */
 import { clear, el } from '../dom';
 import { toast } from '../globals';
-import { ANNOTATION_STATUS_LABEL, clipQuoteText, modeSpec, paragraphAt } from '../protocol';
+import { clipQuoteText, modeSpec, paragraphAt } from '../protocol';
 import type { Annotation, AnnotationOverviewFile, InMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { activeEditor, onEditorChange } from './api';
@@ -28,7 +28,6 @@ import {
   livePositions,
   onAnnotationsChange,
   reanchorToSelection,
-  replyAnnotation,
   revealAnnotation,
   setCurrentAnnotation,
   setPanelOpener,
@@ -41,12 +40,10 @@ import { activePane, panes } from './store';
 import type { Pane } from './store';
 
 type View = 'file' | 'book';
-type Filter = 'all' | 'open' | 'answered';
 
 interface PanelDom {
   root: HTMLElement;
   tabs: Record<View, HTMLButtonElement>;
-  filter: HTMLSelectElement;
   add: HTMLButtonElement;
   agent: HTMLButtonElement;
   copy: HTMLButtonElement;
@@ -56,7 +53,6 @@ interface PanelDom {
 
 let panel: PanelDom | null = null;
 let view: View = 'file';
-let filter: Filter = 'all';
 /** 面板上选着的那一条。 */
 let picked: { path: string; id: string } | null = null;
 let book: AnnotationOverviewFile[] | null = null;
@@ -153,21 +149,7 @@ function ensurePanel(): PanelDom {
       render();
     });
   }
-  const filterSel = el('select', 'ann-filter');
-  for (const [value, label] of [
-    ['all', '全部'],
-    ['open', ANNOTATION_STATUS_LABEL.open],
-    ['answered', ANNOTATION_STATUS_LABEL.answered],
-  ] as const) {
-    const opt = el('option', undefined, label);
-    opt.value = value;
-    filterSel.appendChild(opt);
-  }
-  filterSel.addEventListener('change', () => {
-    filter = filterSel.value as Filter;
-    render();
-  });
-  row.append(tabs.file, tabs.book, filterSel);
+  row.append(tabs.file, tabs.book);
 
   const actions = el('div', 'ann-panel-row');
   const add = button('chip-btn', '＋ 批注选中的字', '给编辑区里选中的字加批注；没选中就批光标那一段（Ctrl+Alt+M）');
@@ -200,7 +182,7 @@ function ensurePanel(): PanelDom {
       }
     }).observe(sideEl, { attributes: true, attributeFilter: ['class'] });
   }
-  panel = { root, tabs, filter: filterSel, add, agent, copy, where, list };
+  panel = { root, tabs, add, agent, copy, where, list };
   return panel;
 }
 
@@ -226,10 +208,6 @@ function fileRows(): { path?: string; rows: Row[] } {
   return { path, rows };
 }
 
-function keep(item: Annotation): boolean {
-  return filter === 'all' || item.status === filter;
-}
-
 // ---------------------------------------------------------------- 画
 
 function render(): void {
@@ -241,29 +219,20 @@ function render(): void {
     p.tabs[v].classList.toggle('active', view === v);
     p.tabs[v].setAttribute('aria-pressed', String(view === v));
   }
-  p.filter.value = filter;
   clear(p.list);
   if (view === 'file') {
     const { path, rows } = fileRows();
     p.add.disabled = !path;
-    const shown = rows.filter((r) => keep(r.item));
-    const open = rows.filter((r) => r.item.status === 'open').length;
-    p.agent.disabled = p.copy.disabled = open === 0;
-    p.where.textContent = path ? `${path} · ${rows.length} 条（待处理 ${open}）` : '编辑区里没有打开文件。';
+    p.agent.disabled = p.copy.disabled = rows.length === 0;
+    p.where.textContent = path ? `${path} · ${rows.length} 条` : '编辑区里没有打开文件。';
     if (!path) {
       return;
     }
-    if (shown.length === 0) {
-      p.list.appendChild(
-        el(
-          'p',
-          'ann-empty hint',
-          rows.length === 0 ? '这份文件还没有批注。选中一段字，右键「加批注…」或按 Ctrl+Alt+M。' : '没有这个状态的批注。'
-        )
-      );
+    if (rows.length === 0) {
+      p.list.appendChild(el('p', 'ann-empty hint', '这份文件还没有批注。选中一段字，右键「加批注…」或按 Ctrl+Alt+M。'));
       return;
     }
-    for (const row of shown) {
+    for (const row of rows) {
       p.list.appendChild(itemDom(row));
     }
     return;
@@ -275,27 +244,23 @@ function render(): void {
     return;
   }
   const total = book.reduce((n, f) => n + f.items.length, 0);
-  const open = book.reduce((n, f) => n + f.items.filter((i) => i.status === 'open').length, 0);
-  p.agent.disabled = p.copy.disabled = open === 0;
-  p.where.textContent = `全书 ${book.length} 份文件 · ${total} 条（待处理 ${open}）`;
-  let any = false;
+  p.agent.disabled = p.copy.disabled = total === 0;
+  p.where.textContent = `全书 ${book.length} 份文件 · ${total} 条`;
   for (const file of book) {
-    const items = file.items.filter(keep);
-    if (items.length === 0) {
+    if (file.items.length === 0) {
       continue;
     }
-    any = true;
     const group = el('div', 'ann-group');
     const title = el('div', 'ann-group-title', file.label);
     title.title = file.path + (file.missing ? '（这份文件现在读不到了）' : '');
     group.appendChild(title);
-    for (const item of items) {
+    for (const item of file.items) {
       group.appendChild(itemDom({ path: file.path, item, para: item.hit?.para, text: item.hit?.text }));
     }
     p.list.appendChild(group);
   }
-  if (!any) {
-    p.list.appendChild(el('p', 'ann-empty hint', total === 0 ? '全书还没有批注。' : '没有这个状态的批注。'));
+  if (total === 0) {
+    p.list.appendChild(el('p', 'ann-empty hint', '全书还没有批注。'));
   }
 }
 
@@ -307,7 +272,6 @@ function itemDom(row: Row): HTMLElement {
   const head = el('div', 'ann-item-head');
   head.append(
     el('span', `ann-badge ann-badge-${item.mode}`, m.label),
-    el('span', `ann-status ann-status-${item.status}`, ANNOTATION_STATUS_LABEL[item.status]),
     el('span', 'ann-where', row.para ? `第 ${row.para} 段` : '原文已改动'),
     el('span', 'ann-id', item.id)
   );
@@ -323,21 +287,12 @@ function itemDom(row: Row): HTMLElement {
   });
   box.appendChild(quote);
   box.appendChild(item.note ? el('div', 'ann-note', item.note) : el('div', 'ann-note ann-empty', m.brief));
-  for (const reply of item.replies.slice(-2)) {
-    box.appendChild(el('div', 'ann-reply', `${reply.who}（${reply.time}）：${reply.text}`));
-  }
   const actions = el('div', 'ann-item-actions');
-  const reply = button('chip-btn', '回复…', '补一句，这一条回到「待处理」，轮到 agent');
-  reply.addEventListener('click', () => void replyAnnotation(path, item));
   const edit = button('chip-btn', '改…', '改模式或说明');
   edit.addEventListener('click', () => void editAnnotationNote(path, item));
-  const done = button(
-    'chip-btn',
-    item.status === 'answered' ? '完成' : '删掉',
-    '从批注文件里移掉（这一版在「版本」里找得回来）'
-  );
+  const done = button('chip-btn', '删掉', '从批注文件里移掉（这一版在「版本」里找得回来）');
   done.addEventListener('click', () => closeAnnotation(path, item));
-  actions.append(reply, edit, done);
+  actions.append(edit, done);
   if (view === 'file') {
     const again = button('chip-btn', '圈选中的字', '这一条改圈编辑区里选中的字（没选中就是光标那一段）：原文改得认不出了、圈错了地方时用');
     again.addEventListener('click', () => void reanchorToSelection(path, item));
@@ -349,20 +304,20 @@ function itemDom(row: Row): HTMLElement {
 
 // ---------------------------------------------------------------- 交给 Agent
 
-/** 这次交出去的是哪几份、哪几条待处理的（面板上当前那一页）。 */
+/** 这次交出去的是哪几份、哪几条（面板上当前那一页）。 */
 function scope(): { path?: string; count: number; paths: string[] } {
   if (view === 'file') {
     const { path, rows } = fileRows();
-    return { path, count: rows.filter((r) => r.item.status === 'open').length, paths: path ? [path] : [] };
+    return { path, count: rows.length, paths: path ? [path] : [] };
   }
-  const files = (book ?? []).filter((f) => f.items.some((i) => i.status === 'open'));
-  return { count: files.reduce((n, f) => n + f.items.filter((i) => i.status === 'open').length, 0), paths: files.map((f) => f.path) };
+  const files = (book ?? []).filter((f) => f.items.length > 0);
+  return { count: files.reduce((n, f) => n + f.items.length, 0), paths: files.map((f) => f.path) };
 }
 
 async function handToAgent(copyOnly: boolean): Promise<void> {
   const s = scope();
   if (s.count === 0) {
-    toast('没有待处理的批注。');
+    toast('没有批注。');
     return;
   }
   // agent 改的是磁盘上那一份：编辑器里还有没保存的修改，交出去就会撞上冲突。
@@ -420,7 +375,7 @@ async function handToAgent(copyOnly: boolean): Promise<void> {
 const toolbarButtons = new Map<Pane, HTMLButtonElement>();
 
 /**
- * 编辑区工具栏上的「批注」：写着这份文件有几条（有待处理的标出来），点了开面板。窄屏上它跟着工具栏收进「⋯」。
+ * 编辑区工具栏上的「批注」：写着这份文件有几条（有就标出来），点了开面板。窄屏上它跟着工具栏收进「⋯」。
  * 页面模板与 `createPaneElements` 里没有它，两块编辑区都由这里现造（挨着「外部打开」前面那一颗）。
  */
 function syncToolbarButton(pane: Pane): void {
@@ -438,12 +393,11 @@ function syncToolbarButton(pane: Pane): void {
   }
   const path = pane.activePath;
   const items = (path && annotationsOf(path)) || [];
-  const open = items.filter((i) => i.status === 'open').length;
   btn.textContent = items.length > 0 ? `批注 ${items.length}` : '批注';
-  btn.classList.toggle('has-open', open > 0);
+  btn.classList.toggle('has-open', items.length > 0);
   btn.title =
     items.length > 0
-      ? `这份文件有 ${items.length} 条批注，待处理 ${open} 条。点开看`
+      ? `这份文件有 ${items.length} 条批注。点开看`
       : '这份文件还没有批注（右键正文「加批注…」或 Ctrl+Alt+M 加一条）';
 }
 

@@ -6,12 +6,12 @@
  * |---|---|
  * | 落在哪 | 镜像被批文件的路径（`.novelwarden/` 里的也原样镜像）；种类 `annotation`；被批的正文一个字节不动 |
  * | 不能批的 | 批注本身、回收站、历史版本 |
- * | 工具 list | 目录：缺省只列待处理、每条一行、指路 open |
- * | 工具 open | 全文原样、批注处插编号标记，说明与处理要求在末尾；没有待处理的不发全文 |
+ * | 工具 list | 目录：每条一行、指路 open |
+ * | 工具 open | 全文原样、批注处插编号标记，说明与处理要求在末尾；没有批注的不发全文 |
  * | edit / write 去标记 | 照抄进 old / new / content 的标记去掉照常写，说一声；批注跟到改后的字 |
  * | 绕过网关改的 | 原文认不出了：list 标原文已改动，open 列在末尾、写明批注时圈的是什么 |
- * | 工具 reply | 署 agent 的名字、变成等你看；编号不对当场报错；不给删除 |
- * | 作者 | 回复回到待处理、完成就移掉（旧版在历史版本里）；重新圈定 |
+ * | 工具 done | 处理完删掉这一条、先存一版、记在 agent 的改动账上；编号不对当场报错；没有 reply、不给 delete |
+ * | 作者 | 删掉就移掉（旧版在历史版本里）；重新圈定 |
  * | 跟着正文走 | 网关写盘（编辑器保存、退回版本）时批注的位置跟着挪，批注文件也经网关写 |
  * | 旧格式 | 只有前后文的批注：作者一改就换成位置 |
  * | 搬家 | 章节改名带着正文与草稿、细纲的批注一起走 |
@@ -42,6 +42,7 @@ before(async () => {
     history: './src/core/workspace/history.ts',
     model: './src/core/model/annotation.ts',
     feat: './src/core/features/annotations.ts',
+    journal: './src/core/workspace/journal.ts',
     views: './src/core/views/annotations.ts',
     tools: './src/core/tools/novel/index.ts',
   });
@@ -87,7 +88,7 @@ describe('批注：落在哪', () => {
     assert.equal(id, 'a1');
     const rel = '.novelwarden/annotations/chapters/003-夜访.txt.md';
     assert.equal(project.annotationPathFor(CHAPTER), rel);
-    assert.match(t.read(rel), /^## a1 · 修改 · 待处理$/m);
+    assert.match(t.read(rel), /^## a1 · 修改$/m);
     assert.equal(bundle.ws.kindOfPath(project, rel).kind, 'annotation');
     assert.equal(t.read(CHAPTER), BODY);
 
@@ -110,11 +111,11 @@ describe('批注：落在哪', () => {
 });
 
 describe('批注：MCP 工具', () => {
-  test('list：目录，缺省只列待处理、每条一行，指路 open', async () => {
+  test('list：目录，每条一行，指路 open', async () => {
     const r = await tool().run(ctx, { action: 'list' });
     assert.equal(r.error, undefined);
     assert.match(r.text, /批注 2 条，在 2 份文件上/);
-    assert.match(r.text, /^- \[a1\] 修改 · 待处理 · 第 2 段：太套路，换成一个动作。$/m);
+    assert.match(r.text, /^- \[a1\] 修改 · 第 2 段：太套路，换成一个动作。$/m);
     assert.match(r.text, /林晚/);
     assert.match(r.text, /open/);
   });
@@ -133,10 +134,11 @@ describe('批注：MCP 工具', () => {
     assert.ok(r.text.includes('　　门开了。\n\n　　<a1>他缓缓抬起头，眼中闪过一丝复杂的情绪。</a1>\n\n　　她没说话。\n'), r.text);
     assert.match(r.text, /\[a1\] 修改 · 第 2 段\n作者：太套路，换成一个动作。/);
     assert.match(r.text, /- 修改：按作者的说明改写/);
-    assert.match(r.text, /annotations reply/);
+    assert.match(r.text, /annotations done/);
+    assert.doesNotMatch(r.text, /reply|回复/);
     assert.equal(tool().intent({ action: 'open', target: 'chapter:3' }).gate, 'auto');
     const none = await tool().run(ctx, { action: 'open', target: 'drafts/003-夜访.txt' });
-    assert.match(none.text, /没有待处理的批注/);
+    assert.match(none.text, /没有批注/);
     const missing = await tool().run(ctx, { action: 'open' });
     assert.ok(missing.error);
   });
@@ -147,7 +149,7 @@ describe('批注：MCP 工具', () => {
       assert.equal(r.error, undefined, r.error);
       assert.equal(r.text.split('\n')[0], '# 批注：chapter:3');
       assert.match(r.text, /改正文用 edit（target=chapter:3）/);
-      assert.match(r.text, /annotations reply（target=chapter:3，id=批注编号）/);
+      assert.match(r.text, /annotations done（target=chapter:3，id=批注编号）/);
       assert.doesNotMatch(r.text, /path=/);
     }
     const sectioned = await tool().run(ctx, { action: 'open', target: 'character:林晚#身份' });
@@ -182,7 +184,7 @@ describe('批注：MCP 工具', () => {
     const now = t.read(CHAPTER);
     t.write(CHAPTER, now.replace('他把茶碗往桌上一磕。', '她抬眼看他。'));
     const list = await tool().run(ctx, { action: 'list', target: CHAPTER });
-    assert.match(list.text, /\[a1\] 修改 · 待处理 · 原文已改动/);
+    assert.match(list.text, /\[a1\] 修改 · 原文已改动/);
     const open = await tool().run(ctx, { action: 'open', target: CHAPTER });
     assert.doesNotMatch(open.text, /<a1>/);
     assert.match(open.text, /\[a1\] 修改 · 原文找不到了/);
@@ -190,21 +192,30 @@ describe('批注：MCP 工具', () => {
     t.write(CHAPTER, now);
   });
 
-  test('reply：署 agent 的名字、变成等你看；编号不对当场报错；不给删除', async () => {
-    const r = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a1', text: '改成了一个动作。' });
+  test('done：处理完删掉这一条，先存一版、记在 agent 的改动账上；编号不对当场报错；没有 reply', async () => {
+    const rel = project.annotationPathFor(CHAPTER);
+    const before = (await bundle.history.listSnapshots(project, rel)).length;
+    const journal = new bundle.journal.ChangeJournal(project, 'done');
+    let r;
+    await bundle.journal.withJournal(journal, async () => {
+      r = await tool().run(ctx, { action: 'done', target: 'chapter:3', id: 'a1' });
+    });
+    const step = await journal.finish();
     assert.equal(r.error, undefined, r.error);
-    assert.match(r.text, /等你看/);
-    assert.match(r.text, /已回复 chapter:3 的批注 a1/);
+    assert.match(r.text, /已删掉 chapter:3 的批注 a1（修改）/);
     const file = await bundle.views.readAnnotations(ws, project, CHAPTER);
-    assert.equal(file.items[0].status, 'answered');
-    assert.equal(file.items[0].replies[0].who, 'Claude Code');
+    assert.equal(file.items.length, 0);
+    assert.equal((await bundle.history.listSnapshots(project, rel)).length, before + 1, '删之前那一版存进了历史版本');
+    assert.ok(step.files.some((f) => f.path === rel), '删批注记在这一步的改动账上，撤销得了');
 
-    const bad = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a9', text: '…' });
-    assert.match(bad.error, /没有编号 a9/);
+    const again = await tool().run(ctx, { action: 'done', target: 'chapter:3', id: 'a1' });
+    assert.match(again.error, /没有编号 a1/);
+    const reply = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a1', text: '…' });
+    assert.match(reply.error, /list \/ open \/ done/);
     const del = await tool().run(ctx, { action: 'delete', target: 'chapter:3', id: 'a1' });
     assert.match(del.error, /有意的/);
     assert.equal(tool().intent({ action: 'list' }).gate, 'auto');
-    assert.equal(tool().intent({ action: 'reply', target: 'chapter:3', id: 'a1', text: 'x' }).gate, 'mutating');
+    assert.equal(tool().intent({ action: 'done', target: 'chapter:3', id: 'a1' }).gate, 'mutating');
   });
 
   test('read：有待处理批注的文件末尾提一句、指路 open', async () => {
@@ -214,11 +225,11 @@ describe('批注：MCP 工具', () => {
     assert.doesNotMatch(plain.text, /待处理的批注/);
   });
 
-  test('被批文件删了：list 给出旧路径，用这个路径 open / reply 能走通', async () => {
+  test('被批文件删了：list 给出旧路径，用这个路径 open / done 能走通', async () => {
     const GONE = 'chapters/019-删了.txt';
     t.write(GONE, '　　这一章后来删了。\n');
     project.invalidate();
-    await bundle.feat.addAnnotationTo(ws, project, GONE, { mode: 'discuss', note: '这段还要吗？', ...anchorOf(t.read(GONE), '这一章后来删了。') });
+    await bundle.feat.addAnnotationTo(ws, project, GONE, { mode: 'other', note: '这段还要吗？', ...anchorOf(t.read(GONE), '这一章后来删了。') });
     t.remove(GONE);
     project.invalidate();
     try {
@@ -231,9 +242,9 @@ describe('批注：MCP 工具', () => {
       assert.equal(open.error, undefined, open.error);
       assert.match(open.text, /^# 批注：chapters\/019-删了\.txt$/m);
       assert.match(open.text, /读不到了/);
-      const reply = await tool().run(ctx, { action: 'reply', target: GONE, id: 'a1', text: '整章删了，这条不用改了。' });
-      assert.equal(reply.error, undefined, reply.error);
-      assert.match(reply.text, /等你看/);
+      const done = await tool().run(ctx, { action: 'done', target: GONE, id: 'a1' });
+      assert.equal(done.error, undefined, done.error);
+      assert.match(done.text, /已删掉 chapters\/019-删了\.txt 的批注 a1/);
     } finally {
       t.remove(project.annotationPathFor(GONE));
       project.invalidate();
@@ -242,20 +253,17 @@ describe('批注：MCP 工具', () => {
 });
 
 describe('批注：作者', () => {
-  test('回复回到待处理；完成就移掉，旧版在历史版本里', async () => {
-    await bundle.feat.replyToAnnotation(ws, project, CHAPTER, 'a1', '作者', '还是太硬。');
-    let file = await bundle.views.readAnnotations(ws, project, CHAPTER);
-    assert.equal(file.items[0].status, 'open');
-    assert.equal(file.items[0].replies.length, 2);
-
+  test('删掉就移掉，旧版在历史版本里；编号只增', async () => {
+    const id = await bundle.feat.addAnnotationTo(ws, project, CHAPTER, { mode: 'modify', ...anchorOf(t.read(CHAPTER), '她没说话。') });
+    assert.equal(id, 'a2');
     const rel = project.annotationPathFor(CHAPTER);
     const before = (await bundle.history.listSnapshots(project, rel)).length;
-    await bundle.feat.closeAnnotation(ws, project, CHAPTER, 'a1');
-    file = await bundle.views.readAnnotations(ws, project, CHAPTER);
+    await bundle.feat.closeAnnotation(ws, project, CHAPTER, id);
+    const file = await bundle.views.readAnnotations(ws, project, CHAPTER);
     assert.equal(file.items.length, 0);
-    // 刚改过几个字、还在节流的十分钟里：完成照样跳过节流存一版。
+    // 刚改过几个字、还在节流的十分钟里：删掉照样跳过节流存一版。
     const snaps = await bundle.history.listSnapshots(project, rel);
-    assert.equal(snaps.length, before + 1, '完成之前那一版存进了历史版本');
+    assert.equal(snaps.length, before + 1, '删掉之前那一版存进了历史版本');
   });
 
   test('同一份同时改：排队，一条都不丢', async () => {
@@ -300,7 +308,7 @@ describe('批注：跟着正文走', () => {
   test('旧格式（只有前后文）：作者一改就换成位置', async () => {
     const target = 'chapters/旧格式.txt';
     t.write(target, '甲。他笑了。乙。他笑了。丙。\n');
-    t.write(project.annotationPathFor(target), '## a1 · 修改 · 待处理\n> 他笑了。\n- 前文：乙。\n- 后文：丙。\n');
+    t.write(project.annotationPathFor(target), '## a1 · 修改\n> 他笑了。\n- 前文：乙。\n- 后文：丙。\n');
     await bundle.feat.editAnnotation(ws, project, target, 'a1', { note: '换个动作' });
     const raw = t.read(project.annotationPathFor(target));
     assert.doesNotMatch(raw, /前文|后文/);
@@ -310,7 +318,7 @@ describe('批注：跟着正文走', () => {
 
 describe('批注：搬家', () => {
   test('章节改名：正文与草稿的批注一起跟过去', async () => {
-    await bundle.feat.addAnnotationTo(ws, project, 'drafts/003-夜访.txt', { mode: 'discuss', ...anchorOf('草稿里的一句。\n', '草稿里的一句。') });
+    await bundle.feat.addAnnotationTo(ws, project, 'drafts/003-夜访.txt', { mode: 'delete', ...anchorOf('草稿里的一句。\n', '草稿里的一句。') });
     const r = await ws.move(CHAPTER, 'chapters/003-夜探.txt');
     assert.ok(r.side.some((s) => s.includes('批注')), r.side.join('｜'));
     assert.ok(t.has('.novelwarden/annotations/chapters/003-夜探.txt.md'));

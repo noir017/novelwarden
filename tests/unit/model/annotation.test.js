@@ -6,13 +6,13 @@
  * |---|---|
  * | 往返 | 渲染之后读回来一字不差：多行原文、位置、说明里像结构的行（`##`、`>`、`- 位置：`） |
  * | 旧格式 | 只有前文 / 后文的照样读、照旧法定位；写回时有位置就不再写前后文 |
- * | 容错 | 手改坏了不抛：缺编号补、重复编号换、模式认不出当其它、状态认不出当待处理、位置认不出当没有 |
+ * | 容错 | 手改坏了不抛：缺编号补、重复编号换、模式认不出当其它、位置认不出当没有 |
+ * | 更旧的写法 | 标题里的状态不认；旧回复按「谁：内容」并进说明；「讨论」当其它、说明前加「讨论：」；写回就是新格式 |
  * | 编号只增 | 删掉最后一条再加，不用回旧编号 |
- * | 轮到谁 | 作者回 → 待处理；agent 回 → 等你看 |
  * | 定位 | 位置上就是原文；位置对不上按原文找离旧位置最近的；差标点空格；删光了只剩一个点 |
  * | 改动分段 | 行级对齐、行内取前后缀：改了第 2 段与第 30 段是两处，不是一大处；应用回去一字不差 |
  * | 跟着正文挪 | 前面插字平移；改了批的字并进来；整段删掉缩成点；「增加」把紧挨着补的字算进来；旧位置对不上按原文认 |
- * | 带标记全文 | 全文原样、标记带编号、重叠交错、只标待处理、找不到的列在末尾、太长只给附近、正文里有 `<a1>` 时换写法 |
+ * | 带标记全文 | 全文原样、标记带编号、重叠交错、在文件里的都标、找不到的列在末尾、太长只给附近、正文里有 `<a1>` 时换写法 |
  * | 去标记 | 只去掉文件里本来没有的 |
  */
 const { describe, test } = require('node:test');
@@ -27,22 +27,21 @@ const NOW = new Date(2026, 10, 30, 14, 32);
 function sample() {
   const doc = A.parseAnnotationDoc('');
   A.addAnnotation(doc, { mode: 'modify', quote: '他缓缓抬起头，\n眼中闪过一丝复杂。', start: 12, end: 28, note: '太套路。\n## 不是标题\n> 也不是原文\n- 位置：也不是位置' }, NOW);
-  A.addAnnotation(doc, { mode: 'discuss', quote: '雨下了三天。', start: 40, end: 46, note: '' }, NOW);
+  A.addAnnotation(doc, { mode: 'add', quote: '雨下了三天。', start: 40, end: 46, note: '' }, NOW);
   return doc;
 }
 
 describe('批注文件：往返', () => {
   test('渲染之后读回来一字不差', () => {
     const doc = sample();
-    A.replyAnnotation(doc.items[0], 'Claude Code', '改成了一个动作。\n# 也不是标题', NOW);
     const text = A.renderAnnotationDoc('chapters/003-夜访.txt', doc);
     const back = A.parseAnnotationDoc(text);
     assert.equal(back.nextId, 3);
     assert.deepEqual(JSON.parse(JSON.stringify(back.items)), JSON.parse(JSON.stringify(doc.items)));
-    assert.match(text, /^## a1 · 修改 · 等你看$/m);
+    assert.match(text, /^## a1 · 修改$/m);
     assert.match(text, /^- 位置：12-28$/m);
     assert.doesNotMatch(text, /前文|后文/);
-    assert.match(text, /^### 回复 · Claude Code · 2026-11-30 14:32$/m);
+    assert.doesNotMatch(text, /待处理|等你看|### 回复/);
   });
 
   test('删光了只剩一个点：位置写一个数，读回来起止相同', () => {
@@ -82,7 +81,7 @@ describe('批注文件：旧格式', () => {
 });
 
 describe('批注文件：容错', () => {
-  test('手写的：缺编号补、重复编号换、模式与状态认不出给缺省', () => {
+  test('手写的：缺编号补、重复编号换、模式认不出给缺省、状态不认', () => {
     const doc = A.parseAnnotationDoc(
       [
         '# 随手写的标题',
@@ -96,14 +95,15 @@ describe('批注文件：容错', () => {
       ].join('\n')
     );
     assert.deepEqual(
-      doc.items.map((i) => [i.id, i.mode, i.status]),
+      doc.items.map((i) => [i.id, i.mode]),
       [
-        ['a8', 'delete', 'open'],
-        ['a1', 'other', 'open'],
-        ['a9', 'other', 'answered'],
-        ['a7', 'other', 'open'],
+        ['a8', 'delete'],
+        ['a1', 'other'],
+        ['a9', 'other'],
+        ['a7', 'other'],
       ]
     );
+    assert.ok(doc.items.every((i) => !('status' in i) && !('replies' in i)));
     assert.equal(doc.items[0].quote, '第一句');
     assert.equal(doc.items[1].note, '说明');
     assert.equal(doc.nextId, 10);
@@ -126,26 +126,67 @@ describe('批注文件：容错', () => {
     assert.equal(A.parseMode('删除'), 'delete');
     assert.equal(A.parseMode('ADD'), 'add');
     assert.equal(A.parseMode('其他'), 'other');
+    assert.equal(A.parseMode('讨论'), 'other');
     assert.equal(A.parseMode('随便'), undefined);
   });
 });
 
-describe('批注：编号与轮到谁', () => {
+describe('批注文件：更旧的写法（有状态与回复的）', () => {
+  const OLDER = [
+    '---',
+    'nextId: 3',
+    '---',
+    '',
+    '## a1 · 修改 · 等你看',
+    '> 他笑了。',
+    '- 位置：3-7',
+    '',
+    '太套路。',
+    '',
+    '### 回复 · Claude Code · 2026-11-30 14:40',
+    '改成了一个动作。',
+    '\\# 也不是标题',
+    '',
+    '### 回复 · 作者 · 2026-11-30 15:00',
+    '还是太硬。',
+    '',
+    '## a2 · 讨论 · 待处理',
+    '> 丙走了。',
+    '- 位置：9-13',
+    '',
+    '为什么走？',
+  ].join('\n');
+
+  test('状态不认，旧回复并进说明，「讨论」当其它、说明前加「讨论：」', () => {
+    const doc = A.parseAnnotationDoc(OLDER);
+    assert.deepEqual(
+      doc.items.map((i) => [i.id, i.mode, i.note]),
+      [
+        ['a1', 'modify', '太套路。\n\nClaude Code：改成了一个动作。\n# 也不是标题\n\n作者：还是太硬。'],
+        ['a2', 'other', '讨论：为什么走？'],
+      ]
+    );
+  });
+
+  test('写回就是新格式，再读一遍不再变', () => {
+    const once = A.renderAnnotationDoc('x.txt', A.parseAnnotationDoc(OLDER));
+    assert.doesNotMatch(once, /### 回复|等你看|待处理|· 讨论/);
+    assert.match(once, /^## a2 · 其它$/m);
+    assert.equal(A.renderAnnotationDoc('x.txt', A.parseAnnotationDoc(once)), once);
+  });
+
+  test('没写说明的「讨论」只剩那两个字', () => {
+    assert.equal(A.parseAnnotationDoc('## a1 · 讨论\n> 字').items[0].note, '讨论');
+  });
+});
+
+describe('批注：编号', () => {
   test('删掉最后一条再加，不用回旧编号', () => {
     const doc = sample();
     assert.ok(A.removeAnnotation(doc, 'A2'));
     const back = A.parseAnnotationDoc(A.renderAnnotationDoc('x.txt', doc));
     const item = A.addAnnotation(back, { mode: 'delete', quote: '一句', start: 0, end: 2 }, NOW);
     assert.equal(item.id, 'a3');
-  });
-
-  test('作者回 → 待处理；agent 回 → 等你看；空话不记', () => {
-    const item = sample().items[0];
-    A.replyAnnotation(item, 'agent', '改了', NOW);
-    assert.equal(item.status, 'answered');
-    A.replyAnnotation(item, '作者', '  ', NOW);
-    assert.equal(item.status, 'open');
-    assert.equal(item.replies.length, 1);
   });
 });
 
@@ -340,27 +381,24 @@ describe('给 agent 的带标记全文（renderAnnotatedView）', () => {
 
   function docOf(...specs) {
     const doc = A.parseAnnotationDoc('');
-    for (const [mode, quote, note, status] of specs) {
+    for (const [mode, quote, note] of specs) {
       const start = text.indexOf(quote);
-      const item = A.addAnnotation(doc, { mode, quote, start: start < 0 ? 0 : start, end: start < 0 ? quote.length : start + quote.length, note }, NOW);
-      if (status === 'answered') {
-        A.replyAnnotation(item, 'agent', '改好了', NOW);
-      }
+      A.addAnnotation(doc, { mode, quote, start: start < 0 ? 0 : start, end: start < 0 ? quote.length : start + quote.length, note }, NOW);
     }
     return doc;
   }
 
   test('全文原样，批注处插编号标记，说明与处理要求在末尾', () => {
-    const doc = docOf(['discuss', '甲说：好。', '背景可以略微完善一点'], ['modify', '金币', '“金币”不要是真正的金币']);
+    const doc = docOf(['add', '甲说：好。', '背景可以略微完善一点'], ['modify', '金币', '“金币”不要是真正的金币']);
     const view = A.renderAnnotatedView(text, doc.items, { path: 'chapters/001.txt', label: '第 1 章', how: ['改正文用 edit'] });
     assert.equal(view.open, 2);
     assert.equal(view.lost, 0);
     assert.match(view.text, /^# 批注：第 1 章（chapters\/001\.txt）$/m);
     assert.ok(view.text.includes('<a1>甲说：好。</a1>\n摸出五枚旧<a2>金币</a2>，摊在掌心。\n乙说：不。\n丙走了。'));
     const tail = view.text.slice(view.text.indexOf('===== 正文结束 ====='));
-    assert.match(tail, /\[a1\] 讨论 · 第 1 段\n作者：背景可以略微完善一点/);
+    assert.match(tail, /\[a1\] 增加 · 第 1 段\n作者：背景可以略微完善一点/);
     assert.match(tail, /\[a2\] 修改 · 第 2 段\n作者：“金币”不要是真正的金币/);
-    assert.match(tail, /- 讨论：不改正文/);
+    assert.match(tail, /- 增加：在圈住的字后面补写/);
     assert.match(tail, /- 修改：/);
     assert.doesNotMatch(tail, /- 删除：/);
     assert.match(tail, /- 改正文用 edit$/m);
@@ -375,20 +413,13 @@ describe('给 agent 的带标记全文（renderAnnotatedView）', () => {
     assert.ok(body.includes('<a1>摸出五枚旧<a2>金币</a1>，摊在掌心</a2>'), body);
   });
 
-  test('只标待处理的；等你看的不标、不列', () => {
-    const doc = docOf(['modify', '金币', '改', 'answered'], ['discuss', '丙走了', '为什么走']);
+  test('在文件里的都标（旧的「等你看」也当还没处理）', () => {
+    const doc = A.parseAnnotationDoc(`## a1 · 修改 · 等你看\n> 金币\n- 位置：${text.indexOf('金币')}-${text.indexOf('金币') + 2}\n\n改\n\n### 回复 · agent · 2026-11-30 14:40\n改好了`);
     const view = A.renderAnnotatedView(text, doc.items, { path: 'x.txt' });
     assert.equal(view.open, 1);
-    assert.doesNotMatch(view.text, /<a1>|\[a1\]/);
-    assert.match(view.text, /<a2>丙走了<\/a2>/);
-  });
-
-  test('重开的那条带上之前的来回', () => {
-    const doc = docOf(['modify', '金币', '换掉']);
-    A.replyAnnotation(doc.items[0], 'Claude Code', '换成了银币', NOW);
-    A.replyAnnotation(doc.items[0], '作者', '要铜的', NOW);
-    const view = A.renderAnnotatedView(text, doc.items, { path: 'x.txt' });
-    assert.match(view.text, /之前的来回：\n  Claude Code（2026-11-30 14:32）：换成了银币\n  作者（2026-11-30 14:32）：要铜的/);
+    assert.match(view.text, /<a1>金币<\/a1>/);
+    assert.match(view.text, /作者：改\n\nagent：改好了/);
+    assert.doesNotMatch(view.text, /之前的来回/);
   });
 
   test('找不到的不插，列在末尾、写明批注时圈的是什么', () => {
