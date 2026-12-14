@@ -8,7 +8,8 @@
  * | brief 超预算整行丢，末尾写明省略了什么、怎么补查 | 第 2 条 |
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
  * | brief 末尾「相关对象」：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线；不进预算、总是给 | 一轮并发 read 的索引 |
- * | brief 缺省附上一章全文（跳号认实际上一章）：独立预算、不占 maxChars，超了取末尾并写进「省略」；附了就不在相关对象里再列；传 sections 或 false 不附 | 少一轮 read、不挤简报 |
+ * | brief 缺省附前 2 章正文（prevChapters 0–3，跳号认实际存在的章）：按章号正序，上一章标「上一章全文」、更早的标「前文正文」；共享独立预算 20000 字、不占 maxChars，先保最新一章、超了从最早那章开头略并写进「省略」；附了就不在相关对象里再列；传 sections 或 includePrevChapter=false 不附，includePrevChapter=true 附 1 章 | 少几轮 read、不挤简报 |
+ * | brief 字数预算缺省 12000、最多 24000 | |
  * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲与出场角色卡明面提到的；其余进全书索引（封顶、裁掉的写进「省略」）；暗设不出也不召回 | 外部 agent 别撞底层设定 |
  * | impact 只认 chapter / plot / character / lore；输出全用对象名：计划区 plot:N、已写区 chapter:N、档案 character: / lore: | 设计稿 3.4 |
  * | check 全书：已同步细纲点名、还没有条目的设定（出现 1 章即列）与计划细纲要用的另列；同号多份正文查第一份并列出全部路径 | 设计稿 9.2 第 6 条 |
@@ -222,7 +223,16 @@ describe('brief 边界', () => {
 
   test('maxChars 超出上限：按上限算并说出来', async () => {
     const text = await brief({ chapter: 7, maxChars: 50000 });
-    assert.ok(text.includes('maxChars=50000 超出范围，按 12000 算'));
+    assert.ok(text.includes('maxChars=50000 超出范围，按 24000 算'));
+  });
+
+  test('新预算上限：缺省 12000、最多 24000，范围内不提示', async () => {
+    const src = require('../../helpers/load').loadModule('src/core/tools/novel/brief.ts');
+    assert.equal(src.BRIEF_MAX_CHARS, 12000);
+    assert.equal(src.BRIEF_CHARS_CAP, 24000);
+    assert.equal(src.BRIEF_PREV_CHAPTER_CHARS, 20000);
+    assert.ok(!(await brief({ chapter: 7, maxChars: 24000 })).includes('超出范围'));
+    assert.ok(tool('brief').description.includes('缺省 12000，最多 24000'), tool('brief').description);
   });
 });
 
@@ -574,11 +584,11 @@ describe('brief：长篇里连续性事实不吃光预算', () => {
     const text = await briefIn({ chapter: 9 });
     const facts = section(text, '近期连续性事实');
     assert.ok(facts.length > 0, text);
-    assert.ok(facts.length <= 6000 * 0.4, `${facts.length} 字`);
-    assert.ok(text.length <= 6000, `${text.length} 字`);
+    assert.ok(facts.length <= 12000 * 0.4, `${facts.length} 字`);
+    assert.ok(text.length <= 12000, `${text.length} 字`);
     // 先丢最早的：最近一章的事实留着。
     assert.ok(facts.includes('- 第 8 章：第 8 章事实 1：'), facts);
-    assert.ok(/近期连续性事实：\d+ 条没放下（这一块最多占 \d+ 字（字数预算 6000 的 40%））/.test(text), text);
+    assert.ok(/近期连续性事实：\d+ 条没放下（这一块最多占 \d+ 字（字数预算 12000 的 40%））/.test(text), text);
   });
 });
 
@@ -671,48 +681,85 @@ describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色�
   });
 });
 
-describe('brief：上一章全文', () => {
+describe('brief：前文正文', () => {
   const section = (text, title) => {
     const from = text.indexOf(`## ${title}`);
     const next = text.indexOf('\n## ', from + 1);
     return from < 0 ? '' : text.slice(from, next < 0 ? undefined : next);
   };
+  const titles = (text) => [...text.matchAll(/^## (上一章全文|前文正文)（(chapter:\d+)）$/gmu)].map((m) => `${m[1]} ${m[2]}`);
 
-  test('缺省附上一章全文，不占 maxChars；相关对象不再列那一章', async () => {
+  test('缺省附前 2 章正文（正序），不占 maxChars；相关对象不再列附了的章', async () => {
     const text = await brief({ chapter: 7, maxChars: 1000 });
+    assert.deepEqual(titles(text), ['前文正文 chapter:5', '上一章全文 chapter:6'], text);
     const prev = section(text, '上一章全文');
+    const earlier = section(text, '前文正文');
     assert.ok(prev.startsWith('## 上一章全文（chapter:6）\n'), text);
-    assert.ok(!prev.includes('（前略）'), prev);
+    assert.ok(earlier.includes('天亮之前，两人在渡口说定了'), earlier);
+    assert.ok(!prev.includes('（前略）') && !earlier.includes('（前略）'), prev);
     // 去掉全文那一块，简报本身仍在 maxChars 之内、各块照常：全文是另外接上的，不占预算。
-    const rest = text.replace(`\n\n${prev.trimEnd()}`, '');
+    const rest = text.replace(`\n\n${earlier.trimEnd()}`, '').replace(`\n\n${prev.trimEnd()}`, '');
     assert.ok(rest.length <= 1000, `${rest.length} 字`);
     assert.ok(text.length > 1000, `${text.length} 字`);
     for (const title of ['故事时间', '近期连续性事实', '相关对象']) {
       assert.ok(rest.includes(`## ${title}`), `${title}\n${rest}`);
     }
-    assert.ok(!section(text, '相关对象').includes('chapter:6'), text);
-    assert.ok(text.indexOf('## 上一章全文') > text.indexOf('## 相关对象') && text.indexOf('## 上一章全文') < text.indexOf('## 省略'), text);
+    assert.ok(!section(text, '相关对象').includes('chapter:6') && !section(text, '相关对象').includes('chapter:5'), text);
+    assert.ok(text.indexOf('## 前文正文') > text.indexOf('## 相关对象') && text.indexOf('## 上一章全文') < text.indexOf('## 省略'), text);
   });
 
-  test('传 sections 或 includePrevChapter=false 不附；sections 加显式 true 照附', async () => {
+  test('传 sections 或 includePrevChapter=false 不附；sections 加显式 true 照附 1 章', async () => {
     assert.ok(!(await brief({ chapter: 7, sections: 'time' })).includes('## 上一章全文'));
     const off = await brief({ chapter: 7, includePrevChapter: false });
     assert.ok(!off.includes('## 上一章全文'));
+    assert.deepEqual(titles(off), []);
     assert.ok(section(off, '相关对象').includes('- chapter:6（上一章正文，接住结尾）'), off);
-    assert.ok((await brief({ chapter: 7, sections: 'time', includePrevChapter: true })).includes('## 上一章全文（chapter:6）'));
+    const on = await brief({ chapter: 7, sections: 'time', includePrevChapter: true });
+    assert.ok(on.includes('## 上一章全文（chapter:6）'));
+    assert.deepEqual(titles(on), ['上一章全文 chapter:6'], on);
   });
 
-  test('第 1 章、上一章没正文时不出这一块', async () => {
+  test('includePrevChapter 兼容：true 且没传 prevChapters 附 1 章；prevChapters 显式传了优先', async () => {
+    assert.deepEqual(titles(await brief({ chapter: 7, includePrevChapter: true })), ['上一章全文 chapter:6']);
+    assert.deepEqual(titles(await brief({ chapter: 7, includePrevChapter: true, prevChapters: 3 })), [
+      '前文正文 chapter:4',
+      '前文正文 chapter:5',
+      '上一章全文 chapter:6',
+    ]);
+    assert.deepEqual(titles(await brief({ chapter: 7, includePrevChapter: false, prevChapters: 2 })), ['前文正文 chapter:5', '上一章全文 chapter:6']);
+    assert.deepEqual(titles(await brief({ chapter: 7, sections: 'time', prevChapters: 2 })), ['前文正文 chapter:5', '上一章全文 chapter:6']);
+  });
+
+  test('prevChapters：0 不附（相关对象照列上一章）、最多 3 章，超出范围报错', async () => {
+    const zero = await brief({ chapter: 7, prevChapters: 0 });
+    assert.deepEqual(titles(zero), []);
+    assert.ok(section(zero, '相关对象').includes('- chapter:6（上一章正文，接住结尾）'), zero);
+    const three = await brief({ chapter: 7, prevChapters: 3 });
+    assert.deepEqual(titles(three), ['前文正文 chapter:4', '前文正文 chapter:5', '上一章全文 chapter:6'], three);
+    assert.ok(!section(three, '相关对象').match(/chapter:[456]/u), three);
+    for (const bad of [4, -1, 1.5]) {
+      assert.equal(tool('brief').check({ chapter: 7, prevChapters: bad }), 'prevChapters 要是 0–3 的整数。');
+      const r = await run('brief', { chapter: 7, prevChapters: bad });
+      assert.equal(r.error, 'prevChapters 要是 0–3 的整数。');
+    }
+    const schema = tool('brief').parameters.properties.prevChapters;
+    assert.equal(schema.type, 'integer');
+  });
+
+  test('第 1 章、前几章没正文时不出这一块；跳号与只有细纲的章不算', async () => {
     assert.ok(!(await brief({ chapter: 1 })).includes('## 上一章全文'));
-    // 第 7 章只有细纲没正文：第 8 章的上一章没字，相关对象也不列。
-    assert.ok(!(await brief({ chapter: 8 })).includes('## 上一章全文'));
+    // 第 7 章只有细纲没正文：第 8 章的上一章没字，不出「上一章全文」；往前数第 2 章（第 6 章）有字，作前文正文附上。
+    const eight = await brief({ chapter: 8 });
+    assert.ok(!eight.includes('## 上一章全文'));
+    assert.deepEqual(titles(eight), ['前文正文 chapter:6'], eight);
+    assert.deepEqual(titles(await brief({ chapter: 8, prevChapters: 1 })), []);
   });
 
   test('跳号认实际上一章；超出独立上限取末尾，「省略」写明略了多少、怎么补查', async () => {
     const t4 = await makeTempProject(bundle.project, { prefix: 'querytools-prev' });
     try {
       const para = (k) => `第 ${k} 段：林昭在雨里走了很久，记下沿路每一处岔口和每一座石桥的模样。`;
-      const body = Array.from({ length: 400 }, (_, k) => para(k + 1)).join('\n');
+      const body = Array.from({ length: 800 }, (_, k) => para(k + 1)).join('\n');
       t4.write('chapters/003-长夜.txt', `${body}\n`);
       t4.project.invalidate();
       const ctx4 = { ...ctx, project: t4.project, workspace: new bundle.ws.Workspace(t4.project) };
@@ -720,11 +767,41 @@ describe('brief：上一章全文', () => {
       assert.equal(r.error, undefined, r.error);
       const prev = section(r.text, '上一章全文');
       assert.ok(prev.startsWith('## 上一章全文（chapter:3）\n……（前略）'), prev.slice(0, 200));
-      assert.ok(prev.includes(para(400)) && !prev.includes(`${para(1)}\n`), prev.slice(-200));
-      assert.ok(prev.length <= 10000 + 60, `${prev.length} 字`);
-      assert.ok(/- 上一章全文：正文 \d+ 字超出独立上限 10000 字，只附末尾，前面略了 \d+ 字；补查：read chapter:3/.test(section(r.text, '省略')), r.text.slice(-400));
+      assert.ok(prev.includes(para(800)) && !prev.includes(`${para(1)}\n`), prev.slice(-200));
+      assert.ok(prev.length <= 20000 + 60, `${prev.length} 字`);
+      assert.ok(/- 上一章全文：正文 \d+ 字超出独立上限 20000 字，只附末尾，前面略了 \d+ 字；补查：read chapter:3/.test(section(r.text, '省略')), r.text.slice(-400));
     } finally {
       cleanup(t4.dir);
+    }
+  });
+
+  test('几章共享 20000 字：先保最新一章完整，从最早那章开头略，放不下的整章不附，都写进「省略」', async () => {
+    const t5 = await makeTempProject(bundle.project, { prefix: 'querytools-prevs' });
+    try {
+      const chapterBody = (tag, n) => Array.from({ length: n }, (_, k) => `${tag}第 ${k + 1} 段：雨夜里，石桥下的河水涨了又落，岸边的灯一盏盏熄掉。`).join('\n');
+      // 每段 30 来字：第 1 章约 6000 字、第 2 章约 9000 字、第 3 章约 15000 字。
+      t5.write('chapters/001-甲.txt', `${chapterBody('甲', 200)}\n`);
+      t5.write('chapters/002-乙.txt', `${chapterBody('乙', 300)}\n`);
+      t5.write('chapters/003-丙.txt', `${chapterBody('丙', 500)}\n`);
+      t5.project.invalidate();
+      const ctx5 = { ...ctx, project: t5.project, workspace: new bundle.ws.Workspace(t5.project) };
+      const r = await tool('brief').run(ctx5, { chapter: 4, prevChapters: 3 });
+      assert.equal(r.error, undefined, r.error);
+      assert.deepEqual(titles(r.text), ['前文正文 chapter:2', '上一章全文 chapter:3'], r.text.slice(-600));
+      const last = section(r.text, '上一章全文');
+      const mid = section(r.text, '前文正文');
+      // 最新一章完整，第 2 章只附末尾，两章合计不超共享上限。
+      assert.ok(!last.includes('（前略）') && last.includes('丙第 1 段') && last.includes('丙第 500 段'), last.slice(0, 200));
+      assert.ok(mid.startsWith('## 前文正文（chapter:2）\n……（前略）') && mid.includes('乙第 300 段') && !mid.includes('乙第 1 段：'), mid.slice(0, 200));
+      assert.ok(last.length + mid.length <= 20000 + 120, `${last.length + mid.length} 字`);
+      const omitted = section(r.text, '省略');
+      assert.ok(/- 前文正文（chapter:2）：正文 \d+ 字超出前 3 章共享的独立上限 20000 字（先保最新一章），只附末尾，前面略了 \d+ 字；补查：read chapter:2/.test(omitted), omitted);
+      assert.ok(/- 前文正文（chapter:1）：正文 \d+ 字，前 3 章共享的独立上限 20000 字（先保最新一章）已被后面的章用完，没附；补查：read chapter:1/.test(omitted), omitted);
+      // 「省略」里先第 1 章后第 2 章（章号正序）；附了的章不进相关对象。
+      assert.ok(omitted.indexOf('chapter:1') < omitted.indexOf('chapter:2'), omitted);
+      assert.ok(!section(r.text, '相关对象').includes('chapter:3'), r.text);
+    } finally {
+      cleanup(t5.dir);
     }
   });
 });

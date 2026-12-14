@@ -73,7 +73,7 @@ intent: (args, project) => ({
 | `catalog` | 看全书有什么：缺省一屏总览（开头附「一类信息只写一处」），按种类列全，`file` 列对象以外的文件 | `scope` `from` `to` `limit` |
 | `read` | 读一个对象或其中一节，带行号；`offset` 可负，从末尾读起 | `target` `offset` `limit` |
 | `search` | 全文搜索，按章号排；按种类与章号区间限定 | `pattern` `kinds` `from` `to` `regex` `limit` |
-| `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、故事时间、叙事线与伏笔、人物处境与断档、连续性事实、本章设定、提前登场名单），按字数预算裁剪并写明省略 | `chapter` `characters` `sections` `includeEvidence` `maxChars` |
+| `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、故事时间、叙事线与伏笔、人物处境与断档、连续性事实、本章设定、提前登场名单），按字数预算裁剪并写明省略（`maxChars` 缺省 12000、最多 24000）；末尾附前 `prevChapters` 章正文（0–3，不传 `sections` 时缺省 2，共享独立预算 20000 字、先保最新一章；`includePrevChapter` 为兼容旧参数） | `chapter` `characters` `sections` `includeEvidence` `prevChapters` `includePrevChapter` `maxChars` |
 | `check` | 确定性体检：给章号查那一章五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡人物、细纲点名还没有条目的设定、撞名、断档） | `chapter` |
 | `impact` | 改一章 / 细纲 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `target` `after` `limit` |
 | `write` | 新建、覆盖、追加一个对象或其中一节，当场校验格式、守单源边界与机器字段；新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | `target` `content` `mode` `title` `volume` |

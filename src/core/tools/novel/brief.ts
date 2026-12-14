@@ -16,7 +16,7 @@
  * | 全书设定索引 | 其余条目一行一条（`renderLoreLine`：标题〔分类〕：一句话），让 agent 知道全书还有哪些底盘设定可查；一块最多占预算的 {@link BRIEF_LORE_INDEX_SHARE} |
  * | 禁止提前登场 | `generation/chapterCheck.ts` 的 `notYetFor`（`notYetOnStage` + `dropMentioned`），与 `check` 查正文同一份名单 |
  * | 相关对象 | 本章该看原文的对象名清单（本章与后 {@link PLOT_AHEAD} 章细纲、没附全文时的上一章正文、点名的角色卡、相关设定、叙事线），给 agent 一轮并发 `read` |
- * | 上一章全文 | 实际上一章的正文，独立预算 {@link BRIEF_PREV_CHAPTER_CHARS} 字（见下） |
+ * | 前文正文 | 前 `prevChapters` 章（缺省 {@link BRIEF_PREV_CHAPTERS}，最多 {@link BRIEF_PREV_CHAPTERS_MAX}）有字的正文，共享独立预算 {@link BRIEF_PREV_CHAPTER_CHARS} 字（见下） |
  *
  * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），放不下的整行丢、末尾「省略」一节
  * 写明哪一块丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
@@ -25,8 +25,10 @@
  * 预算里扣掉，总是给（不受 `sections` 影响）。简报里只出对象名、不出路径（设计稿 3.4）：细纲、角色卡这些在元数据目录里，
  * 目录名只有 Novelwarden 知道。
  *
- * **上一章全文另算预算**：缺省（没传 `sections`）附上一章正文（实际的上一章，跳号也认），最多 {@link BRIEF_PREV_CHAPTER_CHARS} 字，
- * 不占 `maxChars`、不挤别的块；超了取末尾，「省略」里写明前面略了多少字、怎么补查（第 2 条）。附了全文，「相关对象」就不再列那一章。
+ * **前文正文另算预算**：缺省（没传 `sections`）附前 {@link BRIEF_PREV_CHAPTERS} 章有字的正文（按实际存在的章往前数，跳号也认），
+ * 按章号正序接在末尾：实际的上一章标「上一章全文」，更早的标「前文正文」。几章共享 {@link BRIEF_PREV_CHAPTER_CHARS} 字，不占 `maxChars`、
+ * 不挤别的块；先保最新一章完整，放不下从最早那一章开头略（整章放不下就不附），「省略」里写明略了多少字、怎么补查（第 2 条）。
+ * 附了全文的章，「相关对象」就不再列。`prevChapters` 优先；旧参数 `includePrevChapter`：false 等于 0 章，true 且没传 `prevChapters` 时附 1 章。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str } from '../schema';
@@ -64,11 +66,16 @@ import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../vie
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
 
 /** 字数预算：缺省、上限、下限。 */
-export const BRIEF_MAX_CHARS = 6000;
-export const BRIEF_CHARS_CAP = 12000;
+export const BRIEF_MAX_CHARS = 12000;
+export const BRIEF_CHARS_CAP = 24000;
 export const BRIEF_CHARS_FLOOR = 1000;
-/** 上一章全文的独立上限（不占 maxChars）：超了取末尾。 */
-export const BRIEF_PREV_CHAPTER_CHARS = 10000;
+/** 前文正文几章共享的独立上限（不占 maxChars）：先保最新一章，超了从最早那一章开头略。 */
+export const BRIEF_PREV_CHAPTER_CHARS = 20000;
+/** 前文正文缺省附几章、最多几章。 */
+export const BRIEF_PREV_CHAPTERS = 2;
+export const BRIEF_PREV_CHAPTERS_MAX = 3;
+/** 共享预算只剩这么点时，更早的章整章不附（附几十个字没用），在「省略」里说。 */
+const PREV_MIN_CHARS = 200;
 /** 连续性事实：近几章全列、再往前几章只列提到本章角色的。 */
 export const BRIEF_RECENT_FACTS = 3;
 export const BRIEF_EARLIER_FACTS = 10;
@@ -120,7 +127,9 @@ export const briefTool: ToolDef = {
     'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
     `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给，cast 含提前登场名单）；` +
     'includeEvidence=true 时每条连续性事实附正文原文段落；' +
-    `includePrevChapter 附上一章全文（不传 sections 时缺省附；独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，超了取末尾）；` +
+    `prevChapters 附前几章有字的正文（0–${BRIEF_PREV_CHAPTERS_MAX}；不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0；` +
+    `几章共享独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，先保最新一章，超了从最早那章开头略）；` +
+    'includePrevChapter 是旧参数（false 等于 prevChapters=0，true 且没传 prevChapters 时附上一章 1 章）；' +
     `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的在末尾写明省略了什么、怎么补查。`,
   parameters: objectSchema(
     {
@@ -128,7 +137,10 @@ export const briefTool: ToolDef = {
       characters: str('额外要看的人，逗号或顿号分隔。留空按本章细纲计划出场 + 前 2 章出场 + 主角。'),
       sections: str(`只取这几块，逗号分隔：${BRIEF_SECTIONS.join(',')}。缺省全给。`),
       includeEvidence: bool('连续性事实附正文原文段落（缺省 false，只给事实陈述）。'),
-      includePrevChapter: bool('附上一章全文（不传 sections 时缺省 true，传了 sections 时缺省 false）。'),
+      prevChapters: int(
+        `附前几章有字的正文，0–${BRIEF_PREV_CHAPTERS_MAX}（不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0）。`
+      ),
+      includePrevChapter: bool('旧参数，建议用 prevChapters：false 等于 prevChapters=0；true 且没传 prevChapters 时附上一章（1 章）。'),
       maxChars: int(`字数预算，缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}。`),
     },
     ['chapter']
@@ -137,6 +149,9 @@ export const briefTool: ToolDef = {
   check(args) {
     if (chapterArg(args.chapter) === undefined) {
       return 'chapter 要是 ≥ 1 的整数章号。';
+    }
+    if (args.prevChapters !== undefined && prevChaptersArg(args.prevChapters) === undefined) {
+      return PREV_CHAPTERS_ERROR;
     }
     const bad = parseSections(args.sections).bad;
     if (bad.length > 0) {
@@ -154,22 +169,42 @@ export const briefTool: ToolDef = {
     if (bad.length > 0) {
       return { text: '', error: `sections 里不认识：${bad.join('、')}。可选的是：${BRIEF_SECTIONS.join(',')}。` };
     }
+    if (args.prevChapters !== undefined && prevChaptersArg(args.prevChapters) === undefined) {
+      return { text: '', error: PREV_CHAPTERS_ERROR };
+    }
     const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
     const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
     const clamped = maxChars !== asked ? `maxChars=${asked} 超出范围，按 ${maxChars} 算` : '';
     const partial = typeof args.sections === 'string' && args.sections.trim() !== '';
-    const prevChapter = typeof args.includePrevChapter === 'boolean' ? args.includePrevChapter : !partial;
     const out = await buildBrief(ctx.project, no, {
       keys,
       extra: splitNames(text(args.characters)),
       evidence: args.includeEvidence === true,
-      prevChapter,
+      prevChapters: resolvePrevChapters(args.prevChapters, args.includePrevChapter, partial),
       maxChars,
       ...(clamped ? { clamped } : {}),
     });
     return { text: out, display: { title: `brief 第 ${no} 章`, detail: `${out.length} 字` } };
   },
 };
+
+const PREV_CHAPTERS_ERROR = `prevChapters 要是 0–${BRIEF_PREV_CHAPTERS_MAX} 的整数。`;
+
+function prevChaptersArg(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= BRIEF_PREV_CHAPTERS_MAX ? value : undefined;
+}
+
+/** 附前几章正文：`prevChapters` 优先；再认旧参数 `includePrevChapter`（false → 0，true → 1）；都没传时不传 sections 附缺省章数、传了不附。 */
+export function resolvePrevChapters(prevChapters: unknown, includePrevChapter: unknown, partial: boolean): number {
+  const n = prevChaptersArg(prevChapters);
+  if (n !== undefined) {
+    return n;
+  }
+  if (typeof includePrevChapter === 'boolean') {
+    return includePrevChapter ? 1 : 0;
+  }
+  return partial ? 0 : BRIEF_PREV_CHAPTERS;
+}
 
 /** 拼一份简报（工具体与测试共用）。 */
 export async function buildBrief(
@@ -181,8 +216,8 @@ export async function buildBrief(
     evidence: boolean;
     maxChars: number;
     clamped?: string;
-    /** 附上一章全文（独立预算，见文件头）。 */
-    prevChapter?: boolean;
+    /** 附前几章正文（0–{@link BRIEF_PREV_CHAPTERS_MAX}，共享独立预算，见文件头）；缺省不附。 */
+    prevChapters?: number;
   }
 ): Promise<string> {
   const index = await buildPipelineIndex(project);
@@ -219,7 +254,7 @@ export async function buildBrief(
       blocks.push(rest);
     }
   }
-  const prevText = opts.prevChapter ? await prevChapterSection(project, index, no) : undefined;
+  const prevText = await prevChapterSections(project, index, no, opts.prevChapters ?? 0);
   const related = relatedLines(project, {
     no,
     plot,
@@ -230,50 +265,90 @@ export async function buildBrief(
     lore,
     book,
     contextThreads,
-    prevInlined: prevText !== undefined,
+    inlined: prevText?.inlined ?? new Set(),
   });
   return withPrevChapter(renderWithin(head, blocks, opts.maxChars, opts.clamped, related), prevText);
 }
 
-// ---------------------------------------------------------------- 上一章全文
+// ---------------------------------------------------------------- 前文正文
 
-/** 上一章（`prev`，跳号时就是实际的上一章）有字的正文：区块与截断说明。没有就是 undefined。 */
-async function prevChapterSection(
+/**
+ * 前 `count` 章（按实际存在的章往前数，跳号也认）里有字的正文：按章号正序的区块与截断说明，一章都没有就是 undefined。
+ * 共享 {@link BRIEF_PREV_CHAPTER_CHARS}：从最新一章往前分，最新一章先拿满；剩下的给更早的，放不下的从开头略，
+ * 剩得太少（{@link PREV_MIN_CHARS}）就整章不附，都写进「省略」。
+ */
+async function prevChapterSections(
   project: NovelProject,
   index: PipelineIndex,
-  no: number
+  no: number,
+  count: number
 ): Promise<PrevChapter | undefined> {
+  if (count <= 0) {
+    return undefined;
+  }
   const before = index.rows.filter((r) => r.no < no);
   const prev = before[before.length - 1];
-  if (!prev || !prev.chapter.exists || prev.chapter.words <= 0) {
+  const tindex: TargetIndex = { chapters: index.chapters, plots: index.plots };
+  const picked: { relPath: string; label: string; target: string; body: string }[] = [];
+  for (const row of before.slice(-count)) {
+    if (!row.chapter.exists || row.chapter.words <= 0) {
+      continue;
+    }
+    const chapter = index.chapters.find((c) => c.relPath === row.chapter.relPath);
+    const body = chapter ? (await project.readChapterText(chapter).catch(() => '')).trim() : '';
+    if (body) {
+      picked.push({
+        relPath: row.chapter.relPath,
+        label: row === prev ? '上一章全文' : '前文正文',
+        target: formatTarget(project, row.chapter.relPath, tindex),
+        body,
+      });
+    }
+  }
+  if (picked.length === 0) {
     return undefined;
   }
-  const chapter = index.chapters.find((c) => c.relPath === prev.chapter.relPath);
-  const body = chapter ? (await project.readChapterText(chapter).catch(() => '')).trim() : '';
-  if (!body) {
-    return undefined;
+  const multi = picked.length > 1;
+  const limit = multi
+    ? `前 ${picked.length} 章共享的独立上限 ${BRIEF_PREV_CHAPTER_CHARS} 字（先保最新一章）`
+    : `独立上限 ${BRIEF_PREV_CHAPTER_CHARS} 字`;
+  const sections: (string | undefined)[] = picked.map(() => undefined);
+  const notes: (string | undefined)[] = picked.map(() => undefined);
+  let left = BRIEF_PREV_CHAPTER_CHARS;
+  for (let i = picked.length - 1; i >= 0; i--) {
+    const { label, target, body } = picked[i];
+    const who = multi ? `${label}（${target}）` : label;
+    if (left < Math.min(PREV_MIN_CHARS, body.length)) {
+      notes[i] = `- ${who}：正文 ${body.length} 字，${limit}已被后面的章用完，没附；补查：read ${target}`;
+      continue;
+    }
+    const shown = tailByChars(body, left);
+    const kept = shown.replace(/^……（前略）\n\n/u, '').length;
+    left -= kept;
+    sections[i] = `## ${label}（${target}）\n${shown}`;
+    const lost = body.length - kept;
+    if (lost > 0) {
+      notes[i] = `- ${who}：正文 ${body.length} 字超出${limit}，只附末尾，前面略了 ${lost} 字；补查：read ${target}`;
+    }
   }
-  const target = formatTarget(project, prev.chapter.relPath, { chapters: index.chapters, plots: index.plots });
-  const shown = tailByChars(body, BRIEF_PREV_CHAPTER_CHARS);
-  const lost = body.length - shown.replace(/^……（前略）\n\n/u, '').length;
   return {
-    section: `## 上一章全文（${target}）\n${shown}`,
-    ...(lost > 0
-      ? {
-          note: `- 上一章全文：正文 ${body.length} 字超出独立上限 ${BRIEF_PREV_CHAPTER_CHARS} 字，只附末尾，前面略了 ${lost} 字；补查：read ${target}`,
-        }
-      : {}),
+    sections: sections.filter((s): s is string => !!s),
+    notes: notes.filter((s): s is string => !!s),
+    inlined: new Set(picked.filter((_, i) => sections[i] !== undefined).map((p) => p.relPath)),
   };
 }
 
 interface PrevChapter {
-  section: string;
-  note?: string;
+  /** 按章号正序。 */
+  sections: string[];
+  notes: string[];
+  /** 附了全文的章（正文相对路径），「相关对象」不再列。 */
+  inlined: ReadonlySet<string>;
 }
 
 /**
- * 把上一章全文接在简报后面（「省略」之前），截断说明并进「省略」。它在 {@link renderWithin} 之外拼：不占 maxChars。
- * 块里的行不会含「\n\n## 」，按最后一个「## 省略」切是安全的。
+ * 把前文正文接在简报后面（「省略」之前），截断说明并进「省略」。它在 {@link renderWithin} 之外拼：不占 maxChars。
+ * 切的是还没接正文的简报，块里的行不会含「\n\n## 」，按最后一个「## 省略」切是安全的。
  */
 function withPrevChapter(brief: string, prev: PrevChapter | undefined): string {
   if (!prev) {
@@ -282,8 +357,9 @@ function withPrevChapter(brief: string, prev: PrevChapter | undefined): string {
   const at = brief.lastIndexOf(`\n\n${OMITTED_TITLE}\n`);
   const main = at >= 0 ? brief.slice(0, at) : brief;
   const omitted = at >= 0 ? brief.slice(at + 2) : '';
-  const footer = prev.note ? (omitted ? `${omitted}\n${prev.note}` : `${OMITTED_TITLE}\n${prev.note}`) : omitted;
-  return [main, prev.section, footer].filter(Boolean).join('\n\n');
+  const notes = prev.notes.join('\n');
+  const footer = notes ? (omitted ? `${omitted}\n${notes}` : `${OMITTED_TITLE}\n${notes}`) : omitted;
+  return [main, ...prev.sections, footer].filter(Boolean).join('\n\n');
 }
 
 // ---------------------------------------------------------------- 切片头
@@ -648,8 +724,8 @@ interface RelatedInput {
   lore: readonly RankedLore[];
   book: ThreadBook;
   contextThreads: readonly ContextThread[];
-  /** 上一章全文已经附在简报里：不再列那一章。 */
-  prevInlined?: boolean;
+  /** 已经附了全文的章（正文相对路径）：不再列。 */
+  inlined: ReadonlySet<string>;
 }
 
 /**
@@ -676,7 +752,7 @@ function relatedLines(project: NovelProject, x: RelatedInput): string[] {
   }
   const before = x.index.rows.filter((r) => r.no < x.no);
   const prev = before[before.length - 1];
-  if (prev && prev.chapter.exists && prev.chapter.words > 0 && !x.prevInlined) {
+  if (prev && prev.chapter.exists && prev.chapter.words > 0 && !x.inlined.has(prev.chapter.relPath)) {
     lines.push(`- ${name(prev.chapter.relPath)}（上一章正文，接住结尾）`);
   }
 
