@@ -67,3 +67,18 @@ export function pathOn(entry: ChapterIndexEntry, side: ChapterSide): string {
 export function flipSide(side: ChapterSide): ChapterSide {
   return side === 'chapter' ? 'plot' : 'chapter';
 }
+
+/** 标题栏「正文｜细纲｜草稿」那三面（草稿不参与上一章 / 下一章，所以不在 `ChapterSide` 里）。 */
+export type ChapterFace = ChapterSide | 'draft';
+
+/**
+ * 这个路径是哪一章的正文、细纲或草稿（标题栏用）。草稿按章节索引里推导出的位置认（`draftPath`，不看在不在——开着它就是在）。
+ */
+export function chapterOfFile(path: string): { entry: ChapterIndexEntry; side: ChapterFace } | undefined {
+  const at = chapterAt(path);
+  if (at) {
+    return { entry: at.entry, side: at.side };
+  }
+  const entry = chapters.find((c) => !!c.draftPath && c.draftPath === path);
+  return entry ? { entry, side: 'draft' } : undefined;
+}

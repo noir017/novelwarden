@@ -11,7 +11,7 @@ import { listDirs } from '../files/fileTree';
 import { copyInto, moveInto, renameAny } from '../files/projectFiles';
 import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
-import { EditorOpenIntent, FileOpResult, InMessage } from '../protocol';
+import { EditorOpenIntent, EditorPane, FileOpResult, InMessage } from '../protocol';
 import { retargetPlot } from './chat';
 import { Workspace } from '../workspace';
 import { ensureChapterPlot } from '../actions';
@@ -47,29 +47,35 @@ export async function pushDirListings(
 
 /**
  * 打开某章的草稿。首次点击按需创建，已存在原样打开（绝不覆盖）。之后点开一章，旁边并排开的换成草稿（`companion`）。
+ * 带 `at`（独立版标题栏「正文｜细纲｜草稿」）就开在那一块、按 `replace` 在原位换掉，不算「并排」，`companion` 不动。
  *
  * **必须先在真实章节列表里查到这一章**：这条路径会写盘，拿前端传上来的
  * 任意相对路径去拼 `drafts/<任意>` 就等于开了一个绕过区守卫的写入口子。
  * 别为了省一次扫描把这一步优化掉。
  */
-export async function openDraft(c: ChatController, chapterRelPath: string): Promise<void> {
+export async function openDraft(c: ChatController, chapterRelPath: string, at?: PaneTarget): Promise<void> {
   const chapter = await knownChapter(c, chapterRelPath);
   if (!chapter) {
     return;
   }
   const rel = await new Workspace(c.project).ensureDraft(chapter);
   log.info(`打开第 ${chapter.order} 章的草稿`, rel);
-  c.companion = 'draft';
-  await openCompanion(rel);
+  if (at) {
+    await openInPane(rel, at);
+  } else {
+    c.companion = 'draft';
+    await openCompanion(rel);
+  }
   // 刚建出来的草稿要让 hasDraft 立刻翻过来，菜单文案跟着变。
   await c.pushState();
 }
 
 /**
  * 内置编辑器工具栏的「细纲」（2026-10-23）：并排打开这一章的细纲，还没有就按模板建一份（`ensureChapterPlot`）。
- * 之后点开一章，旁边并排开的换回细纲（`companion`）。与 {@link openDraft} 同一个守法：先在真实章节列表里查到这一章。
+ * 之后点开一章，旁边并排开的换回细纲（`companion`）。与 {@link openDraft} 同一个守法：先在真实章节列表里查到这一章；
+ * `at` 也同它。
  */
-export async function openPlot(c: ChatController, chapterRelPath: string): Promise<void> {
+export async function openPlot(c: ChatController, chapterRelPath: string, at?: PaneTarget): Promise<void> {
   const chapter = await knownChapter(c, chapterRelPath);
   if (!chapter) {
     return;
@@ -80,8 +86,12 @@ export async function openPlot(c: ChatController, chapterRelPath: string): Promi
     return;
   }
   log.info(`打开第 ${chapter.order} 章的细纲`, plot.rel);
-  c.companion = 'plot';
-  await openCompanion(plot.rel);
+  if (at) {
+    await openInPane(plot.rel, at);
+  } else {
+    c.companion = 'plot';
+    await openCompanion(plot.rel);
+  }
   if (plot.created) {
     // 工程页那一行的「打开细纲」、浮窗都认 plotExists，刚建的要立刻翻过来。
     await c.pushState();
@@ -104,6 +114,29 @@ async function openCompanion(rel: string): Promise<void> {
   const host = getHost();
   if (host.openBeside) {
     await host.openBeside(rel);
+  } else {
+    await host.openFile(rel);
+  }
+}
+
+/** 开在指定的那一块编辑区（`openDraft` / `openPlot` 带了 `pane`）：内置编辑器的宿主才有这个能力，没有就照常打开。 */
+export interface PaneTarget {
+  pane: EditorPane;
+  replace?: string;
+}
+
+/** 消息上带了 `pane` 就是开在那一块。 */
+export function inPane(msg: { pane?: EditorPane; replace?: string }): PaneTarget | undefined {
+  if (msg.pane !== 'main' && msg.pane !== 'draft') {
+    return undefined;
+  }
+  return typeof msg.replace === 'string' && msg.replace ? { pane: msg.pane, replace: msg.replace } : { pane: msg.pane };
+}
+
+async function openInPane(rel: string, at: PaneTarget): Promise<void> {
+  const host = getHost();
+  if (host.openInEditor) {
+    await host.openInEditor(rel, at.pane, at.replace ? { replace: at.replace } : undefined);
   } else {
     await host.openFile(rel);
   }

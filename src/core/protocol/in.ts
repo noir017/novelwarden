@@ -74,8 +74,12 @@ export type InMessage =
   | { type: 'send'; payload: SendPayload }
   | { type: 'stop' }
   | { type: 'retry'; turnId: string; payload: SendPayload }
-  | { type: 'setTarget'; target: CreationTarget }
-  | { type: 'selectPlot'; plotRelPath: string }
+  /**
+   * `follow`：独立版对话栏「跟随编辑器」替作者发的（编辑区当前那一章变了）。只换会话的目标，不把页签切到对话、
+   * 不替作者打开收起的对话栏——作者没点任何东西。
+   */
+  | { type: 'setTarget'; target: CreationTarget; follow?: boolean }
+  | { type: 'selectPlot'; plotRelPath: string; follow?: boolean }
   | { type: 'requestPipeline'; plotRelPath?: string }
   | { type: 'editTurn'; turnId: string; text: string }
   | { type: 'deleteTurn'; turnId: string; sessionId?: string }
@@ -101,12 +105,16 @@ export type InMessage =
   | { type: 'openFile'; path: string }
   /** `preview` / `replace` 见 {@link EditorOpenIntent}：后端原样带回 `editorOpen`。 */
   | { type: 'openEditor'; path: string; pane?: EditorPane; preview?: boolean; replace?: string }
-  | { type: 'openDraft'; path: string }
+  /**
+   * 打开这一章的草稿（没有就建）。`path` 是**章节**路径。不带 `pane` 是并排开（第二块）；带了就开在那一块，
+   * `replace` 同 {@link EditorOpenIntent}——独立版标题栏「正文｜细纲｜草稿」在同一个标签里换（2026-12-14 P2）。
+   */
+  | { type: 'openDraft'; path: string; pane?: EditorPane; replace?: string }
   /**
    * 内置编辑器工具栏的「细纲」（2026-10-23）：并排打开这一章的细纲，还没有就按模板建一份。`path` 是**章节**路径，
-   * 与 `openDraft` 一样由后端在真实章节列表里认这一章、推出细纲的落点。
+   * 与 `openDraft` 一样由后端在真实章节列表里认这一章、推出细纲的落点。`pane` / `replace` 同 `openDraft`。
    */
-  | { type: 'openPlot'; path: string }
+  | { type: 'openPlot'; path: string; pane?: EditorPane; replace?: string }
   /**
    * 打开一章（W6 章节工作台）：正文在主区、这一章的细纲并排在旁边（还没有细纲就按模板建一份；上一次并排开的是
    * 草稿就开这一章的草稿）。宿主没有「并排打开」这一项能力时只开一份。收的是这一章的细纲路径（还没有细纲时是它

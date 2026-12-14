@@ -112,6 +112,12 @@ describe('chapterIndex：连上就推，哪个页签都推', () => {
     const pick = (o) => Object.fromEntries(keys.map((k) => [k, o[k]]));
     assert.deepEqual(lastOf('chapterIndex').chapters.map(pick), tree.plots.map(pick));
   });
+  test('有正文的章带草稿该在的位置（标题栏认得出开着的草稿是哪一章），与工程树一致；只排了细纲的不带', async () => {
+    const rows = lastOf('chapterIndex').chapters;
+    const tree = await bundle.projectView.buildProjectTree(t.project);
+    assert.deepEqual(rows.map((r) => r.draftPath), [tree.plots[0].draftPath, tree.plots[1].draftPath, undefined]);
+    assert.match(rows[0].draftPath, /001-雨夜\.md$/);
+  });
 });
 
 describe('chapterIndex：变了才推', () => {

@@ -183,67 +183,180 @@
 
 /* ---- 工具条 */
 
-/* 章节条（W6 章节工作台）：正开着某一章的正文或细纲时，主区顶上一行——这一章在哪一步、
-   写了多少，右边是对这一章能做的几件事。与工具栏同一种底色，但字重一档：它说的是
-   「这一章」，工具栏说的是「这个文件」。 */
-.ed-chapter-bar {
+/*
+ * 标题栏（2026-12-14 P2，editor/titleBar.ts）：标签下面一条，原来的章节条与工具栏合成的。
+ * 章节：‹ › 章名 状态 字数 ……「正文｜细纲｜草稿」主按钮 ⋯；别的文件：名字 + ⋯。
+ * 新加的几样包在 span 里挂在工具栏末尾，横着怎么排靠 order：导航、面包屑、状态与字数、右边那一组。
+ */
+.ed-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
-  padding: 5px 10px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px 0 12px;
+  overflow: hidden;
   border-bottom: 1px solid var(--vscode-panel-border);
   background: var(--vscode-editor-background);
-  font-size: 0.85em;
 }
 
-.ed-chapter-info {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* 原来工具栏上那几颗（预览、排版、细纲、草稿、批注、还原、历史、外部打开、保存）收进「⋯」：DOM 还在
+   （点菜单项就是点它们；窄屏标签条的「⋯」照旧列它们），宽屏上不露。保存靠 Ctrl+S、标签圆点与状态栏。 */
+.ed-toolbar.ed-titlebar > button {
+  display: none;
 }
 
-.ed-chapter-actions {
-  display: flex;
-  gap: 4px;
+.ed-tb-nav {
+  order: 0;
+  display: inline-flex;
+  flex: 0 0 auto;
+  margin-right: -2px;
+}
+
+.ed-tb-meta {
+  order: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
-.ed-chapter-actions button:disabled,
-.ed-chapter-nav:disabled {
-  opacity: 0.45;
+.ed-tb-actions {
+  order: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+
+.ed-toolbar .icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 4px;
+}
+
+.ed-toolbar .icon-btn:disabled {
+  opacity: 0.35;
   cursor: default;
 }
 
-/* 「‹ 上一章」「下一章 ›」夹着这一章的说明。 */
-.ed-chapter-nav {
-  flex: 0 0 auto;
+.ed-toolbar .icon-btn.open {
+  background: var(--vscode-toolbar-hoverBackground);
+  opacity: 1;
 }
 
-.ed-toolbar {
-  display: flex;
+/* 状态：未写 / 未同步 / 已同步。底色是字色的淡版，三套主题都对得上。 */
+.ed-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 5px 10px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editor-background);
+  height: 18px;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+
+.ed-pill.ok {
+  color: var(--vscode-testing-iconPassed);
+}
+
+.ed-pill.warn {
+  color: var(--vscode-editorWarning-foreground);
+}
+
+.ed-tb-words {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* 「正文｜细纲｜草稿」 */
+.ed-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--vscode-input-border);
+  border-radius: 3px;
+  background: var(--vscode-input-background);
+}
+
+.ed-seg-btn {
+  height: 20px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.ed-seg-btn:hover:not(:disabled) {
+  color: var(--vscode-foreground);
+}
+
+.ed-seg-btn.active {
+  background: var(--vscode-list-inactiveSelectionBackground);
+  color: var(--vscode-foreground);
+}
+
+.ed-seg-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 主按钮：「写这一章」，或「同步 ▾」。 */
+.ed-primary {
+  display: inline-flex;
+}
+
+.ed-primary button {
+  height: 26px;
+  white-space: nowrap;
+}
+
+.ed-primary.split .ed-primary-main {
+  border-radius: var(--nf-ctl-radius) 0 0 var(--nf-ctl-radius);
+}
+
+.ed-primary-caret {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 5px;
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 0 var(--nf-ctl-radius) var(--nf-ctl-radius) 0;
+}
+
+.ed-primary button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* 面包屑（editor/breadcrumb.ts）：「细纲 › 第一卷 › 第 3 章 夜访」，原始路径在悬停提示上。
    太长时前面的段先省略（收缩权重大十倍），最后一段（这份文件）最后才让。
    从前这里是原始路径 + direction: rtl 做左侧省略，`.novelwarden/…` 开头的路径会把点号排到末尾。 */
 .ed-path {
+  order: 1;
   display: flex;
   align-items: center;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  font-size: 0.85em;
   color: var(--vscode-descriptionForeground);
+}
+
+/* 章节那三面：面包屑只留最后一段（「第 3 章 夜访」），是哪一面看右边的分段。 */
+.ed-toolbar.is-chapter .ed-crumb:not(.ed-crumb-file),
+.ed-toolbar.is-chapter .ed-crumb-sep {
+  display: none;
 }
 
 .ed-crumb {
@@ -257,6 +370,7 @@
 .ed-crumb-file {
   flex: 0 1 auto;
   min-width: 3em;
+  font-weight: 600;
   color: var(--vscode-foreground);
 }
 

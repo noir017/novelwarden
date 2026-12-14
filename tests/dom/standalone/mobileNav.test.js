@@ -1,6 +1,6 @@
 /**
  * 窄屏导航（2026-10-31，手机端全面优化；2026-12-14 工作台改版后标题栏没了，「≡」在底栏最左）：底栏的「对话」「正文」「更多」与「≡」、返回键一层层收、软键盘弹着时底栏让位、
- * 编辑区顶上只留两行（标签条末尾的「保存」「⋯」、章节条的「操作 ▾」）、窄屏上不并排开第二块。
+ * 编辑区顶上只留两行（标签条末尾的「保存」「⋯」、标题栏的主按钮「▾」）、窄屏上不并排开第二块。
  * 样式那一半（底栏的排布、藏哪几样）在 touch.test.js；后端 `openChapter` 的 `beside: false` 在 integration/generation/chapterWorkbench.test.js。
  * 真浏览器（412×915 触屏）的核对见 media/README.md「触屏与窄屏」。
  *
@@ -11,7 +11,7 @@
  * | 「≡」 | 先列文件 / 编辑 / 视图 / 帮助，点一个换成它的下拉、仍贴着「≡」，再点「≡」收起；手机、平板上不列「退出」「打开日志目录」 |
  * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
  * | 软键盘 | 焦点在输入框里、可视高度比没键盘时矮了一截：挂 kb-open；高度回来（按返回收了键盘）就摘掉；不在输入框里不算 |
- * | 编辑区顶上两行 | 标签条末尾「保存」亮灭跟着工具栏那颗、点了就是保存；「↶」「↷」亮灭跟着这份文件的撤销记录、按下不夺焦点；「⋯」列工具栏的按钮（不列保存与面包屑里的目录段），点一项就是点那颗，最后一项「补全名词」；章节条「操作 ▾」列那一排动作、带调用次数、亮灭照旧，点了发 chapterAction 并收起编辑区（生成在对话页） |
+ * | 编辑区顶上两行 | 标签条末尾「保存」亮灭跟着工具栏那颗、点了就是保存；「↶」「↷」亮灭跟着这份文件的撤销记录、按下不夺焦点；「⋯」列工具栏的按钮（不列保存与面包屑里的目录段），点一项就是点那颗，最后一项「补全名词」；标题栏只在章节上露 ‹ ›、章名、状态与主按钮，「▾」里接着写、重写带调用次数、亮灭照旧，点了发 chapterAction 并收起编辑区（生成在对话栏） |
  * | 触屏的框 | 手指长按输入框不弹我们的菜单（系统的选字菜单），鼠标右键照旧；状态栏「未保存」不带（Ctrl+S） |
  * | 不并排 | 窄屏上要开在第二块的开在主区；「打开这一章」带 `beside: false` |
  */
@@ -272,7 +272,7 @@ describe('窄屏导航：软键盘弹着时底栏让位', { skip: JSDOM_SKIP }, 
 
 describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
   let ui;
-  const bar = () => ui.doc.getElementById('edChapterBar');
+  const bar = () => ui.doc.getElementById('edToolbar');
   const save = () => ui.doc.querySelector('#edTabs .ed-tabs-save');
   const tools = () => ui.doc.querySelector('#edTabs .ed-tabs-tools');
   before(() => {
@@ -339,24 +339,25 @@ describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
     assert.deepEqual(got, ['trigger']);
   });
 
-  test('章节条「操作 ▾」：列那一排动作、带调用次数、亮灭照旧；上一章 / 下一章的字还在（窄屏只是藏起来）', () => {
-    const menuBtn = bar().querySelector('.ed-chapter-menu');
-    assert.ok(menuBtn);
-    assert.equal(bar().querySelector('[data-nav="prev"]').textContent, '‹ 上一章');
-    ui.clickEl(menuBtn);
-    const buttons = [...ui.doc.querySelectorAll('.ctx-menu button')];
-    const write = buttons.find((b) => b.textContent.startsWith('写这一章'));
-    const cont = buttons.find((b) => b.textContent.startsWith('接着写'));
-    assert.match(cont.textContent, /^接着写（预计 1 次调用）$/);
-    assert.equal(write.disabled, true);
+  test('标题栏在章节上露一行（‹ ›、章名、状态与主按钮）；「▾」里接着写、重写，带调用次数、亮灭照旧', () => {
+    assert.ok(bar().classList.contains('is-chapter'));
+    assert.equal(bar().querySelector('.ed-primary-main').textContent, '同步');
+    ui.clickEl(bar().querySelector('.ed-primary-caret'));
+    const items = [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
+    const labelOf = (b) => b.querySelector('.wb-menu-label').textContent;
+    const cont = items.find((b) => labelOf(b) === '接着写');
+    const rewrite = items.find((b) => labelOf(b) === '重写（隔离旧稿）');
+    assert.match(cont.querySelector('.wb-menu-note').textContent, /^预计 1 次调用$/);
     assert.equal(cont.disabled, false);
+    // 第 2 章没有细纲：重写没有依据。
+    assert.equal(rewrite.disabled, true);
     ui.closeMenu();
   });
 
-  test('点「接着写」：发 chapterAction，编辑区收下去（生成在对话页）', () => {
+  test('点「接着写」：发 chapterAction，编辑区收下去（生成在对话栏）', () => {
     ui.clickEl(nav(ui, 'editor'));
-    ui.clickEl(bar().querySelector('.ed-chapter-menu'));
-    pickMenu(ui, '接着写');
+    ui.clickEl(bar().querySelector('.ed-primary-caret'));
+    pickDrop(ui, '接着写');
     assert.equal(ui.last('chapterAction').action, 'continue');
     assert.equal(editorOpen(ui), false);
   });

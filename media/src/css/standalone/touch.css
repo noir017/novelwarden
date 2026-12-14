@@ -192,10 +192,9 @@
     width: 40px;
   }
 
-  .ed-toolbar,
-  .ed-chapter-bar {
-    padding-top: 4px;
-    padding-bottom: 4px;
+  .ed-toolbar {
+    height: auto;
+    min-height: 44px;
   }
 
   /*

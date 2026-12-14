@@ -68,7 +68,7 @@ import {
 } from './chat';
 import type { PendingGate } from './gate';
 import { cancelGates, resendGates, resolveGate } from './gate';
-import { fileAction, openChapter, openDraft, openPlot, pushDirListings } from './files';
+import { fileAction, inPane, openChapter, openDraft, openPlot, pushDirListings } from './files';
 import { characterAction, projectAction, setBreakOnPeriod, setParagraphStyle } from './project';
 import {
   deleteSession,
@@ -469,11 +469,11 @@ export class ChatController {
         return;
 
       case 'setTarget':
-        await setTarget(this, normalizeTarget(msg.target));
+        await setTarget(this, normalizeTarget(msg.target), { follow: msg.follow === true });
         return;
 
       case 'selectPlot':
-        await selectPlot(this, msg.plotRelPath);
+        await selectPlot(this, msg.plotRelPath, { follow: msg.follow === true });
         return;
 
       case 'requestPipeline':
@@ -609,11 +609,11 @@ export class ChatController {
       }
 
       case 'openDraft':
-        await openDraft(this, msg.path);
+        await openDraft(this, msg.path, inPane(msg));
         return;
 
       case 'openPlot':
-        await openPlot(this, msg.path);
+        await openPlot(this, msg.path, inPane(msg));
         return;
 
       case 'openChapter':
@@ -962,7 +962,7 @@ export class ChatController {
     for (const addon of this.addons) {
       await addon.enrichViewState?.(state);
     }
-    return { state, chapters: chapterIndexOf(pipelineRows), book };
+    return { state, chapters: chapterIndexOf(pipelineRows, (rel) => this.project.draftRelPathFor(rel)), book };
   }
 
   /**

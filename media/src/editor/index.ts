@@ -25,7 +25,6 @@ import { createPane } from './pane';
 import { installAnnotations } from './annotations';
 import { installAnnotationsPanel } from './annotationsPanel';
 import { installBookFind } from './bookFind';
-import { installChapterBar } from './chapterBar';
 import { installCheck } from './check';
 import { installChapterIndex } from './chapterIndex';
 import { installChapterNav, takeQuietOpen } from './chapterNav';
@@ -106,8 +105,6 @@ function start(stage: HTMLElement): void {
   // 章节索引（后端 chapterIndex，哪个页签都推）→ 章节条与上一章 / 下一章（Alt+PageUp / Alt+PageDown）。
   installChapterIndex();
   installChapterNav(post);
-  // 正开着某一章的正文或细纲时，主区顶上那一条（W6 章节工作台）。
-  installChapterBar(stage, post);
   // 标题栏「视图」菜单的编辑器那一半（单击打开为临时标签）。
   installViewPrefs();
   // 码字统计：状态栏字数那一格（选中、距目标、本次 / 今日码字）与它的面板、「视图 → 统计」。

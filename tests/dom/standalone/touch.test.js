@@ -89,7 +89,7 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     const short = mediaBlocks(css, '(max-width: 900px) and (max-height: 480px)').join('\n');
     assert.match(short, /body\.workbench:has\(#input:focus\) :is\(\.tabbar, \.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
     assert.match(short, /body\.workbench:has\(#agentInput:focus\) :is\(\.tabbar, \.agent-head, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
-    assert.match(short, /body\.workbench:has\(\.ed-area:focus\) :is\(\.ed-chapter-bar, \.ed-toolbar, \.tabbar\)\s*\{[^}]*display:\s*none/);
+    assert.match(short, /body\.workbench:has\(\.ed-area:focus\) :is\(\.ed-toolbar, \.tabbar\)\s*\{[^}]*display:\s*none/);
     assert.match(short, /--nf-nav-height:\s*0px/);
   });
 
@@ -98,10 +98,10 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\)\s*\{[^}]*--nf-title-height:\s*0px/);
     assert.match(narrow, /body\.kb-open\s*\{[^}]*--nf-status-height:\s*0px/);
     assert.match(narrow, /body\.kb-open \.tabbar,\s*body\.kb-open \.wb-status\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-chapter-bar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-toolbar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
   });
 
-  test('窄屏：活动栏成了底栏（排到侧栏下面），角色 / 设定 / 叙事线 / 文件 / 设置收进「更多」，「≡」排在底栏最左；对话栏与侧栏轮流占一块；编辑区顶上只留标签条与章节条', () => {
+  test('窄屏：活动栏成了底栏（排到侧栏下面），角色 / 设定 / 叙事线 / 文件 / 设置收进「更多」，「≡」排在底栏最左；对话栏与侧栏轮流占一块；编辑区顶上只留标签条与标题栏（只在章节上露）', () => {
     assert.match(narrow, /\.workbench \.tabbar\s*\{[^}]*order:\s*1[^}]*height:\s*var\(--nf-nav-height\)/);
     // 构建会把属性值的引号去掉。
     assert.match(
@@ -112,14 +112,14 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     assert.match(narrow, /\.wb-chat\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /body\.narrow-chat \.wb-chat:not\(\[hidden\]\)\s*\{[^}]*display:\s*flex/);
     assert.match(narrow, /body\.narrow-chat \.wb-side\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.ed-toolbar\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.ed-chapter-actions,\s*\.ed-chapter-nav-word\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /\.ed-toolbar:not\(\.is-chapter\)\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /\.ed-tb-words,\s*\.ed-seg,\s*\.ed-toolbar \.ed-tb-more\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.workbench \.toast\s*\{[^}]*bottom:\s*calc\(var\(--nf-nav-height\)/);
     assert.match(css, /\.wb-menu-btn\s*\{[^}]*white-space:\s*nowrap/);
     // 宽屏上这几颗都不出来。
     const wide = mediaBlocks(css, '(min-width: 901px)').join('\n');
     // 按钮要写成 button.…：button.primary / button.chip-btn 自带 display，只写类名压不过（桌面上露出来过）。
-    assert.match(wide, /\.tab\[data-nav\],\s*button\.ed-tabs-icon,\s*button\.ed-tabs-save,\s*button\.ed-tabs-tools,\s*button\.ed-chapter-menu\s*\{[^}]*display:\s*none/);
+    assert.match(wide, /\.tab\[data-nav\],\s*button\.ed-tabs-icon,\s*button\.ed-tabs-save,\s*button\.ed-tabs-tools\s*\{[^}]*display:\s*none/);
   });
 
   test('(hover: none)：能打字的框把整页关掉的长按 callout 还回来（走系统的选字菜单）', () => {

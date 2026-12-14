@@ -17,21 +17,11 @@ import { hasWorkspace, store, vscode } from './store';
 
 export function paragraphMenuEntries(): MenuEntry[] {
   const project = hasWorkspace() && !!store.state?.initialized;
-  const current = store.state?.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE;
   const breakOnPeriod = !!store.state?.breakOnPeriod;
   const status = queryParagraph();
   return [
     { label: 'sep' },
-    {
-      label: '段落格式',
-      disabled: !project,
-      submenu: PARAGRAPH_STYLES.map((style) => ({
-        label: PARAGRAPH_STYLE_LABEL[style],
-        detail: PARAGRAPH_STYLE_HINT[style],
-        checked: style === current,
-        run: () => vscode.postMessage({ type: 'setParagraphStyle', style }),
-      })),
-    },
+    paragraphStyleEntry(),
     {
       label: '排版遇句号换行',
       detail: '一键排版时遇到句号（。）自动分段',
@@ -41,7 +31,36 @@ export function paragraphMenuEntries(): MenuEntry[] {
     },
     { label: '成对符号自动补全', checked: status.autoPair, run: () => commandParagraph('toggleAutoPair') },
     { label: 'sep' },
+    ...formatActionEntries(),
+  ];
+}
+
+/** 「段落格式 ▸」三项（当前那项打 ✓）。没开工程（或还不是小说工程）时置灰。 */
+function paragraphStyleEntry(): MenuEntry {
+  const project = hasWorkspace() && !!store.state?.initialized;
+  const current = store.state?.paragraphStyle ?? DEFAULT_PARAGRAPH_STYLE;
+  return {
+    label: '段落格式',
+    disabled: !project,
+    submenu: PARAGRAPH_STYLES.map((style) => ({
+      label: PARAGRAPH_STYLE_LABEL[style],
+      detail: PARAGRAPH_STYLE_HINT[style],
+      checked: style === current,
+      run: () => vscode.postMessage({ type: 'setParagraphStyle', style }),
+    })),
+  };
+}
+
+/** 「一键排版」「半角标点转全角」：作用于当前那块编辑区，当前文件不是正文时置灰。 */
+function formatActionEntries(): MenuEntry[] {
+  const status = queryParagraph();
+  return [
     { label: '一键排版', disabled: !status.prose, run: () => commandParagraph('formatProse') },
     { label: '半角标点转全角', disabled: !status.prose, run: () => commandParagraph('fullWidthPunct') },
   ];
+}
+
+/** 编辑器标题栏「⋯」里排版那一组（2026-12-14 P2）：一键排版、半角标点转全角、段落格式 ▸——同这里的几项，不另写。 */
+export function formatMenuEntries(): MenuEntry[] {
+  return [...formatActionEntries(), paragraphStyleEntry()];
 }

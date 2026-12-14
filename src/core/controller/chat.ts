@@ -410,7 +410,11 @@ export async function chapterAction(c: ChatController, plotRelPath: string, acti
   );
 }
 
-export async function setTarget(c: ChatController, target: CreationTarget): Promise<void> {
+/**
+ * 换会话的目标。`follow`：独立版对话栏「跟随编辑器」替作者发的——只换目标，不切页签（作者没点对话栏，
+ * 切过去会替他把收起的对话栏打开、窄屏上把对话盖到正文上面）。
+ */
+export async function setTarget(c: ChatController, target: CreationTarget, opts: { follow?: boolean } = {}): Promise<void> {
   const normalized = normalizeTarget(target);
   const plotRelPath = plotOfTarget(normalized);
   const no = plotRelPath ? parsePlotFileName(basename(plotRelPath))?.no : undefined;
@@ -418,14 +422,17 @@ export async function setTarget(c: ChatController, target: CreationTarget): Prom
   if (no !== undefined) {
     c.current.targetNo = no;
   }
-  c.tab = 'chat';
-  c.post({ type: 'tab', tab: 'chat' });
+  if (!opts.follow) {
+    c.tab = 'chat';
+    c.post({ type: 'tab', tab: 'chat' });
+  }
   c.post({ type: 'session', session: serializeSession(c.current) });
   await pushPipeline(c);
   await persist(c);
 }
 
-export async function selectPlot(c: ChatController, plotRelPath: string): Promise<void> {
+/** 把会话的目标换成这一章（细纲或正文路径都认）。`follow` 同 {@link setTarget}。 */
+export async function selectPlot(c: ChatController, plotRelPath: string, opts: { follow?: boolean } = {}): Promise<void> {
   const chapters = await c.project.listChapters();
   const direct = chapters.find((ch) => ch.relPath === plotRelPath);
   const resolvedPlot = direct
@@ -438,8 +445,10 @@ export async function selectPlot(c: ChatController, plotRelPath: string): Promis
   if (no !== undefined) {
     c.current.targetNo = no;
   }
-  c.tab = 'chat';
-  c.post({ type: 'tab', tab: 'chat' });
+  if (!opts.follow) {
+    c.tab = 'chat';
+    c.post({ type: 'tab', tab: 'chat' });
+  }
   c.post({ type: 'session', session: serializeSession(c.current) });
   await pushPipeline(c);
   await persist(c);

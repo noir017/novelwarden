@@ -11,10 +11,12 @@ import { chapterLabel } from '../model/pipeline';
 import type { ChapterIndexEntry } from '../protocol';
 import type { PlotPipeline } from './pipeline';
 
-/** 一章的那一行。 */
-export function chapterIndexEntryOf(p: PlotPipeline): ChapterIndexEntry {
+/**
+ * 一章的那一行。`draftOf`：正文路径 → 草稿该在的位置（`Project.draftRelPathFor`，纯推导、不读盘）；不给就不带 `draftPath`。
+ */
+export function chapterIndexEntryOf(p: PlotPipeline, draftOf?: (chapterRelPath: string) => string | undefined): ChapterIndexEntry {
   const chapterPath = p.chapter.relPath;
-  return {
+  const entry: ChapterIndexEntry = {
     no: p.no,
     label: chapterLabel(p.no, p.title),
     title: p.title,
@@ -26,9 +28,14 @@ export function chapterIndexEntryOf(p: PlotPipeline): ChapterIndexEntry {
     targetWords: p.chapter.targetWords,
     stage: p.stage,
   };
+  const draftPath = chapterPath && draftOf ? draftOf(chapterPath) : undefined;
+  if (draftPath) {
+    entry.draftPath = draftPath;
+  }
+  return entry;
 }
 
 /** 全书的章节索引，按章号升序（流水线索引本来就是升序）。 */
-export function chapterIndexOf(rows: readonly PlotPipeline[]): ChapterIndexEntry[] {
-  return rows.map(chapterIndexEntryOf);
+export function chapterIndexOf(rows: readonly PlotPipeline[], draftOf?: (chapterRelPath: string) => string | undefined): ChapterIndexEntry[] {
+  return rows.map((p) => chapterIndexEntryOf(p, draftOf));
 }

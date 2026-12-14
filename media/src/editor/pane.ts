@@ -94,6 +94,7 @@ import { extraTabItems } from './tabMenu';
 import { tabNames } from './tabLabels';
 import type { TabName } from './tabLabels';
 import { installNarrowTools } from './narrowTools';
+import { installTitleBar } from './titleBar';
 import { createTabStrip, tabText } from './tabStrip';
 import { shortcutLabel } from './shortcuts';
 import { renderWordStatus } from './stats';
@@ -257,6 +258,8 @@ export function createPane(
   const strip = createTabStrip(el.tabs);
   // 窄屏上「▾」后面再挂「↶」「↷」「保存」「⋯」，工具栏那一行收起（narrowTools.ts）。
   installNarrowTools(el, pane);
+  // 工具栏成了标签下面那一条标题栏（‹ › 章名 状态 字数｜正文｜细纲｜草稿｜主按钮｜⋯，titleBar.ts）。
+  installTitleBar(el, pane, post);
 
   /** 每份文件在标签上怎么写：两块编辑区开着的放在一起比，同名的加区分目录。 */
   function currentNames(): Map<string, TabName> {

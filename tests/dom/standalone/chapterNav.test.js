@@ -57,8 +57,9 @@ const key = (ui, k, extra) =>
 const opens = (ui) => ui.sent.filter((m) => m.type === 'openEditor');
 const tabPaths = (pane) => [...pane.querySelectorAll('.ed-tab')].map((t) => t.dataset.path);
 const toastText = (ui) => ui.doc.getElementById('toast').textContent;
-const bar = (ui) => ui.doc.getElementById('edChapterBar');
-const nav = (ui, which) => bar(ui).querySelector(`button[data-nav="${which}"]`);
+/** 主区那一块的标题栏（2026-12-14 P2：章节条并进了工具栏，每块一条）。 */
+const bar = (ui) => ui.doc.getElementById('edToolbar');
+const nav = (ui, which) => bar(ui).querySelector(`.ed-tb-nav button[data-nav="${which}"]`);
 
 describe('上一章 / 下一章：在原位置换、改过另开', { skip: JSDOM_SKIP }, () => {
   let ui;
@@ -72,12 +73,12 @@ describe('上一章 / 下一章：在原位置换、改过另开', { skip: JSDOM
     ui.clickEl(main().querySelector('.ed-tab[data-path="chapters/001-雨夜.md"]'));
   });
 
-  test('没推过工程树（对话页）也有章节条，两颗按钮夹着这一章的说明', () => {
+  test('没推过工程树（对话页）标题栏也认得出这一章：‹ ›、章名、状态、字数', () => {
     assert.ok(!bar(ui).classList.contains('hidden'));
-    assert.deepEqual(
-      [...bar(ui).children].slice(0, 3).map((n) => n.textContent),
-      ['‹ 上一章', '第 1 章《雨夜》 · 已同步 · 3000 / 3000 字', '下一章 ›']
-    );
+    assert.ok(bar(ui).classList.contains('is-chapter'));
+    assert.ok(!bar(ui).querySelector('.ed-tb-nav').classList.contains('hidden'));
+    assert.equal(bar(ui).querySelector('.ed-pill').textContent, '已同步');
+    assert.equal(bar(ui).querySelector('.ed-tb-words').textContent, '3000 / 3000 字');
   });
 
   test('第一章：「上一章」禁用，提示说到头了', () => {
@@ -159,6 +160,8 @@ describe('上一章 / 下一章：在原位置换、改过另开', { skip: JSDOM
 
 describe('上一章 / 下一章：细纲跟细纲，最后一章禁用', { skip: JSDOM_SKIP }, () => {
   let ui;
+  // 细纲开在右边那一块：点的是那一块自己的标题栏。
+  const nav = (ui, which) => ui.panes()[1].querySelector(`.ed-toolbar .ed-tb-nav button[data-nav="${which}"]`);
 
   before(() => {
     ui = setup();
@@ -237,16 +240,18 @@ describe('上一章 / 下一章：另一块的配对文件跟着走', { skip: JS
     assert.match(toastText(ui), /第 5 章《赤星》还没有细纲，旁边那一份没换/);
   });
 
-  test('当前文件在右边、在左边的章节条上点按钮：翻的是右边那一份', () => {
+  test('右边那一块有自己的标题栏：在它上面点「‹」翻的是右边那一份', () => {
     echo(ui, opens(ui)[0]);
     // 切到右边的细纲（第 4 章）。
     ui.clickEl(right().querySelector('.ed-tab'));
-    assert.match(bar(ui).querySelector('.ed-chapter-info').textContent, /第 4 章/);
+    const rightBar = right().querySelector('.ed-toolbar');
+    assert.ok(rightBar.classList.contains('is-chapter'));
+    assert.match(rightBar.querySelector('.ed-path').textContent, /004-北行/);
     ui.sent.length = 0;
-    const prev = nav(ui, 'prev');
+    const prev = rightBar.querySelector('.ed-tb-nav button[data-nav="prev"]');
     prev.dispatchEvent(new ui.window.Event('pointerdown', { bubbles: true }));
     prev.dispatchEvent(new ui.window.FocusEvent('focusin', { bubbles: true }));
-    ui.clickEl(nav(ui, 'prev'));
+    ui.clickEl(prev);
     const msg = opens(ui).pop();
     assert.deepEqual([msg.path, msg.pane], [`${S}/003-夜访.md`, 'draft']);
   });

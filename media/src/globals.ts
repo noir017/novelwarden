@@ -28,6 +28,17 @@
  * - `__nfShowMenu`：view 出的「在某处弹一个菜单」（编辑器标签条末尾的「▾」用），与右键菜单是同一个引擎。
  */
 
+import type { MenuEntry } from './view/menubar';
+
+/**
+ * 「现在编辑的是哪个文件」（`nf-editor-active`）：路径，与它怎么称呼（「角色 · 林昭」，对话栏的上下文行用）。
+ * 特殊标签（设置、叙事线总览……）没有路径，只有称呼。
+ */
+export interface EditorActive {
+  path: string | null;
+  label?: string;
+}
+
 /** 菜单项。`{ sep: true }` 是分隔线，其余是可点的一条。 */
 export type MenuItem = { sep: true } | MenuAction;
 
@@ -78,10 +89,14 @@ declare global {
     __nfToast?: (message: string, isError?: boolean) => void;
     __nfContextMenu?: ContextMenuRegistrar;
     __nfShowMenu?: (items: MenuItem[], x: number, y: number) => HTMLElement | undefined;
+    __nfShowDrop?: (entries: MenuEntry[], anchor: HTMLElement) => void;
+    __nfMenuGroup?: (group: TitleMenuGroup) => MenuEntry[];
   }
 
   interface WindowEventMap {
-    'nf-editor-active': CustomEvent<{ path: string | null }>;
+    'nf-editor-active': CustomEvent<EditorActive>;
+    /** 编辑区开没开第二块（并排，`editor/store.ts` 的 `syncDraftVisibility` 发）：布局外壳据此收起 / 放回左侧栏。 */
+    'nf-editor-split': CustomEvent<{ split: boolean }>;
     'nf-files-moved': CustomEvent<{ from: string; to: string }>;
     'nf-pick-folder': CustomEvent<{ intent: 'open' | 'file' }>;
     'nf-editor-query': CustomEvent<EditorStatus>;
@@ -139,8 +154,9 @@ export const onContextMenu: ContextMenuRegistrar = (node, provide) =>
   (window.__nfContextMenu ?? ((n) => n))(node, provide);
 
 /** 广播「编辑器里现在开着哪个文件」。没人听时白发一趟，代价可以忽略。 */
-export function announceEditorActive(path: string | null): void {
-  window.dispatchEvent(new CustomEvent('nf-editor-active', { detail: { path } }));
+export function announceEditorActive(path: string | null, label?: string): void {
+  const detail: EditorActive = label ? { path, label } : { path };
+  window.dispatchEvent(new CustomEvent('nf-editor-active', { detail }));
 }
 
 /** 广播「某个文件改名/搬家了」，编辑器据此把标签连同未保存草稿挪过去。 */
@@ -543,6 +559,31 @@ export function revealInFiles(path: string, dir = false): void {
  */
 export function showMenuAt(items: MenuItem[], x: number, y: number): HTMLElement | undefined {
   return window.__nfShowMenu?.(items, x, y);
+}
+
+// ---------------------------------------------------------------- 编辑器标题栏的「⋯」「▾」（独立版，2026-12-14 P2）
+
+/**
+ * 「⋯」里归 view 的那几组（`view/menubar.ts` 的 `titleMenuGroup`，项就是「≡」各菜单里那几项）：批注两项、排版那一组、
+ * 历史版本与存档点、另存为。
+ */
+export type TitleMenuGroup = 'annotations' | 'format' | 'versions' | 'saveAs';
+
+/**
+ * 在 `anchor` 底下弹一份下拉，用「≡」那一套引擎（子菜单、✓、右边的字）。view.js 没装（插件形态没有菜单栏）时返回 false，
+ * 调用方自己退回右键菜单那一套。
+ */
+export function showDrop(entries: MenuEntry[], anchor: HTMLElement): boolean {
+  if (!window.__nfShowDrop) {
+    return false;
+  }
+  window.__nfShowDrop(entries, anchor);
+  return true;
+}
+
+/** 「⋯」里归 view 的一组。没装时是空的。 */
+export function menuGroup(group: TitleMenuGroup): MenuEntry[] {
+  return window.__nfMenuGroup?.(group) ?? [];
 }
 
 // ---------------------------------------------------------------- 对话页「加入选区」

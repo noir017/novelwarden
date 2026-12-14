@@ -36,8 +36,7 @@ body.nf-focus .wb-editor.ed-focused {
 }
 
 body.nf-focus .ed-focused .ed-tabs,
-body.nf-focus .ed-focused .ed-toolbar,
-body.nf-focus .ed-focused .ed-chapter-bar {
+body.nf-focus .ed-focused .ed-toolbar {
   display: none !important;
 }
 

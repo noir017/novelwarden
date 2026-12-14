@@ -30,9 +30,10 @@ import { narrowScreen } from '../narrow';
 import { placeNear, visibleArea } from './menuPlace';
 import type { Placement } from './menuPlace';
 import { lastPointerWasTouch, touchDevice, trackPointer } from '../touch';
-import { paragraphMenuEntries } from './paragraphMenu';
+import { formatMenuEntries, paragraphMenuEntries } from './paragraphMenu';
 import { shortcutsMenuEntry } from './shortcutsMenu';
 import { viewMenuEntries } from './viewMenu';
+import type { TitleMenuGroup } from '../globals';
 
 type MenuAction = string;
 
@@ -48,6 +49,8 @@ export interface MenuEntry {
   run?: () => void;
   /** 悬停提示（置灰时说为什么）。 */
   detail?: string;
+  /** 右边一格淡色的字（「6–8 次调用」）：有 `kbd` 时不画。 */
+  note?: string;
   /** 「≡」里的文件 / 编辑 / 视图 / 帮助：在旁边展开那一份菜单（窄屏上换成它的下拉，贴着同一颗按钮）。 */
   menu?: string;
   /** 一组的小标题（「布局」），不是一项、点不了。 */
@@ -76,6 +79,8 @@ let anchor: HTMLElement | undefined;
 const MAIN_KEY = 'main';
 /** 状态栏书名的下拉：最近打开、换书。 */
 const BOOK_KEY = 'book';
+/** 别处借这套引擎弹的下拉（编辑器标题栏的「⋯」「▾」、对话栏的上下文行）：项由调用方给。 */
+const DROP_KEY = 'drop';
 
 export function installMenubar(): void {
   const bar = document.getElementById('wbMenubar');
@@ -83,6 +88,9 @@ export function installMenubar(): void {
     return;
   }
   trackPointer();
+  // 编辑器（editor.js）标题栏的「⋯」「▾」借这一套引擎与这里各 *Menu.ts 的项（globals.ts 的 showDrop / menuGroup）。
+  window.__nfShowDrop = showDropAt;
+  window.__nfMenuGroup = titleMenuGroup;
 
   // 点菜单不抢焦点：「编辑」里的撤销 / 剪切 / 粘贴作用于点菜单之前光标所在的那个输入框，
   // 按钮在 mousedown 时把焦点拿走的话（Chromium 会），那几项就一律置灰、也没处可作用。
@@ -166,6 +174,54 @@ function openMenu(key: string, btn: HTMLElement): void {
   const inBar = !!btn.closest('.tabbar');
   const mode = btn.closest('#wbStatus') || (inBar && narrowScreen()) ? 'above' : inBar ? 'side' : 'below';
   place(drop, placeNear(btn.getBoundingClientRect(), drop.offsetWidth, drop.offsetHeight, visibleArea(), mode));
+}
+
+/**
+ * 在一颗按钮底下弹一份下拉（编辑器标题栏的「⋯」「▾」、对话栏的上下文行）：与「≡」同一套引擎（子菜单、✓、右边的字），
+ * 再点同一颗就收起。调用方的点击要 `stopPropagation`，不然冒到 document 上当场就收了。
+ */
+export function showDropAt(entries: MenuEntry[], btn: HTMLElement): void {
+  if (openKey !== null && anchor === btn) {
+    closeMenubar();
+    return;
+  }
+  closeMenubar();
+  openKey = DROP_KEY;
+  anchor = btn;
+  btn.classList.add('open');
+  drop = buildDrop(entries);
+  document.body.appendChild(drop);
+  place(drop, placeNear(btn.getBoundingClientRect(), drop.offsetWidth, drop.offsetHeight, visibleArea(), 'below'));
+}
+
+/** 编辑器标题栏「⋯」里归这边的那几组：同「≡」各菜单里的那几项，不另写一套。 */
+function titleMenuGroup(group: TitleMenuGroup): MenuEntry[] {
+  switch (group) {
+    case 'annotations':
+      return annotationsMenuEntries();
+    case 'format':
+      return formatMenuEntries();
+    case 'versions':
+      return [versionsMenuEntry(), checkpointsEntry()];
+    case 'saveAs':
+      return [saveAsEntry()];
+    default:
+      return [];
+  }
+}
+
+/** 整本书的存档点（工程页工具栏上那颗 ⚑ 的同一个弹窗）：那颗只是个图标，这里给它一个名字。 */
+function checkpointsEntry(): MenuEntry {
+  return {
+    label: '存档点…',
+    disabled: !hasWorkspace(),
+    detail: '整本书存一版、看之后改了哪几份，整本或单份退回去',
+    run: () => openCheckpoints(),
+  };
+}
+
+function saveAsEntry(): MenuEntry {
+  return { label: '另存为…', action: 'saveAs', disabled: !queryEditor().hasFile };
 }
 
 /** 一个菜单的全部项：功能模块自带的项接在后面（「编辑」里段落那一组，见 paragraphMenu.ts）。 */
@@ -260,15 +316,9 @@ function entriesOf(key: string): MenuEntry[] {
       { label: '打开最近打开的', submenu: recentEntries() },
       { label: 'sep' },
       { label: '保存', action: 'save', disabled: !ed.dirtyCurrent, kbd: shortcutLabel('save') },
-      { label: '另存为…', action: 'saveAs', disabled: !ed.hasFile },
+      saveAsEntry(),
       versionsMenuEntry(),
-      // 整本书的存档点（工程页工具栏上那颗 ⚑ 的同一个弹窗）：那颗只是个图标，这里给它一个名字。
-      {
-        label: '存档点…',
-        disabled: !ws,
-        detail: '整本书存一版、看之后改了哪几份，整本或单份退回去',
-        run: () => openCheckpoints(),
-      },
+      checkpointsEntry(),
       { label: '全部保存', action: 'saveAll', disabled: !ed.dirtyAny },
       { label: '自动保存', checked: ed.autoSave, run: () => commandEditor('toggleAutoSave') },
       { label: 'sep' },
@@ -346,6 +396,8 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
     btn.appendChild(mk('span', 'wb-menu-label', entry.label));
     if (entry.kbd) {
       btn.appendChild(mk('span', 'wb-menu-kbd', entry.kbd));
+    } else if (entry.note) {
+      btn.appendChild(mk('span', 'wb-menu-kbd wb-menu-note', entry.note));
     } else if (entry.submenu || entry.menu) {
       btn.appendChild(mk('span', 'wb-menu-arrow', '›'));
     }

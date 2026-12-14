@@ -364,7 +364,17 @@ export function setActivePane(pane: Pane): void {
  */
 export function announceActive(): void {
   const file = activePane?.activeFile();
-  announceEditorActive(file ? file.path : null);
+  const special = activePane?.activeSpecial();
+  announceEditorActive(file ? file.path : null, file ? fileTitle(file) : special ? specialTabOf(special)?.label().title : undefined);
+}
+
+/** 一份文件怎么称呼（对话栏的上下文行）：「角色 · 林昭」——面包屑的第一段（区）加标签上的名字。没有称呼时是文件名。 */
+function fileTitle(file: OpenFile): string {
+  const label = file.label;
+  if (!label) {
+    return file.name;
+  }
+  return label.crumbs.length > 1 && label.crumbs[0].label !== label.title ? `${label.crumbs[0].label} · ${label.title}` : label.title;
 }
 
 /** 哪一块编辑区持有这个路径。单 pane 拥有权保证结果唯一。 */
@@ -383,7 +393,14 @@ export function syncDraftVisibility(): void {
   const open = !!draft && (draft.files.size > 0 || draft.specials.length > 0);
   draft?.root.classList.toggle('hidden', !open);
   draftResizer?.classList.toggle('hidden', !open);
+  // 并排开着没有（独立版工作台据此在编辑区太窄时收起左侧栏、关掉并排后放回来，view/layout.ts）。变了才说。
+  if (open !== splitAnnounced) {
+    splitAnnounced = open;
+    window.dispatchEvent(new CustomEvent('nf-editor-split', { detail: { split: open } }));
+  }
 }
+
+let splitAnnounced = false;
 
 // ---------------------------------------------------------------- 持久化
 

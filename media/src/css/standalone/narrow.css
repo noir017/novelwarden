@@ -227,10 +227,11 @@
   }
 
   /*
-   * 顶上只留标签条与章节条两行（editor/narrowTools.ts）：工具栏那一行收起，按钮挪进标签条末尾的「⋯」，
-   * 「↶」「↷」「保存」在它前面单留；章节条底下那一排动作收进条上的「操作 ▾」，上一章 / 下一章只露箭头。
+   * 顶上只留标签条与标题栏两行（editor/narrowTools.ts、titleBar.ts）：工具栏原来那几颗挪进标签条末尾的「⋯」，
+   * 「↶」「↷」「保存」在它前面单留；标题栏只在章节上露，只留 ‹ ›、章名、状态与主按钮（▾ 里接着写、重写），
+   * 字数、「正文｜细纲｜草稿」与标题栏自己的「⋯」收起（平板抽屉与手机新底栏是 P3）。
    */
-  .ed-toolbar {
+  .ed-toolbar:not(.is-chapter) {
     display: none;
   }
 
@@ -272,24 +273,20 @@
     display: none;
   }
 
-  .ed-chapter-bar {
+  .ed-toolbar {
     gap: 6px;
-    padding-left: 6px;
+    padding-left: 4px;
     padding-right: 6px;
   }
 
-  .ed-chapter-actions,
-  .ed-chapter-nav-word {
+  .ed-tb-words,
+  .ed-seg,
+  .ed-toolbar .ed-tb-more {
     display: none;
   }
 
-  .ed-chapter-nav {
-    min-width: 36px;
-    font-size: 1.15em;
-  }
-
-  .ed-chapter-menu {
-    flex: 0 0 auto;
+  .ed-toolbar .icon-btn.ed-tb-step {
+    width: 36px;
   }
 
   /* 状态栏：文件名与行列让位（标签上有文件名，手机上不按行列找字），其余各格不折行；还放不下就横着滚。 */
@@ -327,7 +324,7 @@
     --nf-title-height: 0px;
   }
 
-  body.kb-open:has(.ed-area:focus) .ed-chapter-bar,
+  body.kb-open:has(.ed-area:focus) .ed-toolbar,
   body.kb-open:has(#input:focus) :is(.pipeline, .nextstep, .composer-meta),
   body.kb-open:has(#agentInput:focus) :is(.agent-head, .composer-meta) {
     display: none;
@@ -365,8 +362,8 @@
     display: none;
   }
 
-  /* 编辑区同理：光标在正文里时收起章节条、工具栏与底栏（标签条、状态栏留着），不然键盘上面只剩两三行字。 */
-  body.workbench:has(.ed-area:focus) :is(.ed-chapter-bar, .ed-toolbar, .tabbar) {
+  /* 编辑区同理：光标在正文里时收起标题栏与底栏（标签条、状态栏留着），不然键盘上面只剩两三行字。 */
+  body.workbench:has(.ed-area:focus) :is(.ed-toolbar, .tabbar) {
     display: none;
   }
 
@@ -376,15 +373,14 @@
 }
 
 /*
- * 宽屏：底栏的「对话」「正文」「更多」、标签条末尾的「↶」「↷」「保存」「⋯」与章节条的「操作 ▾」都用不着（编辑区常驻、菜单栏与工具栏都在）。
+ * 宽屏：底栏的「对话」「正文」「更多」、标签条末尾的「↶」「↷」「保存」「⋯」都用不着（编辑区常驻、「≡」与标题栏都在）。
  * 按钮写成 `button.…`：`button.primary` / `button.chip-btn` 自带 `display: inline-flex`，只写类名压不过它。
  */
 @media (min-width: 901px) {
   .tab[data-nav],
   button.ed-tabs-icon,
   button.ed-tabs-save,
-  button.ed-tabs-tools,
-  button.ed-chapter-menu {
+  button.ed-tabs-tools {
     display: none;
   }
 }
