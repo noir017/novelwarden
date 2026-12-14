@@ -8,7 +8,7 @@
 import { byId, maybeById } from '../dom';
 import { icon } from '../icons';
 import type { IconName } from '../icons';
-import { narrowScreen } from '../narrow';
+import { compactScreen, phoneScreen } from '../narrow';
 
 const THEME_KEY = 'novelforge.theme';
 /**
@@ -236,19 +236,29 @@ export function initResizers(shell: Shell): void {
   );
 }
 
-// ---------------------------------------------------------------- 窄屏
+// ---------------------------------------------------------------- 平板与手机（../narrow.ts）
 
-/** 窄屏：编辑区是盖在侧栏上的一层，底栏「正文」翻它上来（view/mobileNav.ts），草稿区不显示。 */
-export const isNarrow = narrowScreen;
+/** 平板、手机：编辑区只有一块，要开在第二块的（并排的细纲、草稿）开在主区，草稿区不显示。 */
+export const singleEditor = compactScreen;
 
-/** 窄屏下编辑区是覆盖层，打开文件时得把它翻上来。 */
+/** 手机上编辑区是盖上来的一层（底栏「正文」翻它上来，view/mobileNav.ts）：打开文件时得把它翻上来。 */
 export function revealEditor(): void {
-  if (isNarrow()) {
+  if (phoneScreen()) {
     document.body.classList.add('editor-open');
   }
 }
 
-/** 窄屏下要看侧栏（编辑区工具栏「历史」切到「版本」页）：把编辑区翻下去。 */
+/** 手机上要看侧栏那一页（编辑区工具栏「历史」切到「版本」页）：把编辑区翻下去。 */
 export function revealSide(): void {
   document.body.classList.remove('editor-open');
+}
+
+/**
+ * 生成在对话栏流式输出、在那儿问写不写（主按钮、「▾」里的写法）：平板上拉开对话抽屉，手机上换到「对话」那一页
+ * （view/layout.ts 接 `nf-reveal-chat`）。宽屏上对话栏照作者自己开关的样子，不替他打开。
+ */
+export function revealChat(): void {
+  if (compactScreen()) {
+    window.dispatchEvent(new Event('nf-reveal-chat'));
+  }
 }

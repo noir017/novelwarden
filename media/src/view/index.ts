@@ -18,6 +18,7 @@ import { installMenubar } from './menubar';
 import { installMenus } from './menu';
 import { installMobileNav } from './mobileNav';
 import { installLayout } from './layout';
+import { installPhoneBar } from './phoneBar';
 import { installChatContext } from './chatContext';
 import {
   bindPayload,
@@ -83,6 +84,8 @@ installMenubar();
 installMobileNav();
 // 独立版工作台的几栏（找不到 #wbChat 就不装）：要在工程页签装好之后。
 installLayout();
+// 手机的顶栏与「更多」那一页（找不到 #wbPhoneHead 就不装）：要在布局外壳之后（它问的是哪一栏露着）。
+installPhoneBar();
 // 对话页头上那一行上下文：跟随编辑器 / 固定某一章 / 全书（独立版；插件形态没有那一行，什么都不装）。
 installChatContext();
 installWelcome();

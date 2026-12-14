@@ -649,19 +649,19 @@ describe('5. Agent 输入框斜杠补全与 @ 附件；6. 刷新还原与窄屏�
     assert.equal(rows[0].querySelector('.s-agent-tag'), null);
   });
 
-  test('窄屏下底栏「更多」菜单包含 Agent 入口并可切入 #pane-agent', () => {
+  test('手机上底栏「对话」那一页头上有「对话｜Agent」两段，点 Agent 切入 #pane-agent', () => {
     const ui = mount({ body: 'standalone', shims: ['narrow'] });
     ui.post({ type: 'init', state: viewState({ agents: HARNESSES }) });
     ui.post({ type: 'session', session: emptySession() });
     ui.post({ type: 'agentSession', session: agentSession() });
 
-    const moreBtn = ui.doc.querySelector('#tabbar button[data-nav="more"]');
-    assert.ok(moreBtn, '窄屏应有「更多」入口');
-    ui.clickEl(moreBtn);
+    const chatBtn = ui.doc.querySelector('#tabbar button[data-nav="chat"]');
+    assert.ok(chatBtn, '手机底栏应有「对话」');
+    ui.clickEl(chatBtn);
+    assert.equal(ui.doc.body.classList.contains('narrow-chat'), true);
 
-    const menuItems = [...ui.doc.querySelectorAll('.ctx-menu button, .menu-item, .more-sheet button, [role="menuitem"]')];
-    const agentItem = menuItems.find((b) => b.textContent.trim().includes('Agent'));
-    assert.ok(agentItem, '「更多」菜单应包含 Agent 项');
+    const agentItem = ui.doc.querySelector('#wbChatHead [data-chat-seg="agent"]');
+    assert.ok(agentItem, '对话栏头上应有 Agent 那一段');
     ui.clickEl(agentItem);
     assert.equal(ui.doc.getElementById('pane-agent').classList.contains('active'), true);
     assert.equal(ui.last('switchTab')?.tab, 'agent');

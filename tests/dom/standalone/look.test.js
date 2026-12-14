@@ -376,8 +376,8 @@ describe('外观：镜像层与 textarea 读同一组变量', { skip: JSDOM_SKIP
     assert.deepEqual(literal.map((r) => r.selectorText), []);
   });
 
-  test('窄屏收窄内边距改的是变量，不是元素上的 padding', () => {
-    const narrow = [...sheet.cssRules].find((r) => r.conditionText === '(max-width: 900px)');
+  test('手机上收窄内边距改的是变量，不是元素上的 padding', () => {
+    const narrow = [...sheet.cssRules].find((r) => r.conditionText === '(max-width: 639px)');
     const padded = rulesWith(narrow.cssRules, '.ed-area').filter((r) => r.style.getPropertyValue('padding'));
     const root = rulesWith(narrow.cssRules, ':root')[0];
     assert.deepEqual([padded.length, root?.style.getPropertyValue('--nf-ed-pad-x').trim()], [0, '16px']);

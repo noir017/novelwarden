@@ -100,13 +100,25 @@ const SHIMS = {
     window.confirm = () => true;
   },
   /**
-   * 窄屏（≤900px）：jsdom 没有 `matchMedia`，按宽度的那条媒体查询说成立，别的（深浅色偏好之类）不成立；视口宽度也说成手机的
-   * （`media/src/narrow.ts` 按 `innerWidth` 认）。脚本装载时就要问。
+   * 手机（< 640px）：jsdom 没有 `matchMedia`，按宽度的那几条媒体查询（`max-width: 639px` / `1023px`）说成立，别的（深浅色偏好、
+   * `min-width` 之类）不成立；视口宽度也说成手机的 390（`media/src/narrow.ts` 按 `innerWidth` 认）。脚本装载时就要问。
    */
   narrow(window) {
-    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 412 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 390 });
     window.matchMedia = (query) => ({
-      matches: /max-width:\s*900px/.test(query),
+      matches: /max-width:\s*(639|1023)px/.test(query) && !/min-width/.test(query),
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+  },
+  /**
+   * 平板（640–1023px）：视口宽度 820，`max-width: 1023px` 与 `min-width: 640px` 成立，手机那条（`max-width: 639px`）不成立。
+   */
+  tablet(window) {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, get: () => 820 });
+    window.matchMedia = (query) => ({
+      matches: !/max-width:\s*639px/.test(query) && /max-width:\s*1023px|min-width:\s*640px/.test(query),
       media: query,
       addEventListener() {},
       removeEventListener() {},
@@ -386,6 +398,7 @@ function mount({
   /**
    * 打开「文件 / 编辑 / 视图 / 帮助」之一（独立版）：点活动栏顶上的「≡」，再点那一项——下拉换成它的整份菜单、
    * 仍贴着「≡」（鼠标移上去才是旁边级联展开，jsdom 里没有悬停）。返回那一份下拉；页面上没有「≡」时是 null。
+   * 手机上（`narrow` 补丁）「≡」弹的是底部面板：点进那一层，返回那块面板（项是 `.wb-sheet-row`）。
    */
   const MENU_LABEL = { file: '文件', edit: '编辑', view: '视图', help: '帮助' };
   const openMenu = (key) => {
@@ -395,6 +408,15 @@ function mount({
     }
     closeMenu();
     clickEl(launch);
+    const sheet = doc.querySelector('.wb-sheet');
+    if (sheet) {
+      const row = [...sheet.querySelectorAll('.wb-sheet-row')].find((b) => b.querySelector('.wb-sheet-label')?.textContent === MENU_LABEL[key]);
+      if (!row) {
+        throw new Error(`「≡」里没有「${MENU_LABEL[key]}」`);
+      }
+      clickEl(row);
+      return doc.querySelector('.wb-sheet');
+    }
     const item = [...doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
       (b) => b.querySelector('.wb-menu-label')?.textContent === MENU_LABEL[key]
     );

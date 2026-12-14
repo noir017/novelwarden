@@ -1,19 +1,21 @@
 /**
- * 窄屏导航（2026-10-31，手机端全面优化；2026-12-14 工作台改版后标题栏没了，「≡」在底栏最左）：底栏的「对话」「正文」「更多」与「≡」、返回键一层层收、软键盘弹着时底栏让位、
- * 编辑区顶上只留两行（标签条末尾的「保存」「⋯」、标题栏的主按钮「▾」）、窄屏上不并排开第二块。
- * 样式那一半（底栏的排布、藏哪几样）在 touch.test.js；后端 `openChapter` 的 `beside: false` 在 integration/generation/chapterWorkbench.test.js。
- * 真浏览器（412×915 触屏）的核对见 media/README.md「触屏与窄屏」。
+ * 手机（< 640px，2026-12-14 工作台改版 P3）：顶栏（「≡」、这一页的标题与小字、这一页的动作）、底栏五颗（章节 · 资料 · 正文 · 对话 · 更多）、
+ * 「≡」「⋯」弹成底部面板、返回键一层层收、软键盘弹着时底栏让位、正文页顶栏下面一行（分段、状态、字数）与再下面一行小字（状态栏那一格 +
+ * 「↶」「↷」「保存」）、手机上不并排开第二块。
+ * 样式那一半（底栏的排布、藏哪几样）在 touch.test.js；平板抽屉在 tablet.test.js；后端 `openChapter` 的 `beside: false` 在
+ * integration/generation/chapterWorkbench.test.js。真浏览器（390×844 触屏）的核对见 media/src/mobile-and-touch.md。
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | 页面 | 底栏多「对话」「正文」「更多」三颗，是 `data-nav` 不是 `data-tab`；有「≡」，没有从前标题栏的「⋯」与「编辑器」开关 |
- * | 底栏 | 点「正文」翻上编辑区、不发 switchTab；点侧栏的页签、「更多」里挑一页、编辑器要在文件页定位：都先把编辑区收下去；「更多」列文件 / 历史 / 日志 / 设置，日志有没看过的错误时那一项说出来 |
- * | 「≡」 | 先列文件 / 编辑 / 视图 / 帮助，点一个换成它的下拉、仍贴着「≡」，再点「≡」收起；手机、平板上不列「退出」「打开日志目录」 |
- * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
+ * | 页面 | 底栏多「资料」「正文」「对话」「更多」四颗，是 `data-nav` 不是 `data-tab`；顶栏有「≡」；`body[data-phone-page]` 跟着露着的那一页 |
+ * | 底栏 | 点「正文」翻上编辑区、不发 switchTab；点「章节」收下编辑区、切过去；「资料」切到角色（顶栏下面一行换设定、叙事线）；「对话」盖上对话；「更多」列文件、版本、存档点、长任务、Git 同步、日志、设置、使用说明，点「文件」切过去、点「日志」开底部面板；编辑器要在文件页定位时编辑区收下去 |
+ * | 顶栏 | 章节页小字是书名与几章几字；对话页的会话历史、新对话点的就是对话栏头上那两颗 |
+ * | 「≡」 | 弹底部面板：先列文件 / 编辑 / 视图 / 帮助 与转到、切换书、主题；点「文件」进那一层、「‹」回来；勾选类的是拨动开关，拨了面板不收；手机、平板上不列「退出」「打开日志目录」 |
+ * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层，底部面板菜单与日志算）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
  * | 软键盘 | 焦点在输入框里、可视高度比没键盘时矮了一截：挂 kb-open；高度回来（按返回收了键盘）就摘掉；不在输入框里不算 |
- * | 编辑区顶上两行 | 标签条末尾「保存」亮灭跟着工具栏那颗、点了就是保存；「↶」「↷」亮灭跟着这份文件的撤销记录、按下不夺焦点；「⋯」列工具栏的按钮（不列保存与面包屑里的目录段），点一项就是点那颗，最后一项「补全名词」；标题栏只在章节上露 ‹ ›、章名、状态与主按钮，「▾」里接着写、重写带调用次数、亮灭照旧，点了发 chapterAction 并收起编辑区（生成在对话栏） |
+ * | 正文页 | 顶栏写章名与「书名 · 第几章」，主按钮就是标题栏那颗；「⋯」弹底部面板，接着写、重写（带调用次数）最前面，还有补全名词；点「接着写」发 chapterAction、换到对话那一页；下面一行小字是状态栏那一格（搬过来、id 不变）与「↶」「↷」「保存」，亮灭照旧、按下不夺焦点 |
  * | 触屏的框 | 手指长按输入框不弹我们的菜单（系统的选字菜单），鼠标右键照旧；状态栏「未保存」不带（Ctrl+S） |
- * | 不并排 | 窄屏上要开在第二块的开在主区；「打开这一章」带 `beside: false` |
+ * | 不并排 | 手机上要开在第二块的开在主区；「打开这一章」带 `beside: false` |
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
@@ -32,81 +34,132 @@ async function until(cond, ms = 2000) {
 }
 const URL = `http://localhost/?project=${encodeURIComponent('/书/青云剑录')}`;
 const SHIMS = ['clipboard', 'scrollIntoView', 'pointerCapture', 'confirm', 'narrow'];
+const TOUCH = (q) => ({ matches: /hover:\s*none|max-width:\s*(639|1023)px/.test(q), addEventListener() {}, removeEventListener() {} });
 
 function phone(scripts = ['view.js', 'editor.js']) {
   const ui = mount({ body: 'standalone', scripts, shims: SHIMS, url: URL });
   ui.post({ type: 'state', state: viewState() });
+  ui.post({ type: 'workspaces', currentId: '/书/青云剑录', items: [{ id: '/书/青云剑录', root: '/书/青云剑录', name: '青云剑录' }], recents: [] });
   return ui;
 }
 
 const editorOpen = (ui) => ui.doc.body.classList.contains('editor-open');
+const page = (ui) => ui.doc.body.dataset.phonePage;
 const nav = (ui, name) => ui.doc.querySelector(`.tab[data-nav="${name}"]`);
 const tab = (ui, name) => ui.doc.querySelector(`.tab[data-tab="${name}"]`);
+const chaptersTab = (ui) => ui.doc.querySelector('.tab[data-project-tab="chapters"]');
 const depth = (ui) => ui.window.history.state?.nfLayer ?? 0;
-const menuItems = (ui) => [...ui.doc.querySelectorAll('.ctx-menu button')].map((b) => b.textContent);
-const dropItems = (ui) => [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item .wb-menu-label')].map((n) => n.textContent);
-const pickMenu = (ui, label) => ui.clickEl([...ui.doc.querySelectorAll('.ctx-menu button')].find((b) => b.textContent.startsWith(label)));
-const pickDrop = (ui, label) =>
-  ui.clickEl([...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find((b) => b.querySelector('.wb-menu-label')?.textContent === label));
+const sheetRows = (ui) => [...ui.doc.querySelectorAll('.wb-sheet .wb-sheet-row')];
+const sheetLabels = (ui) => sheetRows(ui).map((b) => b.querySelector('.wb-sheet-label').textContent);
+const sheetTitle = (ui) => ui.doc.querySelector('.wb-sheet .wb-sheet-title')?.textContent;
+const sheetRow = (ui, label) => sheetRows(ui).find((b) => b.querySelector('.wb-sheet-label').textContent === label);
+const pickSheet = (ui, label) => ui.clickEl(sheetRow(ui, label));
+const moreRows = (ui) => [...ui.doc.querySelectorAll('#wbMorePage .wb-more-row')];
+const moreRow = (ui, label) => moreRows(ui).find((r) => r.querySelector('.wb-more-label').textContent === label);
+const flush = () => new Promise((r) => setImmediate(r));
 
-describe('窄屏导航：页面', { skip: JSDOM_SKIP }, () => {
-  test('底栏多「对话」「正文」「更多」三颗，是 data-nav 不是 data-tab；有「≡」，没有标题栏的「⋯」与「编辑器」开关', () => {
+describe('手机：页面', { skip: JSDOM_SKIP }, () => {
+  test('底栏多「资料」「正文」「对话」「更多」四颗，是 data-nav 不是 data-tab；顶栏有「≡」；一进来是章节页', async () => {
     const ui = phone(['view.js']);
-    assert.ok(nav(ui, 'chat') && nav(ui, 'editor') && nav(ui, 'more'));
-    assert.equal(nav(ui, 'editor').dataset.tab, undefined);
-    assert.equal(nav(ui, 'more').classList.contains('active'), false);
-    assert.ok(ui.doc.getElementById('wbMenuBtn'));
-    assert.equal(ui.doc.getElementById('wbMoreBtn'), null);
-    assert.equal(ui.doc.getElementById('wbEditorToggle'), null);
+    for (const name of ['library', 'editor', 'chat', 'more']) {
+      assert.ok(nav(ui, name), name);
+      assert.equal(nav(ui, name).dataset.tab, undefined);
+    }
+    assert.ok(ui.doc.getElementById('wbTopMenuBtn'));
+    await flush();
+    assert.equal(page(ui), 'chapters');
   });
 });
 
-describe('窄屏导航：底栏', { skip: JSDOM_SKIP }, () => {
+describe('手机：底栏', { skip: JSDOM_SKIP }, () => {
   let ui;
   before(() => {
     ui = phone();
   });
 
-  test('点「正文」：编辑区翻上来，不发 switchTab', () => {
+  test('点「正文」：编辑区翻上来，不发 switchTab；这一页是正文', async () => {
     const before = ui.sent.length;
     ui.clickEl(nav(ui, 'editor'));
+    await flush();
     assert.equal(editorOpen(ui), true);
+    assert.equal(page(ui), 'prose');
     assert.equal(ui.sent.slice(before).some((m) => m.type === 'switchTab'), false);
   });
 
-  test('点侧栏的页签：编辑区收下去、切过去', () => {
-    ui.clickEl(tab(ui, 'project'));
+  test('点「章节」：编辑区收下去、切过去', async () => {
+    ui.clickEl(chaptersTab(ui));
+    await flush();
     assert.equal(editorOpen(ui), false);
     assert.equal(ui.last('switchTab').tab, 'project');
-    assert.ok(ui.doc.getElementById('pane-project').classList.contains('active'));
+    assert.equal(page(ui), 'chapters');
   });
 
-  test('「更多」：列 角色 / 设定 / 叙事线 / Agent / 文件 / 历史 / 日志 / 设置；挑一页切过去、编辑区收下去', () => {
+  test('「资料」：切到工程页的角色那一段；顶栏下面一行换到设定、叙事线；回到资料接着看上次那一段', async () => {
     ui.clickEl(nav(ui, 'editor'));
-    ui.clickEl(nav(ui, 'more'));
-    assert.deepEqual(menuItems(ui), ['角色', '设定', '叙事线', 'Agent', '文件', '历史', '日志', '设置']);
-    pickMenu(ui, '日志');
+    ui.clickEl(nav(ui, 'library'));
+    await flush();
     assert.equal(editorOpen(ui), false);
-    assert.equal(ui.last('switchTab').tab, 'logs');
-    assert.ok(ui.doc.getElementById('pane-logs').classList.contains('active'));
-    assert.equal(ui.doc.querySelector('.ctx-menu'), null);
+    assert.equal(page(ui), 'library');
+    assert.equal(ui.doc.querySelector('[data-library-tab="characters"]').classList.contains('active'), true);
+    ui.clickEl(ui.doc.querySelector('[data-library-tab="lore"]'));
+    await flush();
+    assert.equal(ui.doc.querySelector('[data-library-tab="lore"]').classList.contains('active'), true);
+    assert.equal(ui.doc.getElementById('projectTitle').textContent, '设定');
+    ui.clickEl(chaptersTab(ui));
+    ui.clickEl(nav(ui, 'library'));
+    await flush();
+    assert.equal(ui.doc.getElementById('projectTitle').textContent, '设定');
   });
 
-  test('「更多」：正开着的那一页打 ✓；日志有没看过的错误时那一项说出来', () => {
+  test('「对话」：对话栏盖上来；「更多」：一页分组列表，点「文件」切过去、点「日志」开底部面板', async () => {
     ui.clickEl(nav(ui, 'chat'));
+    await flush();
     assert.equal(ui.doc.body.classList.contains('narrow-chat'), true);
-    // 上一条打开的日志面板收起来（它与对话栏能同时开着，不像从前日志也是侧栏的一页）。
-    ui.clickEl(ui.doc.getElementById('wbPanelClose'));
-    ui.doc.getElementById('logsErrorDot').classList.remove('hidden');
+    assert.equal(page(ui), 'chat');
     ui.clickEl(nav(ui, 'more'));
-    assert.ok(menuItems(ui).includes('日志（有新的错误）'), menuItems(ui).join(' / '));
-    ui.closeMenu();
-    ui.doc.getElementById('logsErrorDot').classList.add('hidden');
-    pickMenuAfterOpen(ui, '叙事线');
+    await flush();
     assert.equal(ui.doc.body.classList.contains('narrow-chat'), false);
+    assert.equal(page(ui), 'more');
+    assert.deepEqual(
+      [...ui.doc.querySelectorAll('#wbMorePage .wb-more-group')].map((g) => g.textContent),
+      ['工程', '运行', '其它']
+    );
+    assert.deepEqual(
+      moreRows(ui).map((r) => r.querySelector('.wb-more-label').textContent),
+      ['文件', '版本', '存档点', '长任务', 'Git 同步', '日志', '设置', '使用说明']
+    );
+    // 状态栏那几格的状态写在行右边。
+    assert.equal(moreRow(ui, '长任务').querySelector('.wb-more-detail').textContent, '没有');
+    assert.equal(moreRow(ui, 'Git 同步').querySelector('.wb-more-detail').textContent, '没开');
+    ui.clickEl(moreRow(ui, '文件'));
+    await flush();
+    assert.equal(ui.doc.body.classList.contains('phone-more'), false);
+    assert.ok(ui.doc.getElementById('pane-files').classList.contains('active'));
+    assert.equal(ui.last('switchTab').tab, 'files');
+    assert.equal(page(ui), 'more', '文件页算在「更多」底下');
     ui.clickEl(nav(ui, 'more'));
-    assert.ok(menuItems(ui).includes('✓ 叙事线'), menuItems(ui).join(' / '));
-    ui.closeMenu();
+    ui.clickEl(moreRow(ui, '日志'));
+    assert.equal(ui.doc.getElementById('wbPanel').classList.contains('hidden'), false);
+    ui.clickEl(ui.doc.getElementById('wbPanelClose'));
+  });
+
+  test('「更多」：日志里有没看过的错误时那一行说出来；长任务那一行写跑到哪、点开每个任务一项「停止」', async () => {
+    ui.doc.getElementById('logsErrorDot').classList.remove('hidden');
+    ui.post({ type: 'tasks', tasks: [{ id: 't1', title: '同步第 3 章', current: 2, total: 6, elapsedMs: 1000, message: '认叙事线' }] });
+    try {
+      ui.clickEl(nav(ui, 'more'));
+      await flush();
+      assert.equal(moreRow(ui, '日志').querySelector('.wb-more-detail').textContent, '有新的错误');
+      assert.match(moreRow(ui, '长任务').querySelector('.wb-more-detail').textContent, /^同步第 3 章 2\/6/);
+      ui.clickEl(moreRow(ui, '长任务'));
+      assert.equal(sheetTitle(ui), '长任务');
+      pickSheet(ui, '停止：同步第 3 章');
+      assert.equal(ui.last('cancelTask').id, 't1');
+    } finally {
+      // 任务条每秒走一次计时：不收掉的话这个进程一直不退。
+      ui.doc.getElementById('logsErrorDot').classList.add('hidden');
+      ui.post({ type: 'tasks', tasks: [] });
+    }
   });
 
   test('编辑器要在文件页定位（面包屑的目录段）：编辑区收下去、切到文件页', () => {
@@ -117,46 +170,78 @@ describe('窄屏导航：底栏', { skip: JSDOM_SKIP }, () => {
   });
 });
 
-function pickMenuAfterOpen(ui, label) {
-  ui.clickEl(nav(ui, 'more'));
-  pickMenu(ui, label);
-}
+describe('手机：顶栏', { skip: JSDOM_SKIP }, () => {
+  test('章节页小字：书名与几章几字；资料、对话、更多页小字是书名', async () => {
+    const ui = phone();
+    ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex() });
+    await flush();
+    assert.match(ui.doc.getElementById('wbTopChaptersSub').textContent, /^青云剑录 · \d+ 章 · [\d,]+ 字$/);
+    assert.equal(ui.doc.querySelector('.wb-top-page[data-page="chat"] [data-top-book]').textContent, '青云剑录');
+  });
 
-describe('窄屏导航：「≡」', { skip: JSDOM_SKIP }, () => {
-  test('先列文件 / 编辑 / 视图 / 帮助；点一个换成它的下拉，仍贴着「≡」；再点「≡」收起', () => {
+  test('对话页的会话历史、新对话：点的就是对话栏头上那两颗', () => {
     const ui = phone(['view.js']);
-    const more = ui.doc.getElementById('wbMenuBtn');
-    ui.clickEl(more);
-    assert.deepEqual(dropItems(ui).slice(0, 4), ['文件', '编辑', '视图', '帮助']);
-    assert.ok(more.classList.contains('open'));
-    pickDrop(ui, '文件');
-    assert.ok(dropItems(ui).includes('新建文件'), dropItems(ui).join(' / '));
-    assert.equal(ui.doc.querySelectorAll('.wb-menu-drop').length, 1);
-    assert.ok(more.classList.contains('open'), '换成「文件」之后仍贴着「≡」');
-    ui.clickEl(more);
-    assert.equal(ui.doc.querySelector('.wb-menu-drop'), null);
-    assert.equal(more.classList.contains('open'), false);
+    ui.clickEl(nav(ui, 'chat'));
+    ui.clickEl(ui.doc.querySelector('[data-top-action="sessions"]'));
+    assert.equal(ui.doc.getElementById('wbSessionDrop').classList.contains('hidden'), false, '点完不该被 document 上的点击收掉');
+    const before = ui.sent.length;
+    ui.clickEl(ui.doc.querySelector('[data-top-action="newSession"]'));
+    assert.ok(ui.sent.slice(before).some((m) => m.type === 'newSession'), JSON.stringify(ui.sent.slice(before)));
+  });
+});
+
+describe('手机：「≡」是底部面板', { skip: JSDOM_SKIP }, () => {
+  test('先列文件 / 编辑 / 视图 / 帮助、转到、全书查找替换、切换书与主题；点「文件」进那一层、「‹」回来；点遮罩收起', () => {
+    const ui = phone(['view.js']);
+    ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
+    assert.equal(sheetTitle(ui), '菜单');
+    const labels = sheetLabels(ui);
+    assert.deepEqual(labels.slice(0, 6), ['文件', '编辑', '视图', '帮助', '转到…', '全书查找替换…']);
+    assert.ok(labels.includes('切换书'), labels.join(' / '));
+    assert.match(labels.at(-1), /主题/);
+    assert.equal(sheetRow(ui, '切换书').querySelector('.wb-sheet-note').textContent, '青云剑录');
+    pickSheet(ui, '文件');
+    assert.equal(sheetTitle(ui), '文件');
+    assert.ok(sheetLabels(ui).includes('新建文件'));
+    ui.clickEl(ui.doc.querySelector('.wb-sheet-backbtn'));
+    assert.equal(sheetTitle(ui), '菜单');
+    ui.clickEl(ui.doc.querySelector('.wb-sheet-back'));
+    assert.equal(ui.doc.querySelector('.wb-sheet'), null);
+  });
+
+  test('勾选类的项是拨动开关：拨了面板不收、开关当场翻；子菜单里一组挑一个的画 ✓', () => {
+    const ui = phone();
+    ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
+    pickSheet(ui, '视图');
+    const row = sheetRow(ui, '打字机滚动');
+    const sw = row.querySelector('.wb-sheet-switch');
+    assert.ok(sw, '勾选类的项画成开关');
+    const was = sw.classList.contains('on');
+    ui.clickEl(row);
+    assert.ok(ui.doc.querySelector('.wb-sheet'), '拨了不收');
+    assert.equal(row.querySelector('.wb-sheet-switch').classList.contains('on'), !was);
+    assert.equal(row.getAttribute('aria-checked'), String(!was));
+    assert.equal(sheetLabels(ui).includes('左侧栏'), false, '手机上「布局」那一组不列');
+    ui.clickEl(ui.doc.querySelector('.wb-sheet-back'));
   });
 
   test('手机、平板（主指针不能悬停）上不列「退出」「打开日志目录」；桌面列', () => {
     const ui = phone(['view.js']);
-    const more = ui.doc.getElementById('wbMenuBtn');
     const labels = (key) => {
-      ui.clickEl(more);
-      pickDrop(ui, key);
-      const items = dropItems(ui);
-      ui.clickEl(more);
+      ui.openMenu(key);
+      const items = sheetLabels(ui);
+      ui.closeMenu();
       return items;
     };
-    assert.ok(labels('文件').includes('退出'));
-    assert.ok(labels('帮助').includes('打开日志目录'));
-    ui.window.matchMedia = (q) => ({ matches: /hover:\s*none|max-width:\s*900px/.test(q), addEventListener() {}, removeEventListener() {} });
-    assert.equal(labels('文件').includes('退出'), false);
-    assert.equal(labels('帮助').includes('打开日志目录'), false);
+    assert.ok(labels('file').includes('退出'));
+    assert.ok(labels('help').includes('打开日志目录'));
+    ui.window.matchMedia = TOUCH;
+    assert.equal(labels('file').includes('退出'), false);
+    assert.equal(labels('help').includes('打开日志目录'), false);
   });
 });
 
-describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
+describe('手机：返回键', { skip: JSDOM_SKIP }, () => {
   test('开着编辑区：历史里压一层；按返回收起编辑区，页面还在', async () => {
     const ui = phone();
     ui.clickEl(nav(ui, 'editor'));
@@ -185,6 +270,27 @@ describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
     assert.equal(editorOpen(ui), false);
   });
 
+  test('底部面板菜单（「≡」）开着算一层：按返回收起它', async () => {
+    const ui = phone();
+    ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
+    await until(() => depth(ui) === 1);
+    assert.ok(ui.doc.querySelector('.wb-sheet'));
+    ui.window.history.back();
+    await until(() => !ui.doc.querySelector('.wb-sheet'));
+    assert.equal(ui.doc.querySelector('.wb-sheet'), null);
+  });
+
+  test('日志（盖满一屏的底部面板）开着算一层：按返回收起', async () => {
+    const ui = phone();
+    ui.clickEl(nav(ui, 'more'));
+    await flush();
+    ui.clickEl(moreRow(ui, '日志'));
+    await until(() => depth(ui) === 1);
+    ui.window.history.back();
+    await until(() => ui.doc.getElementById('wbPanel').classList.contains('hidden'));
+    assert.equal(ui.doc.getElementById('wbPanel').classList.contains('hidden'), true);
+  });
+
   test('浮窗（细纲速览、名字的一句话之类）不另算一层：一碰就出、一动就收，窄窗口的桌面上鼠标划过就出一个', async () => {
     const ui = phone();
     ui.clickEl(nav(ui, 'editor'));
@@ -199,9 +305,9 @@ describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
 
   test('弹窗（存档点）开着：按返回收弹窗', async () => {
     const ui = phone();
-    ui.clickEl(ui.doc.getElementById('wbMenuBtn'));
-    pickDrop(ui, '文件');
-    pickDrop(ui, '存档点…');
+    ui.clickEl(nav(ui, 'more'));
+    await flush();
+    ui.clickEl(moreRow(ui, '存档点'));
     await until(() => depth(ui) === 1);
     assert.ok(ui.doc.querySelector('.modal-overlay:not(.hidden)'));
     assert.equal(depth(ui), 1);
@@ -210,12 +316,12 @@ describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
     assert.equal(ui.doc.querySelector('.modal-overlay:not(.hidden)'), null);
   });
 
-  test('不是按返回收掉的（点了底栏「工程」）：多压的那一条自己退掉', async () => {
+  test('不是按返回收掉的（点了底栏「章节」）：多压的那一条自己退掉', async () => {
     const ui = phone();
     ui.clickEl(nav(ui, 'editor'));
     await until(() => depth(ui) === 1);
     assert.equal(depth(ui), 1);
-    ui.clickEl(tab(ui, 'project'));
+    ui.clickEl(chaptersTab(ui));
     await until(() => depth(ui) === 0);
     assert.equal(depth(ui), 0);
     assert.equal(editorOpen(ui), false);
@@ -248,7 +354,7 @@ describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
   });
 });
 
-describe('窄屏导航：软键盘弹着时底栏让位', { skip: JSDOM_SKIP }, () => {
+describe('手机：软键盘弹着时底栏让位', { skip: JSDOM_SKIP }, () => {
   test('焦点在输入框里、可视高度矮了一截：挂 kb-open；高度回来就摘掉；焦点不在输入框里不算', () => {
     const ui = phone(['view.js']);
     let height = 900;
@@ -270,21 +376,44 @@ describe('窄屏导航：软键盘弹着时底栏让位', { skip: JSDOM_SKIP }, 
   });
 });
 
-describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
+describe('手机：正文页', { skip: JSDOM_SKIP }, () => {
   let ui;
   const bar = () => ui.doc.getElementById('edToolbar');
-  const save = () => ui.doc.querySelector('#edTabs .ed-tabs-save');
-  const tools = () => ui.doc.querySelector('#edTabs .ed-tabs-tools');
+  const tools = () => ui.doc.querySelector('#wbEditor .ed-phone-tools');
+  const save = () => tools().querySelector('.ed-tool-save');
+  const top = () => ui.doc.getElementById('wbTopEditor');
   before(() => {
     ui = phone();
     ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex() });
-    // 带上称呼：面包屑的「正文」那一段才是按钮（点了在文件页定位），「⋯」里不该有它。
+    // 带上称呼：面包屑的「正文」那一段才是按钮（点了在文件页定位）。
     const label = { tag: '', title: '002-入镇', crumbs: [{ label: '正文', dir: 'chapters' }, { label: '第 2 章 入镇' }] };
-    ui.post({ type: 'editorOpen', file: file('chapters/002-入镇.md', '# 入镇\n\n正文', { kind: 'chapter', label }) });
+    ui.post({ type: 'editorOpen', file: file('chapters/002-入镇.md', '# 入镇\n\n正文', { kind: 'chapter' , label }) });
   });
 
-  test('标签条末尾「保存」「⋯」；「保存」亮灭跟着工具栏那颗，点了就是保存', async () => {
-    assert.ok(save() && tools());
+  test('打开一章：编辑区翻上来；顶栏写章名与「书名 · 第几章」，主按钮就是标题栏那颗（字、亮灭跟着它）', () => {
+    assert.equal(editorOpen(ui), true);
+    assert.equal(top().querySelector('.wb-top-name').textContent, '入镇');
+    assert.equal(top().querySelector('.wb-top-sub').textContent, '青云剑录 · 第 2 章');
+    const main = bar().querySelector('.ed-primary-main');
+    const mirror = top().querySelector('.wb-top-primary');
+    assert.equal(mirror.textContent, main.textContent);
+    assert.equal(mirror.textContent, '同步');
+    ui.clickEl(mirror);
+    assert.equal(ui.last('chapterAction').action, 'finalize');
+    ui.clickEl(nav(ui, 'editor'));
+  });
+
+  test('下面一行小字：状态栏里编辑区那一格整块搬过来（id 不变），右边「↶」「↷」「保存」', () => {
+    const status = ui.doc.getElementById('wbStatusEditor');
+    assert.ok(tools().contains(status), '状态那一格在这一行里');
+    assert.ok(ui.doc.getElementById('edStatusSave'), 'id 不变');
+    assert.deepEqual(
+      [...tools().querySelectorAll('button')].map((b) => b.textContent),
+      ['↶', '↷', '保存']
+    );
+  });
+
+  test('「保存」亮灭跟着工具栏那颗，点了就是保存', async () => {
     assert.equal(save().disabled, true);
     const area = ui.doc.getElementById('edArea');
     area.value = '# 入镇\n\n正文，改了';
@@ -296,8 +425,8 @@ describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
   });
 
   test('「↶」「↷」：改了一笔之后「↶」亮，点了撤回去、「↷」亮，再点做回来；按下去不夺焦点（打字时软键盘不收）', async () => {
-    const undo = ui.doc.querySelector('#edTabs .ed-tabs-undo');
-    const redo = ui.doc.querySelector('#edTabs .ed-tabs-redo');
+    const undo = tools().querySelector('.ed-tool-undo');
+    const redo = tools().querySelector('.ed-tool-redo');
     const area = ui.doc.getElementById('edArea');
     assert.equal(undo.disabled, false, '上一条改过一笔');
     assert.equal(redo.disabled, true);
@@ -314,55 +443,38 @@ describe('窄屏：编辑区顶上两行', { skip: JSDOM_SKIP }, () => {
     assert.equal(redo.disabled, true);
   });
 
-  test('「⋯」列工具栏的按钮：不列「保存」，不列面包屑里的目录段；点一项就是点那颗', () => {
-    ui.clickEl(tools());
-    const items = menuItems(ui);
-    assert.ok(items.includes('预览') && items.includes('还原'), items.join(' / '));
-    assert.equal(items.includes('保存'), false);
-    const crumbs = [...ui.doc.querySelectorAll('#edPath button')].map((b) => b.textContent);
-    assert.ok(crumbs.length > 0, '面包屑里没有目录段，这一条测不到');
-    for (const c of crumbs) {
-      assert.equal(items.includes(c), false, `面包屑的「${c}」混进了菜单`);
+  test('顶栏「⋯」：底部面板，标题是这一章；接着写、重写最前面（带调用次数、亮灭照旧），后面是标题栏「⋯」里的那些与补全名词', () => {
+    ui.clickEl(top().querySelector('.wb-top-more'));
+    assert.equal(sheetTitle(ui), sampleChapterIndex().find((c) => c.no === 2).label);
+    const labels = sheetLabels(ui);
+    assert.deepEqual(labels.slice(0, 2), ['接着写', '重写（隔离旧稿）']);
+    assert.match(sheetRow(ui, '接着写').querySelector('.wb-sheet-note').textContent, /^预计 1 次调用$/);
+    assert.equal(sheetRow(ui, '接着写').disabled, false);
+    // 第 2 章没有细纲：重写没有依据。
+    assert.equal(sheetRow(ui, '重写（隔离旧稿）').disabled, true);
+    for (const want of ['预览 Markdown', '还原（放弃修改）', '补全名词', '同步前先判断改动']) {
+      assert.ok(labels.includes(want), `${want}：${labels.join(' / ')}`);
     }
-    pickMenu(ui, '预览');
-    assert.equal(ui.doc.getElementById('edPreview').classList.contains('hidden'), false);
-    ui.clickEl(tools());
-    pickMenu(ui, '编辑');
-  });
-
-  test('「⋯」最后一项「补全名词」：与 Alt+/、「视图 → 名词补全」同一条路', () => {
-    ui.clickEl(tools());
-    assert.equal(menuItems(ui).at(-1), '补全名词');
+    assert.equal(labels.includes('并排打开细纲'), false, '手机上编辑区只有一块');
     const got = [];
     ui.window.addEventListener('nf-names-command', (e) => got.push(e.detail.name), { once: true });
-    pickMenu(ui, '补全名词');
+    pickSheet(ui, '补全名词');
     assert.deepEqual(got, ['trigger']);
+    assert.equal(ui.doc.querySelector('.wb-sheet'), null);
   });
 
-  test('标题栏在章节上露一行（‹ ›、章名、状态与主按钮）；「▾」里接着写、重写，带调用次数、亮灭照旧', () => {
-    assert.ok(bar().classList.contains('is-chapter'));
-    assert.equal(bar().querySelector('.ed-primary-main').textContent, '同步');
-    ui.clickEl(bar().querySelector('.ed-primary-caret'));
-    const items = [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
-    const labelOf = (b) => b.querySelector('.wb-menu-label').textContent;
-    const cont = items.find((b) => labelOf(b) === '接着写');
-    const rewrite = items.find((b) => labelOf(b) === '重写（隔离旧稿）');
-    assert.match(cont.querySelector('.wb-menu-note').textContent, /^预计 1 次调用$/);
-    assert.equal(cont.disabled, false);
-    // 第 2 章没有细纲：重写没有依据。
-    assert.equal(rewrite.disabled, true);
-    ui.closeMenu();
-  });
-
-  test('点「接着写」：发 chapterAction，编辑区收下去（生成在对话栏）', () => {
+  test('点「接着写」：发 chapterAction，换到对话那一页（生成在对话栏）', async () => {
     ui.clickEl(nav(ui, 'editor'));
-    ui.clickEl(bar().querySelector('.ed-primary-caret'));
-    pickDrop(ui, '接着写');
+    ui.clickEl(top().querySelector('.wb-top-more'));
+    pickSheet(ui, '接着写');
     assert.equal(ui.last('chapterAction').action, 'continue');
+    await flush();
     assert.equal(editorOpen(ui), false);
+    assert.equal(ui.doc.body.classList.contains('narrow-chat'), true);
+    assert.equal(page(ui), 'chat');
   });
 
-  test('窄屏上要开在第二块的（并排的细纲、草稿）：开在主区，成了另一个标签', () => {
+  test('手机上要开在第二块的（并排的细纲、草稿）：开在主区，成了另一个标签', () => {
     ui.post({ type: 'editorOpen', pane: 'draft', file: file('.novelwarden/summaries/002-入镇.md', '# 细纲', { kind: 'plot' }) });
     assert.equal(ui.doc.querySelector('.wb-editor-draft'), null, '不该造出第二块');
     const tabs = [...ui.doc.querySelectorAll('#edTabs .ed-tab')].map((t) => t.textContent);
@@ -392,7 +504,7 @@ describe('触屏：能打字的框里长按走系统菜单；状态栏不提 Ctr
     area.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
     await wait();
     assert.equal(state(), '● 未保存（Ctrl+S）');
-    ui.window.matchMedia = (q) => ({ matches: /hover:\s*none|max-width:\s*900px/.test(q), addEventListener() {}, removeEventListener() {} });
+    ui.window.matchMedia = TOUCH;
     area.value = '第一章，又改了';
     area.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
     await wait();
@@ -401,7 +513,7 @@ describe('触屏：能打字的框里长按走系统菜单；状态栏不提 Ctr
 });
 
 describe('「打开这一章」不要并排的那一份', { skip: JSDOM_SKIP }, () => {
-  test('工程页点章节名：窄屏、宽屏的独立版都带 beside: false（P2：点章节默认只开正文）；插件形态不带', () => {
+  test('工程页点章节名：手机、宽屏的独立版都带 beside: false（P2：点章节默认只开正文）；插件形态不带', () => {
     const label = (ui) =>
       [...ui.doc.querySelectorAll('#projectBody .row-plot:not(.row-architecture) .row-label')].find((l) => l.textContent.includes('夜访'));
     const narrowUi = phone(['view.js']);

@@ -26,6 +26,7 @@
  *   往 Agent 页输入框里填一句的 `nf-agent-prefill`（editor → view，接住了把 `handled` 置真）。
  *   `nf-pick-folder` 给目录选择器拦欢迎页的占位 prompt。
  * - `__nfShowMenu`：view 出的「在某处弹一个菜单」（编辑器标签条末尾的「▾」用），与右键菜单是同一个引擎。
+ * - `nf-reveal-chat`（editor → view）：生成要在对话栏里看，平板拉开对话抽屉、手机换到「对话」那一页（`view/layout.ts`）。
  */
 
 import type { MenuEntry } from './view/menubar';
@@ -84,17 +85,23 @@ export interface EditorStatus {
  */
 export type EditorCommandName = 'save' | 'saveAll' | 'close' | 'find' | 'replace' | 'undo' | 'redo' | 'toggleAutoSave';
 
+/** 借「≡」那套引擎弹下拉时的附带说明。`title`：手机上弹成底部面板时面板的标题（「第 2 章 · 客栈里的女人」）。 */
+export interface DropOptions {
+  title?: string;
+}
+
 declare global {
   interface Window {
     __nfToast?: (message: string, isError?: boolean) => void;
     __nfContextMenu?: ContextMenuRegistrar;
     __nfShowMenu?: (items: MenuItem[], x: number, y: number) => HTMLElement | undefined;
-    __nfShowDrop?: (entries: MenuEntry[], anchor: HTMLElement) => void;
+    __nfShowDrop?: (entries: MenuEntry[], anchor: HTMLElement, opts?: DropOptions) => void;
     __nfMenuGroup?: (group: TitleMenuGroup) => MenuEntry[];
   }
 
   interface WindowEventMap {
     'nf-editor-active': CustomEvent<EditorActive>;
+    'nf-reveal-chat': Event;
     /** 编辑区开没开第二块（并排，`editor/store.ts` 的 `syncDraftVisibility` 发）：布局外壳据此收起 / 放回左侧栏。 */
     'nf-editor-split': CustomEvent<{ split: boolean }>;
     'nf-files-moved': CustomEvent<{ from: string; to: string }>;
@@ -324,6 +331,14 @@ export function queryQuickOpen(): QuickOpenStatus {
 /** 打开「转到」面板（与 Ctrl+P 同一件事）。 */
 export function commandQuickOpen(name: 'open'): void {
   window.dispatchEvent(new CustomEvent('nf-quickopen-command', { detail: { name } }));
+}
+
+/** 当前这本书的名字（状态栏书名那一格的短写法，`view/welcome.ts` 写；没打开书是空串）。手机顶栏的小字行用。 */
+export function bookName(): string {
+  if (document.body.classList.contains('no-workspace')) {
+    return '';
+  }
+  return document.querySelector('#wbTitleText .wb-title-short')?.textContent?.trim() ?? '';
 }
 
 // ---------------------------------------------------------------- 「编辑」菜单「加批注… / 批注面板」
@@ -571,13 +586,13 @@ export type TitleMenuGroup = 'annotations' | 'format' | 'versions' | 'saveAs';
 
 /**
  * 在 `anchor` 底下弹一份下拉，用「≡」那一套引擎（子菜单、✓、右边的字）。view.js 没装（插件形态没有菜单栏）时返回 false，
- * 调用方自己退回右键菜单那一套。
+ * 调用方自己退回右键菜单那一套。手机上弹成底部面板（`opts.title` 是它的标题）。
  */
-export function showDrop(entries: MenuEntry[], anchor: HTMLElement): boolean {
+export function showDrop(entries: MenuEntry[], anchor: HTMLElement, opts?: DropOptions): boolean {
   if (!window.__nfShowDrop) {
     return false;
   }
-  window.__nfShowDrop(entries, anchor);
+  window.__nfShowDrop(entries, anchor, opts);
   return true;
 }
 

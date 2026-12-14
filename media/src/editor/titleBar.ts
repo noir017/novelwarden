@@ -16,9 +16,13 @@
  *
  * 新加的东西都挂在工具栏末尾、包在 span 里：别的模块往工具栏里插按钮认的是原有那几颗（`.ed-path` 后面、「还原」前面、
  * `button.primary` 前面），窄屏「⋯」只列工具栏直属的按钮。横着怎么排靠 CSS 的 `order`（editor.css）。
+ *
+ * **手机**（2026-12-14 P3）：主区这一条的主按钮与「⋯」另有一份在页面顶栏里（`#wbTopEditor`，正文页那一组，连同章名与
+ * 「书名 · 第几章」那行小字）：主按钮就是点这一条上的那颗；「⋯」弹底部面板，接着写、重写（带调用次数）放最前面，后面是这一条「⋯」
+ * 里的那些与「补全名词」「同步前先判断改动」。这一条自己在手机上只留「正文｜细纲｜草稿」、状态与字数（narrow.css）。
  */
 import { el } from '../dom';
-import { menuGroup, showDrop, showMenuAt } from '../globals';
+import { bookName, commandNames, menuGroup, showDrop, showMenuAt } from '../globals';
 import type { MenuItem, TitleMenuGroup } from '../globals';
 import { iconButton } from '../icons';
 import { FINALIZE_CALLS, ONE_CALL, describeCalls } from '../protocol';
@@ -31,7 +35,7 @@ import { SIDE_LABEL, chapterOfFile, onChapterIndex, pathOn } from './chapterInde
 import type { ChapterFace } from './chapterIndex';
 import { goChapter, neighborsOf } from './chapterNav';
 import type { PaneRefs } from './paneElements';
-import { isNarrow, revealSide } from './shell';
+import { revealChat, singleEditor } from './shell';
 import { shortcutLabel } from './shortcuts';
 import type { Pane } from './store';
 import { activePane, announceActive, paneOwning, setActivePane } from './store';
@@ -229,10 +233,8 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
 
   function act(entry: ChapterIndexEntry, action: ChapterAction): void {
     post({ type: 'chapterAction', plotRelPath: entry.relPath, action });
-    // 生成在对话栏流式输出、在那儿问写不写：窄屏上编辑区盖着它，收下去。
-    if (isNarrow()) {
-      revealSide();
-    }
+    // 生成在对话栏流式输出、在那儿问写不写：平板上拉开对话抽屉，手机上换到对话那一页。
+    revealChat();
   }
 
   main.addEventListener('click', () => {
@@ -244,11 +246,10 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     }
   });
 
-  function primaryEntries(entry: ChapterIndexEntry): MenuEntry[] {
+  /** 接着写、重写（隔离旧稿）：「▾」里与手机「⋯」最前面的那两项。 */
+  function writeEntries(entry: ChapterIndexEntry): MenuEntry[] {
     const plotReady = entry.plotExists;
     return [
-      { label: '同步', note: briefCalls(FINALIZE_CALLS), detail: `${SYNC_HINT}${describeCalls(FINALIZE_CALLS)}`, disabled: busy, run: () => act(entry, 'finalize') },
-      { label: 'sep' },
       {
         label: '接着写',
         note: briefCalls(ONE_CALL),
@@ -263,15 +264,30 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
         disabled: busy || !plotReady,
         run: () => act(entry, 'rewrite'),
       },
-      { label: 'sep' },
-      {
-        label: '同步前先判断改动',
-        checked: initialized && syncJudge,
-        disabled: !initialized,
-        detail: '同步过、之后又改了正文的章，同步前先花 1 次调用问模型这次改动影不影响剧情：不影响就直接标回已同步，省下一整章的同步',
-        run: () => post({ type: 'setSyncJudge', enabled: !syncJudge }),
-      },
     ];
+  }
+
+  function judgeEntry(): MenuEntry {
+    return {
+      label: '同步前先判断改动',
+      checked: initialized && syncJudge,
+      disabled: !initialized,
+      detail: '同步过、之后又改了正文的章，同步前先花 1 次调用问模型这次改动影不影响剧情：不影响就直接标回已同步，省下一整章的同步',
+      run: () => post({ type: 'setSyncJudge', enabled: !syncJudge }),
+    };
+  }
+
+  function primaryEntries(entry: ChapterIndexEntry): MenuEntry[] {
+    return joinGroups([
+      [{ label: '同步', note: briefCalls(FINALIZE_CALLS), detail: `${SYNC_HINT}${describeCalls(FINALIZE_CALLS)}`, disabled: busy, run: () => act(entry, 'finalize') }],
+      writeEntries(entry),
+      [judgeEntry()],
+    ]);
+  }
+
+  /** 这一章写过正文（主按钮是「同步」，「▾」里有接着写、重写）。 */
+  function isWritten(entry: ChapterIndexEntry): boolean {
+    return !!entry.chapterPath && entry.wordCount > 0;
   }
 
   caret.addEventListener('click', (e) => {
@@ -330,7 +346,8 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
         detail: pane.canPreview() ? undefined : '只有 Markdown 文件能预览',
         run: () => refs.previewBtn.click(),
       },
-      ...(at ? [besideEntry(at)] : []),
+      // 平板、手机上编辑区只有一块，并排不起来。
+      ...(at && !singleEditor() ? [besideEntry(at)] : []),
     ];
     const group = (name: TitleMenuGroup) => menuGroup(name);
     const tail: MenuEntry[] = [
@@ -348,16 +365,94 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     open(moreEntries(), more);
   });
 
-  function open(entries: MenuEntry[], anchor: HTMLElement): void {
-    if (!showDrop(entries, anchor)) {
+  /** 手机顶栏的「⋯」：接着写、重写在最前面，后面是这一条「⋯」里的那些、补全名词与「同步前先判断改动」。 */
+  function phoneMoreEntries(): MenuEntry[] {
+    const at = current();
+    const written = !!at && isWritten(at.entry);
+    return joinGroups([
+      written ? writeEntries(at!.entry) : [],
+      moreEntries(),
+      [{ label: '补全名词', kbd: shortcutLabel('names'), run: () => commandNames('trigger') }],
+      written ? [judgeEntry()] : [],
+    ]);
+  }
+
+  /** 这一份怎么称呼：章节是「第 2 章 客栈里的女人」，别的文件是编辑器广播的称呼（「角色 · 林昭」），都没有就是文件名。 */
+  function sheetTitle(): string {
+    const at = current();
+    if (at) {
+      return at.entry.label;
+    }
+    return lastLabel || pane.activeFile()?.path.split('/').pop() || '';
+  }
+
+  function open(entries: MenuEntry[], anchor: HTMLElement, title?: string): void {
+    if (!showDrop(entries, anchor, { title: title ?? sheetTitle() })) {
       const rect = anchor.getBoundingClientRect();
       showMenuAt(asMenuItems(entries), rect.right, rect.bottom);
     }
   }
 
+  // ---------------------------------------------------------------- 手机顶栏里正文页那一组（只有主区那一条有）
+
+  /** 编辑器最近一次广播的「正在编辑什么」的称呼（设置、叙事线总览这类没有文件的标签也有）。 */
+  let lastLabel = '';
+  const topSlot = pane.id === 'main' ? document.getElementById('wbTopEditor') : null;
+  let top: { title: HTMLElement; sub: HTMLElement; main: HTMLButtonElement; more: HTMLButtonElement } | undefined;
+  if (topSlot) {
+    const title = el('span', 'wb-top-title');
+    const name = el('b', 'wb-top-name');
+    const sub = el('small', 'wb-top-sub');
+    title.append(name, sub);
+    const topMain = el('button', 'primary wb-top-primary');
+    topMain.type = 'button';
+    const topMore = iconButton('more', 'icon-btn wb-top-more', '更多：接着写、重写、预览、批注、排版、历史版本……');
+    topSlot.append(title, topMain, topMore);
+    top = { title: name, sub, main: topMain, more: topMore };
+    // 就是点这一条上的那颗（亮灭、字、点了做什么都跟着它）。
+    topMain.addEventListener('click', () => main.click());
+    topMore.addEventListener('click', (e) => {
+      e.stopPropagation();
+      claim();
+      open(phoneMoreEntries(), topMore);
+    });
+    window.addEventListener('nf-editor-active', (e) => {
+      lastLabel = e.detail.label ?? '';
+      renderTop();
+    });
+  }
+
+  function renderTop(): void {
+    if (!top) {
+      return;
+    }
+    const file = pane.activeFile();
+    const at = file ? chapterOfFile(file.path) : undefined;
+    const book = bookName();
+    if (at) {
+      top.title.textContent = at.entry.title || at.entry.label;
+      top.sub.textContent = [book, `第 ${at.entry.no} 章`].filter(Boolean).join(' · ');
+    } else {
+      // 没打开书：编辑区里是欢迎页。
+      const empty = document.body.classList.contains('no-workspace');
+      top.title.textContent = empty ? 'Novelwarden' : lastLabel || file?.path.split('/').pop() || '正文';
+      top.sub.textContent = book;
+    }
+    top.main.classList.toggle('hidden', !at);
+    top.main.textContent = main.textContent;
+    top.main.disabled = main.disabled;
+    top.main.title = main.title;
+    top.more.classList.toggle('hidden', !file);
+  }
+
   // ---------------------------------------------------------------- 画
 
   function render(): void {
+    renderSelf();
+    renderTop();
+  }
+
+  function renderSelf(): void {
     const file = pane.activeFile();
     const at = file ? chapterOfFile(file.path) : undefined;
     bar.classList.toggle('is-chapter', !!at);

@@ -1,97 +1,91 @@
 /**
- * 窄屏（`../narrow.ts`）的导航：底栏的两颗导航键与返回键。
+ * 平板与手机（`../narrow.ts`）的导航：手机底栏的几颗导航键、返回键、软键盘。
  *
- * ## 底栏
+ * ## 手机底栏
  *
- * 活动栏在窄屏上是底栏，只露「对话 · 工程 · 正文 · 版本 · 更多」五颗（样式在 narrow.css）：
- * - 「正文」：把编辑区那层翻上来（`body.editor-open`）。编辑区开着时它亮、侧栏那一页的页签不亮（样式按这个类认）。
- * - 「更多」：弹一个菜单列文件 / 历史 / 日志 / 设置；正开着这几页之一时它亮，日志有没看过的错误时它也带红点。
- * 这两颗没有 `data-tab`（`data-nav`），页签切换（`tabs.ts`）不认它们，宽屏上不显示。
+ * 活动栏在手机上是底栏，只露「章节 · 资料 · 正文 · 对话 · 更多」五颗（样式在 narrow.css）：
+ * - 「章节」是工程页的那个子页签（`data-tab`，`tabs.ts` 与 `layout.ts` 照常切）；
+ * - 「资料」：工程页的角色 / 设定 / 叙事线（上次看的那一段，顶栏下面一行三段切换，`phoneBar.ts`）；
+ * - 「正文」：把编辑区那层翻上来（`body.editor-open`）；
+ * - 「对话」：对话栏盖上来（`body.narrow-chat`）；
+ * - 「更多」：一页分组列表（`body.phone-more`，内容由 `phoneBar.ts` 画）。
+ * 后四颗没有 `data-tab`（`data-nav`），页签切换（`tabs.ts`）不认它们，宽屏、平板上不显示。
  * 软键盘弹着、正在打字时底栏让出来（body 挂 `kb-open`）：键盘上面本来就只剩半屏。
  *
  * ## 返回键
  *
- * 手机上按返回，先一层层收：最上面的菜单 / 弹窗 / 浮窗 → 编辑区那层 → 都收完了才离开页面（浏览器）或弹壳的菜单（Android）。
+ * 手机、平板上按返回，先一层层收：最上面的菜单 / 底部面板 / 弹窗 / 浮窗 → 平板的抽屉、手机的日志与编辑区那层 → 都收完了才离开页面
+ * （浏览器）或弹壳的菜单（Android）。
  * - 浏览器：开着几层就在历史里压几条（`history.state.nfLayer` 记第几层），按返回退一条、页面收一层；
- *   不是按返回收掉的（点了外面、点了底栏）就自己退掉多出来的那几条。只在窄屏上压。
+ *   不是按返回收掉的（点了外面、点了底栏）就自己退掉多出来的那几条。只在平板、手机上压。
  *   Chromium 会跳过页面在作者碰它之前压的条目（返回键一下就离开了页面），所以作者没碰过页面时不压，碰过之后补上。
  * - Android 壳：返回键不经网页历史，壳先问 `window.nfBack()`——收掉了一层返回 true，没什么可收的返回 false、壳再弹自己的菜单。
  */
 import { closestFrom } from '../dom';
-import type { MenuItem } from '../globals';
 import type { Tab } from '../protocol';
-import { narrowScreen as narrow } from '../narrow';
+import { compactScreen, phoneScreen } from '../narrow';
+import { closeDrawer, drawerOpen, panelOpen, setChatOpen, setPanelOpen } from './layout';
+import { LAYERS, overlayShown, topOverlay } from './layers';
 import { el } from './refs';
 import { isTabActive, revealTab } from './tabs';
 import { currentProjectTab, showProjectTab } from './project/tabs';
 import type { ProjectTab } from './project/tabs';
 
-/** 「更多」里的几页（窄屏底栏上不单独露）。`projectTab`：工程页的那一个子页签（活动栏上的角色、设定、叙事线）。 */
-const MORE_TABS: { tab: Tab; label: string; projectTab?: ProjectTab }[] = [
-  { tab: 'project', projectTab: 'characters', label: '角色' },
-  { tab: 'project', projectTab: 'lore', label: '设定' },
-  { tab: 'project', projectTab: 'threads', label: '叙事线' },
-  { tab: 'agent', label: 'Agent' },
-  { tab: 'files', label: '文件' },
-  { tab: 'history', label: '历史' },
-  { tab: 'logs', label: '日志' },
-  { tab: 'settings', label: '设置' },
-];
-
-/**
- * 按返回能收的那几样，都是挂在 body 上或页面里常驻、靠 `.hidden` / `.open` 开关的。收的办法是在它上面按一下 Esc
- * （各自都认 Esc，多半挂在 document 上），不认的再点一下外面。
- * - `LAYERS`：作者点开的弹窗、菜单、面板——开着就在历史里算一层。
- * - `TIPS`：浮窗与补全框——一碰就出、一动就收（窄窗口的桌面上鼠标划过名字就出一个），不另压历史；按返回时开着就顺手收掉。
- */
-const LAYERS = [
-  '.modal-overlay',
-  '.ctx-menu',
-  '.wb-menu-drop',
-  '.msg-menu',
-  '.new-session-menu',
-  '.wb-session-drop',
-  '.qo-panel',
-  '.ed-look-overlay',
-  '.ed-check-panel',
-  '.ed-stats-panel',
-  '.nf-picker.open',
-  '.nf-about.open',
-].join(', ');
-
-const TIPS = ['.summary-tip', '.failure-tip', '.detail-tip', '.workbench-tip', '.nm-tip', '.tov-tip', '.nc-box'].join(', ');
-
-const ANY = `${LAYERS}, ${TIPS}`;
+/** 「资料」那一页的三段（工程页的子页签）。 */
+export const LIBRARY_TABS: readonly ProjectTab[] = ['characters', 'lore', 'threads'];
+/** 「资料」上次看的是哪一段（换到「章节」再回来接着看它）。 */
+let libraryTab: ProjectTab = 'characters';
 
 function editorOpen(): boolean {
   return document.body.classList.contains('editor-open');
 }
 
-/** 最上面那一层（DOM 里靠后的盖在靠前的上面）。藏着的不算。 */
-function topOverlay(selector: string): HTMLElement | null {
-  const shown = [...document.querySelectorAll<HTMLElement>(selector)].filter((n) => !n.closest('.hidden, [hidden]'));
-  return shown[shown.length - 1] ?? null;
+/** 手机上盖在底子上的那几层（编辑区、对话、更多）都翻下去，露出左侧栏那一页。 */
+function uncover(): void {
+  document.body.classList.remove('editor-open', 'narrow-chat', 'phone-more');
 }
 
-function isShown(node: HTMLElement): boolean {
-  return node.isConnected && node.matches(ANY) && !node.closest('.hidden, [hidden]');
+/** 手机上的「资料」：工程页切到角色 / 设定 / 叙事线那一段（`tab` 不给就是上次那一段）。 */
+export function showLibrary(tab?: ProjectTab): void {
+  if (tab) {
+    libraryTab = tab;
+  } else if (LIBRARY_TABS.includes(currentProjectTab())) {
+    libraryTab = currentProjectTab();
+  }
+  uncover();
+  showProjectTab(libraryTab);
+  revealTab('project');
+}
+
+/** 手机上的「更多」：一页分组列表（`phoneBar.ts` 画）。 */
+export function showMorePage(): void {
+  document.body.classList.remove('editor-open', 'narrow-chat');
+  document.body.classList.add('phone-more');
 }
 
 /** 收掉最上面一层；没什么可收的返回 false。 */
 function closeTopLayer(): boolean {
-  const overlay = topOverlay(ANY);
+  const overlay = topOverlay();
   if (overlay) {
     // 焦点在它里面（弹窗里的输入框）就从焦点那儿按：有的只在自己的输入框上认 Esc。不在就按在它身上，冒泡到 document。
     const focused = document.activeElement;
     const at = focused instanceof HTMLElement && overlay.contains(focused) ? focused : overlay;
     at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    if (isShown(overlay)) {
+    if (overlayShown(overlay)) {
       // 浮窗之类不认 Esc 的：点一下外面就收。
       document.body.click();
     }
     return true;
   }
-  if (narrow() && editorOpen()) {
+  if (phoneScreen() && panelOpen()) {
+    // 手机上日志是盖满一屏的一层（宽屏、平板上它在编辑区下面，不算一层）。
+    setPanelOpen(false);
+    return true;
+  }
+  if (closeDrawer()) {
+    return true;
+  }
+  if (phoneScreen() && editorOpen()) {
     document.body.classList.remove('editor-open');
     return true;
   }
@@ -100,10 +94,13 @@ function closeTopLayer(): boolean {
 
 /** 这一刻该在历史里压着几层。宽屏上一层都不压（编辑区常驻，返回键照浏览器原来的意思）。 */
 function wantedDepth(): number {
-  if (!narrow()) {
+  if (!compactScreen()) {
     return 0;
   }
-  return (editorOpen() ? 1 : 0) + (topOverlay(LAYERS) ? 1 : 0);
+  const phone = phoneScreen();
+  return (
+    (phone && editorOpen() ? 1 : 0) + (phone && panelOpen() ? 1 : 0) + (drawerOpen() ? 1 : 0) + (topOverlay(LAYERS) ? 1 : 0)
+  );
 }
 
 function currentDepth(): number {
@@ -180,7 +177,7 @@ let measuredWidth = 0;
 /**
  * 软键盘弹着没有。页面声明了 `interactive-widget=resizes-content`（Android 壳是 adjustResize），键盘一弹整页变矮：
  * 比没键盘时矮了 150px 以上、焦点又在能打字的框里，就算弹着（地址栏伸缩只差几十像素）。按返回收了键盘、焦点还在框里，
- * 高度回来了就不算——底栏跟着回来。
+ * 高度回来了就不算——底栏跟着回来。只在手机上量（平板上键盘弹出来，抽屉与编辑区照样放得下）。
  */
 function trackKeyboard(): void {
   if (window.innerWidth !== measuredWidth) {
@@ -189,35 +186,11 @@ function trackKeyboard(): void {
   }
   tallest = Math.max(tallest, window.innerHeight);
   const typing = !!document.activeElement?.matches(TYPING);
-  document.body.classList.toggle('kb-open', narrow() && typing && window.innerHeight < tallest - 150);
-}
-
-function showMoreMenu(btn: HTMLElement): void {
-  const logsDot = document.getElementById('logsErrorDot');
-  const unseenErrors = !!logsDot && !logsDot.classList.contains('hidden');
-  // 工程页的子页签只在活动栏上有入口时才列（插件形态没有这个底栏，不会走到这里）。
-  const nav = !!document.querySelector('.tabbar [data-project-tab]');
-  const items: MenuItem[] = MORE_TABS.filter(({ tab, projectTab }) => document.getElementById(`pane-${tab}`) && (!projectTab || nav)).map(
-    ({ tab, label, projectTab }) => ({
-      label: `${isTabActive(tab) && !editorOpen() && (!projectTab || currentProjectTab() === projectTab) ? '✓ ' : ''}${label}${
-        tab === 'logs' && unseenErrors ? '（有新的错误）' : ''
-      }`,
-      run: () => {
-        document.body.classList.remove('narrow-chat');
-        if (projectTab) {
-          showProjectTab(projectTab);
-        }
-        revealTab(tab);
-      },
-    })
-  );
-  const rect = btn.getBoundingClientRect();
-  // 贴着按钮上沿往上弹（下面没地方，menuPlace 会翻上去）。
-  window.__nfShowMenu?.(items, rect.right, rect.top);
+  document.body.classList.toggle('kb-open', phoneScreen() && typing && window.innerHeight < tallest - 150);
 }
 
 export function installMobileNav(): void {
-  // 只有独立版有窄屏底栏与编辑区那层；插件的 webview 不碰浏览器历史。
+  // 只有独立版有手机底栏与编辑区那层；插件的 webview 不碰浏览器历史。
   if (!document.getElementById('wbMenubar')) {
     return;
   }
@@ -225,19 +198,20 @@ export function installMobileNav(): void {
     const btn = closestFrom<HTMLElement>(e.target, '.tab');
     const nav = btn?.dataset.nav;
     if (!btn || !nav) {
+      // 「章节」这种带 data-tab 的归 tabs.ts / layout.ts（盖在上面的编辑区、对话、「更多」都由它们收下去）。
       return;
     }
     if (nav === 'editor') {
+      document.body.classList.remove('phone-more');
       document.body.classList.add('editor-open');
     } else if (nav === 'chat') {
-      // 对话栏在窄屏上与左侧栏占同一块地方（narrow.css）：盖上它、把编辑区那层收下去。
-      document.body.classList.remove('editor-open');
-      document.body.classList.add('narrow-chat');
+      // 对话栏在手机上与左侧栏占同一块地方（narrow.css）：盖上它、把编辑区那层收下去。
       revealTab(isTabActive('agent') ? 'agent' : 'chat');
+      setChatOpen(true);
+    } else if (nav === 'library') {
+      showLibrary();
     } else if (nav === 'more') {
-      // 菜单挂在 body 上、document 的 click 会收掉它：这一下别冒上去。
-      e.stopPropagation();
-      showMoreMenu(btn);
+      showMorePage();
     }
   });
 
@@ -251,7 +225,7 @@ export function installMobileNav(): void {
   trackKeyboard();
   window.addEventListener('resize', () => {
     trackKeyboard();
-    // 转屏、拖窄窗口：过了窄屏的界，压着的层数跟着变。
+    // 转屏、拖窄窗口：过了档的界，压着的层数跟着变。
     schedule();
   });
   document.addEventListener('focusin', trackKeyboard);
@@ -262,4 +236,10 @@ export function installMobileNav(): void {
     document.addEventListener(type, schedule, true);
   }
   new MutationObserver(schedule).observe(document.body, { attributes: true, attributeFilter: ['class'], childList: true });
+}
+
+/** 「更多」那一页上挑一页侧栏的（文件、版本）：切过去，盖着的都收下去。 */
+export function revealSidePage(tab: Tab): void {
+  uncover();
+  revealTab(tab);
 }

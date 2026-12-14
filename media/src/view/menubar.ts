@@ -1,13 +1,16 @@
 /**
  * 独立版的「文件 / 编辑 / 视图 / 帮助」：活动栏顶上那颗「≡」（`#wbMenubar` 里，没有它就直接 return——插件）。
  * 「≡」先列这四个与「转到…」「全书查找替换…」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
- * 点一下是把下拉换成它的、仍贴着「≡」（窄屏与手指没有悬停，贴边的级联会盖住手指）。状态栏左端的书名（`#wbTitle`）点开是「最近打开 / 换书」。
+ * 点一下是把下拉换成它的、仍贴着「≡」（手指没有悬停，贴边的级联会盖住手指）。状态栏左端的书名（`#wbTitle`）点开是「最近打开 / 换书」。
+ * 手机上（`../narrow.ts`）「≡」在顶栏（`#wbTopMenuBtn`），这几份菜单与别处借这套引擎弹的下拉都换成底部面板（`sheet.ts`），
+ * 「≡」那一层另加「切换书」「主题」两项（状态栏在手机上不显示）。
  *
  * 不复用右键菜单引擎：缺悬停切菜单和子菜单。
  */
 import { el as mk } from '../dom';
 import { matchesShortcut, shortcutLabel } from '../editor/shortcuts';
-import { commandEditor, queryEditor } from '../globals';
+import { bookName, commandEditor, queryEditor } from '../globals';
+import type { DropOptions } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
 import { quickOpenMenuEntry } from './quickOpenMenu';
@@ -26,9 +29,11 @@ import {
   showWelcome,
 } from './welcome';
 import { hasWorkspace, store, vscode } from './store';
-import { narrowScreen } from '../narrow';
+import { phoneScreen } from '../narrow';
 import { placeNear, visibleArea } from './menuPlace';
 import type { Placement } from './menuPlace';
+import { closeSheet, openSheet } from './sheet';
+import type { SheetHooks, SheetLevel } from './sheet';
 import { lastPointerWasTouch, touchDevice, trackPointer } from '../touch';
 import { formatMenuEntries, paragraphMenuEntries } from './paragraphMenu';
 import { shortcutsMenuEntry } from './shortcutsMenu';
@@ -55,6 +60,8 @@ export interface MenuEntry {
   menu?: string;
   /** 一组的小标题（「布局」），不是一项、点不了。 */
   heading?: boolean;
+  /** 一组里挑一个（最近打开的书）：手机的底部面板上画 ✓、点了就收；不给的勾选项画成拨动开关、点了不收。 */
+  radio?: boolean;
 }
 
 export interface SubEntry {
@@ -81,6 +88,9 @@ const MAIN_KEY = 'main';
 const BOOK_KEY = 'book';
 /** 别处借这套引擎弹的下拉（编辑器标题栏的「⋯」「▾」、对话栏的上下文行）：项由调用方给。 */
 const DROP_KEY = 'drop';
+
+/** 底部面板（手机）上每一层的标题。 */
+const MENU_TITLE: Record<string, string> = { main: '菜单', book: '切换书', file: '文件', edit: '编辑', view: '视图', help: '帮助' };
 
 export function installMenubar(): void {
   const bar = document.getElementById('wbMenubar');
@@ -109,6 +119,16 @@ export function installMenubar(): void {
     }
     openMenu(btn.dataset.menu, btn);
   });
+
+  // 手机顶栏的「≡」（`#wbTopMenuBtn`，phoneBar.ts 那一条顶栏里）：同一份菜单，弹成底部面板。
+  const top = document.getElementById('wbTopMenuBtn');
+  if (top) {
+    top.addEventListener('mousedown', keepFocus);
+    top.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openMenu(MAIN_KEY, top);
+    });
+  }
 
   // 状态栏左端的书名：最近打开、换一本书。
   const book = document.getElementById('wbTitle');
@@ -166,21 +186,44 @@ function openMenu(key: string, btn: HTMLElement): void {
   closeMenubar();
   openKey = key;
   anchor = btn;
+  if (phoneScreen()) {
+    openSheet(sheetLevel(key), sheetHooks);
+    return;
+  }
   btn.classList.add('open');
   drop = buildDrop(fullEntriesOf(key));
   document.body.appendChild(drop);
   // 整个落在可视区里（窄屏上「帮助」的下拉从前伸出右边，见 menuPlace.ts）：「≡」在活动栏左上角，菜单开在它右边；
-  // 书名在页底状态栏上，往上开；窄屏上「≡」在底栏里，也往上开。
-  const inBar = !!btn.closest('.tabbar');
-  const mode = btn.closest('#wbStatus') || (inBar && narrowScreen()) ? 'above' : inBar ? 'side' : 'below';
+  // 书名在页底状态栏上，往上开。
+  const mode = btn.closest('#wbStatus') ? 'above' : btn.closest('.tabbar') ? 'side' : 'below';
   place(drop, placeNear(btn.getBoundingClientRect(), drop.offsetWidth, drop.offsetHeight, visibleArea(), mode));
 }
 
+/** 底部面板上的一层：那份菜单的标题与项（现取）。 */
+function sheetLevel(key: string): SheetLevel {
+  return { title: MENU_TITLE[key] ?? '', entries: () => fullEntriesOf(key) };
+}
+
+const sheetHooks: SheetHooks = {
+  menu: (key) => sheetLevel(key),
+  action: (action, arg) => {
+    if (action === 'recent' && arg) {
+      openRecent(arg);
+    } else {
+      run(action);
+    }
+  },
+  closed: () => {
+    openKey = null;
+    anchor = undefined;
+  },
+};
+
 /**
  * 在一颗按钮底下弹一份下拉（编辑器标题栏的「⋯」「▾」、对话栏的上下文行）：与「≡」同一套引擎（子菜单、✓、右边的字），
- * 再点同一颗就收起。调用方的点击要 `stopPropagation`，不然冒到 document 上当场就收了。
+ * 再点同一颗就收起。调用方的点击要 `stopPropagation`，不然冒到 document 上当场就收了。手机上弹成底部面板（`opts.title` 是面板的标题）。
  */
-export function showDropAt(entries: MenuEntry[], btn: HTMLElement): void {
+export function showDropAt(entries: MenuEntry[], btn: HTMLElement, opts: DropOptions = {}): void {
   if (openKey !== null && anchor === btn) {
     closeMenubar();
     return;
@@ -188,6 +231,10 @@ export function showDropAt(entries: MenuEntry[], btn: HTMLElement): void {
   closeMenubar();
   openKey = DROP_KEY;
   anchor = btn;
+  if (phoneScreen()) {
+    openSheet({ title: opts.title ?? '', entries: () => entries }, sheetHooks);
+    return;
+  }
   btn.classList.add('open');
   drop = buildDrop(entries);
   document.body.appendChild(drop);
@@ -260,6 +307,7 @@ function place(menu: HTMLElement, at: Placement): void {
 
 function closeMenubar(): void {
   openKey = null;
+  closeSheet();
   closeCascade();
   drop?.remove();
   drop = undefined;
@@ -287,13 +335,14 @@ function entriesOf(key: string): MenuEntry[] {
       { label: 'sep' },
       quickOpenMenuEntry(),
       bookFindMenuEntry(),
+      ...phoneMainExtras(),
     ];
   }
   if (key === BOOK_KEY) {
     const recents: MenuEntry[] =
       store.recents.length === 0
         ? [{ label: '没有最近打开的工程', disabled: true }]
-        : store.recents.map((r) => ({ label: r.name, detail: r.root, checked: r.root === store.currentId, run: () => openRecent(r.root) }));
+        : store.recents.map((r) => ({ label: r.name, detail: r.root, checked: r.root === store.currentId, radio: true, run: () => openRecent(r.root) }));
     return [
       ...recents,
       { label: 'sep' },
@@ -359,6 +408,23 @@ function entriesOf(key: string): MenuEntry[] {
   ];
 }
 
+/**
+ * 手机上「≡」那一层多两项：状态栏在手机上不显示，换书（书名的下拉）与切换主题（状态栏右端那颗）挪到这里。
+ * 主题那一项点的就是状态栏上那颗按钮（它藏着、照样能点），说法跟着它的提示走（「切换到浅色主题」）。
+ */
+function phoneMainExtras(): MenuEntry[] {
+  if (!phoneScreen()) {
+    return [];
+  }
+  const book = bookName();
+  const theme = document.getElementById('wbThemeBtn');
+  return [
+    { label: 'sep' },
+    { label: '切换书', menu: BOOK_KEY, ...(book ? { note: book } : {}) },
+    ...(theme ? [{ label: theme.title || '切换主题', run: () => theme.click() }] : []),
+  ];
+}
+
 function recentEntries(): SubEntry[] {
   if (store.recents.length === 0) {
     return [{ label: '没有最近打开的工程', disabled: true }];
@@ -404,7 +470,7 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
     if (entry.menu) {
       const key = entry.menu;
       btn.addEventListener('mouseenter', () => {
-        if (!lastPointerWasTouch() && !narrowScreen()) {
+        if (!lastPointerWasTouch()) {
           openCascade(key, btn);
         }
       });

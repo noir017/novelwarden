@@ -24,6 +24,9 @@ import {
  * 这里只剩**布局**——一套 VS Code 式工作台（2026-12-14 改版，设计见
  * docs/design/specs/2026-12-14-workbench-layout-design.md）：活动栏（顶上「≡」菜单）+ 左侧栏（只放列表）+
  * 编辑区与底部面板（日志）+ 右侧对话栏 + 页底状态栏；设置开成编辑区里的一个标签。没有标题栏，书名在状态栏左端。
+ * 平板上左侧栏与对话栏是盖在编辑区上的抽屉（`#wbBackdrop` 是抽屉外面那层遮罩）；手机上多一条顶栏（`#wbPhoneHead`：「≡」、
+ * 这一页的标题与动作，「资料」页下面多一行角色 / 设定 / 叙事线三段）与一页「更多」（`#wbMorePage`），活动栏成了底栏。
+ * 这几块在宽屏上不显示（narrow.css）。
  * 无工程时 body 带 `no-workspace`，编辑器区是 Get Started；工程名不写进首屏 HTML，
  * 由前端跟 `workspaces` 更新。
  * 布局本来就该按宿主分叉，内容不该。
@@ -72,11 +75,43 @@ ${extraStyles ? `${extraStyles}\n` : ''}<link href="/media/standalone.css" rel="
 </head>
 <body class="${bodyClass}">
 
+<!-- ---------------------------------------------------------- 手机顶栏（< 640px，view/phoneBar.ts）：「≡」+ 这一页的标题与动作。
+     各页一组（data-page），露哪一组由 body 的 data-phone-page 定；正文页那一组由 editor.js 的标题栏填（#wbTopEditor）。 -->
+<div class="wb-phonehead" id="wbPhoneHead">
+  <header class="wb-topbar" id="wbTopBar">
+    <button type="button" class="icon-btn wb-top-menu" id="wbTopMenuBtn" title="菜单" aria-label="菜单">${iconSvg('menu')}</button>
+    <div class="wb-top-page" data-page="chapters">
+      <span class="wb-top-title"><b class="wb-top-name">章节</b><small class="wb-top-sub" id="wbTopChaptersSub"></small></span>
+      <button type="button" class="icon-btn" data-top-action="palette" title="找命令、转到一章" aria-label="找命令、转到一章">${iconSvg('search')}</button>
+      <button type="button" class="icon-btn" data-top-action="newChapter" title="新建一章" aria-label="新建一章">${iconSvg('plus')}</button>
+    </div>
+    <div class="wb-top-page" data-page="library">
+      <span class="wb-top-title"><b class="wb-top-name">资料</b><small class="wb-top-sub" data-top-book></small></span>
+      <button type="button" class="icon-btn" data-top-action="palette" title="找命令、转到一张卡" aria-label="找命令、转到一张卡">${iconSvg('search')}</button>
+      <button type="button" class="icon-btn" data-top-action="newLibrary" title="新建" aria-label="新建">${iconSvg('plus')}</button>
+    </div>
+    <div class="wb-top-page" data-page="prose" id="wbTopEditor"></div>
+    <div class="wb-top-page" data-page="chat">
+      <span class="wb-top-title"><b class="wb-top-name">对话</b><small class="wb-top-sub" data-top-book></small></span>
+      <button type="button" class="icon-btn" data-top-action="sessions" title="对话历史" aria-label="对话历史">${iconSvg('history')}</button>
+      <button type="button" class="icon-btn" data-top-action="newSession" title="开始新对话" aria-label="开始新对话">${iconSvg('plus')}</button>
+    </div>
+    <div class="wb-top-page" data-page="more">
+      <span class="wb-top-title"><b class="wb-top-name">更多</b><small class="wb-top-sub" data-top-book></small></span>
+    </div>
+  </header>
+  <div class="wb-top-seg" data-page="library" role="tablist" aria-label="资料">
+    <button type="button" class="wb-seg-btn" data-library-tab="characters" role="tab">角色</button>
+    <button type="button" class="wb-seg-btn" data-library-tab="lore" role="tab">设定</button>
+    <button type="button" class="wb-seg-btn" data-library-tab="threads" role="tab">叙事线</button>
+  </div>
+</div>
+
 <div class="wb-main">
 
   <!-- ---------------------------------------------------------- 活动栏 -->
   <!-- 顶上「≡」是原来标题栏的「文件 / 编辑 / 视图 / 帮助」（view/menubar.ts，id 沿用 wbMenubar）；导航项只切左侧栏的列表，设置沉底、
-       点了在编辑区开成一个标签。窄屏上它是底栏（narrow.css）：「对话」「正文」「更多」只在那儿出现（view/mobileNav.ts）。 -->
+       点了在编辑区开成一个标签。手机上它是底栏（narrow.css）：章节 · 资料 · 正文 · 对话 · 更多，后四颗只在那儿出现（view/mobileNav.ts）。 -->
 ${tabbar(
   [
     { tab: 'project', projectTab: 'chapters', label: '章节', icon: iconSvg('book'), dotId: 'projectStaleDot' },
@@ -85,8 +120,9 @@ ${tabbar(
     { tab: 'project', projectTab: 'threads', label: '叙事线', icon: iconSvg('threads') },
     { tab: 'files', label: '文件', icon: iconSvg('folder') },
     { tab: 'versions', label: '版本', icon: iconSvg('history') },
-    { tab: 'chat', label: '对话', icon: iconSvg('chat'), nav: true },
+    { tab: 'library', label: '资料', icon: iconSvg('user'), nav: true },
     { tab: 'editor', label: '正文', icon: iconSvg('doc'), nav: true },
+    { tab: 'chat', label: '对话', icon: iconSvg('chat'), nav: true },
     { tab: 'more', label: '更多', icon: iconSvg('more'), nav: true },
     { tab: 'settings', label: '设置', icon: iconSvg('gear'), push: true },
   ],
@@ -108,6 +144,9 @@ ${filesPane()}
 <!-- 版本页：编辑区当前那份文件的时间线（editor.js 画）。插件形态用 VS Code 自己的时间线，不装配。 -->
 ${versionsPane()}
   </div>
+
+  <!-- 手机的「更多」那一页（view/phoneBar.ts 画：文件、版本、存档点 / 长任务、Git 同步、日志 / 设置、使用说明）。 -->
+  <section class="wb-more-page" id="wbMorePage" aria-label="更多"></section>
 
   <div class="wb-resizer" id="wbResizer" title="拖动调整宽度，双击复位"></div>
 
@@ -227,6 +266,9 @@ ${historyPane()}
 ${chatPane(caps)}
 
 ${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}  </aside>
+
+  <!-- 平板上抽屉外面那层半透明遮罩：点一下收起抽屉（view/layout.ts）。 -->
+  <div class="wb-backdrop" id="wbBackdrop" hidden></div>
 </div>
 
 <!-- ------------------------------------------------------------ 状态栏 -->

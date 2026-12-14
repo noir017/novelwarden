@@ -53,8 +53,8 @@ import {
   collectShell,
   initResizers,
   initTheme,
-  isNarrow,
   revealEditor,
+  singleEditor,
 } from './shell';
 import {
   activePane,
@@ -305,8 +305,8 @@ function start(stage: HTMLElement): void {
   onMessage((msg) => {
     switch (msg.type) {
       case 'editorOpen': {
-        // 窄屏上第二块不显示（只有一层覆盖）：要并排开的细纲、草稿开在主区，成了另一个标签。
-        const target = msg.pane === 'draft' && !isNarrow() ? ensureDraftPane() : panes.main!;
+        // 平板、手机上第二块不显示（编辑区只有一块）：要并排开的细纲、草稿开在主区，成了另一个标签。
+        const target = msg.pane === 'draft' && !singleEditor() ? ensureDraftPane() : panes.main!;
         // 一个路径同一时刻只属于一块编辑区。已经开在另一块里的，连同未保存的
         // 内容一起搬过来，不留两份各自漂移的副本。
         let carried: CarriedDraft | undefined;

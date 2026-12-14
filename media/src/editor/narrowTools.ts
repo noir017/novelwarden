@@ -1,51 +1,18 @@
 /**
- * 窄屏上编辑区顶上只留两行：标签条与章节条（样式在 narrow.css）。
+ * 手机（平板上用手指时也是）正文页那一行小字（样式在 narrow.css）：标题栏下面一行，左边是页底状态栏里编辑区那一格（字数进度、
+ * 今日码字、体检、保存状态——手机上不显示状态栏，这一格挪到这里，`#wbStatusEditor` 整块搬过来、id 不变；宽了再搬回去），
+ * 右边「↶」「↷」「保存」三颗（手机键盘上没有 Ctrl+Z / Ctrl+S，自动保存缺省关）。
  *
- * - 工具栏那一行收起，它的按钮挪进标签条末尾的「⋯」，外加一项「补全名词」（电脑上是 Alt+/）；
- *   「⋯」前面单留「↶」「↷」「保存」三颗（手机键盘上没有 Ctrl+Z / Ctrl+S，自动保存缺省关）。
- *   这三颗按下去不夺焦点：正在打字时点了，软键盘不收、光标还在原处。
- * - 标题栏（`titleBar.ts`）只在章节上露一行：‹ ›、章名、状态与主按钮（▾ 里接着写、重写），字数、分段与「⋯」收起。
- *
- * 菜单项照着那几颗按钮现列：字、亮灭跟着按钮走，点了就是点那颗按钮——按钮以后增减、改名不用改这里。
- * 宽屏上这几颗不显示，工具栏照旧。
+ * - 三颗按下去不夺焦点：正在打字时点了，软键盘不收、光标还在原处。
+ * - 「↶」「↷」亮灭看当前那份文件自己的撤销记录；「保存」亮灭跟着工具栏上那颗（它在 DOM 里、宽屏藏着），点了就是点它。
+ * - 没有文件（只开着叙事线总览之类）时工具栏藏着，这一行也藏。
+ * 宽屏上这一行不显示（Ctrl+S、标签上的圆点、状态栏「未保存」）。
  */
 import { el } from '../dom';
-import { commandNames, showMenuAt } from '../globals';
-import type { MenuItem } from '../globals';
-import { touchDevice } from '../touch';
+import { phoneScreen } from '../narrow';
 import { onEditorChange } from './api';
 import type { PaneRefs } from './paneElements';
 import type { Pane } from './store';
-
-/** 一组按钮列成菜单：藏着的不列，置灰的照样置灰。菜单上要多写几个字（调用次数）的按钮带 `data-menu-label`。 */
-export function menuFromButtons(buttons: Iterable<HTMLButtonElement>): MenuItem[] {
-  const items: MenuItem[] = [];
-  for (const b of buttons) {
-    if (b.classList.contains('hidden') || b.hidden) {
-      continue;
-    }
-    items.push({ label: b.dataset.menuLabel ?? b.textContent ?? '', disabled: b.disabled, run: () => b.click() });
-  }
-  return items;
-}
-
-/**
- * 在 `anchor` 底下弹菜单；菜单开着时再点它就收起（这一下点击冒到 document 上去收，与标签条的「▾」一样）。
- * 返回装好监听的按钮。
- */
-export function menuButton(anchor: HTMLButtonElement, items: () => MenuItem[]): HTMLButtonElement {
-  let menu: HTMLElement | undefined;
-  anchor.addEventListener('click', (e) => {
-    if (menu?.isConnected) {
-      menu = undefined;
-      return;
-    }
-    e.stopPropagation();
-    const rect = anchor.getBoundingClientRect();
-    menu = showMenuAt(items(), rect.right, rect.bottom);
-  });
-  return anchor;
-}
 
 /** 按下去不夺焦点的按钮（正在打字时点了，软键盘不收）。 */
 function keepFocus(btn: HTMLButtonElement): HTMLButtonElement {
@@ -56,13 +23,36 @@ function keepFocus(btn: HTMLButtonElement): HTMLButtonElement {
   return btn;
 }
 
-/** 标签条末尾的「↶」「↷」「保存」与「⋯」。 */
+/** 页底状态栏里编辑区那一格原来在哪（搬回去用）。 */
+let statusHome: { parent: Node; next: Node | null } | undefined;
+
+/** 手机上把 `#wbStatusEditor` 搬进正文页那一行小字里，宽了搬回页底状态栏。 */
+function placeStatus(slot: HTMLElement): void {
+  const status = document.getElementById('wbStatusEditor');
+  if (!status) {
+    return;
+  }
+  if (phoneScreen()) {
+    if (status.parentNode !== slot) {
+      if (!statusHome && status.parentNode) {
+        statusHome = { parent: status.parentNode, next: status.nextSibling };
+      }
+      slot.appendChild(status);
+    }
+  } else if (statusHome && status.parentNode === slot) {
+    statusHome.parent.insertBefore(status, statusHome.next);
+  }
+}
+
+/** 标题栏下面那一行：状态那一格的落脚处与「↶」「↷」「保存」。 */
 export function installNarrowTools(refs: PaneRefs, pane: Pane): void {
-  const undo = keepFocus(el('button', 'ed-tabs-icon ed-tabs-undo', '↶'));
+  const row = el('div', 'ed-phone-tools');
+  const slot = el('div', 'ed-phone-status');
+  const undo = keepFocus(el('button', 'ed-tool-btn ed-tool-undo', '↶'));
   undo.title = '撤销';
   undo.setAttribute('aria-label', '撤销');
   undo.addEventListener('click', () => pane.undo());
-  const redo = keepFocus(el('button', 'ed-tabs-icon ed-tabs-redo', '↷'));
+  const redo = keepFocus(el('button', 'ed-tool-btn ed-tool-redo', '↷'));
   redo.title = '重做';
   redo.setAttribute('aria-label', '重做');
   redo.addEventListener('click', () => pane.redo());
@@ -78,32 +68,24 @@ export function installNarrowTools(refs: PaneRefs, pane: Pane): void {
     }
   });
 
-  const save = keepFocus(el('button', 'primary ed-tabs-save', '保存'));
+  const save = keepFocus(el('button', 'primary ed-tool-save', '保存'));
   save.addEventListener('click', () => refs.saveBtn.click());
 
-  const tools = el('button', 'ed-tabs-tools', '⋯');
-  tools.type = 'button';
-  tools.title = '预览、细纲、草稿、还原、历史……';
-  menuButton(tools, () => {
-    // 「外部打开」用的是服务端那台机器上的程序，手机、平板上点了没反应。
-    const skip = new Set<HTMLElement>([refs.saveBtn, ...(touchDevice() ? [refs.externalBtn] : [])]);
-    // 只认工具栏直属的按钮：面包屑（.ed-path）里的目录段也是按钮，点了是「在文件页中定位」。
-    const buttons = menuFromButtons([...refs.toolbar.querySelectorAll<HTMLButtonElement>(':scope > button')].filter((b) => !skip.has(b)));
-    // 补全名词：放回光标、在光标处弹候选（与 Alt+/、「视图 → 名词补全」同一条路，不归这一类文件时它自己说一句）。
-    return [...buttons, { sep: true }, { label: '补全名词', run: () => commandNames('trigger') }];
-  });
-
-  // 跟着工具栏：没有文件（只开着叙事线总览之类）时工具栏藏着，这几颗也藏；「保存」亮灭跟着工具栏上那颗。
+  // 跟着工具栏：没有文件时工具栏藏着，这一行也藏；「保存」亮灭跟着工具栏上那颗。
   const sync = () => {
-    const off = refs.toolbar.classList.contains('hidden');
-    for (const btn of [undo, redo, save, tools]) {
-      btn.classList.toggle('hidden', off);
-    }
+    row.classList.toggle('hidden', refs.toolbar.classList.contains('hidden'));
     save.disabled = refs.saveBtn.disabled;
     syncHistory();
   };
   new MutationObserver(sync).observe(refs.toolbar, { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(sync).observe(refs.saveBtn, { attributes: true, attributeFilter: ['disabled'] });
+  row.append(slot, el('span', 'spacer'), undo, redo, save);
+  refs.toolbar.after(row);
   sync();
-  refs.tabs.append(undo, redo, save, tools);
+
+  // 状态那一格只有主区那一块收（手机上编辑区只有一块）。
+  if (pane.id === 'main') {
+    placeStatus(slot);
+    window.addEventListener('resize', () => placeStatus(slot));
+  }
 }

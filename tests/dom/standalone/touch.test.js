@@ -2,15 +2,15 @@
  * 触屏与手机窄屏（2026-10-24，Android 壳实测之后）：样式里那几条能力探测的规矩、右键菜单与标题栏下拉整个落在可视区里、
  * 工程页三只悬停浮窗在手指下的入口（长按菜单最前面的「看一眼」、点感叹号）、窄屏上把欢迎页翻上来。
  * 摆位置的几何本身在 tests/unit/view/menuPlace.test.js；名词浮窗与叙事线总览的触屏交互在 nameMarks.test.js / threadsOverview.test.js；
- * 标题栏的书名在 welcome.test.js；窄屏底栏、标题栏「⋯」、返回键与编辑区顶上两行的交互在 mobileNav.test.js。真浏览器（360×640 触屏、1440×860 桌面）与 Android 真机的核对见 media/README.md「触屏与窄屏」。
+ * 标题栏的书名在 welcome.test.js；手机底栏、顶栏、底部面板菜单、返回键与正文页的交互在 mobileNav.test.js，平板抽屉在 tablet.test.js。真浏览器（360×640 触屏、1440×860 桌面）与 Android 真机的核对见 media/README.md「触屏与窄屏」。
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | 样式 | 整页的列不被 min-content 撑开；`(hover: none)` 里整页不选字、正文与要复制的那几样照常能选、悬停才露的东西常显、不提快捷键、不显示「外部打开」；`(pointer: coarse)`（与没登记指针的 `(pointer: none)`）里点击目标放大、文字按钮的点击区往四周借；窄屏上活动栏成了底栏（文件 / 历史 / 日志 / 设置收进「更多」）、标题栏藏菜单栏、编辑区顶上只留标签条与章节条、提示条浮在底栏上；软键盘弹着（kb-open）或可视高度很矮时、正在打字就让出底栏与流水线条 / 章节条；宽屏上窄屏那几颗不出来；区分只用媒体查询，不认 UA；页头声明了 `interactive-widget=resizes-content` 与 `theme-color` |
+ * | 样式 | 整页的列不被 min-content 撑开；`(hover: none)` 里整页不选字、正文与要复制的那几样照常能选、悬停才露的东西常显、不提快捷键、不显示「外部打开」；`(pointer: coarse)`（与没登记指针的 `(pointer: none)`）里点击目标放大、文字按钮的点击区往四周借；手机上有顶栏、活动栏成了底栏（角色 / 设定 / 叙事线收进「资料」，文件 / 版本 / 设置收进「更多」）、状态栏不显示、编辑区不要标签条、标题栏只留分段与状态、提示条浮在底栏上；平板上左右两栏是抽屉、状态栏只留几格；平板与手机上编辑区只有一块；软键盘弹着（kb-open）或可视高度很矮时、正在打字就让出底栏与顶栏 / 流水线条 / 标题栏；宽屏上手机、平板那几块不出来；区分只用媒体查询，不认 UA；页头声明了 `interactive-widget=resizes-content` 与 `theme-color` |
  * | 右键菜单 | 下半屏放不下：往上翻 / 平移贴底；比可视区还高：压 max-height；桌面上右下角照旧往左上翻 |
- * | 标题栏下拉与子菜单 | 「帮助」的下拉伸出右边就往左收（与按钮右沿对齐）；子菜单右边放不下翻到左边、贴边；点一下父菜单项也展开子菜单；手指点之前补发的 mouseenter / mouseover 不展开子菜单、不换菜单（实机上一点父项就打开了最近的书、点「编辑」把菜单全关了） |
+ * | 「≡」下拉与子菜单（平板） | 「≡」的下拉开在按钮右边；子菜单右边放不下翻到左边、贴边；点一下父菜单项也展开子菜单；手指点之前补发的 mouseenter / mouseover 不展开子菜单、不换菜单（实机上一点父项就打开了最近的书、点「编辑」把菜单全关了） |
  * | 工程页的「看一眼」 | 手指长按章节行：最前面「细纲速览」（挂着失败的还有「看失败原因」），点了钉住浮窗、按在外面才收；鼠标右键没有这几项；手指点之后补发的 mouseover 不弹浮窗；手指点感叹号钉住失败浮窗，鼠标点不弹；说明被截断的行长按有「看完整说明」 |
- * | 窄屏的欢迎页 | 空窗口与「帮助 → 欢迎页面」把编辑区那层覆盖翻上来；打开一本书之后收起；宽屏不碰 |
+ * | 手机的欢迎页 | 空窗口与「帮助 → 欢迎页面」把编辑区那层覆盖翻上来；打开一本书之后收起；宽屏不碰 |
  * | 不顺手聚焦 | 手指点「对话」页签、手机上一载入、手指点编辑器页签切文件：都不把焦点放进输入框 / 正文区（一聚焦就弹软键盘）；鼠标照旧聚焦 |
  */
 const { describe, test, before } = require('node:test');
@@ -47,7 +47,9 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
   const css = fs.readFileSync(path.join(ROOT, 'dist', 'media', 'standalone.css'), 'utf8');
   const hoverNone = mediaBlocks(css, '(hover: none)').join('\n');
   const coarse = mediaBlocks(css, '(pointer: coarse)').join('\n');
-  const narrow = mediaBlocks(css, '(max-width: 900px)').join('\n');
+  const narrow = mediaBlocks(css, '(max-width: 639px)').join('\n');
+  const tablet = mediaBlocks(css, '(min-width: 640px) and (max-width: 1023px)').join('\n');
+  const compact = mediaBlocks(css, '(max-width: 1023px)').join('\n');
 
   test('整页的列写死成 minmax(0, 1fr)、高度跟布局视口（100%），不被标题栏里不折行的路径撑宽', () => {
     const rule = /body\.workbench\s*\{[^}]*\}/.exec(css)[0];
@@ -71,55 +73,71 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     assert.match(hoverNone, /\.ed-tab \.ed-tab-close\s*\{[^}]*opacity/);
   });
 
-  test('(pointer: coarse)：菜单项、树的行、页签、图标按钮放大到 40px 上下；标题栏加高（窄屏覆盖层跟着它的变量走）', () => {
+  test('(pointer: coarse)：菜单项、树的行、页签、图标按钮放大到 40px 上下；手机上编辑区那层的上沿跟着顶栏的高（变量）', () => {
     assert.match(coarse, /\.wb-menu-item\s*\{[^}]*height:\s*40px/);
     assert.match(coarse, /\.ctx-menu button,\s*\.msg-menu button\s*\{[^}]*min-height:\s*40px/);
     assert.match(coarse, /\.row\s*\{[^}]*min-height:\s*40px/);
     assert.match(coarse, /\.fx-row\s*\{[^}]*min-height:\s*40px/);
     assert.match(coarse, /\.icon-btn\s*\{[^}]*min-width:\s*40px/);
     assert.match(coarse, /--nf-title-height:\s*44px/);
-    assert.match(narrow, /inset:\s*var\(--nf-title-height\) 0 calc\(var\(--nf-nav-height\) \+ var\(--nf-status-height\)\)/);
+    assert.match(narrow, /body\.workbench\s*\{[^}]*--nf-title-height:\s*52px/);
+    assert.match(narrow, /\.wb-editor\s*\{[^}]*inset:\s*var\(--nf-title-height\) 0 var\(--nf-nav-height\)/);
   });
 
   test('放大点击目标那一段也认 (pointer: none)（Android 模拟器 / 容器里没有登记触屏）', () => {
     assert.match(css, /@media \(pointer: coarse\),\s*\(pointer: none\)/);
   });
 
-  test('窄屏 + 可视高度很矮（横屏或软键盘弹出来）：焦点在对话输入框里收起底栏、流水线条、下一步、输入框底下那行小字；在编辑区里收起章节条、工具栏与底栏', () => {
-    const short = mediaBlocks(css, '(max-width: 900px) and (max-height: 480px)').join('\n');
+  test('手机 + 可视高度很矮（横屏或软键盘弹出来）：焦点在对话输入框里收起底栏、流水线条、下一步、输入框底下那行小字；在编辑区里收起标题栏与底栏', () => {
+    const short = mediaBlocks(css, '(max-width: 639px) and (max-height: 480px)').join('\n');
     assert.match(short, /body\.workbench:has\(#input:focus\) :is\(\.tabbar, \.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
     assert.match(short, /body\.workbench:has\(#agentInput:focus\) :is\(\.tabbar, \.agent-head, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
     assert.match(short, /body\.workbench:has\(\.ed-area:focus\) :is\(\.ed-toolbar, \.tabbar\)\s*\{[^}]*display:\s*none/);
     assert.match(short, /--nf-nav-height:\s*0px/);
   });
 
-  test('窄屏 + 软键盘弹着（kb-open）：底栏让出来、编辑区落到底；在正文里打字时标题栏、章节条也让出来，编辑区顶到最上面；对话页让出流水线条', () => {
+  test('手机 + 软键盘弹着（kb-open）：底栏让出来、编辑区落到底；在正文或对话框里打字时顶栏也让出来，编辑区顶到最上面；正文页让出标题栏，对话页让出流水线条', () => {
     assert.match(narrow, /body\.kb-open\s*\{[^}]*--nf-nav-height:\s*0px/);
-    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\)\s*\{[^}]*--nf-title-height:\s*0px/);
-    assert.match(narrow, /body\.kb-open\s*\{[^}]*--nf-status-height:\s*0px/);
-    assert.match(narrow, /body\.kb-open \.tabbar,\s*body\.kb-open \.wb-status\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-toolbar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\),\s*body\.kb-open:has\(#input:focus\),\s*body\.kb-open:has\(#agentInput:focus\)\s*\{[^}]*--nf-title-height:\s*0px/);
+    assert.match(narrow, /body\.kb-open \.tabbar\s*\{[^}]*display:\s*none/);
+    assert.match(
+      narrow,
+      /body\.kb-open:has\(\.ed-area:focus, #input:focus, #agentInput:focus\) \.wb-phonehead,\s*body\.kb-open:has\(\.ed-area:focus\) \.ed-toolbar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/
+    );
   });
 
-  test('窄屏：活动栏成了底栏（排到侧栏下面），角色 / 设定 / 叙事线 / 文件 / 设置收进「更多」，「≡」排在底栏最左；对话栏与侧栏轮流占一块；编辑区顶上只留标签条与标题栏（只在章节上露）', () => {
+  test('手机：顶栏在上、状态栏不显示；活动栏成了底栏（排到侧栏下面），角色 / 设定 / 叙事线 / 文件 / 版本 / 设置与「≡」不在底栏；对话栏、「更多」与侧栏轮流占一块；编辑区不要标签条，标题栏只在章节上露、只留分段与状态', () => {
+    assert.match(narrow, /\.wb-phonehead\s*\{[^}]*display:\s*block/);
+    assert.match(narrow, /body\.workbench\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\) auto/);
+    assert.match(narrow, /\.wb-status\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.workbench \.tabbar\s*\{[^}]*order:\s*1[^}]*height:\s*var\(--nf-nav-height\)/);
     // 构建会把属性值的引号去掉。
     assert.match(
       narrow,
-      /\.workbench \.tab:is\(\[data-project-tab='?characters'?\], \[data-project-tab='?lore'?\], \[data-project-tab='?threads'?\], \[data-tab='?files'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/
+      /\.wb-menubar,\s*\.workbench \.tab:is\(\[data-project-tab='?characters'?\], \[data-project-tab='?lore'?\], \[data-project-tab='?threads'?\], \[data-tab='?files'?\], \[data-tab='?versions'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/
     );
-    assert.match(narrow, /\.wb-menubar\s*\{[^}]*flex:\s*1 1 0/);
     assert.match(narrow, /\.wb-chat\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /body\.narrow-chat \.wb-chat:not\(\[hidden\]\)\s*\{[^}]*display:\s*flex/);
-    assert.match(narrow, /body\.narrow-chat \.wb-side\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body:is\(\.narrow-chat, \.phone-more\) \.wb-side\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.phone-more \.wb-more-page\s*\{[^}]*display:\s*block/);
+    assert.match(narrow, /\.wb-editor \.ed-tabs\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.ed-toolbar:not\(\.is-chapter\)\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.ed-tb-words,\s*\.ed-seg,\s*\.ed-toolbar \.ed-tb-more\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /\.ed-toolbar :is\(\.ed-tb-nav, \.ed-path, \.ed-primary, \.ed-tb-more\)\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.workbench \.toast\s*\{[^}]*bottom:\s*calc\(var\(--nf-nav-height\)/);
     assert.match(css, /\.wb-menu-btn\s*\{[^}]*white-space:\s*nowrap/);
-    // 宽屏上这几颗都不出来。
-    const wide = mediaBlocks(css, '(min-width: 901px)').join('\n');
-    // 按钮要写成 button.…：button.primary / button.chip-btn 自带 display，只写类名压不过（桌面上露出来过）。
-    assert.match(wide, /\.tab\[data-nav\],\s*button\.ed-tabs-icon,\s*button\.ed-tabs-save,\s*button\.ed-tabs-tools\s*\{[^}]*display:\s*none/);
+    // 平板、宽屏上手机底栏那几颗不出来；顶栏、「更多」那一页、遮罩、正文页那一行小字缺省都藏着。
+    const wideOrTablet = mediaBlocks(css, '(min-width: 640px)').join('\n');
+    assert.match(wideOrTablet, /\.tab\[data-nav\]\s*\{[^}]*display:\s*none/);
+    assert.match(css, /\.wb-phonehead,\s*\.wb-more-page,\s*\.wb-backdrop,\s*\.ed-phone-tools\s*\{[^}]*display:\s*none/);
+  });
+
+  test('平板：左侧栏、对话栏是盖在编辑区上的抽屉（贴着活动栏与右边，压在弹窗下面），外面一层遮罩；状态栏只留几格；平板与手机上编辑区只有一块', () => {
+    assert.match(tablet, /\.wb-side,\s*\.wb-chat\s*\{[^}]*position:\s*fixed[^}]*z-index:\s*18/);
+    assert.match(tablet, /\.wb-side\s*\{[^}]*left:\s*48px/);
+    assert.match(tablet, /\.wb-chat\s*\{[^}]*right:\s*0/);
+    assert.match(tablet, /\.wb-backdrop:not\(\[hidden\]\)\s*\{[^}]*display:\s*block/);
+    assert.match(tablet, /\.wb-status #wbGitSync,\s*\.wb-status #wbThemeBtn,\s*\.wb-status \.ed-status > :not\(#edStatusWords\):not\(\.ed-save-state\)\s*\{[^}]*display:\s*none/);
+    assert.match(compact, /\.wb-editor-draft,\s*\.wb-draft-resizer\s*\{[^}]*display:\s*none/);
   });
 
   test('(hover: none)：能打字的框把整页关掉的长按 callout 还回来（走系统的选字菜单）', () => {
@@ -141,9 +159,9 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
   });
 });
 
-/** 给右键菜单与标题栏的下拉装上尺寸：jsdom 里全是 0。 */
-function sized(ui, sizes) {
-  Object.defineProperty(ui.window, 'innerWidth', { get: () => 360, configurable: true });
+/** 给右键菜单与标题栏的下拉装上尺寸：jsdom 里全是 0。`width`：视口宽（缺省手机竖屏的 360）。 */
+function sized(ui, sizes, width = 360) {
+  Object.defineProperty(ui.window, 'innerWidth', { get: () => width, configurable: true });
   Object.defineProperty(ui.window, 'innerHeight', { get: () => 640, configurable: true });
   const pick = (node) => Object.entries(sizes).find(([cls]) => node.classList?.contains(cls))?.[1];
   Object.defineProperty(ui.window.HTMLElement.prototype, 'offsetWidth', {
@@ -187,26 +205,38 @@ describe('触屏与窄屏：菜单整个落在可视区里（360×640）', { ski
     assert.deepEqual(box(), { left: 150, top: 4, maxHeight: '632px' });
     ui.closeMenu();
   });
+});
 
-  test('底栏上的「≡」：下拉贴按钮上沿往上开、伸出右边就往左收；「打开最近打开的」子菜单右边放不下翻到左边、再不行贴边；点一下父项也展开', () => {
+describe('触屏与平板：「≡」的下拉与子菜单整个落在可视区里（700×640）', { skip: JSDOM_SKIP }, () => {
+  let ui;
+  before(() => {
+    ui = mount({ body: 'standalone', scripts: ['view.js'] });
+    sized(ui, { submenu: { w: 260, h: 80 }, 'wb-menu-drop': { w: 220, h: 300 } }, 700);
+  });
+
+  test('活动栏上的「≡」：下拉开在按钮右边、顶对齐；「打开最近打开的」子菜单右边放不下翻到左边、再不行贴边；点一下父项也展开', () => {
     const launch = ui.doc.getElementById('wbMenuBtn');
-    launch.getBoundingClientRect = () => ({ left: 300, right: 340, top: 584, bottom: 640, width: 40, height: 56 });
+    launch.getBoundingClientRect = () => ({ left: 0, right: 47, top: 4, bottom: 42, width: 47, height: 38 });
     ui.clickEl(launch);
     const drop = ui.doc.querySelector('.wb-menu-drop');
-    // 右边伸出去：与按钮右沿对齐（往左收）；底栏在最下面：往上开
-    assert.equal(drop.style.left, `${340 - 220}px`);
-    assert.equal(drop.style.top, `${584 - 300}px`);
+    assert.equal(drop.style.left, '47px');
+    assert.equal(drop.style.top, '4px');
     ui.clickEl(launch);
     assert.equal(ui.doc.querySelector('.wb-menu-drop'), null);
 
     ui.openMenu('file');
     const parent = [...ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('打开最近打开的'));
-    parent.getBoundingClientRect = () => ({ left: 4, right: 224, top: 200, bottom: 240, width: 220, height: 40 });
+    parent.getBoundingClientRect = () => ({ left: 300, right: 520, top: 200, bottom: 240, width: 220, height: 40 });
     ui.clickEl(parent);
     const sub = ui.doc.querySelector('.wb-menu-drop.submenu');
     assert.ok(sub, '点一下父菜单项就该展开子菜单（手指没有悬停）');
-    assert.equal(sub.style.left, `${360 - 4 - 260}px`);
+    // 右边放不下（520 + 260 > 696）：翻到父项左边。
+    assert.equal(sub.style.left, `${300 - 260}px`);
     assert.equal(sub.style.top, '200px');
+    parent.getBoundingClientRect = () => ({ left: 200, right: 520, top: 200, bottom: 240, width: 320, height: 40 });
+    ui.clickEl(parent);
+    // 两边都放不下：贴着右边缘。
+    assert.equal(ui.doc.querySelector('.wb-menu-drop.submenu').style.left, `${700 - 4 - 260}px`);
     ui.closeMenu();
   });
 
@@ -415,7 +445,8 @@ describe('触屏与窄屏：窄屏上把欢迎页翻上来', { skip: JSDOM_SKIP 
     open(ui, '/tmp/my-book');
     assert.equal(editorOpen(ui), false);
     ui.openMenu('help');
-    ui.clickEl([...ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('欢迎页面')));
+    // 手机上「≡」弹的是底部面板。
+    ui.clickEl([...ui.doc.querySelectorAll('.wb-sheet-row')].find((b) => b.textContent.includes('欢迎页面')));
     assert.equal(ui.doc.body.classList.contains('show-welcome'), true);
     assert.equal(editorOpen(ui), true);
   });

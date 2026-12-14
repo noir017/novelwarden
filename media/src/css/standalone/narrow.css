@@ -1,16 +1,150 @@
-/* 窄屏（≤900px）：活动栏成了底栏，编辑区成了盖在侧栏上的一层，对话栏与侧栏轮流占同一块地方。 */
-
 /*
- * 窄屏（手机 / 分屏）没有并排的余地：侧栏占满，编辑区改成覆盖层，由底栏「正文」翻上来（view/mobileNav.ts）；
- * 活动栏排到底下、拇指够得着，只露 ≡ · 章节 · 对话 · 正文 · 版本 · 更多，角色 / 设定 / 叙事线 / 文件 / 历史 / 日志 / 设置收进「更多」。
- * 平板抽屉与手机新底栏是下一期（设计稿「分期」P3），这里只求不崩、能用。
+ * 三档宽度（media/src/narrow.ts，设计稿「宽度」表）：
+ * - 宽屏（≥ 1024px）：完整工作台，这里一条都不生效（除了把手机、平板才有的几块藏起来）；
+ * - 平板（640–1023px）：活动栏还在，左侧栏与对话栏成了盖在编辑区上的抽屉（遮罩、Esc、返回键收起，view/layout.ts），编辑区只有一块，
+ *   状态栏只留要紧的几格；
+ * - 手机（< 640px）：顶栏（「≡」、标题与小字、这一页的动作）+ 底栏（章节 · 资料 · 正文 · 对话 · 更多），各占一整页；
+ *   编辑区、对话、「更多」是盖在左侧栏那一页上的几层（view/mobileNav.ts、phoneBar.ts）；状态栏不显示。
  */
-@media (max-width: 900px) {
-  /* 底栏高度（编辑区那层的下沿跟它走）；编辑区与预览的内边距收窄一点：改的是 look.css 那一组变量，textarea 与镜像层一起跟着变。 */
+
+/* 手机、平板才有的几块：宽屏上不显示。 */
+.wb-phonehead,
+.wb-more-page,
+.wb-backdrop,
+.ed-phone-tools {
+  display: none;
+}
+
+/* 正文页标题栏下面那一行小字（editor/narrowTools.ts）：露不露由下面几档定，长什么样写在这里。 */
+.ed-phone-tools {
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editor-background);
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ed-tool-btn {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font-size: 1.15em;
+}
+
+.ed-tool-btn:disabled {
+  opacity: 0.35;
+}
+
+button.ed-tool-save {
+  flex: 0 0 auto;
+  height: 28px;
+  margin-left: 4px;
+}
+
+/* 手机底栏的几颗导航键（资料、正文、对话、更多）：平板、宽屏上没有。
+   按钮写成 `button.…` 的那条规矩（button.primary 自带 display）这里用不着：.tab 没有。 */
+@media (min-width: 640px) {
+  .tab[data-nav] {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- 平板与手机：编辑区只有一块 */
+
+@media (max-width: 1023px) {
+  /* 放不下两块并列的编辑区：草稿区整块收起，只留主区（要并排开的细纲、草稿开在主区，editor/index.ts）。 */
+  .wb-editor-draft,
+  .wb-draft-resizer {
+    display: none;
+  }
+
+  /* 拖拽调宽的分隔条：抽屉、整页都不用拖。 */
+  .wb-resizer {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- 平板（640–1023px）：抽屉 */
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  /* 左侧栏、对话栏盖在编辑区上，贴着活动栏（左）与右边，下沿是状态栏。层级压在弹窗（20）下面：抽屉里点开的弹窗盖得住它。 */
+  .wb-side,
+  .wb-chat {
+    position: fixed;
+    top: 0;
+    bottom: var(--nf-status-height);
+    z-index: 18;
+    box-shadow: var(--nf-shadow);
+  }
+
+  .wb-side {
+    left: 48px;
+    width: min(88vw, 320px);
+  }
+
+  .wb-chat {
+    right: 0;
+    width: min(88vw, 380px);
+  }
+
+  /* 抽屉外面一层半透明遮罩（点一下收起，view/layout.ts）。 */
+  .wb-backdrop:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0 0 var(--nf-status-height) 0;
+    z-index: 17;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  /* 状态栏只留要紧的：书名、长任务、字数、保存状态、日志、对话开关。Git 同步、主题、今日码字、体检、行列藏起来。 */
+  .wb-status #wbGitSync,
+  .wb-status #wbThemeBtn,
+  .wb-status .ed-status > :not(#edStatusWords):not(.ed-save-state) {
+    display: none;
+  }
+}
+
+/* 平板上用手指（没有键盘的 Ctrl+S）：标题栏下面那一行「↶」「↷」「保存」也露出来（editor/narrowTools.ts）。 */
+@media (min-width: 640px) and (max-width: 1023px) and (pointer: coarse), (min-width: 640px) and (max-width: 1023px) and (pointer: none) {
+  .ed-phone-tools:not(.hidden) {
+    display: flex;
+  }
+
+  /* 平板上状态那一格留在页底状态栏，这一行只有三颗按钮。 */
+  .ed-phone-tools .ed-phone-status {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- 手机（< 640px） */
+
+@media (max-width: 639px) {
+  /* 顶栏、底栏高度（编辑区那层的上下沿跟它们走）；编辑区与预览的内边距收窄一点：改的是 look.css 那一组变量，textarea 与镜像层一起跟着变。 */
   :root {
     --nf-nav-height: 56px;
     --nf-ed-pad-x: 16px;
     --nf-ed-pad-y: 14px;
+  }
+
+  /* 顶栏在上（--nf-title-height 是它的高，编辑区那层从它下面开始）；状态栏不显示，它的几格分到「更多」与正文页那一行小字里。 */
+  body.workbench {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    --nf-title-height: 52px;
+    --nf-status-height: 0px;
+  }
+
+  .wb-status {
+    display: none;
   }
 
   /* 软键盘弹着、正在打字（mobileNav.ts 挂 kb-open）：底栏让出来，编辑区那层跟着落到底。 */
@@ -18,22 +152,127 @@
     --nf-nav-height: 0px;
   }
 
-  body.kb-open {
-    --nf-status-height: 0px;
-  }
-
-  body.kb-open .tabbar,
-  body.kb-open .wb-status {
+  body.kb-open .tabbar {
     display: none;
   }
 
   /* 专注模式藏起了底栏（focus.css），编辑区同样落到底。 */
   body.nf-focus {
     --nf-nav-height: 0px;
-    --nf-status-height: 0px;
   }
 
-  /* ---- 底栏：.wb-main 是竖排，order 把活动栏排到侧栏下面 */
+  /* ---- 顶栏：「≡」+ 这一页那一组（标题、小字、动作）；露哪一组看 body[data-phone-page]（view/phoneBar.ts） */
+
+  .wb-phonehead {
+    display: block;
+    background: var(--vscode-sideBar-background);
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+
+  .wb-topbar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: var(--nf-title-height);
+    padding: 0 6px;
+  }
+
+  .wb-topbar .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .wb-topbar .icon-btn[hidden],
+  .wb-topbar .hidden {
+    display: none;
+  }
+
+  .wb-topbar .icon-btn .nf-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .wb-top-page {
+    display: none;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  body[data-phone-page='chapters'] .wb-top-page[data-page='chapters'],
+  body[data-phone-page='library'] .wb-top-page[data-page='library'],
+  body[data-phone-page='prose'] .wb-top-page[data-page='prose'],
+  body[data-phone-page='chat'] .wb-top-page[data-page='chat'],
+  body[data-phone-page='more'] .wb-top-page[data-page='more'] {
+    display: flex;
+  }
+
+  .wb-top-title {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 4px;
+  }
+
+  .wb-top-name {
+    overflow: hidden;
+    font-size: 16px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vscode-foreground);
+  }
+
+  .wb-top-sub {
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-top-sub:empty {
+    display: none;
+  }
+
+  .wb-top-primary {
+    flex: 0 0 auto;
+    height: 32px;
+    white-space: nowrap;
+  }
+
+  /* 「资料」那一页顶栏下面一行：角色｜设定｜叙事线。 */
+  .wb-top-seg {
+    display: none;
+    gap: 2px;
+    margin: 0 12px 8px;
+    padding: 2px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 4px;
+    background: var(--vscode-input-background);
+  }
+
+  body[data-phone-page='library'] .wb-top-seg {
+    display: flex;
+  }
+
+  .wb-top-seg .wb-seg-btn {
+    flex: 1 1 0;
+    height: 30px;
+    padding: 0;
+  }
+
+  /* ---- 底栏：.wb-main 是竖排，order 把活动栏排到侧栏下面；只露 章节 · 资料 · 正文 · 对话 · 更多 */
+
+  .wb-main {
+    flex-direction: column;
+  }
 
   .workbench .tabbar {
     order: 1;
@@ -58,67 +297,47 @@
     border-left: none;
     border-radius: 0;
     font-size: 11px;
+    color: var(--vscode-descriptionForeground);
   }
 
-  /* 当前那一页：图标底下垫一块（底栏惯例），不画边线。 */
+  /* 「≡」在顶栏；角色 / 设定 / 叙事线收进「资料」，文件 / 版本 / 设置收进「更多」。 */
+  .wb-menubar,
+  .workbench .tab:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='versions'], [data-tab='settings']) {
+    display: none;
+  }
+
+  /* 当前那一页：图标底下垫一块（底栏惯例），不画边线。亮哪一颗只看 body[data-phone-page]。 */
   .workbench .tab .tab-icon {
     padding: 2px 16px;
     border-radius: 12px;
   }
 
   .workbench .tab.active {
-    border-left-color: transparent;
     background: transparent;
+    color: var(--vscode-descriptionForeground);
   }
 
   .workbench .tab.active::before {
     display: none;
   }
 
-  body:not(.editor-open, .narrow-chat) .tab.active .tab-icon,
-  body.editor-open .tab[data-nav='editor'] .tab-icon,
-  body.narrow-chat:not(.editor-open) .tab[data-nav='chat'] .tab-icon,
-  body:not(.editor-open, .narrow-chat)
-    .tabbar:has(.tab.active:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']))
-    .tab[data-nav='more']
-    .tab-icon {
-    background: var(--vscode-list-activeSelectionBackground);
-  }
-
-  body.editor-open .tab[data-nav='editor'],
-  body.narrow-chat:not(.editor-open) .tab[data-nav='chat'],
-  body:not(.editor-open, .narrow-chat)
-    .tabbar:has(.tab.active:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']))
-    .tab[data-nav='more'] {
+  body[data-phone-page='chapters'] .tab[data-project-tab='chapters'],
+  body[data-phone-page='library'] .tab[data-nav='library'],
+  body[data-phone-page='prose'] .tab[data-nav='editor'],
+  body[data-phone-page='chat'] .tab[data-nav='chat'],
+  body[data-phone-page='more'] .tab[data-nav='more'] {
     color: var(--vscode-foreground);
   }
 
-  /* 编辑区（或对话栏）盖着侧栏时，侧栏那一页的页签不亮（亮的是「正文」「对话」）。 */
-  body:is(.editor-open, .narrow-chat) .tab.active {
-    color: var(--vscode-descriptionForeground);
+  body[data-phone-page='chapters'] .tab[data-project-tab='chapters'] .tab-icon,
+  body[data-phone-page='library'] .tab[data-nav='library'] .tab-icon,
+  body[data-phone-page='prose'] .tab[data-nav='editor'] .tab-icon,
+  body[data-phone-page='chat'] .tab[data-nav='chat'] .tab-icon,
+  body[data-phone-page='more'] .tab[data-nav='more'] .tab-icon {
+    background: var(--vscode-list-activeSelectionBackground);
   }
 
-  body:is(.editor-open, .narrow-chat) .tab.active .tab-icon {
-    background: transparent;
-  }
-
-  .workbench .tab:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']) {
-    display: none;
-  }
-
-  /* 「≡」排在底栏最左，与别的几颗一样宽。 */
-  .wb-menubar {
-    flex: 1 1 0;
-    min-width: 0;
-    margin: 0;
-    border-bottom: none;
-  }
-
-  .wb-menu-launch {
-    height: 100%;
-  }
-
-  /* 日志里有没看过的错误：红点也挂到「更多」上（日志那颗藏着）。 */
+  /* 日志里有没看过的错误：红点也挂到「更多」上（日志在「更多」里）。 */
   .workbench:has(#logsErrorDot:not(.hidden)) .tab[data-nav='more']::after {
     content: '';
     position: absolute;
@@ -135,8 +354,13 @@
     right: calc(50% - 20px);
   }
 
-  .wb-main {
-    flex-direction: column;
+  /* 没打开书：只有欢迎页（编辑区那层翻上来），底栏不要。 */
+  body.no-workspace {
+    --nf-nav-height: 0px;
+  }
+
+  body.no-workspace .tabbar {
+    display: none;
   }
 
   /* 提示条浮在底栏上面，不盖住它。 */
@@ -147,17 +371,24 @@
     max-width: none;
   }
 
+  /* ---- 底子：左侧栏那一页（章节、资料、文件、版本）占满；对话、「更多」盖上来时它让开 */
+
   .wb-side {
     width: auto;
     flex: 1;
     border-right: none;
   }
 
-  .wb-resizer {
+  body:is(.narrow-chat, .phone-more) .wb-side {
     display: none;
   }
 
-  /* ---- 对话栏：与侧栏占同一块地方，底栏「对话」翻它上来（view/mobileNav.ts 挂 narrow-chat） */
+  /* 资料、章节两页的标题在顶栏上，工程页自己那一条标题栏只留存档点、刷新两颗。 */
+  .project-head .project-title {
+    display: none;
+  }
+
+  /* ---- 对话：与左侧栏占同一块地方，底栏「对话」翻它上来（view/mobileNav.ts 挂 narrow-chat）。会话历史、新对话在顶栏上。 */
   .wb-chat {
     display: none;
     width: auto;
@@ -169,50 +400,111 @@
     flex: 1;
   }
 
-  body.narrow-chat .wb-side {
+  .wb-chat-head .wb-session-btn,
+  .wb-chat-head #newSessionBtn,
+  .wb-chat-head #wbChatHide {
     display: none;
   }
 
-  /* 编辑区与底部面板各是一层覆盖（下面），中间那一栏本身不占地方。 */
+  /* 没装托管 Agent：头上只剩「对话」两个字，与顶栏重了。 */
+  .wb-chat-head:not(:has(.wb-seg)) {
+    display: none;
+  }
+
+  .wb-chat-head .wb-seg {
+    flex: 1 1 auto;
+  }
+
+  .wb-chat-head .wb-seg-btn {
+    flex: 1 1 0;
+    height: 30px;
+  }
+
+  .wb-session-drop {
+    top: 4px;
+    left: 8px;
+    right: 8px;
+  }
+
+  /* ---- 「更多」：分组列表（view/phoneBar.ts 画） */
+
+  body.phone-more .wb-more-page {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--vscode-sideBar-background);
+  }
+
+  .wb-more-group {
+    padding: 16px 16px 6px;
+    font-size: 13px;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-more-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 16px;
+    border: none;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    border-radius: 0;
+    background: var(--vscode-editor-background);
+    color: var(--vscode-foreground);
+    font: inherit;
+    text-align: left;
+  }
+
+  .wb-more-icon {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-more-label {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .wb-more-detail,
+  .wb-more-chev {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-more-detail.alert {
+    color: var(--vscode-errorForeground);
+  }
+
+  /* ---- 编辑区与底部面板各是一层覆盖：上沿是顶栏、下沿是底栏；中间那一栏本身不占地方 */
+
   .wb-center {
     display: contents;
   }
 
   .wb-panel:not(.hidden) {
     position: fixed;
-    inset: 0 0 calc(var(--nf-nav-height) + var(--nf-status-height)) 0;
+    inset: var(--nf-title-height) 0 var(--nf-nav-height) 0;
     z-index: 16;
     border-top: none;
   }
 
-  /* 状态栏：横着滚。 */
-  .wb-status {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .wb-status::-webkit-scrollbar {
-    height: 0;
-  }
-
-  .wb-book {
-    max-width: 50vw;
-  }
-
-  /* ---- 编辑区：盖在侧栏上，上沿贴顶、下沿是底栏与状态栏 */
-
-  /* 窄屏放不下两块并列的编辑区：草稿区整块收起，只留主区那层覆盖（要并排开的细纲、草稿开在主区，editor/index.ts）。 */
   .wb-editors {
     display: contents;
   }
 
-  .wb-editor-draft {
-    display: none;
-  }
-
   .wb-editor {
     position: fixed;
-    inset: var(--nf-title-height) 0 calc(var(--nf-nav-height) + var(--nf-status-height));
+    inset: var(--nf-title-height) 0 var(--nf-nav-height);
     z-index: 15;
     display: none;
     border-bottom: 1px solid var(--vscode-panel-border);
@@ -227,103 +519,95 @@
   }
 
   /*
-   * 顶上只留标签条与标题栏两行（editor/narrowTools.ts、titleBar.ts）：工具栏原来那几颗挪进标签条末尾的「⋯」，
-   * 「↶」「↷」「保存」在它前面单留；标题栏只在章节上露，只留 ‹ ›、章名、状态与主按钮（▾ 里接着写、重写），
-   * 字数、「正文｜细纲｜草稿」与标题栏自己的「⋯」收起（平板抽屉与手机新底栏是 P3）。
+   * 正文页：标签条不要（换文件走章节、资料两页与「转到…」），标题栏成了顶栏下面那一行——「正文｜细纲｜草稿」、状态、字数；
+   * 章名、主按钮与「⋯」在顶栏上（editor/titleBar.ts 的 #wbTopEditor），‹ › 不要（章节页挑）。别的文件这一行没东西，不显示。
    */
+  .wb-editor .ed-tabs {
+    display: none;
+  }
+
   .ed-toolbar:not(.is-chapter) {
     display: none;
   }
 
-  .ed-tabs-icon,
-  .ed-tabs-save,
-  .ed-tabs-tools {
-    flex: 0 0 auto;
-  }
-
-  .ed-tabs-icon {
-    width: 36px;
-    padding: 0;
-    border: none;
-    border-radius: 0;
-    background: transparent;
-    color: var(--vscode-foreground);
-    font-size: 1.15em;
-  }
-
-  .ed-tabs-save {
-    align-self: center;
-    margin: 0 4px;
-  }
-
-  .ed-tabs-tools {
-    width: 40px;
-    padding: 0;
-    border: none;
-    border-left: 1px solid var(--vscode-panel-border);
-    border-radius: 0;
-    background: transparent;
-    color: var(--vscode-foreground);
-    font-size: 1.2em;
-  }
-
-  .ed-tabs-icon.hidden,
-  .ed-tabs-save.hidden,
-  .ed-tabs-tools.hidden {
-    display: none;
-  }
-
   .ed-toolbar {
-    gap: 6px;
-    padding-left: 4px;
-    padding-right: 6px;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px;
   }
 
-  .ed-tb-words,
-  .ed-seg,
-  .ed-toolbar .ed-tb-more {
+  .ed-toolbar :is(.ed-tb-nav, .ed-path, .ed-primary, .ed-tb-more) {
     display: none;
   }
 
-  .ed-toolbar .icon-btn.ed-tb-step {
-    width: 36px;
+  .ed-toolbar .ed-tb-actions {
+    order: 0;
+    margin-left: 0;
   }
 
-  /* 状态栏：文件名与行列让位（标签上有文件名，手机上不按行列找字），其余各格不折行；还放不下就横着滚。 */
-  .ed-status {
-    gap: 10px;
-    padding: 4px 10px;
+  .ed-toolbar .ed-tb-meta {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .ed-toolbar .ed-tb-words {
+    margin-left: auto;
+  }
+
+  .ed-seg-btn {
+    height: 26px;
+    padding: 0 12px;
+    line-height: 26px;
+  }
+
+  /* 再下面一行小字（editor/narrowTools.ts）：状态栏里编辑区那一格（字数进度、今日码字、体检、保存状态）+「↶」「↷」「保存」。 */
+  .ed-phone-tools:not(.hidden) {
+    display: flex;
+  }
+
+  .ed-phone-status {
+    flex: 0 1 auto;
+    min-width: 0;
     overflow-x: auto;
     scrollbar-width: none;
-    white-space: nowrap;
   }
 
-  .ed-status::-webkit-scrollbar {
+  .ed-phone-status::-webkit-scrollbar {
     height: 0;
   }
 
-  .ed-status > * {
+  .ed-phone-status .ed-status {
+    gap: 10px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    white-space: nowrap;
+  }
+
+  .ed-phone-status .ed-status > * {
     flex-shrink: 0;
   }
 
-  .ed-status > #edStatusFile,
-  .ed-status > .ed-status-file {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  #edStatusPos {
+  .ed-phone-status .ed-status > :is(.ed-status-file, .spacer, #edStatusPos),
+  .ed-phone-status .ed-status:empty,
+  .ed-phone-status .ed-status > :empty {
     display: none;
   }
 
-  /* 正在打字：章节条也让出来（标签条、状态栏留着），键盘上面多几行字。对话页同理，收起流水线条、下一步与输入框底下那行小字。 */
-  /* 光标在正文里时编辑区那层顶到最上面；标签条上保存、撤销都在。 */
-  body.kb-open:has(.ed-area:focus) {
+  /* 章节的字数在上面那一行写过了。 */
+  .wb-editor:has(.ed-toolbar.is-chapter) .ed-phone-status #edStatusWords {
+    display: none;
+  }
+
+  /* 正在打字：顶栏与标题栏让出来，编辑区那层顶到最上面（下面那一行「↶」「↷」「保存」留着）。对话页同理，收起顶栏、流水线条、下一步与输入框底下那行小字。 */
+  body.kb-open:has(.ed-area:focus),
+  body.kb-open:has(#input:focus),
+  body.kb-open:has(#agentInput:focus) {
     --nf-title-height: 0px;
   }
 
+  body.kb-open:has(.ed-area:focus, #input:focus, #agentInput:focus) .wb-phonehead,
   body.kb-open:has(.ed-area:focus) .ed-toolbar,
   body.kb-open:has(#input:focus) :is(.pipeline, .nextstep, .composer-meta),
   body.kb-open:has(#agentInput:focus) :is(.agent-head, .composer-meta) {
@@ -331,8 +615,8 @@
   }
 
   /*
-   * 欢迎页在编辑区里（.ed-stage），窄屏上编辑区是收着的覆盖层：「帮助 → 欢迎页面」与刚变成空窗口时由 view/welcome.ts
-   * 把它翻上来（加 editor-open）。三栏在窄屏上排成一栏。
+   * 欢迎页在编辑区里（.ed-stage），手机上编辑区是收着的覆盖层：「帮助 → 欢迎页面」与刚变成空窗口时由 view/welcome.ts
+   * 把它翻上来（加 editor-open）。三栏在手机上排成一栏。
    */
   .nf-welcome {
     padding: 24px 20px;
@@ -348,39 +632,196 @@
     min-width: 0;
     max-width: none;
   }
+
+  /* ---- 底部面板菜单（view/sheet.ts）：「≡」「⋯」「▾」在手机上都从底部弹这一块 */
+
+  .wb-sheet-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+  }
+
+  .wb-sheet-back {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+  }
+
+  .wb-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: 85%;
+    padding: 8px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+    border-radius: 14px 14px 0 0;
+    background: var(--vscode-editorWidget-background);
+    color: var(--vscode-foreground);
+    box-shadow: var(--nf-shadow);
+  }
+
+  .wb-sheet-grab {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 5px;
+    margin: 0 auto 8px;
+    border-radius: 3px;
+    background: var(--vscode-input-border, var(--vscode-panel-border));
+  }
+
+  .wb-sheet-head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 12px 8px 16px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .wb-sheet-backbtn {
+    width: 36px;
+    height: 36px;
+    margin-left: -8px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--vscode-foreground);
+    font-size: 22px;
+  }
+
+  .wb-sheet-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .wb-sheet-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .wb-sheet-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 6px 16px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--vscode-foreground);
+    font: inherit;
+    font-size: 15px;
+    text-align: left;
+  }
+
+  .wb-sheet-row:disabled {
+    color: var(--vscode-disabledForeground, var(--vscode-descriptionForeground));
+    opacity: 0.6;
+  }
+
+  .wb-sheet-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .wb-sheet-detail {
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-sheet-note,
+  .wb-sheet-chev {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  .wb-sheet-check {
+    flex: 0 0 16px;
+    color: var(--vscode-focusBorder);
+  }
+
+  .wb-sheet-sep {
+    height: 8px;
+    background: var(--vscode-sideBar-background);
+  }
+
+  .wb-sheet-group {
+    padding: 10px 16px 2px;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+  }
+
+  /* 勾选类的项是拨动开关。 */
+  .wb-sheet-switch {
+    position: relative;
+    flex: 0 0 auto;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: var(--vscode-input-border, var(--vscode-panel-border));
+  }
+
+  .wb-sheet-switch::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  }
+
+  .wb-sheet-switch.on {
+    background: var(--vscode-button-background);
+  }
+
+  .wb-sheet-switch.on::after {
+    left: 21px;
+  }
+
+  /* 「转到…」面板在手机上贴着顶，占满宽。 */
+  .qo-panel {
+    top: 8px;
+    width: calc(100vw - 16px);
+    max-height: calc(100% - 16px);
+  }
 }
 
 /*
- * 可视高度很矮（横屏、或软键盘弹出来只剩三百来像素）时，正在对话输入框（或编辑区）里打字：收起活动栏、流水线条、下一步那一行与
+ * 可视高度很矮（手机横着拿、或软键盘弹出来只剩三百来像素）时，正在对话输入框（或编辑区）里打字：收起底栏、流水线条、下一步那一行与
  * 输入框底下那行小字，把高度让给输入框与「发送」——不收的话 360×640 的手机上「发送」那一行正好压在键盘底下（Android 壳是
- * adjustResize，整页跟着变矮，矮到装不下时被裁掉的是最底下那几行）。只在焦点在输入框里时收，横屏不打字时活动栏照常在。
+ * adjustResize，整页跟着变矮，矮到装不下时被裁掉的是最底下那几行）。只在焦点在输入框里时收，不打字时底栏照常在。
  * 竖屏上键盘弹没弹出来由 mobileNav.ts 量（`kb-open`），上面那一段管。
  */
-@media (max-width: 900px) and (max-height: 480px) {
+@media (max-width: 639px) and (max-height: 480px) {
   body.workbench:has(#input:focus) :is(.tabbar, .pipeline, .nextstep, .composer-meta),
   body.workbench:has(#agentInput:focus) :is(.tabbar, .agent-head, .composer-meta) {
     display: none;
   }
 
-  /* 编辑区同理：光标在正文里时收起标题栏与底栏（标签条、状态栏留着），不然键盘上面只剩两三行字。 */
+  /* 编辑区同理：光标在正文里时收起标题栏与底栏，不然键盘上面只剩两三行字。 */
   body.workbench:has(.ed-area:focus) :is(.ed-toolbar, .tabbar) {
     display: none;
   }
 
   body.workbench:has(#input:focus, #agentInput:focus, .ed-area:focus) {
     --nf-nav-height: 0px;
-  }
-}
-
-/*
- * 宽屏：底栏的「对话」「正文」「更多」、标签条末尾的「↶」「↷」「保存」「⋯」都用不着（编辑区常驻、「≡」与标题栏都在）。
- * 按钮写成 `button.…`：`button.primary` / `button.chip-btn` 自带 `display: inline-flex`，只写类名压不过它。
- */
-@media (min-width: 901px) {
-  .tab[data-nav],
-  button.ed-tabs-icon,
-  button.ed-tabs-save,
-  button.ed-tabs-tools {
-    display: none;
   }
 }

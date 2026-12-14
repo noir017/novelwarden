@@ -10,6 +10,7 @@ import { commandViewPrefs, queryViewPrefs } from '../globals';
 import type { ViewPrefsStatus } from '../globals';
 import { checkMenuEntries } from './checkMenu';
 import { layoutInstalled, layoutToggles } from './layout';
+import { phoneScreen } from '../narrow';
 import { shortcutLabel } from '../editor/shortcuts';
 import { appearanceEntries, focusEntries } from './lookMenu';
 import type { MenuEntry } from './menubar';
@@ -46,9 +47,9 @@ export function viewMenuEntries(): MenuEntry[] {
   return out;
 }
 
-/** 工作台的三栏：左侧栏、对话栏、底部面板（日志）。开着打 ✓。 */
+/** 工作台的三栏：左侧栏、对话栏、底部面板（日志）。开着打 ✓。手机上各页由底栏切，这一组不列。 */
 function layoutEntries(): MenuEntry[] {
-  if (!layoutInstalled()) {
+  if (!layoutInstalled() || phoneScreen()) {
     return [];
   }
   const { side, chat, panel } = layoutToggles;
