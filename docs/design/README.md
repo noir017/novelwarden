@@ -11,6 +11,7 @@
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-14-workbench-layout-design.md](specs/2026-12-14-workbench-layout-design.md) | 工作台布局改版 | 照 fleetherd 工作台思路重排独立版页面：侧栏只放列表、编辑区标签加标题栏、对话挪右侧栏、状态栏与「≡」菜单按钮、三档宽度；附线框稿 |
 | [2026-12-12-mcp-domain-abstraction-design.md](specs/2026-12-12-mcp-domain-abstraction-design.md) | MCP 领域抽象重构与外部写作技能解耦 | 对象名 `target` 统一寻址、工具收为 10 个（只留单章 `sync` 调模型）、按小节写入并当场校验、支持分卷，同步瘦身外部写作技能（已于 v0.7.0 落地） |
 | [2026-12-02-single-source-design.md](specs/2026-12-02-single-source-design.md) | 一类信息只有一个写入处 | 最新数据模型收口设计（架构、角色卡、设定、叙事线与故事时间单一真相源） |
 | [2026-09-29-blueprint-pipeline-design.md](specs/2026-09-29-blueprint-pipeline-design.md) | 设定先行 + 一章一纲生成链路（历史参考） | 早期四层流水线设计；Waves 1–3 已裁剪情节大纲、结构化规划链、批量写章与审稿修稿，现状以 `AGENTS.md` 与各模块 `README.md` 为准 |
