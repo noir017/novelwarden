@@ -20,7 +20,7 @@ export async function persistSession(c: ChatController, session: ChatSession): P
       handled = true;
     }
   }
-  if (!handled && c.tab === 'history') {
+  if (!handled && c.isShowing('history')) {
     await c.pushSessions();
   }
 }

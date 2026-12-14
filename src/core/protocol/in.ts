@@ -66,6 +66,11 @@ export type ChapterAction = 'write' | 'continue' | 'rewrite' | 'finalize';
 export type InMessage =
   | { type: 'ready' }
   | { type: 'switchTab'; tab: Tab }
+  /**
+   * 前端同时摆着好几页（独立版工作台：左侧栏一页、右侧对话栏一页、底部日志、设置标签、会话下拉）：
+   * 此刻看得见的全部页签。后端按它推数据，与 `switchTab` 的那一页取并集；不发就只认 `switchTab`。
+   */
+  | { type: 'visibleTabs'; tabs: Tab[] }
   | { type: 'send'; payload: SendPayload }
   | { type: 'stop' }
   | { type: 'retry'; turnId: string; payload: SendPayload }

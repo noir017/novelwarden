@@ -63,6 +63,8 @@ export interface WindowConn {
   readonly scope: WindowScope;
   /** 连接时绑定工程的那一步。之后的消息要等它做完。 */
   ready: Promise<void>;
+  /** 空窗口里前端说过看得见的那几页（`visibleTabs`）：新露出来的设置、日志才补一份。 */
+  shownTabs?: string[];
 }
 
 /** 一个打开着的工程。几个窗口开同一个工程时共用这一份。 */
@@ -440,6 +442,17 @@ export class WorkspaceHub {
           conn.send({ type: 'logs', entries: recentLogs() });
         }
         return true;
+      case 'visibleTabs': {
+        const before = conn.shownTabs ?? [];
+        conn.shownTabs = [...msg.tabs];
+        if (msg.tabs.includes('settings') && !before.includes('settings')) {
+          await pushSettingsTo(sink);
+        }
+        if (msg.tabs.includes('logs') && !before.includes('logs')) {
+          conn.send({ type: 'logs', entries: recentLogs() });
+        }
+        return true;
+      }
       case 'requestLogs':
         conn.send({ type: 'logs', entries: recentLogs() });
         return true;

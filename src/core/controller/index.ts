@@ -149,6 +149,12 @@ export class ChatController {
   /** @internal controller/ 同包用；壳不要读。 */
   tab: Tab = 'chat';
   /**
+   * 前端说过「此刻同时看得见」的那几页（`visibleTabs`，独立版工作台）。插件形态从不发，一直是空的，
+   * 一切照旧只看 {@link tab}。
+   * @internal controller/ 同包用；壳不要读。
+   */
+  visibleTabs: Tab[] = [];
+  /**
    * 正在跑的那次生成。
    *
    * **并发控制是调度的责任**，不是生成的责任：`generation/` 整层无状态，对话页的
@@ -438,8 +444,17 @@ export class ChatController {
 
       case 'switchTab':
         this.tab = msg.tab;
-        await this.pushTabData();
+        // 只补切过去的这一页：别的看得见的页数据本来就在前端手上。
+        await this.pushTabData([msg.tab]);
         return;
+
+      case 'visibleTabs': {
+        const before = this.showingTabs();
+        this.visibleTabs = [...new Set(msg.tabs)];
+        // 新露出来的才补一份（日志全量、设置、工程树……），一直开着的不重推。
+        await this.pushTabData(this.showingTabs().filter((t) => !before.includes(t)));
+        return;
+      }
 
       case 'send':
         await send(this, msg.payload);
@@ -990,30 +1005,51 @@ export class ChatController {
         log.warn(`刷新流水线失败：${describeError(err)}`, err);
       }
     }
-    await this.pushTabData();
+    // 磁盘上变了：重推的是跟着工程走的那几页。同时开着的设置、日志与工程无关，不跟着重推——
+    // 设置页正改着的东西会被盖掉，日志全量重画会把滚动位置拽走（`switchTab` 那一页照旧，同从前）。
+    await this.pushTabData(this.showingTabs().filter((t) => t === this.tab || (t !== 'settings' && t !== 'logs')));
   }
 
   /**
-   * 补齐当前页签需要的数据。
+   * 此刻看得见的页签：`switchTab` 的那一页，加上前端用 `visibleTabs` 说过的那几页。
+   * @internal controller/ 同包用；壳不要读。
+   */
+  showingTabs(): Tab[] {
+    return [...new Set<Tab>([this.tab, ...this.visibleTabs])];
+  }
+
+  /** 这一页此刻看得见没有（{@link showingTabs}）。@internal controller/ 同包用；壳不要读。 */
+  isShowing(tab: Tab): boolean {
+    return this.tab === tab || this.visibleTabs.includes(tab);
+  }
+
+  /**
+   * 补齐页签需要的数据，缺省是此刻看得见的全部（{@link showingTabs}）。
    * 只推可见页签的——工程页要遍历全部章节算定稿状态，
    * 每保存一次正文都跑一遍没必要。
    * @internal controller/ 同包用；壳不要读。
    */
-  async pushTabData(): Promise<void> {
-    for (const addon of this.addons) {
-      await addon.pushTabData?.(this.tab);
+  async pushTabData(tabs: Tab[] = this.showingTabs()): Promise<void> {
+    for (const tab of tabs) {
+      await this.pushOneTab(tab);
     }
-    if (this.tab === 'project') {
+  }
+
+  private async pushOneTab(tab: Tab): Promise<void> {
+    for (const addon of this.addons) {
+      await addon.pushTabData?.(tab);
+    }
+    if (tab === 'project') {
       await this.pushProject();
-    } else if (this.tab === 'files') {
+    } else if (tab === 'files') {
       // 资源管理器只重推前端说过它关心的那些目录；一个都没登记（刚切过来、
       // 前端还没发 listDir）时什么也不做，等那条消息到了自然会推。
       await pushDirListings(this, this.watchedDirs);
-    } else if (this.tab === 'history') {
+    } else if (tab === 'history') {
       await this.pushSessions();
-    } else if (this.tab === 'settings') {
+    } else if (tab === 'settings') {
       await pushSettings(this);
-    } else if (this.tab === 'logs') {
+    } else if (tab === 'logs') {
       // 切到日志页时补一份全量；此后靠 sink 增量追加。
       this.post({ type: 'logs', entries: recentLogs() });
     }
@@ -1059,8 +1095,10 @@ export class ChatController {
       return false;
     }
     let handled = false;
+    // 对话与托管 Agent 同时摆着时（独立版右侧栏），看那一栏此刻是哪一页，而不是左侧栏切到了哪一页。
+    const chatTab: Tab = this.isShowing('agent') && !this.isShowing('chat') ? 'agent' : this.tab;
     for (const addon of this.addons) {
-      if (addon.onAddSelection?.(att, this.tab)) {
+      if (addon.onAddSelection?.(att, chatTab)) {
         handled = true;
         break;
       }
