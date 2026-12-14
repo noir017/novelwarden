@@ -272,3 +272,40 @@ describe('插件形态不受影响', { skip: JSDOM_SKIP }, () => {
     assert.equal(ui.last('visibleTabs'), undefined);
   });
 });
+
+
+describe('并排时编辑区太窄：左侧栏自动收起，关掉并排后放回（P2 #split）', { skip: JSDOM_SKIP }, () => {
+  const stored = (h) => JSON.parse(h.ui.window.localStorage.getItem('novelwarden.layout') || '{}');
+  const openSplit = (h) => {
+    h.ui.post({ type: 'editorOpen', file: file('chapters/001-雨夜.md', '正文') });
+    h.ui.post({ type: 'editorOpen', pane: 'draft', file: file('.novelwarden/summaries/001-雨夜.md', '细纲') });
+  };
+  const closeSplit = (h) => h.ui.clickEl(h.doc.querySelector('.wb-editor-draft .ed-tab .ed-tab-close'));
+
+  test('第二块开出来：左侧栏收起（不记进 localStorage）；关掉第二块：放回来', () => {
+    const h = harness();
+    h.init();
+    const side = h.byId('wbSide');
+    assert.equal(side.hidden, false);
+    openSplit(h);
+    // jsdom 里量出来编辑区是 0 宽：每块必然不到 640px。
+    assert.equal(side.hidden, true);
+    assert.notEqual(stored(h).side, false, '替作者收的不记');
+    closeSplit(h);
+    assert.equal(side.hidden, false);
+  });
+
+  test('并排时作者自己开关过左侧栏：关掉并排不再替他动', () => {
+    const h = harness();
+    h.init();
+    const side = h.byId('wbSide');
+    openSplit(h);
+    assert.equal(side.hidden, true);
+    h.key('b', { ctrlKey: true });
+    assert.equal(side.hidden, false);
+    h.key('b', { ctrlKey: true });
+    assert.equal(side.hidden, true);
+    closeSplit(h);
+    assert.equal(side.hidden, true);
+  });
+});

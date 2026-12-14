@@ -657,3 +657,83 @@ body.resizing {
 .wb-status .ed-status > :empty {
   display: none;
 }
+
+/* ---- 对话页头上那一行上下文（2026-12-14 P2，view/chatContext.ts）：讨论的是哪一章（跟随编辑器 / 固定某一章 / 全书），点开换。 */
+.chat-head.chat-ctx {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+}
+
+.chat-ctx-btn {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-ctx-btn:hover,
+.chat-ctx-btn.open {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.chat-ctx-btn .chat-crumb {
+  flex: 0 1 auto;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.chat-ctx-mode {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 固定了（不跟随）：图钉着一点强调色。 */
+.chat-ctx-btn:not(.is-follow) .chat-ctx-icon {
+  color: var(--vscode-focusBorder);
+}
+
+/* 「重命名这一章」收进这一行的下拉里（按钮还在，id 不变）。 */
+.chat-ctx #renamePlotBtn {
+  display: none;
+}
+
+/* 对话栏头上的图标按钮（＋新对话、收起）。 */
+.wb-chat-head .icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+}
+
+.wb-chat-head .icon-btn[hidden] {
+  display: none;
+}
+
+/* 输入区排成一行：@、选区是图标，模型与思考深度两个下拉，发送 / 停止。 */
+#pane-chat .composer-bar {
+  flex-wrap: nowrap;
+}
+
+#pane-chat .composer-bar select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+button.composer-tool .nf-icon {
+  width: 16px;
+  height: 16px;
+}

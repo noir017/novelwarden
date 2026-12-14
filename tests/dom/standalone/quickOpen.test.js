@@ -297,7 +297,8 @@ describe('「转到…」面板 · 打开什么', { skip: JSDOM_SKIP }, () => {
     h.type('夜访');
     const n = h.ui.sent.length;
     h.key(h.input(), 'Enter');
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/第一卷/003-夜访.md' }]);
+    // 独立版点章节默认只开正文（P2）：带 beside: false，与工程页点章节行同一条。
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/第一卷/003-夜访.md', beside: false }]);
     assert.equal(h.panel(), null);
   });
 
@@ -305,7 +306,7 @@ describe('「转到…」面板 · 打开什么', { skip: JSDOM_SKIP }, () => {
     h.type('北行');
     const n = h.ui.sent.length;
     h.key(h.input(), 'Enter');
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: '.novelwarden/summaries/第一卷/004-北行.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: '.novelwarden/summaries/第一卷/004-北行.md', beside: false }]);
   });
 
   test('章节：Ctrl+Enter 把正文开到第二块编辑区', () => {

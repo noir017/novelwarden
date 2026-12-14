@@ -8,6 +8,8 @@
 
 - **工作台的几栏**（独立版 2026-12-14 改版，`view/layout.ts`，`tests/dom/standalone/workbenchLayout.test.js` 钉）：各页分装在几栏里——左侧栏（工程四个子页签、文件、版本）、右侧对话栏（对话 | Agent，头上的会话下拉就是原「历史」页）、底部面板（日志）、编辑区里的设置标签（`editor/settingsTab.ts`）。`tabs.ts` 的 `showTab` 只在同一个容器里互斥（插件形态全部 pane 同一个父节点，照旧），露出来之后经 `setTabLayout` 的钩子把那一栏打开、换活动栏亮哪颗；三栏的开关（Ctrl+B / Ctrl+Alt+B / Ctrl+J、状态栏、「视图 → 布局」）记在 localStorage。此刻看得见哪几页用 `visibleTabs` 告诉后端（收到 `init` 报一次、变了再报），后端按它推数据；`init` 之后的第一条 `tab` 只换页、不替作者打开收起的栏。工程页在这一形态没有自己的页签条（`panes.ts` 的 `projectNav`）：「概览」那几行并成章节页顶上的「全书」组，角色、设定两组叫角色图谱、设定清单。
 
+- **对话栏跟随当前章**（2026-12-14 P2，`view/chatContext.ts`，`tests/dom/standalone/chatFollow.test.js` 钉）：对话栏头上一行「对话｜Agent、会话下拉、＋新对话、收起」，下面一行上下文（`PaneOptions.followEditor`，插件形态没有）代替输入框旁的「当前章」下拉（独立版不渲染 `#targetSelect`）。缺省「跟随编辑器」：编辑区当前那份文件是某一章的正文、细纲或草稿就讨论那一章，是角色卡、设定这类文件就写它的名字、讨论全书——前端替作者发 `selectPlot` / `setTarget`，带 `follow`（后端只换目标、不切页签）；生成跑着不换、跑完补上；点开可以固定在某一章或改成全书讨论（之后不再跟），跟不跟随按浏览器记。会话的 `target` 仍是唯一真相，这一行画的是它。编辑器标题栏的「⋯」「▾」借「≡」那套下拉引擎（`menubar.ts` 的 `showDropAt`，经 `globals.ts` 的 `showDrop` / `menuGroup`），项就是各 *Menu.ts 里那几项。并排时编辑区每块不到 640px 就收起左侧栏、关掉并排放回（`layout.ts` 收 `nf-editor-split`，替作者收的不记进 localStorage）。
+
 ## 面板核心机制
 
 - **托管 ACP agent 独立页前端（可选扩展 `extensions/acp/media/`）**：已从 `media/src/view/` 剥离至 `extensions/acp/media/`（`addon.ts` / `agent.ts` / `settings.ts` / `state.ts` / `agent.css`），经 `media/src/addons/` 扩展槽在构建期注册（删掉 `extensions/acp/` 后界面不渲染 Agent 页签与「托管 Agent」设置子页签）。对话页只管普通会话，托管会话独立在 `#pane-agent`（按 `sessionId` 分发，不串进 `#messages`）；历史页 `#sessionList` 只列普通会话。

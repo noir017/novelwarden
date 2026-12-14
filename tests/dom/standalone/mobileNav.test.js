@@ -400,8 +400,8 @@ describe('触屏：能打字的框里长按走系统菜单；状态栏不提 Ctr
   });
 });
 
-describe('窄屏：「打开这一章」不要并排的那一份', { skip: JSDOM_SKIP }, () => {
-  test('工程页点章节名：openChapter 带 beside: false；宽屏不带', () => {
+describe('「打开这一章」不要并排的那一份', { skip: JSDOM_SKIP }, () => {
+  test('工程页点章节名：窄屏、宽屏的独立版都带 beside: false（P2：点章节默认只开正文）；插件形态不带', () => {
     const label = (ui) =>
       [...ui.doc.querySelectorAll('#projectBody .row-plot:not(.row-architecture) .row-label')].find((l) => l.textContent.includes('夜访'));
     const narrowUi = phone(['view.js']);
@@ -413,6 +413,12 @@ describe('窄屏：「打开这一章」不要并排的那一份', { skip: JSDOM
     wideUi.post({ type: 'state', state: viewState() });
     wideUi.post({ type: 'project', tree: sampleTree() });
     wideUi.clickEl(label(wideUi));
-    assert.equal('beside' in wideUi.last('openChapter'), false);
+    assert.equal(wideUi.last('openChapter').beside, false);
+
+    const pluginUi = mount({ scripts: ['view.js'] });
+    pluginUi.post({ type: 'state', state: viewState() });
+    pluginUi.post({ type: 'project', tree: sampleTree() });
+    pluginUi.clickEl(label(pluginUi));
+    assert.equal('beside' in pluginUi.last('openChapter'), false);
   });
 });

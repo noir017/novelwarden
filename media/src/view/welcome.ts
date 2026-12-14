@@ -386,7 +386,9 @@ function syncComposerLock(): void {
   el.selBtn.disabled = !on || store.busy;
   el.modelSelect.disabled = !on;
   el.thinkSelect.disabled = !on;
-  el.targetSelect.disabled = !on;
+  if (el.targetSelect) {
+    el.targetSelect.disabled = !on;
+  }
   el.newSessionBtn.disabled = !on || store.busy;
   el.renamePlotBtn.disabled = !on || store.busy;
   for (const btn of el.writeActions.querySelectorAll<HTMLButtonElement>('button')) {

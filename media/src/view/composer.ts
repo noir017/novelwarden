@@ -24,6 +24,7 @@ import type {
   WriteMode,
 } from '../protocol';
 import { scrollToBottom } from './messages';
+import { renderChatContext } from './chatContext';
 import { el } from './refs';
 import { hasWorkspace, persistDraft, store, vscode } from './store';
 import { setBusy } from './state';
@@ -35,7 +36,8 @@ export function payload(): SendPayload {
     text: el.input.value,
     mode: 'discuss',
     target: store.session.target,
-    targetNo: Number(el.targetSelect.value) || 1,
+    // 插件形态取输入框旁的下拉；独立版没有它，取会话自己记的章号。
+    targetNo: (el.targetSelect ? Number(el.targetSelect.value) : store.session.targetNo) || 1,
     attachments: store.attachments,
     excludedIds: [...store.excluded],
   };
@@ -57,6 +59,8 @@ export function renderChatBar(): void {
     el.chatCrumb.textContent = '全书 · 自由讨论';
     setHidden(el.renamePlotBtn, true);
   }
+  // 独立版的上下文行（跟随编辑器 / 固定某一章 / 全书）自己画那一格（chatContext.ts）。
+  renderChatContext();
 
   el.writeActions.innerHTML = '';
   const canWrite = hasWorkspace() && !!store.state?.initialized && target.kind === 'manuscript';
@@ -190,8 +194,8 @@ export function installComposer(): void {
   el.input.addEventListener('input', () => {
     persistDraft();
   });
-  el.targetSelect.addEventListener('change', () => {
-    const relPath = el.targetSelect.selectedOptions[0]?.dataset.rel;
+  el.targetSelect?.addEventListener('change', () => {
+    const relPath = el.targetSelect!.selectedOptions[0]?.dataset.rel;
     if (relPath) {
       vscode.postMessage({ type: 'selectPlot', plotRelPath: relPath });
       return;

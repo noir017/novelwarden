@@ -30,6 +30,12 @@ const DATA_TABS: readonly Tab[] = ['project', 'files', 'versions', 'chat', 'agen
 const PROJECT_TABS: readonly ProjectTab[] = ['chapters', 'characters', 'lore', 'threads'];
 
 const PREFS_KEY = 'novelwarden.layout';
+/**
+ * 编辑区并排开着（两块）时每块至少要这么宽，不够就把左侧栏收起来；关掉并排之后放回去（设计稿「宽度」：≥ 1024px 那一行）。
+ * 只有这一下替作者收的才替他放回：作者自己开关过左侧栏（`autoCollapsed` 清掉）就不再管。
+ */
+const SPLIT_MIN_WIDTH = 640;
+let autoCollapsed = false;
 
 interface LayoutPrefs {
   side: boolean;
@@ -107,7 +113,8 @@ export function panelOpen(): boolean {
   return !!parts?.panel && !parts.panel.classList.contains('hidden');
 }
 
-export function setSideOpen(open: boolean): void {
+/** `remember: false`：并排时替作者收起 / 放回，不记进 localStorage（下次打开照作者自己定的）。 */
+export function setSideOpen(open: boolean, opts: { remember?: boolean } = {}): void {
   if (!parts) {
     return;
   }
@@ -115,8 +122,30 @@ export function setSideOpen(open: boolean): void {
   if (parts.sideResizer) {
     parts.sideResizer.hidden = !open;
   }
-  prefs.side = open;
+  if (opts.remember !== false) {
+    prefs.side = open;
+    autoCollapsed = false;
+  }
   afterChange();
+}
+
+/** 编辑区开没开并排（`nf-editor-split`，editor/store.ts）：太窄就收起左侧栏，关掉并排之后放回来。窄屏上编辑区本来就只有一块。 */
+function onSplit(split: boolean): void {
+  if (!parts || narrowScreen()) {
+    return;
+  }
+  if (split) {
+    const width = document.getElementById('wbEditors')?.getBoundingClientRect().width ?? 0;
+    if (sideOpen() && width / 2 < SPLIT_MIN_WIDTH) {
+      setSideOpen(false, { remember: false });
+      autoCollapsed = true;
+    }
+  } else if (autoCollapsed) {
+    autoCollapsed = false;
+    if (!sideOpen()) {
+      setSideOpen(true, { remember: false });
+    }
+  }
 }
 
 export function setChatOpen(open: boolean): void {
@@ -298,6 +327,11 @@ function syncSegment(tab: Tab): void {
   if (parts?.sessionBtn) {
     parts.sessionBtn.hidden = tab !== 'chat';
   }
+  // 对话栏头上的「＋新对话」同理：Agent 页有自己的那一颗。
+  const newChat = document.querySelector<HTMLElement>('#wbChatHead #newSessionBtn');
+  if (newChat) {
+    newChat.hidden = tab !== 'chat';
+  }
   if (tab !== 'chat') {
     closeSessionDrop();
   }
@@ -406,6 +440,7 @@ export function installLayout(): void {
     syncTabButtons();
     syncVisibleTabs();
   });
+  window.addEventListener('nf-editor-split', (e) => onSplit(e.detail.split));
 
   onMessage((msg) => {
     if (msg.type === 'init') {

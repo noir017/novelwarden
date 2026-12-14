@@ -488,7 +488,7 @@ describe('叙事线总览 · 看点那一行', { skip: JSDOM_SKIP }, () => {
     h.respond(withHighlights());
     const n = h.ui.sent.length;
     h.ui.clickEl(hlCell(h, 2));
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/002-入镇.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/002-入镇.md', beside: false }]);
     const g = harness();
     g.open();
     g.respond();
@@ -609,19 +609,19 @@ describe('叙事线总览 · 点击', { skip: JSDOM_SKIP }, () => {
     h.respond();
   });
 
-  test('点格子打开那一章（openChapter：正文进主区、细纲并排）', () => {
+  test('点格子打开那一章（openChapter：独立版只开正文，P2）', () => {
     const n = h.ui.sent.length;
     h.ui.clickEl(h.cellOf(h.row(T('青崖旧案')), 1).querySelector('.tov-mark'));
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md', beside: false }]);
     const m = h.ui.sent.length;
     h.ui.clickEl(h.cellOf(h.foreRow('沈氏的旧伤'), 2));
-    assert.deepEqual(h.sentAfter(m), [{ type: 'openChapter', plotRelPath: 'chapters/002-入镇.md' }]);
+    assert.deepEqual(h.sentAfter(m), [{ type: 'openChapter', plotRelPath: 'chapters/002-入镇.md', beside: false }]);
   });
 
   test('还没写的打开细纲；细纲正文都没有的说一句、不发', () => {
     const n = h.ui.sent.length;
     h.ui.clickEl(h.cellOf(h.row(T('青崖旧案')), 5));
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: '.novelwarden/summaries/第二卷/005-赤星.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: '.novelwarden/summaries/第二卷/005-赤星.md', beside: false }]);
     const m = h.ui.sent.length;
     h.ui.clickEl(h.doc.querySelector('.tov-nums .tov-col[data-ch="6"]'));
     assert.deepEqual(h.sentAfter(m), []);
@@ -631,7 +631,7 @@ describe('叙事线总览 · 点击', { skip: JSDOM_SKIP }, () => {
   test('点列头打开那一章', () => {
     const n = h.ui.sent.length;
     h.ui.clickEl(h.doc.querySelector('.tov-nums .tov-col[data-ch="4"]'));
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/第二卷/004-北行.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/第二卷/004-北行.md', beside: false }]);
   });
 
   test('点线名打开那条线的文件；点伏笔名打开它所在的文件；点「未归属的伏笔」打开那份文件——开在总览所在的这一块', () => {
@@ -738,7 +738,7 @@ describe('叙事线总览 · 触屏与右键', { skip: JSDOM_SKIP }, () => {
     const n = h.ui.sent.length;
     mouse(cell);
     h.ui.clickEl(cell);
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md', beside: false }]);
   });
 
   test('右键（长按）格子：「打开第 N 章」与「刷新」；还没写的写「打开第 N 章的细纲」；空白处只有刷新', () => {
@@ -747,7 +747,7 @@ describe('叙事线总览 · 触屏与右键', { skip: JSDOM_SKIP }, () => {
     assert.deepEqual(h.ui.itemsOf(menu), ['打开第 1 章', '刷新']);
     const n = h.ui.sent.length;
     h.ui.pick(menu, '打开第 1 章');
-    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md' }]);
+    assert.deepEqual(h.sentAfter(n), [{ type: 'openChapter', plotRelPath: 'chapters/001-楔子.md', beside: false }]);
     menu = h.ui.rightClick(h.cellOf(h.row(T('青崖旧案')), 5));
     assert.deepEqual(h.ui.itemsOf(menu), ['打开第 5 章的细纲', '刷新']);
     h.ui.closeMenu();

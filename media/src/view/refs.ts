@@ -5,7 +5,7 @@
  * 缺一个说明模板与前端不同步，早点炸比晚点炸好。**可选的**那几个
  * （独立版专属的徽标、内置编辑器容器）各自就地 `maybeById` 探测，不进这里。
  */
-import { byId } from '../dom';
+import { byId, maybeById } from '../dom';
 
 export const el = {
   tabbar: byId('tabbar'),
@@ -26,7 +26,8 @@ export const el = {
   selBtn: byId<HTMLButtonElement>('selBtn'),
   modelSelect: byId<HTMLSelectElement>('modelSelect'),
   thinkSelect: byId<HTMLSelectElement>('thinkSelect'),
-  targetSelect: byId<HTMLSelectElement>('targetSelect'),
+  /** 输入框旁的「当前章」下拉：只有插件形态有；独立版由对话页头上那一行上下文管（`chatContext.ts`，`PaneOptions.followEditor`）。 */
+  targetSelect: maybeById<HTMLSelectElement>('targetSelect'),
   sendBtn: byId<HTMLButtonElement>('sendBtn'),
   stopBtn: byId<HTMLButtonElement>('stopBtn'),
   providerMeta: byId('providerMeta'),

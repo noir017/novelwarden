@@ -77,19 +77,23 @@ export function renderState(state: ViewState): void {
  * 列的是**每个章号一行**，最近的在上面。说法由后端给（`p.label`）。
  */
 function renderTargetSelect(state: ViewState): void {
-  el.targetSelect.innerHTML = '';
+  const select = el.targetSelect;
+  if (!select) {
+    return;
+  }
+  select.innerHTML = '';
 
   const bookOpt = document.createElement('option');
   bookOpt.value = '0';
   bookOpt.textContent = '全书（自由讨论）';
-  el.targetSelect.appendChild(bookOpt);
+  select.appendChild(bookOpt);
 
   if (state.plots.length > 0) {
     const sep = document.createElement('option');
     sep.disabled = true;
     sep.value = '';
     sep.textContent = '──────────';
-    el.targetSelect.appendChild(sep);
+    select.appendChild(sep);
   }
 
   for (const p of [...state.plots].reverse()) {
@@ -97,16 +101,16 @@ function renderTargetSelect(state: ViewState): void {
     opt.value = String(p.no);
     opt.textContent = p.label;
     opt.dataset.rel = p.relPath;
-    el.targetSelect.appendChild(opt);
+    select.appendChild(opt);
   }
 
   // 以会话里的目标为准（后端是唯一真相）。目标是架构或大纲、或它指向的那一章
   // 不在列表里（刚被删/改名、还没有细纲也没有正文）时停在「全书」那一项。
   const relPath = plotOfTarget(store.session.target);
   const matched = relPath
-    ? [...el.targetSelect.options].find((o) => o.dataset.rel === relPath)
+    ? [...select.options].find((o) => o.dataset.rel === relPath)
     : undefined;
-  el.targetSelect.value = matched?.value ?? '0';
+  select.value = matched?.value ?? '0';
 }
 
 /** 输入框旁的模型下拉框，按服务商分组。 */

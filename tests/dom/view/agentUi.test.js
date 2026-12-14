@@ -208,10 +208,11 @@ describe('2. Agent 页头部、会话切换、动态选项与停止/关闭进程
     assert.equal(bar.querySelector('.agent-phase').textContent, '空闲');
     assert.ok(ui.doc.querySelector('#agentMessages .agent-empty-hint'), '空托管会话应显示托管引导');
 
-    // 对话页的模型/思考/目标下拉保持显示
+    // 对话页的模型 / 思考下拉保持显示；独立版没有「当前章」下拉（P2：对话页头上那一行上下文代替它）。
     assert.equal(ui.doc.getElementById('modelSelect').classList.contains('hidden'), false);
     assert.equal(ui.doc.getElementById('thinkSelect').classList.contains('hidden'), false);
-    assert.equal(ui.doc.getElementById('targetSelect').classList.contains('hidden'), false);
+    assert.equal(ui.doc.getElementById('targetSelect'), null);
+    assert.ok(ui.doc.getElementById('chatCtxBtn'));
 
     // 切换托管会话发 openSession
     sel.value = 's-agent-2';

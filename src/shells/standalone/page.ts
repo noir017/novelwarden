@@ -52,6 +52,8 @@ export function standalonePage(root?: string, version = '0.0.0'): string {
     nativeSettings: false,
     multiWindow: true,
     hostedAgents: hasAddonCapability('hostedAgents'),
+    // 对话栏跟着编辑区当前那一章走：头上一行上下文代替「当前章」下拉，新对话放在对话栏头上（下面）。
+    followEditor: true,
   };
   const extraStyles = addonMediaStyles()
     .map((name) => `<link href="/media/${name}" rel="stylesheet">`)
@@ -214,6 +216,7 @@ ${
 }
       <span class="spacer"></span>
       <button type="button" class="wb-session-btn" id="wbSessionBtn" title="切换对话（对话历史）" aria-haspopup="true" aria-expanded="false"><span class="wb-session-title" id="wbSessionTitle">对话历史</span><span class="wb-caret">${iconSvg('down')}</span></button>
+      <button type="button" class="icon-btn" id="newSessionBtn" title="开始新对话" aria-label="开始新对话">${iconSvg('plus')}</button>
       <button type="button" class="icon-btn" id="wbChatHide" title="收起对话栏" aria-label="收起对话栏">${iconSvg('x')}</button>
     </div>
     <!-- 会话下拉（原「历史」页）：点右上角的会话名展开。 -->

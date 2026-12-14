@@ -6,7 +6,7 @@
  * 打的补丁。现在两个壳都从这里取，各自只保留布局外壳与 head/CSP/资源 URL。
  *
  * 三条约束（见 ../README.md 的壳契约）：
- * - **零 import**：不碰 `vscode`、不碰 `node:`、不碰 `bun:`。任何壳都要能用它，
+ * - **零宿主 import**（只 import 同目录同样零依赖的 `icons.ts`）：不碰 `vscode`、不碰 `node:`、不碰 `bun:`。任何壳都要能用它，
  *   包括将来跑在别的运行时里的壳。由 tests/contract/shellPurity.test.js 守着。
  * - **差异用选项表达，不判断「我是哪个壳」**：宿主有没有某个能力，就传不传那个选项。
  * - **只有一个壳用到的 pane 也放这里**（`filesPane`），这样第四个壳想装配它时
@@ -14,6 +14,7 @@
  *
  * 缩进在这里是统一的一套，与两个壳原来各自的缩进无关——jsdom 只认结构与 id。
  */
+import { iconSvg } from './icons';
 
 export interface PaneOptions {
   /**
@@ -46,6 +47,12 @@ export interface PaneOptions {
    * 工程页不画自己的页签条，只留一条标题栏；「概览」那几行由前端并进各页顶上。
    */
   projectNav?: boolean;
+  /**
+   * 宿主的对话栏跟着编辑区当前那一章走（独立版工作台 2026-12-14 P2）：对话页头上一行上下文（跟随编辑器 / 固定某一章 / 全书，
+   * `media/src/view/chatContext.ts`）代替输入框旁的「当前章」下拉（`#targetSelect` 不渲染）；「新对话」由外壳放在对话栏头上
+   * （`#newSessionBtn` 不在这里）；输入区排成一行，@ 与选区是图标；空状态按这一套说。插件形态不带，照旧。
+   */
+  followEditor?: boolean;
 }
 
 /** 活动栏/标签栏的一项。 */
@@ -117,27 +124,56 @@ export function tabbar(items: TabItem[], opts: { lead?: string } = {}): string {
 
 /** 对话页：流水线条 + 消息流 + 下一步 + 输入区。 */
 export function chatPane(opts: PaneOptions = {}): string {
-  const editorHint = opts.builtinEditor
+  const follow = !!opts.followEditor;
+  const editorHint = opts.builtinEditor && !follow
     ? '\n      <p>在「工程」页点任意文件即可在内置编辑器里打开编辑<span class="kbd-hint">，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存</span>。</p>'
     : '';
   const selTitle = opts.selectionFromEditor
     ? '把编辑器中选中的文字加入上下文'
     : '把编辑器中选中的文字加入上下文（没有选中时粘贴一段原文）';
-  return `<section class="pane active" id="pane-chat">
-  <div class="chat-head" id="chatHead">
+  // 对话页头：插件是「当前产物 · 自由讨论 ○ ＋」那一行；独立版是一行上下文（讨论的是哪一章，点开换），新对话挪到对话栏头上。
+  const head = follow
+    ? `  <div class="chat-head chat-ctx" id="chatHead">
+    <button type="button" class="chat-ctx-btn" id="chatCtxBtn" title="对话讨论的是哪一章：跟随编辑器、固定在某一章，或全书讨论" aria-haspopup="true">
+      ${iconSvg('pin', 'chat-ctx-icon')}<span class="chat-crumb" id="chatCrumb">全书</span><span class="chat-ctx-mode" id="chatCtxMode">跟随编辑器</span><span class="spacer"></span><span class="wb-caret">${iconSvg('down')}</span>
+    </button>
+    <button class="wb-entry hidden" id="workbench"></button>
+    <button class="pipeline-new hidden" id="renamePlotBtn" title="重命名当前章节" aria-label="重命名当前章节">✎</button>
+  </div>`
+    : `  <div class="chat-head" id="chatHead">
     <div class="chat-head-top">
       <div class="chat-crumb" id="chatCrumb">全书 · 自由讨论</div>
       <button class="wb-entry hidden" id="workbench"></button>
       <button class="pipeline-new hidden" id="renamePlotBtn" title="重命名当前章节" aria-label="重命名当前章节">✎</button>
       <button class="pipeline-new" id="newSessionBtn" title="开始新对话" aria-label="开始新对话">＋</button>
     </div>
-  </div>
+  </div>`;
+  const emptyHint = follow
+    ? `      <p><strong>跟着编辑区里的这一章讨论，或者写正文</strong></p>
+      <p>对话讨论的是上面那一行说的那一章：缺省跟随编辑器，点开可以固定在某一章，或改成全书讨论。写这一章、接着写、重写、同步在编辑区标题栏的主按钮上；生成在这里流式输出，写进正文之前先问你。直接打字发送是自由讨论，不改工程文件。</p>
+      <p>用 <kbd>@</kbd> 引用正文、角色卡或任意文件；在左侧栏点章节、角色或设定，在编辑区打开<span class="kbd-hint">，<kbd>Ctrl</kbd>+<kbd>S</kbd> 保存</span>。</p>`
+    : `      <p><strong>选定一章开始写正文，或直接打字自由讨论</strong></p>
+      <p>在下方下拉框选定任意一章（或在「工程」页右键进入），输入框上方会出现「写第 N 章」或「接着写 / 重写（隔离旧稿）」动作按钮；直接打字发送则是自由讨论，不会修改工程文件。</p>
+      <p>用 <kbd>@</kbd> 引用正文、角色卡或任意文件；长篇整理（同步细纲、角色卡、设定、叙事线与时间线）在「工程」页操作。</p>${editorHint}`;
+  // 输入区那一排：独立版 @ 与选区是图标、没有「当前章」下拉（上下文行管它）。
+  const tools = follow
+    ? `      <button class="composer-tool key-only" id="atBtn" title="引用文件或正文（在输入框里打 @ 也一样）" aria-label="引用文件或正文">${iconSvg('at')}</button>
+      <button class="composer-tool key-only" id="selBtn" title="${selTitle}" aria-label="加入选区">${iconSvg('sel')}</button>
+      <select id="modelSelect" title="使用哪个模型"></select>
+      <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
+      <select id="thinkSelect" title="让模型想多深"></select>`
+    : `      <button class="composer-tool key-only" id="atBtn" title="引用文件或正文（在输入框里打 @ 也一样）" aria-label="引用文件或正文"><span class="tool-key">@</span></button>
+      <button class="composer-tool" id="selBtn" title="${selTitle}">加入选区</button>
+      <select id="modelSelect" title="使用哪个模型"></select>
+      <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
+      <select id="thinkSelect" title="让模型想多深"></select>
+      <select id="targetSelect" title="当前创作目标"></select>`;
+  return `<section class="pane active" id="pane-chat">
+${head}
 
   <div class="messages" id="messages">
     <div class="empty" id="emptyHint">
-      <p><strong>选定一章开始写正文，或直接打字自由讨论</strong></p>
-      <p>在下方下拉框选定任意一章（或在「工程」页右键进入），输入框上方会出现「写第 N 章」或「接着写 / 重写（隔离旧稿）」动作按钮；直接打字发送则是自由讨论，不会修改工程文件。</p>
-      <p>用 <kbd>@</kbd> 引用正文、角色卡或任意文件；长篇整理（同步细纲、角色卡、设定、叙事线与时间线）在「工程」页操作。</p>${editorHint}
+${emptyHint}
     </div>
     <!-- 打开的文件夹还不是小说工程：消息区只放这一块（W12）。由 #messages 上的 uninit 类切换。 -->
     <div class="empty" id="initHint">
@@ -160,12 +196,7 @@ export function chatPane(opts: PaneOptions = {}): string {
       <textarea id="input" rows="3" placeholder="输入问题自由讨论，或先写好要求再点上方写作按钮…（Enter 发送，Shift+Enter 换行）"></textarea>
     </div>
     <div class="composer-bar">
-      <button class="composer-tool key-only" id="atBtn" title="引用文件或正文（在输入框里打 @ 也一样）" aria-label="引用文件或正文"><span class="tool-key">@</span></button>
-      <button class="composer-tool" id="selBtn" title="${selTitle}">加入选区</button>
-      <select id="modelSelect" title="使用哪个模型"></select>
-      <!-- 思考深度：跟着**会话**走，不是设置项（见 core/model/session.ts）。 -->
-      <select id="thinkSelect" title="让模型想多深"></select>
-      <select id="targetSelect" title="当前创作目标"></select>
+${tools}
       <span class="spacer"></span>
       <button class="primary" id="sendBtn">发送</button>
       <button class="danger hidden" id="stopBtn">停止</button>

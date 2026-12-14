@@ -299,7 +299,7 @@ describe('时间线总览 · 竖轴与卡片', { skip: JSDOM_SKIP }, () => {
     assert.deepEqual(h.sentAfter(n), [
       { type: 'projectAction', action: 'editTimeline', name: '3' },
       { type: 'projectAction', action: 'refreshTimeline', range: { from: 3, to: 8 } },
-      { type: 'openChapter', plotRelPath: 'chapters/003.txt' },
+      { type: 'openChapter', plotRelPath: 'chapters/003.txt', beside: false },
       { type: 'openEditor', path: '.novelwarden/summaries/003.md', pane: 'main' },
     ]);
     // 你定的那一行（不是机器写的）不给「重推这一章」。
