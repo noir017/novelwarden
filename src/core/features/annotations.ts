@@ -145,6 +145,18 @@ export async function closeAnnotation(ws: Workspace, project: NovelProject, targ
   }, { snapshot: true });
 }
 
+/**
+ * 清空一份文件的全部批注：作者一次交给 agent 一章、agent 一次处理完，或作者自己不要了。编号不重置（`nextId` 照旧，
+ * agent 手里的旧编号撞不上新批注）；旧版强制存进历史版本，agent 清的那一步与正文一起撤销得了。返回删掉了几条（0 不写盘）。
+ */
+export async function clearAnnotations(ws: Workspace, project: NovelProject, targetRel: string): Promise<number> {
+  return mutate(ws, project, targetRel, (doc) => {
+    const n = doc.items.length;
+    doc.items = [];
+    return { changed: n > 0, value: n };
+  }, { snapshot: true });
+}
+
 /** 作者「重新圈定」一条：圈住编辑区里选中的那段（原文改得认不出了、圈错了地方）。 */
 export async function reanchorAnnotation(
   ws: Workspace,

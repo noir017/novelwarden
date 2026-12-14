@@ -15,7 +15,8 @@
  * 那一份的名字（卡片删了仍写成对象名，正文删了写旧路径），必须还能照着 open / done；路径里的旧元数据目录照 locator 映射。
  * 输出里一律写对象名，换算不成的写路径。
  *
- * 只有 `done` 删得了批注，而且一次一条、点名编号；不给加批注：二期再说（「只提意见不动手」那条路）。
+ * 只有 `done` 删得了批注：点名一条编号，或 `id=all` 清空这一份（作者一般一次交一章、agent 一次改完）；不给加批注：
+ * 二期再说（「只提意见不动手」那条路）。
  */
 import type { ToolContext, ToolIntent } from '../types';
 import { str } from '../schema';
@@ -34,7 +35,10 @@ import {
   listAnnotationFiles,
   readAnnotations,
 } from '../../views/annotations';
-import { closeAnnotation } from '../../features/annotations';
+import { clearAnnotations, closeAnnotation } from '../../features/annotations';
+
+/** `done` 的 `id` 写这个就是清空这一份。 */
+const ALL_ID = 'all';
 
 /** 一次 list 最多列几条（多了说一声，按文件缩小范围）。 */
 const LIST_LIMIT = 60;
@@ -45,14 +49,14 @@ export const annotationsTool = defineActionTool({
     '作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 其它，可以附一句说明。',
   usage:
     '处理批注的流程：open 那个对象或文件（拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有）→ ' +
-    '照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ 每条改完用 done 删掉（批注不要回应）。' +
-    '拿不准的不改也不删，在对话里说清楚为什么，留给作者。',
+    '照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ 全部处理完用 done id=all 一次清空（批注不要回应）；' +
+    '有拿不准的就只逐条 done 处理好的，拿不准的不改也不删，在对话里说清楚为什么，留给作者。',
 
   params: {
     target: str(
       '被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / done 必填；list 不给就列全书。'
     ),
-    id: str('批注编号（如 a3），open 的标记与末尾都写着。'),
+    id: str('批注编号（如 a3），open 的标记与末尾都写着；done 写 all 清空这一份的全部批注。'),
   },
 
   actions: {
@@ -85,19 +89,35 @@ export const annotationsTool = defineActionTool({
       },
     },
     done: {
-      label: '一条批注处理完了：把它删掉（先存一版，作者在 Agent 页上能连正文一起撤销）。拿不准的不要删',
+      label: '批注处理完了：删掉一条，或 id=all 清空这一份（先存一版，作者在 Agent 页上能连正文一起撤销）。拿不准的不要删',
       costly: false,
       uses: ['target', 'id'],
       requires: ['target', 'id'],
       intent(args): ToolIntent {
+        const all = text(args.id).toLowerCase() === ALL_ID;
         return {
           gate: 'mutating',
-          title: `处理完批注 ${text(args.id)}，删掉`,
+          title: all ? '处理完全部批注，清空' : `处理完批注 ${text(args.id)}，删掉`,
           detail: text(args.target),
         };
       },
       async run(ctx, args) {
         const one = await annotatedOf(ctx, text(args.target));
+        if (text(args.id).toLowerCase() === ALL_ID) {
+          let n: number;
+          try {
+            n = await clearAnnotations(ctx.workspace, ctx.project, one.rel);
+          } catch (err) {
+            throw new ArgError(err instanceof Error ? err.message : String(err));
+          }
+          return {
+            text:
+              n > 0
+                ? `已清空 ${one.ref} 的 ${n} 条批注。改动本身用 edit 落盘，作者在对话页上能看到、能撤销。`
+                : `${one.ref} 没有批注，什么都没删。`,
+            calls: 0,
+          };
+        }
         let item;
         try {
           item = await closeAnnotation(ctx.workspace, ctx.project, one.rel, text(args.id));

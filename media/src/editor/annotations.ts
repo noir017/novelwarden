@@ -29,6 +29,7 @@ import { onMessage } from '../vscodeApi';
 import { activeEditor, addAreaMenu, addKeyHandler, addSelectionAction, editorOf, onEditorChange } from './api';
 import type { OpenFile, Pane } from './api';
 import { diffChange } from './checkCore';
+import { askDialog } from './dialog';
 import {
   clearHighlights,
   measureOffset,
@@ -650,6 +651,34 @@ export function closeAnnotation(path: string, item: Annotation): void {
   });
 }
 
+/**
+ * 清空这一份的全部批注（作者一般一次交一章给 agent、agent 一次改完）：先问一句，旧版在历史版本里，编号不重置。
+ * 「全书」那一页不给：一下清全书太容易误伤。
+ */
+export async function clearAnnotationsOf(path: string): Promise<void> {
+  const n = annotationsOf(path)?.length ?? 0;
+  if (n === 0) {
+    toast('这份文件没有批注。');
+    return;
+  }
+  const answer = await askDialog({
+    title: '清空本文件批注',
+    message: `删掉这份文件的 ${n} 条批注？「版本」里找得回来。`,
+    buttons: [
+      { value: 'cancel', label: '取消' },
+      { value: 'clear', label: `清空 ${n} 条`, danger: true },
+    ],
+    cancel: 'cancel',
+  });
+  if (answer !== 'clear') {
+    return;
+  }
+  const r = await sendAnnotationOp(path, { kind: 'clear' });
+  if (r.ok) {
+    toast(`已清空 ${n} 条批注（「版本」里找得回来）。`);
+  }
+}
+
 // ---------------------------------------------------------------- 卡片与右键
 
 /** 鼠标（手指）底下的那一条批注。 */
@@ -908,6 +937,10 @@ function menuItems(pane: Pane, at: { x: number; y: number }): MenuItem[] {
     );
   }
   out.push({ label: '加批注…', run: () => void addAnnotationAt(pane) });
+  const count = annotationsOf(file.path)?.length ?? 0;
+  if (count > 0) {
+    out.push({ label: `清空本文件批注（${count} 条）…`, run: () => void clearAnnotationsOf(file.path) });
+  }
   return out;
 }
 

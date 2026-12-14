@@ -176,8 +176,8 @@ export async function openAnnotationCount(project: NovelProject, targetRel: stri
 export function agentHowLines(ref: string): string[] {
   return [
     `改正文用 edit（target=${ref}）：old 照抄正文原字，不带批注标记。${ANNOTATION_SCOPE_RULE}`,
-    `每条处理完用 annotations done（target=${ref}，id=批注编号）删掉，不用回应。`,
-    '拿不准的不改也不删，在对话里说清楚为什么，留给作者。',
+    `全部处理完用 annotations done（target=${ref}，id=all）一次清空，不用回应。`,
+    `有拿不准的就只逐条 annotations done（target=${ref}，id=批注编号）删处理好的；拿不准的不改也不删，在对话里说清楚为什么，留给作者。`,
   ];
 }
 

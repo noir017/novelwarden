@@ -147,4 +147,11 @@ describe('批注：消息', () => {
     await controller.handle({ type: 'requestAnnotations', requestId: 'r3', path: '.novelwarden/.trash/x.txt' });
     assert.deepEqual(lastOf('annotations').items, []);
   });
+
+  test('清空本文件：全部移掉，回执 ok，随后广播空的一份', async () => {
+    posted = [];
+    await controller.handle({ type: 'annotationOp', requestId: 'op9', path: CH, op: { kind: 'clear' } });
+    assert.equal(lastOf('annotationOpDone').ok, true);
+    assert.deepEqual(lastOf('annotations').items, []);
+  });
 });

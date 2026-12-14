@@ -11,6 +11,7 @@
  * | edit / write 去标记 | 照抄进 old / new / content 的标记去掉照常写，说一声；批注跟到改后的字 |
  * | 绕过网关改的 | 原文认不出了：list 标原文已改动，open 列在末尾、写明批注时圈的是什么 |
  * | 工具 done | 处理完删掉这一条、先存一版、记在 agent 的改动账上；编号不对当场报错；没有 reply、不给 delete |
+ * | 工具 done id=all | 清空一份、先存一版、记账；编号不重置；没有批注不写盘 |
  * | 作者 | 删掉就移掉（旧版在历史版本里）；重新圈定 |
  * | 跟着正文走 | 网关写盘（编辑器保存、退回版本）时批注的位置跟着挪，批注文件也经网关写 |
  * | 旧格式 | 只有前后文的批注：作者一改就换成位置 |
@@ -216,6 +217,35 @@ describe('批注：MCP 工具', () => {
     assert.match(del.error, /有意的/);
     assert.equal(tool().intent({ action: 'list' }).gate, 'auto');
     assert.equal(tool().intent({ action: 'done', target: 'chapter:3', id: 'a1' }).gate, 'mutating');
+  });
+
+  test('done id=all：清空这一份，先存一版、记账；编号不重置；没有批注不写盘', async () => {
+    const DRAFT = 'drafts/003-夜访.txt';
+    const text = t.read(DRAFT);
+    await bundle.feat.addAnnotationTo(ws, project, DRAFT, { mode: 'delete', ...anchorOf(text, '草稿里') });
+    await bundle.feat.addAnnotationTo(ws, project, DRAFT, { mode: 'modify', ...anchorOf(text, '一句') });
+    const rel = project.annotationPathFor(DRAFT);
+    const before = (await bundle.history.listSnapshots(project, rel)).length;
+    assert.match(tool().intent({ action: 'done', target: DRAFT, id: 'all' }).title, /清空/);
+    const journal = new bundle.journal.ChangeJournal(project, 'clear');
+    let r;
+    await bundle.journal.withJournal(journal, async () => {
+      r = await tool().run(ctx, { action: 'done', target: DRAFT, id: 'ALL' });
+    });
+    const step = await journal.finish();
+    assert.equal(r.error, undefined, r.error);
+    assert.match(r.text, /已清空 .* 的 2 条批注/);
+    assert.equal((await bundle.views.readAnnotations(ws, project, DRAFT)).items.length, 0);
+    assert.equal((await bundle.history.listSnapshots(project, rel)).length, before + 1, '清空之前那一版存进了历史版本');
+    assert.ok(step.files.some((f) => f.path === rel), '清空记在这一步的改动账上，撤销得了');
+
+    const raw = t.read(rel);
+    const empty = await tool().run(ctx, { action: 'done', target: DRAFT, id: 'all' });
+    assert.match(empty.text, /没有批注，什么都没删/);
+    assert.equal(t.read(rel), raw);
+    const id = await bundle.feat.addAnnotationTo(ws, project, DRAFT, { mode: 'add', ...anchorOf(text, '草稿里') });
+    assert.equal(id, 'a3', '编号不重置');
+    assert.equal(await bundle.feat.clearAnnotations(ws, project, DRAFT), 1);
   });
 
   test('read：有待处理批注的文件末尾提一句、指路 open', async () => {

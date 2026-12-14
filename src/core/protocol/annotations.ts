@@ -18,6 +18,8 @@ export type AnnotationOp =
   | { kind: 'edit'; id: string; mode?: AnnotationMode; note?: string }
   /** 「删掉」：从文件里移掉（旧版在历史版本里）。 */
   | { kind: 'close'; id: string }
+  /** 「清空本文件批注」：这一份的全部移掉（旧版在历史版本里，编号不重置）。 */
+  | { kind: 'clear' }
   /** 「重新圈定」：这一条改圈编辑区里选中的那段（见 `features/annotations.ts` 的 `reanchorAnnotation`）。 */
   | ({ kind: 'reanchor'; id: string } & AnnotationAnchor);
 

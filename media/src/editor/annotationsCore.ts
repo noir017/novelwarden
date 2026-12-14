@@ -61,7 +61,7 @@ export function locateLive(text: string, items: readonly Annotation[]): Map<stri
  */
 export function agentPrompt(scope: { path?: string; count: number }): string {
   const how =
-    '照每条批注末尾的说明与处理要求改，改正文用 edit，每条处理完用 annotations done 删掉；拿不准的不改不删，在对话里说清楚。';
+    '照每条批注末尾的说明与处理要求改，改正文用 edit；全部处理完用 annotations done id=all 清空，有拿不准的只逐条 done 处理好的，拿不准的不改不删，在对话里说清楚。';
   return scope.path
     ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没有附件就先用 annotations open target=${scope.path} 看。${how}`
     : `处理全书 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没挂上的几份先用 annotations list 找、annotations open 看。${how}`;

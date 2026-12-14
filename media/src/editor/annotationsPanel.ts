@@ -3,7 +3,7 @@
  * （挂进 `#wbSide`、侧栏挂 `an-open`），编辑区一点都不挡；点活动栏上任一页签、×、`Esc` 收起。
  *
  * - **本文件**：编辑区当前那份文件的批注，按它在文里的先后排；位置按编辑区里的字（没保存的也算），找不到的标「原文已改动」。
- *   顶上「＋ 批注选中的字」。
+ *   顶上「＋ 批注选中的字」「清空本文件批注」（先问一句；「全书」那一页不给清空）。
  * - **全书**：全书有批注的文件，一份一组，位置按磁盘（后端 `views/annotations.ts` 定位好给）。点一条就打开那份、选中那一段。
  * - 每条：模式、第几段、原文、说明；「改…」「删掉」，「本文件」那一页还有「圈选中的字」
  *   （原文改得认不出了、圈错了地方，改圈编辑区里选中的那段）。
@@ -23,6 +23,7 @@ import { activeEditor, onEditorChange } from './api';
 import {
   addAnnotationAt,
   annotationsOf,
+  clearAnnotationsOf,
   closeAnnotation,
   editAnnotationNote,
   livePositions,
@@ -45,6 +46,7 @@ interface PanelDom {
   root: HTMLElement;
   tabs: Record<View, HTMLButtonElement>;
   add: HTMLButtonElement;
+  clear: HTMLButtonElement;
   agent: HTMLButtonElement;
   copy: HTMLButtonElement;
   where: HTMLElement;
@@ -161,7 +163,14 @@ function ensurePanel(): PanelDom {
   agent.addEventListener('click', () => void handToAgent(false));
   const copy = button('chip-btn', '复制指令', '复制同一句指令，贴给外面连进来的 agent（Claude Code 之类）');
   copy.addEventListener('click', () => void handToAgent(true));
-  actions.append(add, agent, copy);
+  const clearBtn = button('chip-btn', '清空本文件批注', '删掉这份文件的全部批注（先问一句，「版本」里找得回来）：agent 一次处理完一整章之后用');
+  clearBtn.addEventListener('click', () => {
+    const path = activeEditor()?.file.path;
+    if (path) {
+      void clearAnnotationsOf(path);
+    }
+  });
+  actions.append(add, agent, copy, clearBtn);
 
   const where = el('div', 'ann-panel-where hint');
   const list = el('div', 'ann-list');
@@ -182,7 +191,7 @@ function ensurePanel(): PanelDom {
       }
     }).observe(sideEl, { attributes: true, attributeFilter: ['class'] });
   }
-  panel = { root, tabs, add, agent, copy, where, list };
+  panel = { root, tabs, add, clear: clearBtn, agent, copy, where, list };
   return panel;
 }
 
@@ -223,7 +232,8 @@ function render(): void {
   if (view === 'file') {
     const { path, rows } = fileRows();
     p.add.disabled = !path;
-    p.agent.disabled = p.copy.disabled = rows.length === 0;
+    p.clear.hidden = false;
+    p.agent.disabled = p.copy.disabled = p.clear.disabled = rows.length === 0;
     p.where.textContent = path ? `${path} · ${rows.length} 条` : '编辑区里没有打开文件。';
     if (!path) {
       return;
@@ -238,6 +248,8 @@ function render(): void {
     return;
   }
   p.add.disabled = true;
+  // 「全书」那一页不给清空：一下清全书太容易误伤。
+  p.clear.hidden = true;
   if (!book) {
     p.where.textContent = '正在读全书的批注…';
     p.agent.disabled = p.copy.disabled = true;

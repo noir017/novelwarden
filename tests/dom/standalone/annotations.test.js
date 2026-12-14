@@ -206,7 +206,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     mouse();
     const p = at(spot.block, spot.col + 2);
     const menu = h.ui.rightClick(h.area(), p.clientX, p.clientY);
-    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 4), ['改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…']);
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 5), ['改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…', '清空本文件批注（1 条）…']);
     h.ui.closeMenu();
   });
 
@@ -386,6 +386,27 @@ describe('批注：面板与交给 Agent', { skip: JSDOM_SKIP }, () => {
     h.ui.clickEl(done);
     const op = h.ops().at(-1);
     assert.deepEqual(JSON.parse(JSON.stringify(op.op)), { kind: 'close', id: 'a1' });
+  });
+
+  test('「清空本文件批注」：先问一句，取消不发；确认发 clear', async () => {
+    const clearBtn = [...h.ui.doc.querySelectorAll('.ann-panel button')].find((b) => b.textContent === '清空本文件批注');
+    assert.ok(clearBtn, '没有「清空本文件批注」');
+    assert.equal(clearBtn.disabled, false);
+    const count = h.ops().length;
+    h.ui.clickEl(clearBtn);
+    await flush();
+    let dlg = h.ui.doc.querySelector('.ed-dialog');
+    assert.ok(dlg, '没先问一句');
+    assert.match(dlg.textContent, /删掉这份文件的 1 条批注/);
+    h.ui.clickEl([...dlg.querySelectorAll('button')].find((b) => b.textContent === '取消'));
+    await flush();
+    assert.equal(h.ops().length, count, '取消了还发了');
+    h.ui.clickEl(clearBtn);
+    await flush();
+    dlg = h.ui.doc.querySelector('.ed-dialog');
+    h.ui.clickEl(dlg.querySelector('button.danger'));
+    await flush();
+    assert.deepEqual(JSON.parse(JSON.stringify(h.ops().at(-1).op)), { kind: 'clear' });
   });
 
   test('「交给 Agent」：指令填进 Agent 页的输入框、切过去，不替作者发', async () => {

@@ -14,6 +14,7 @@ import { annotatableReason, listAnnotationFiles, readRaw } from '../views/annota
 import { describeEditorFile } from '../views/editorLabel';
 import {
   addAnnotationTo,
+  clearAnnotations,
   closeAnnotation,
   editAnnotation,
   reanchorAnnotation,
@@ -76,6 +77,11 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
         await closeAnnotation(c.workspace, c.project, target, op.id);
         log.info(`${target} 的批注 ${op.id} 删掉了`);
         break;
+      case 'clear': {
+        const n = await clearAnnotations(c.workspace, c.project, target);
+        log.info(`${target} 的 ${n} 条批注清空了`);
+        break;
+      }
       case 'reanchor':
         await reanchorAnnotation(c.workspace, c.project, target, op.id, { quote: op.quote, start: op.start, end: op.end });
         log.info(`${target} 的批注 ${op.id} 重新圈定`);
