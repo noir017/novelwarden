@@ -80,6 +80,16 @@ describe('工作台骨架', { skip: JSDOM_SKIP }, () => {
       ['project:chapters', 'project:characters', 'project:lore', 'project:threads']
     );
   });
+
+  test('活动栏、状态栏、对话栏头用线框稿那套内联 SVG，不再是文字符号', () => {
+    for (const tab of h.doc.querySelectorAll('#tabbar .tab')) {
+      assert.ok(tab.querySelector('.tab-icon svg.nf-icon'), tab.textContent);
+    }
+    for (const id of ['wbMenuBtn', 'wbLogsBtn', 'wbChatBtn', 'wbThemeBtn', 'wbChatHide', 'wbPanelClose']) {
+      assert.ok(h.byId(id).querySelector('svg.nf-icon'), id);
+    }
+    assert.doesNotMatch(h.byId('tabbar').textContent + h.byId('wbStatus').textContent, /[❐☺◈≋🗀±⚙✎¶⋯☰☾☀◐≡]/u);
+  });
 });
 
 describe('活动栏与工程页', { skip: JSDOM_SKIP }, () => {

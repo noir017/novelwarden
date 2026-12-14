@@ -12,6 +12,8 @@
  */
 
 @import './standalone/theme.css';
+/* 线框稿那套内联 SVG 图标（活动栏、状态栏、编辑器标题栏、对话栏头） */
+@import './standalone/icons.css';
 @import './standalone/scrollbar.css';
 @import './standalone/workbench.css';
 @import './standalone/menubar.css';

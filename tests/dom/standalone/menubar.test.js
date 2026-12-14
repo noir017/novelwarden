@@ -27,7 +27,10 @@ describe('独立版「≡」菜单', { skip: JSDOM_SKIP }, () => {
     assert.ok(bar);
     assert.equal(bar.parentElement.id, 'tabbar');
     assert.equal(bar.parentElement.firstElementChild, bar);
-    assert.deepEqual([...bar.querySelectorAll('.wb-menu-btn')].map((b) => b.textContent), ['≡']);
+    // 「≡」是线框稿那套内联 SVG（2026-12-14 P2），名字在 aria-label 上。
+    const buttons = [...bar.querySelectorAll('.wb-menu-btn')];
+    assert.deepEqual(buttons.map((b) => b.getAttribute('aria-label')), ['菜单']);
+    assert.ok(buttons[0].querySelector('svg.nf-icon'));
   });
 
   test('状态栏上的书名带版本号（「帮助 → 关于」用）', () => {

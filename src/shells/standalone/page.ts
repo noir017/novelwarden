@@ -1,4 +1,5 @@
 import { addonMediaStyles, hasAddonCapability } from '../../core/addons';
+import { iconSvg } from '../shared/icons';
 import {
   agentPane,
   chatPane,
@@ -76,21 +77,21 @@ ${extraStyles ? `${extraStyles}\n` : ''}<link href="/media/standalone.css" rel="
        点了在编辑区开成一个标签。窄屏上它是底栏（narrow.css）：「对话」「正文」「更多」只在那儿出现（view/mobileNav.ts）。 -->
 ${tabbar(
   [
-    { tab: 'project', projectTab: 'chapters', label: '章节', icon: '❐', dotId: 'projectStaleDot' },
-    { tab: 'project', projectTab: 'characters', label: '角色', icon: '☺' },
-    { tab: 'project', projectTab: 'lore', label: '设定', icon: '◈' },
-    { tab: 'project', projectTab: 'threads', label: '叙事线', icon: '≋' },
-    { tab: 'files', label: '文件', icon: '🗀' },
-    { tab: 'versions', label: '版本', icon: '±' },
-    { tab: 'chat', label: '对话', icon: '✎', nav: true },
-    { tab: 'editor', label: '正文', icon: '¶', nav: true },
-    { tab: 'more', label: '更多', icon: '⋯', nav: true },
-    { tab: 'settings', label: '设置', icon: '⚙', push: true },
+    { tab: 'project', projectTab: 'chapters', label: '章节', icon: iconSvg('book'), dotId: 'projectStaleDot' },
+    { tab: 'project', projectTab: 'characters', label: '角色', icon: iconSvg('user') },
+    { tab: 'project', projectTab: 'lore', label: '设定', icon: iconSvg('lore') },
+    { tab: 'project', projectTab: 'threads', label: '叙事线', icon: iconSvg('threads') },
+    { tab: 'files', label: '文件', icon: iconSvg('folder') },
+    { tab: 'versions', label: '版本', icon: iconSvg('history') },
+    { tab: 'chat', label: '对话', icon: iconSvg('chat'), nav: true },
+    { tab: 'editor', label: '正文', icon: iconSvg('doc'), nav: true },
+    { tab: 'more', label: '更多', icon: iconSvg('more'), nav: true },
+    { tab: 'settings', label: '设置', icon: iconSvg('gear'), push: true },
   ],
   {
     lead:
       '  <div class="wb-menubar" id="wbMenubar">' +
-      '<button type="button" class="wb-menu-btn wb-menu-launch" id="wbMenuBtn" data-menu="main" title="菜单" aria-label="菜单">≡</button>' +
+      `<button type="button" class="wb-menu-btn wb-menu-launch" id="wbMenuBtn" data-menu="main" title="菜单" aria-label="菜单">${iconSvg('menu')}</button>` +
       '</div>',
   }
 )}
@@ -192,7 +193,7 @@ ${settingsPane(caps)}
     <div class="wb-panel-head">
       <span class="wb-panel-tab active">日志</span>
       <span class="spacer"></span>
-      <button type="button" class="icon-btn" id="wbPanelClose" title="收起底部面板" aria-label="收起底部面板">×</button>
+      <button type="button" class="icon-btn" id="wbPanelClose" title="收起底部面板" aria-label="收起底部面板">${iconSvg('x')}</button>
     </div>
 ${logsPane()}
   </section>
@@ -212,8 +213,8 @@ ${
     : '      <span class="wb-chat-title">对话</span>'
 }
       <span class="spacer"></span>
-      <button type="button" class="wb-session-btn" id="wbSessionBtn" title="切换对话（对话历史）" aria-haspopup="true" aria-expanded="false"><span class="wb-session-title" id="wbSessionTitle">对话历史</span><span class="wb-caret">▾</span></button>
-      <button type="button" class="icon-btn" id="wbChatHide" title="收起对话栏" aria-label="收起对话栏">×</button>
+      <button type="button" class="wb-session-btn" id="wbSessionBtn" title="切换对话（对话历史）" aria-haspopup="true" aria-expanded="false"><span class="wb-session-title" id="wbSessionTitle">对话历史</span><span class="wb-caret">${iconSvg('down')}</span></button>
+      <button type="button" class="icon-btn" id="wbChatHide" title="收起对话栏" aria-label="收起对话栏">${iconSvg('x')}</button>
     </div>
     <!-- 会话下拉（原「历史」页）：点右上角的会话名展开。 -->
     <div class="wb-session-drop hidden" id="wbSessionDrop">
@@ -228,7 +229,7 @@ ${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}  </aside>
 <!-- ------------------------------------------------------------ 状态栏 -->
 <footer class="wb-status" id="wbStatus">
   <button type="button" class="wb-status-item wb-book" id="wbTitle" data-version="${escapeHtml(version)}" title="换一本书">
-    <span class="wb-logo">${LOGO_SVG}</span><span class="wb-title-text" id="wbTitleText">Novelwarden</span><span class="wb-caret">▾</span>
+    <span class="wb-logo">${LOGO_SVG}</span><span class="wb-title-text" id="wbTitleText">Novelwarden</span><span class="wb-caret">${iconSvg('down')}</span>
   </button>
   <button type="button" class="wb-git-sync hidden" id="wbGitSync" title="Git 自动同步"></button>
 ${taskBar()}
@@ -243,9 +244,9 @@ ${taskBar()}
       <span class="ed-save-state" id="edStatusSave"></span>
     </div>
   </div>
-  <button type="button" class="wb-status-item" id="wbLogsBtn" title="日志">☰ 日志<span class="tab-dot err hidden" id="logsErrorDot"></span></button>
-  <button type="button" class="wb-status-item" id="wbChatBtn" title="显示 / 收起对话栏" aria-label="显示 / 收起对话栏">✎</button>
-  <button type="button" class="icon-btn wb-status-item" id="wbThemeBtn" title="切换主题">☀</button>
+  <button type="button" class="wb-status-item" id="wbLogsBtn" title="日志">${iconSvg('log')}日志<span class="tab-dot err hidden" id="logsErrorDot"></span></button>
+  <button type="button" class="wb-status-item" id="wbChatBtn" title="显示 / 收起对话栏" aria-label="显示 / 收起对话栏">${iconSvg('chat')}</button>
+  <button type="button" class="icon-btn wb-status-item" id="wbThemeBtn" title="切换主题" aria-label="切换主题">${iconSvg('sun')}</button>
 </footer>
 
 ${providerModal()}

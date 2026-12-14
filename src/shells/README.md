@@ -9,7 +9,7 @@
 | [standalone/](standalone/README.md) | 独立 Web 服务（Bun；没有 Bun 时跑在 node 上）：HTTP/WS + 浏览器界面；工程可空、运行时热换 | [standalone/README.md](standalone/README.md) |
 | [desktop/](desktop/README.md) | 桌面 app（Tauri / Rust）：把独立版当 sidecar 装进一个窗口 | [desktop/README.md](desktop/README.md) |
 | [android/](android/README.md) | Android app（Java / WebView）：本机模式把独立版打成 node 单文件当子进程起，远程模式连已部署的服务 | [android/README.md](android/README.md) |
-| [shared/](shared/panes.ts) | 两个以上壳共用的页面骨架（**所有 pane 的 DOM 唯一来源**） | 见下 |
+| [shared/](shared/panes.ts) | 两个以上壳共用的页面骨架（**所有 pane 的 DOM 唯一来源**）；`icons.ts` 是工作台那套内联 SVG 图标（页面骨架与前端共用） | 见下 |
 
 ## 壳的契约
 

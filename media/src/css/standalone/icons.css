@@ -1,0 +1,50 @@
+/*
+ * 线框稿那套内联 SVG 图标（路径表在 src/shells/shared/icons.ts）：24 视框、描边 1.5、颜色跟着按钮的字色。
+ * 活动栏、状态栏、编辑器标题栏、对话栏头上都是它；尺寸按所在的那一栏收放，别处缺省 16px。
+ */
+.nf-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
+  pointer-events: none;
+}
+
+/* 活动栏：图标 20px。 */
+.workbench .tab .tab-icon .nf-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.wb-menu-launch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wb-menu-launch .nf-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* 状态栏一行 22px：图标 14px，与字并排。 */
+.wb-status .nf-icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* 下拉的小箭头（书名、会话名、上下文行）。 */
+.wb-caret {
+  display: inline-flex;
+  align-items: center;
+}
+
+.wb-caret .nf-icon {
+  width: 12px;
+  height: 12px;
+}

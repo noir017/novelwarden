@@ -6,6 +6,8 @@
  * 而不是共用层。
  */
 import { byId, maybeById } from '../dom';
+import { icon } from '../icons';
+import type { IconName } from '../icons';
 import { narrowScreen } from '../narrow';
 
 const THEME_KEY = 'novelforge.theme';
@@ -58,8 +60,8 @@ export const THEMES: readonly Theme[] = ['dark', 'light', 'sepia'];
 
 export const THEME_LABEL: Record<Theme, string> = { dark: '深色', light: '浅色', sepia: '护眼（米黄）' };
 
-/** 按钮上画的是**下一套**的样子（与从前「深色时画 ☀」一致）。 */
-const THEME_ICON: Record<Theme, string> = { dark: '☾', light: '☀', sepia: '◐' };
+/** 按钮上画的是**下一套**的样子（与从前「深色时画 ☀」一致）：线框稿那套图标（`icons.ts`）。 */
+const THEME_ICON: Record<Theme, IconName> = { dark: 'moon', light: 'sun', sepia: 'contrast' };
 
 let themeBtn: HTMLElement | undefined;
 
@@ -94,7 +96,7 @@ export function setTheme(theme: Theme): void {
   syncThemeColor();
   if (themeBtn) {
     const next = nextTheme(theme);
-    themeBtn.textContent = THEME_ICON[next];
+    themeBtn.replaceChildren(icon(THEME_ICON[next]));
     themeBtn.title = `切换到${THEME_LABEL[next]}主题`;
   }
   try {
