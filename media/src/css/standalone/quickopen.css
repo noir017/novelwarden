@@ -124,3 +124,34 @@
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
 }
+
+/* ---- 命令面板（输入以 > 开头，2026-12-14 P3）：✓ · 名字与它在菜单里的位置 · 快捷键 */
+
+.qo-command {
+  align-items: center;
+}
+
+.qo-command .qo-text {
+  flex: 1 1 auto;
+}
+
+.qo-check {
+  flex: 0 0 14px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--vscode-foreground);
+}
+
+.qo-kbd {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* 置灰的照样列出来（回车说为什么用不了）。 */
+.qo-command.disabled {
+  cursor: default;
+  opacity: 0.5;
+}

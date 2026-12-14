@@ -218,6 +218,7 @@ export const SHORTCUTS = [
 
   // ---------------------------------------------------------------- 面板与帮助
   { id: 'shortcuts', keys: ['Mod+/'], label: '快捷键一览（就是这一张）', group: '面板与帮助', scope: 'global', menu: '帮助 › 快捷键一览' },
+  { id: 'commandPalette', keys: ['Mod+K'], label: '命令面板：搜菜单里的每一项，回车就是点它', group: '面板与帮助', scope: 'global' },
   { id: 'quickOpenPick', keys: ['Up', 'Down'], label: '选上一条 / 下一条', group: '面板与帮助', scope: 'context', where: '「转到…」面板里' },
   { id: 'quickOpenOpen', keys: ['Enter'], label: '打开选中的那一条', group: '面板与帮助', scope: 'context', where: '「转到…」面板里' },
   { id: 'quickOpenBeside', keys: ['Mod+Enter'], label: '开在右边第二块编辑区', group: '面板与帮助', scope: 'context', where: '「转到…」面板里' },

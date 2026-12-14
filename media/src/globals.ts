@@ -26,6 +26,7 @@
  *   往 Agent 页输入框里填一句的 `nf-agent-prefill`（editor → view，接住了把 `handled` 置真）。
  *   `nf-pick-folder` 给目录选择器拦欢迎页的占位 prompt。
  * - `__nfShowMenu`：view 出的「在某处弹一个菜单」（编辑器标签条末尾的「▾」用），与右键菜单是同一个引擎。
+ * - `__nfMenuCommands`：view 出的命令面板命令（「≡」四份菜单的每一项，`view/menubar.ts`），editor 的命令面板（`editor/quickOpen.ts`）取。
  * - `nf-reveal-chat`（editor → view）：生成要在对话栏里看，平板拉开对话抽屉、手机换到「对话」那一页（`view/layout.ts`）。
  */
 
@@ -90,6 +91,21 @@ export interface DropOptions {
   title?: string;
 }
 
+/**
+ * 命令面板里的一条命令：菜单上的一项摊平之后（`editor/commandPaletteCore.ts` 的 `flattenMenu`）。`path` 是它在菜单里的位置
+ * （`['视图', '布局']`），面板上写在名字后面、也参与搜索；`disabled` / `checked` / `kbd` 是这一刻菜单上的样子。
+ */
+export interface PaletteCommand {
+  label: string;
+  path: string[];
+  kbd?: string;
+  note?: string;
+  detail?: string;
+  disabled?: boolean;
+  checked?: boolean;
+  run: () => void;
+}
+
 declare global {
   interface Window {
     __nfToast?: (message: string, isError?: boolean) => void;
@@ -97,6 +113,7 @@ declare global {
     __nfShowMenu?: (items: MenuItem[], x: number, y: number) => HTMLElement | undefined;
     __nfShowDrop?: (entries: MenuEntry[], anchor: HTMLElement, opts?: DropOptions) => void;
     __nfMenuGroup?: (group: TitleMenuGroup) => MenuEntry[];
+    __nfMenuCommands?: () => PaletteCommand[];
   }
 
   interface WindowEventMap {
@@ -114,7 +131,7 @@ declare global {
     'nf-versions-query': CustomEvent<VersionsStatus>;
     'nf-versions-command': CustomEvent<{ name: 'open' }>;
     'nf-quickopen-query': CustomEvent<QuickOpenStatus>;
-    'nf-quickopen-command': CustomEvent<{ name: 'open' }>;
+    'nf-quickopen-command': CustomEvent<{ name: QuickOpenCommandName }>;
     'nf-bookfind-query': CustomEvent<BookFindStatus>;
     'nf-bookfind-command': CustomEvent<{ name: BookFindCommandName }>;
     'nf-view-query': CustomEvent<ViewPrefsStatus>;
@@ -320,17 +337,27 @@ export function showVersionsTab(): void {
 export interface QuickOpenStatus {
   available: boolean;
   reason?: string;
+  /** 命令面板开得了（装了内置编辑器就行，没打开工程也开得了：「打开文件夹…」这些命令照样能用）。 */
+  palette?: boolean;
 }
 
+/** `open`：「转到…」；`commands`：命令面板（同一块面板，输入框里先填一个 `>`）。 */
+export type QuickOpenCommandName = 'open' | 'commands';
+
 export function queryQuickOpen(): QuickOpenStatus {
-  const status: QuickOpenStatus = { available: false, reason: '没有内置编辑器' };
+  const status: QuickOpenStatus = { available: false, reason: '没有内置编辑器', palette: false };
   window.dispatchEvent(new CustomEvent('nf-quickopen-query', { detail: status }));
   return status;
 }
 
-/** 打开「转到」面板（与 Ctrl+P 同一件事）。 */
-export function commandQuickOpen(name: 'open'): void {
+/** 打开「转到」面板（与 Ctrl+P 同一件事）或命令面板（Ctrl+K）。 */
+export function commandQuickOpen(name: QuickOpenCommandName): void {
   window.dispatchEvent(new CustomEvent('nf-quickopen-command', { detail: { name } }));
+}
+
+/** 「≡」四份菜单摊平的命令（view.js 没装时是空的）。 */
+export function menuCommands(): PaletteCommand[] {
+  return window.__nfMenuCommands?.() ?? [];
 }
 
 /** 当前这本书的名字（状态栏书名那一格的短写法，`view/welcome.ts` 写；没打开书是空串）。手机顶栏的小字行用。 */

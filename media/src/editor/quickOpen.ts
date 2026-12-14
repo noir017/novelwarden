@@ -30,13 +30,24 @@
  * 编辑器里每激活一份文件（`nf-editor-active`，不论从哪打开的）记一笔，按工程记在 localStorage
  * （`novelforge.quickopen.recent@<工程>`），记不进去就算了。空输入时列出来（按路径认回条目：同一章的正文与细纲
  * 算一条，删了的、不在索引里的跳过），后面接前几章。
+ *
+ * ## 命令面板（2026-12-14 P3）
+ *
+ * 同一块面板，输入框里以 `>` 开头就是找命令（VS Code 的老规矩）：`Ctrl+K`、「≡ → 命令面板…」打开时先填好 `>`，删掉它就回到
+ * 转到章节或文件。命令是「≡」四份菜单（`view/menubar.ts` 经 `window.__nfMenuCommands`）与当前那一块标题栏的「▾」「⋯」
+ * （`titleBar.ts`）摊平的每一项（`commandPaletteCore.ts`），同名的只留一条；置灰、✓、快捷键照菜单上的样子。**打开面板那一刻**
+ * 取一份：那时焦点还在原处，「编辑 → 撤销」这些亮不亮与点菜单时一样。回车（或点一下）先把焦点还回去，再点那一项；置灰的说为什么。
+ * 没打开工程时命令照样能找（「打开文件夹…」），转到章节或文件说一句先打开工程。
  */
 import { clear, el } from '../dom';
-import { projectStorageKey, toast } from '../globals';
+import { menuCommands, projectStorageKey, toast } from '../globals';
+import type { PaletteCommand, QuickOpenCommandName } from '../globals';
 import type { InMessage, OutMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
 import { isImeComposing } from './api';
+import { COMMAND_PREFIX, commandQueryText, dedupeCommands, isCommandQuery, searchCommands } from './commandPaletteCore';
+import type { CommandHit } from './commandPaletteCore';
 import { isDialogOpen } from './dialog';
 import {
   QUICK_OPEN_LIMIT,
@@ -48,8 +59,9 @@ import {
 } from './quickOpenCore';
 import type { QuickOpenCatalog, QuickOpenEntry, QuickOpenHit } from './quickOpenCore';
 import { claimRequest, newRequestId } from './replace';
-import { shortcutLabel } from './shortcuts';
+import { matchesShortcut, shortcutLabel } from './shortcuts';
 import { announceActive, paneOwning, setActivePane } from './store';
+import { titleBarCommands } from './titleBar';
 
 const RECENT_KEY = 'novelforge.quickopen.recent';
 /** 打开之后等那份文件的 `editorOpen` 多久（之后到的不再抢焦点）。 */
@@ -61,6 +73,7 @@ interface PanelDom {
   input: HTMLInputElement;
   list: HTMLElement;
   note: HTMLElement;
+  foot: HTMLElement;
 }
 
 let post: (msg: InMessage) => void = () => {};
@@ -70,6 +83,9 @@ let catalog: QuickOpenCatalog | null = null;
 /** 正在等的那一次请求。 */
 let waiting: string | null = null;
 let hits: QuickOpenHit[] = [];
+/** 命令模式下列出来的那几条，与打开面板那一刻取的全部命令。 */
+let cmdHits: CommandHit[] = [];
+let commands: PaletteCommand[] = [];
 let active = 0;
 /** 打开面板之前焦点在哪（Esc 关掉时还回去）。 */
 let returnFocus: HTMLElement | null = null;
@@ -110,14 +126,39 @@ function blocked(): boolean {
   return isDialogOpen() || !!document.querySelector('.modal-overlay:not(.hidden)');
 }
 
-/** 打开「转到」面板。已经开着就把输入框里的字全选上。 */
-export function openQuickOpen(): void {
+/** 输入框里现在找的是命令（以 `>` 开头）。 */
+function inCommandMode(): boolean {
+  return !!panel && isCommandQuery(panel.input.value);
+}
+
+/** 列表里现在有几条（转到的候选，或命令）。 */
+function listLength(): number {
+  return inCommandMode() ? cmdHits.length : hits.length;
+}
+
+/** 菜单里摊平的全部命令（「≡」四份在前，当前那一块标题栏的在后），同名的只留一条。 */
+function snapshotCommands(): PaletteCommand[] {
+  return dedupeCommands([...menuCommands(), ...titleBarCommands()]);
+}
+
+/**
+ * 打开「转到」面板（`mode: 'commands'` 是命令面板：输入框里先填 `>`）。已经开着：转到时把输入框里的字全选上；
+ * 要命令面板就换成 `>`。
+ */
+export function openQuickOpen(mode: QuickOpenCommandName = 'open'): void {
+  const wantCommands = mode === 'commands';
   if (panel) {
+    if (wantCommands && !inCommandMode()) {
+      panel.input.value = COMMAND_PREFIX;
+      render();
+    }
     panel.input.focus();
-    panel.input.select();
+    if (!wantCommands) {
+      panel.input.select();
+    }
     return;
   }
-  if (!workspaceOpen()) {
+  if (!workspaceOpen() && !wantCommands) {
     toast(NO_WORKSPACE);
     return;
   }
@@ -125,12 +166,19 @@ export function openQuickOpen(): void {
     return;
   }
   returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  // 焦点还在原处时取：菜单项亮不亮（撤销、剪切……）看的是焦点在哪。
+  commands = snapshotCommands();
   panel = buildPanel();
+  if (wantCommands) {
+    panel.input.value = COMMAND_PREFIX;
+  }
   document.body.appendChild(panel.root);
   document.addEventListener('mousedown', onOutside, true);
   panel.input.focus();
-  waiting = newRequestId('quickopen');
-  post({ type: 'requestQuickOpen', requestId: waiting });
+  if (workspaceOpen()) {
+    waiting = newRequestId('quickopen');
+    post({ type: 'requestQuickOpen', requestId: waiting });
+  }
   render();
 }
 
@@ -144,6 +192,8 @@ export function closeQuickOpen(restoreFocus = false): void {
   panel.root.remove();
   panel = null;
   hits = [];
+  cmdHits = [];
+  commands = [];
   if (restoreFocus && hadFocus && returnFocus?.isConnected) {
     returnFocus.focus();
   }
@@ -165,7 +215,7 @@ function buildPanel(): PanelDom {
   root.setAttribute('aria-label', '转到');
   const input = el('input', 'qo-input');
   input.type = 'text';
-  input.placeholder = '转到：章号（12、第十二章）、标题、角色名、设定或路径';
+  input.placeholder = '转到：章号（12、第十二章）、标题、角色名、设定或路径；先打 > 找命令';
   input.spellcheck = false;
   input.autocomplete = 'off';
   input.setAttribute('role', 'combobox');
@@ -177,7 +227,7 @@ function buildPanel(): PanelDom {
   input.setAttribute('aria-controls', list.id);
   const note = el('div', 'qo-note hidden');
   note.setAttribute('aria-live', 'polite');
-  const foot = el('div', 'qo-foot', `↑↓ 选择 · Enter 打开 · ${shortcutLabel('quickOpenBeside')} 开在另一块编辑区 · Esc 关闭`);
+  const foot = el('div', 'qo-foot');
   root.append(input, list, note, foot);
 
   input.addEventListener('input', (e) => {
@@ -189,7 +239,7 @@ function buildPanel(): PanelDom {
   });
   input.addEventListener('compositionend', () => render());
   input.addEventListener('keydown', onKey);
-  return { root, input, list, note };
+  return { root, input, list, note, foot };
 }
 
 function onKey(e: KeyboardEvent): void {
@@ -200,15 +250,23 @@ function onKey(e: KeyboardEvent): void {
     case 'ArrowDown':
     case 'ArrowUp': {
       e.preventDefault();
-      if (hits.length > 0) {
+      const count = listLength();
+      if (count > 0) {
         const step = e.key === 'ArrowDown' ? 1 : -1;
-        active = (active + step + hits.length) % hits.length;
+        active = (active + step + count) % count;
         markActive();
       }
       return;
     }
     case 'Enter': {
       e.preventDefault();
+      if (inCommandMode()) {
+        const hit = cmdHits[active];
+        if (hit) {
+          runCommand(hit.command);
+        }
+        return;
+      }
       const hit = hits[active];
       if (hit) {
         openEntry(hit.entry, e.ctrlKey || e.metaKey);
@@ -235,6 +293,11 @@ function render(keepActive = false): void {
   if (!panel) {
     return;
   }
+  if (inCommandMode()) {
+    renderCommands();
+    return;
+  }
+  panel.foot.textContent = `↑↓ 选择 · Enter 打开 · ${shortcutLabel('quickOpenBeside')} 开在另一块编辑区 · 先打 > 找命令 · Esc 关闭`;
   const query = panel.input.value;
   const activeKey = keepActive ? hits[active]?.entry.key : undefined;
   const result = catalog ? searchQuickOpen(catalog, query, { limit: QUICK_OPEN_LIMIT, recent: loadRecent() }) : { hits: [], total: 0 };
@@ -256,6 +319,9 @@ function render(keepActive = false): void {
 }
 
 function noteFor(query: string, total: number): string {
+  if (!workspaceOpen()) {
+    return NO_WORKSPACE;
+  }
   if (!catalog) {
     return '正在读取这本书的章节与文件…';
   }
@@ -280,6 +346,60 @@ function setNote(text: string): void {
   }
   panel.note.textContent = text;
   panel.note.classList.toggle('hidden', text === '');
+}
+
+// ---------------------------------------------------------------- 命令
+
+function renderCommands(): void {
+  if (!panel) {
+    return;
+  }
+  panel.foot.textContent = '↑↓ 选择 · Enter 执行 · 删掉开头的 > 转到章节或文件 · Esc 关闭';
+  cmdHits = searchCommands(commands, commandQueryText(panel.input.value));
+  active = 0;
+  clear(panel.list);
+  cmdHits.forEach((hit, i) => panel!.list.appendChild(buildCommandRow(hit, i)));
+  setNote(cmdHits.length === 0 ? (commands.length === 0 ? '没有可用的命令。' : '没有匹配的命令。') : '');
+  markActive();
+}
+
+/** 一条命令：✓（勾选类的，勾着时）、名字（命中的字标出来）、在菜单里的位置、快捷键或右边那一格淡色的字。置灰的照样列出来。 */
+function buildCommandRow(hit: CommandHit, i: number): HTMLElement {
+  const { command } = hit;
+  const row = el('div', `qo-item qo-command${command.disabled ? ' disabled' : ''}`);
+  row.setAttribute('role', 'option');
+  row.id = `qoItem${i}`;
+  if (command.disabled) {
+    row.setAttribute('aria-disabled', 'true');
+  }
+  if (command.detail) {
+    row.title = command.detail;
+  }
+  const check = el('span', 'qo-check', command.checked ? '✓' : '');
+  if (command.checked !== undefined) {
+    row.setAttribute('aria-checked', String(command.checked));
+  }
+  const text = el('span', 'qo-text');
+  text.appendChild(highlighted('qo-name', command.label, hit.labelHits));
+  text.appendChild(el('span', 'qo-detail', command.path.join(' › ')));
+  row.append(check, text);
+  const right = command.kbd ?? command.note;
+  if (right) {
+    row.appendChild(el('span', command.kbd ? 'qo-kbd wb-menu-kbd' : 'qo-kbd', right));
+  }
+  row.addEventListener('mousedown', (e) => e.preventDefault());
+  row.addEventListener('click', () => runCommand(command));
+  return row;
+}
+
+/** 执行一条命令：先关面板、焦点还回去（「撤销」「粘贴」作用于原来那个框），再点那一项。置灰的不点，说为什么。 */
+function runCommand(command: PaletteCommand): void {
+  if (command.disabled) {
+    toast(command.detail ? `「${command.label}」现在用不了：${command.detail}` : `「${command.label}」现在用不了`);
+    return;
+  }
+  closeQuickOpen(true);
+  command.run();
 }
 
 function buildRow(hit: QuickOpenHit, i: number): HTMLElement {
@@ -384,7 +504,9 @@ function onIndex(msg: Extract<OutMessage, { type: 'quickOpenIndex' }>): void {
   }
   waiting = null;
   catalog = buildCatalog(msg.index);
-  render(true);
+  if (!inCommandMode()) {
+    render(true);
+  }
 }
 
 let installed = false;
@@ -404,6 +526,12 @@ export function installQuickOpen(postMessage: (msg: InMessage) => void): void {
     if (isImeComposing(e) || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) {
       return;
     }
+    if (matchesShortcut(e, 'commandPalette')) {
+      // 浏览器把 Ctrl+K 拿去聚焦地址栏搜索（Chrome 允许页面拦下它）。
+      e.preventDefault();
+      openQuickOpen('commands');
+      return;
+    }
     if (e.key !== 'p' && e.key !== 'P' && e.code !== 'KeyP') {
       return;
     }
@@ -415,11 +543,10 @@ export function installQuickOpen(postMessage: (msg: InMessage) => void): void {
   window.addEventListener('nf-quickopen-query', (e) => {
     e.detail.available = workspaceOpen();
     e.detail.reason = e.detail.available ? undefined : NO_WORKSPACE;
+    e.detail.palette = true;
   });
   window.addEventListener('nf-quickopen-command', (e) => {
-    if (e.detail.name === 'open') {
-      openQuickOpen();
-    }
+    openQuickOpen(e.detail.name);
   });
 
   window.addEventListener('nf-editor-active', (e) => {

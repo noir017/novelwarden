@@ -796,7 +796,7 @@ button.ed-tool-save {
     left: 21px;
   }
 
-  /* 「转到…」面板在手机上贴着顶，占满宽。 */
+  /* 命令面板在手机上贴着顶，占满宽。 */
   .qo-panel {
     top: 8px;
     width: calc(100vw - 16px);

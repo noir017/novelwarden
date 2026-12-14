@@ -20,10 +20,11 @@
  * **手机**（2026-12-14 P3）：主区这一条的主按钮与「⋯」另有一份在页面顶栏里（`#wbTopEditor`，正文页那一组，连同章名与
  * 「书名 · 第几章」那行小字）：主按钮就是点这一条上的那颗；「⋯」弹底部面板，接着写、重写（带调用次数）放最前面，后面是这一条「⋯」
  * 里的那些与「补全名词」「同步前先判断改动」。这一条自己在手机上只留「正文｜细纲｜草稿」、状态与字数（narrow.css）。
+ * 命令面板（`quickOpen.ts`）要的「▾」「⋯」里的项也从这里取（`titleBarCommands`，当前那一块的）。
  */
 import { el } from '../dom';
 import { bookName, commandNames, menuGroup, showDrop, showMenuAt } from '../globals';
-import type { MenuItem, TitleMenuGroup } from '../globals';
+import type { MenuItem, PaletteCommand, TitleMenuGroup } from '../globals';
 import { iconButton } from '../icons';
 import { FINALIZE_CALLS, ONE_CALL, describeCalls } from '../protocol';
 import type { CallEstimate, ChapterAction, ChapterIndexEntry, InMessage } from '../protocol';
@@ -34,6 +35,7 @@ import { onEditorChange } from './api';
 import { SIDE_LABEL, chapterOfFile, onChapterIndex, pathOn } from './chapterIndex';
 import type { ChapterFace } from './chapterIndex';
 import { goChapter, neighborsOf } from './chapterNav';
+import { flattenMenu } from './commandPaletteCore';
 import type { PaneRefs } from './paneElements';
 import { revealChat, singleEditor } from './shell';
 import { shortcutLabel } from './shortcuts';
@@ -61,6 +63,13 @@ let syncJudge = true;
 let initialized = false;
 const renders = new Set<() => void>();
 let sharedInstalled = false;
+/** 各块标题栏的「▾」「⋯」里的项摊成命令（命令面板取当前那一块的）。 */
+const commandSources = new Map<Pane, () => PaletteCommand[]>();
+
+/** 命令面板里「标题栏」那几条：当前那一块编辑区标题栏的主按钮「▾」与「⋯」里的每一项。 */
+export function titleBarCommands(): PaletteCommand[] {
+  return (activePane && commandSources.get(activePane)?.()) || [];
+}
 
 function rerenderAll(): void {
   for (const render of renders) {
@@ -444,6 +453,14 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     top.main.title = main.title;
     top.more.classList.toggle('hidden', !file);
   }
+
+  commandSources.set(pane, () => {
+    if (!pane.activeFile()) {
+      return [];
+    }
+    const at = current();
+    return [...(at ? flattenMenu(primaryEntries(at.entry), ['标题栏']) : []), ...flattenMenu(moreEntries(), ['标题栏'])];
+  });
 
   // ---------------------------------------------------------------- 画
 

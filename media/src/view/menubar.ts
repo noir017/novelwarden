@@ -1,19 +1,21 @@
 /**
  * 独立版的「文件 / 编辑 / 视图 / 帮助」：活动栏顶上那颗「≡」（`#wbMenubar` 里，没有它就直接 return——插件）。
- * 「≡」先列这四个与「转到…」「全书查找替换…」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
+ * 「≡」先列这四个与「命令面板…」「转到…」「全书查找替换…」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
  * 点一下是把下拉换成它的、仍贴着「≡」（手指没有悬停，贴边的级联会盖住手指）。状态栏左端的书名（`#wbTitle`）点开是「最近打开 / 换书」。
  * 手机上（`../narrow.ts`）「≡」在顶栏（`#wbTopMenuBtn`），这几份菜单与别处借这套引擎弹的下拉都换成底部面板（`sheet.ts`），
  * 「≡」那一层另加「切换书」「主题」两项（状态栏在手机上不显示）。
+ * 命令面板（`editor/quickOpen.ts`，Ctrl+K）要的命令也从这里的项现生成（`menuCommands`，经 `window.__nfMenuCommands`）。
  *
  * 不复用右键菜单引擎：缺悬停切菜单和子菜单。
  */
 import { el as mk } from '../dom';
+import { flattenMenu } from '../editor/commandPaletteCore';
 import { matchesShortcut, shortcutLabel } from '../editor/shortcuts';
 import { bookName, commandEditor, queryEditor } from '../globals';
-import type { DropOptions } from '../globals';
+import type { DropOptions, PaletteCommand } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
-import { quickOpenMenuEntry } from './quickOpenMenu';
+import { commandPaletteMenuEntry, quickOpenMenuEntry } from './quickOpenMenu';
 import { bookFindMenuEntry } from './bookFindMenu';
 import { annotationsMenuEntries } from './annotationsMenu';
 import {
@@ -91,6 +93,8 @@ const DROP_KEY = 'drop';
 
 /** 底部面板（手机）上每一层的标题。 */
 const MENU_TITLE: Record<string, string> = { main: '菜单', book: '切换书', file: '文件', edit: '编辑', view: '视图', help: '帮助' };
+/** 命令面板里列哪几份菜单（「≡」那一层与书名下拉的项都在这四份里有）。 */
+const COMMAND_MENUS = ['file', 'edit', 'view', 'help'] as const;
 
 export function installMenubar(): void {
   const bar = document.getElementById('wbMenubar');
@@ -101,6 +105,7 @@ export function installMenubar(): void {
   // 编辑器（editor.js）标题栏的「⋯」「▾」借这一套引擎与这里各 *Menu.ts 的项（globals.ts 的 showDrop / menuGroup）。
   window.__nfShowDrop = showDropAt;
   window.__nfMenuGroup = titleMenuGroup;
+  window.__nfMenuCommands = menuCommands;
 
   // 点菜单不抢焦点：「编辑」里的撤销 / 剪切 / 粘贴作用于点菜单之前光标所在的那个输入框，
   // 按钮在 mousedown 时把焦点拿走的话（Chromium 会），那几项就一律置灰、也没处可作用。
@@ -333,6 +338,7 @@ function entriesOf(key: string): MenuEntry[] {
       { label: '视图', menu: 'view' },
       { label: '帮助', menu: 'help' },
       { label: 'sep' },
+      commandPaletteMenuEntry(),
       quickOpenMenuEntry(),
       bookFindMenuEntry(),
       ...phoneMainExtras(),
@@ -423,6 +429,18 @@ function phoneMainExtras(): MenuEntry[] {
     { label: '切换书', menu: BOOK_KEY, ...(book ? { note: book } : {}) },
     ...(theme ? [{ label: theme.title || '切换主题', run: () => theme.click() }] : []),
   ];
+}
+
+/**
+ * 命令面板的命令：「文件 / 编辑 / 视图 / 帮助」四份菜单里的每一项（子菜单摊开、「视图 → 布局」那一组带着组名），
+ * 状态（置灰、✓、快捷键）是这一刻菜单上的样子。点了等于点那一项。
+ */
+export function menuCommands(): PaletteCommand[] {
+  const out: PaletteCommand[] = [];
+  for (const key of COMMAND_MENUS) {
+    out.push(...flattenMenu(fullEntriesOf(key), [MENU_TITLE[key]], (action, arg) => sheetHooks.action!(action, arg)));
+  }
+  return out;
 }
 
 function recentEntries(): SubEntry[] {

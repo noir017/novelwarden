@@ -39,10 +39,11 @@ describe('独立版「≡」菜单', { skip: JSDOM_SKIP }, () => {
     assert.ok(title.dataset.version);
   });
 
-  test('点「≡」：四个菜单与「转到…」「全书查找替换…」', () => {
+  test('点「≡」：四个菜单与「命令面板…」「转到…」「全书查找替换…」（命令面板写着 Ctrl+K）', () => {
     ui.clickEl(ui.doc.getElementById('wbMenuBtn'));
     assert.equal(drops().length, 1);
-    assert.deepEqual(labelsOf(drops()[0]), ['文件', '编辑', '视图', '帮助', '转到…', '全书查找替换…']);
+    assert.deepEqual(labelsOf(drops()[0]), ['文件', '编辑', '视图', '帮助', '命令面板…', '转到…', '全书查找替换…']);
+    assert.equal(item(drops()[0], '命令面板…').querySelector('.wb-menu-kbd').textContent, 'Ctrl+K');
   });
 
   test('鼠标移到「视图」：旁边展开它的整份菜单，最前面是「布局」一组；移到「帮助」换成帮助的', () => {

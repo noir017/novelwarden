@@ -72,6 +72,8 @@
 
 `editor/quickOpen.ts` 是面板（画、按键、打开、焦点、最近打开的），`editor/quickOpenCore.ts` 是匹配与排序（纯函数、零 DOM，`tests/unit/editor/quickOpenCore.test.js` 钉口径），标题栏那一项在 `view/quickOpenMenu.ts`。
 
+- **命令面板**（2026-12-14 P3，`tests/dom/standalone/commandPalette.test.js` 钉）：同一块面板，输入以 `>` 开头就是找命令；Ctrl+K、「≡ → 命令面板…」打开时先填好 `>`，删掉它回到转到。命令是「≡」四份菜单（`view/menubar.ts` 的 `menuCommands`）与当前那一块标题栏的「▾」「⋯」（`titleBar.ts` 的 `titleBarCommands`）摊平的每一项（`commandPaletteCore.ts`，同名只留一条），打开面板那一刻取一份（焦点还在原处，置灰与菜单上一样）；每行写 ✓、名字、在菜单里的位置、快捷键或调用次数。回车先关面板、焦点还回去，再点那一项；置灰的说为什么。没打开工程也开得了。
+
 - **只在独立版**：它在 editor.js 里，`editor/index.ts` 探测不到 `#wbEditor` 就整个不装（能力探测），插件形态 Ctrl+P 原样交给 VS Code。
 - **数据按需要**：打开时发 `requestQuickOpen { requestId }`，后端回 `quickOpenIndex`（`core/views/quickOpen.ts`：章节、角色卡、设定、架构几件与大纲 / 文风 / 叙事线 / 全文大纲、草稿；读了哪些盘写在那个文件头上），认 requestId（回复是广播）。不进 `ProjectTree` / `ViewState`——那两份每次文件变动都全量重推。面板开着时工程变了不刷新；上一份索引留着，再打开先拿它画、新的到了换掉（输入没变时停在原来那一条上）。换工程（`nf-workspace-reset`）作废。
 - **键盘照 `/` 命令面板的教训**：过滤串从输入框的值算，重算挂在 `input` 上（组字中途的 `input` 不算，`compositionend` 再算），不在 keydown 里攒字；输入框只接管 ↑↓ / Enter / Ctrl+Enter / Esc / Tab，组字中途一个都不拦。全局的 Ctrl+P 挂在 document 的冒泡阶段：焦点在编辑区之外的输入框里（对话输入框）**照样开**——与查找（`find.ts`）不同，这个键在那些地方没有别的用处；组字中不响应；页内对话框（它在捕获阶段吞掉 Ctrl 组合键）、`.modal-overlay` 开着时不开；没开工程（`body.no-workspace`）时不开、说一句，「打印」照样拦下。

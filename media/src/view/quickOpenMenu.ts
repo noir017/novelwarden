@@ -17,3 +17,18 @@ export function quickOpenMenuEntry(): MenuEntry {
     run: () => commandQuickOpen('open'),
   };
 }
+
+/**
+ * 「≡」那一层的「命令面板…」（2026-12-14 P3，与 Ctrl+K 同一件事）：同一块面板，输入框里先填 `>`，菜单里的每一项都搜得到。
+ * 没打开工程也开得了（「打开文件夹…」这些命令照样能用）；只看编辑器装没装（`palette`）。
+ */
+export function commandPaletteMenuEntry(): MenuEntry {
+  const status = queryQuickOpen();
+  return {
+    label: '命令面板…',
+    kbd: shortcutLabel('commandPalette'),
+    disabled: !status.palette,
+    detail: status.palette ? '搜菜单里的每一项（「≡」各菜单、标题栏的「⋯」与主按钮），回车就是点它' : status.reason,
+    run: () => commandQuickOpen('commands'),
+  };
+}
