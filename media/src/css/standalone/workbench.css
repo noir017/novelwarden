@@ -690,9 +690,21 @@ body.resizing {
 
 .chat-ctx-btn .chat-crumb {
   flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: inherit;
   font-weight: 600;
   color: var(--vscode-foreground);
+}
+
+/* 「当前产物」入口（#workbench）在这一行里只占它要的宽度：view/workbench.css 给它的 width:100% 是插件形态流水线条上
+   独占一行用的，放进这一行会把上下文按钮挤成 12px、两边的字叠在一起。 */
+.chat-ctx .wb-entry {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 45%;
 }
 
 .chat-ctx-mode {
