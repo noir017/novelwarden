@@ -1,47 +1,50 @@
-/* VS Code 自定义标题栏式菜单：点开、悬停切隔壁、Esc / 点外面关闭。 */
+/* VS Code 式菜单：点开、悬停展开下一层、Esc / 点外面关闭。 */
 
-/* 菜单不缩、字不折：标题栏挤不下时让的是工程名那一段（`.wb-title-text`，带省略号）。
-   从前这里会跟着缩，360px 宽的手机上「文件」被挤成「文 / 件」两行。 */
+/* 活动栏顶上的「≡」（view/menubar.ts，id 沿用 wbMenubar）：原来标题栏上的「文件 / 编辑 / 视图 / 帮助」收进这一颗。 */
 .wb-menubar {
   display: flex;
   flex: 0 0 auto;
-  align-items: stretch;
-  height: 100%;
-  margin-left: 2px;
+  margin: 0 0 4px;
+  border-bottom: 1px solid var(--vscode-panel-border);
 }
 
 .wb-menu-btn {
   appearance: none;
   border: none;
   background: transparent;
-  color: var(--vscode-foreground);
+  color: var(--vscode-descriptionForeground);
   font: inherit;
   font-size: 13px;
   padding: 0 8px;
-  height: 100%;
   border-radius: 0;
   cursor: default;
   white-space: nowrap;
 }
 
+.wb-menu-launch {
+  width: 100%;
+  height: 38px;
+  font-size: 20px;
+  line-height: 1;
+}
+
 .wb-menu-btn:hover,
 .wb-menu-btn.open {
+  color: var(--vscode-foreground);
   background: var(--vscode-toolbar-hoverBackground);
 }
 
-.wb-title-text {
-  min-width: 0;
-  margin-left: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--vscode-descriptionForeground);
-  font-size: 13px;
-}
-
-/* 标题栏写两份（view/welcome.ts 的 updateTitle）：宽屏露完整目录，窄屏（narrow.css）露书名。 */
+/* 书名写两份（view/welcome.ts 的 updateTitle）：状态栏上只露书名（workbench.css），完整目录在悬停提示里。 */
 .wb-title-short {
   display: none;
+}
+
+/* 一组的小标题（「视图」里的「布局」）。 */
+.wb-menu-head {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  pointer-events: none;
 }
 
 /* 比可视区还高时 menubar.ts 压一个 max-height（menuPlace.ts），菜单里滚；窄屏上不比可视区宽。 */

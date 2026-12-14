@@ -41,6 +41,11 @@ export interface PaneOptions {
    * 有这个能力才渲染「Agent」页签与 `pane-agent`；没有时不渲染。
    */
   hostedAgents?: boolean;
+  /**
+   * 宿主把工程页的子页签（章节 / 角色 / 设定 / 叙事线）摆成自己的导航项（独立版工作台的活动栏）：
+   * 工程页不画自己的页签条，只留一条标题栏；「概览」那几行由前端并进各页顶上。
+   */
+  projectNav?: boolean;
 }
 
 /** 活动栏/标签栏的一项。 */
@@ -59,6 +64,12 @@ export interface TabItem {
    * 页签切换不认它，由 `media/src/view/mobileNav.ts` 接手。
    */
   nav?: boolean;
+  /** 落到工程页的哪个子页签（`data-project-tab`）：活动栏上的「章节」「角色」……都是工程页，各开一个子页签。 */
+  projectTab?: string;
+  /** 从这一项起往后排到底（活动栏上的「设置」沉底）。 */
+  push?: boolean;
+  /** 鼠标停上去的说明。 */
+  title?: string;
 }
 
 export function escapeHtml(text: string): string {
@@ -83,8 +94,10 @@ export function escapeHtml(text: string): string {
  *
  * 两个壳的观感差别（横向文字标签 vs 纵向图标）全在 CSS 里，这里只管
  * `data-tab` 与圆点——前端认的就是这些。
+ *
+ * `lead` 是排在第一项前面的一段 HTML（独立版活动栏顶上的「≡」菜单按钮），不算页签。
  */
-export function tabbar(items: TabItem[]): string {
+export function tabbar(items: TabItem[], opts: { lead?: string } = {}): string {
   const buttons = items
     .map((item, i) => {
       const icon = item.icon ? `<span class="tab-icon">${item.icon}</span>` : '';
@@ -93,10 +106,13 @@ export function tabbar(items: TabItem[]): string {
         ? `<span class="tab-dot${item.dotClass ? ` ${item.dotClass}` : ''} hidden" id="${item.dotId}"></span>`
         : '';
       const key = item.nav ? 'data-nav' : 'data-tab';
-      return `  <button class="tab${i === 0 && !item.nav ? ' active' : ''}" ${key}="${item.tab}">${icon}${label}${dot}</button>`;
+      const sub = item.projectTab ? ` data-project-tab="${item.projectTab}"` : '';
+      const title = item.title ? ` title="${escapeHtml(item.title)}"` : '';
+      const cls = `tab${i === 0 && !item.nav ? ' active' : ''}${item.push ? ' tab-push' : ''}`;
+      return `  <button class="${cls}" ${key}="${item.tab}"${sub}${title}>${icon}${label}${dot}</button>`;
     })
     .join('\n');
-  return `<nav class="tabbar" id="tabbar">\n${buttons}\n</nav>`;
+  return `<nav class="tabbar" id="tabbar">\n${opts.lead ? `${opts.lead}\n` : ''}${buttons}\n</nav>`;
 }
 
 /** 对话页：流水线条 + 消息流 + 下一步 + 输入区。 */
@@ -210,8 +226,25 @@ export function taskBar(): string {
   return '<div class="tasks hidden" id="taskList"></div>';
 }
 
-/** 工程页：页签条 + 各页的分组。 */
-export function projectPane(): string {
+/**
+ * 工程页：页签条 + 各页的分组。
+ *
+ * `projectNav`（独立版工作台）：子页签由活动栏切，这里只画一条标题栏——当前那一页的名字（前端写）、存档点与刷新；
+ * `#projectTabs` 仍是这一条（id 不换，前端照旧在它上面找刷新与存档点），`data-project-nav` 告诉前端页签不在这里。
+ */
+export function projectPane(opts: PaneOptions = {}): string {
+  const tools = `    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。批量写章、全书替换这类批量动作之前会自动存一个">⚑</button>
+    <button class="icon-btn" data-action="refresh" title="刷新">⟳</button>`;
+  if (opts.projectNav) {
+    return `<section class="pane" id="pane-project" data-project-nav="activity">
+  <div class="project-tabs project-head" id="projectTabs">
+    <span class="project-title" id="projectTitle">章节</span>
+    <span class="spacer"></span>
+${tools}
+  </div>
+  <div class="project-body" id="projectBody"></div>
+</section>`;
+  }
   return `<section class="pane" id="pane-project">
   <div class="project-tabs" id="projectTabs" role="tablist" aria-label="工程分类">
     <!-- 五个页签：章节、角色、设定、叙事线各占一页，其余（故事架构、文风与摘要）留在「概览」。各页的内容由
@@ -225,8 +258,7 @@ export function projectPane(): string {
     <button class="project-tab" id="projectTab-lore" data-project-tab="lore" role="tab" aria-selected="false" tabindex="-1">设定</button>
     <button class="project-tab" id="projectTab-threads" data-project-tab="threads" role="tab" aria-selected="false" tabindex="-1">叙事线</button>
     <span class="spacer"></span>
-    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。批量写章、全书替换这类批量动作之前会自动存一个">⚑</button>
-    <button class="icon-btn" data-action="refresh" title="刷新">⟳</button>
+${tools}
   </div>
   <div class="project-body" id="projectBody"></div>
 </section>`;

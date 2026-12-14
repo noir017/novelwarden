@@ -1,19 +1,25 @@
 /**
- * 工作台外壳里归编辑器管的那几件事：主题切换、两条分隔条的宽度拖拽、
+ * 工作台外壳里归编辑器管的那几件事：主题切换、三条分隔条（左侧栏、草稿栏、右侧对话栏）的宽度拖拽、
  * 窄屏下把编辑区翻上来。
  *
  * 都只在独立版存在（插件形态由 VS Code 自己负责这些），所以放在 editor 下面
  * 而不是共用层。
  */
-import { byId } from '../dom';
+import { byId, maybeById } from '../dom';
 import { narrowScreen } from '../narrow';
 
 const THEME_KEY = 'novelforge.theme';
-const WIDTH_KEY = 'novelforge.sideWidth';
+/**
+ * 左侧栏宽度。2026-12-14 改版之后它只放列表（对话挪去了右侧栏），缺省从 460 收到 264；换了一个键，
+ * 从前为了放对话拖宽的那个值不再沿用。
+ */
+const WIDTH_KEY = 'novelwarden.listWidth';
 const DRAFT_WIDTH_KEY = 'novelforge.draftWidth';
+const CHAT_WIDTH_KEY = 'novelwarden.chatWidth';
 
-const DEFAULT_SIDE_WIDTH = 460;
+const DEFAULT_SIDE_WIDTH = 264;
 const DEFAULT_DRAFT_WIDTH = 420;
+const DEFAULT_CHAT_WIDTH = 372;
 
 export interface Shell {
   themeBtn: HTMLElement;
@@ -21,6 +27,9 @@ export interface Shell {
   resizer: HTMLElement;
   editors: HTMLElement;
   draftResizer: HTMLElement;
+  /** 右侧对话栏与它左边那条分隔条（独立版工作台；没有就不装拖拽）。 */
+  chat: HTMLElement | null;
+  chatResizer: HTMLElement | null;
 }
 
 export function collectShell(): Shell {
@@ -30,6 +39,8 @@ export function collectShell(): Shell {
     resizer: byId('wbResizer'),
     editors: byId('wbEditors'),
     draftResizer: byId('wbDraftResizer'),
+    chat: maybeById('wbChat'),
+    chatResizer: maybeById('wbChatResizer'),
   };
 }
 
@@ -109,7 +120,7 @@ export function initTheme(shell: Shell): void {
 
 // ---------------------------------------------------------------- 拖拽调宽
 
-/** 两条分隔条共用一套指针拖拽：区别只在「拖到哪算多宽」。 */
+/** 几条分隔条共用一套指针拖拽：区别只在「拖到哪算多宽」。 */
 function makeResizer(
   handle: HTMLElement,
   onDrag: (e: PointerEvent) => void,
@@ -165,7 +176,7 @@ export function initResizers(shell: Shell): void {
 
   // 两侧都留出可用空间，别让谁被拖没。
   const setSideWidth = (px: number) => {
-    sideWidth = Math.max(300, Math.min(px, Math.max(320, window.innerWidth - 360)));
+    sideWidth = Math.max(200, Math.min(px, Math.max(220, window.innerWidth - 360)));
     // 写变量不写 width：行内的 width 压得过窄屏那条 `width: auto`，桌面上拖宽过的人把窗口缩窄（或分屏）时，
     // 侧栏会顶着几百像素的宽度把整页撑出横向滚动。
     shell.side.style.setProperty('--nf-side-width', `${sideWidth}px`);
@@ -184,7 +195,7 @@ export function initResizers(shell: Shell): void {
   makeResizer(
     shell.resizer,
     (e) => {
-      // 左边还有一条 62px 的活动栏，拖拽位置要把它减掉。
+      // 左边还有一条活动栏，拖拽位置要把它减掉。
       const bar = document.getElementById('tabbar');
       const offset = bar ? bar.getBoundingClientRect().right : 0;
       setSideWidth(e.clientX - offset);
@@ -192,6 +203,27 @@ export function initResizers(shell: Shell): void {
     () => storeNumber(WIDTH_KEY, sideWidth),
     () => setSideWidth(DEFAULT_SIDE_WIDTH)
   );
+
+  const { chat, chatResizer } = shell;
+  if (chat && chatResizer) {
+    let chatWidth = DEFAULT_CHAT_WIDTH;
+    // 编辑区至少留 360px；写变量不写 width（理由同左侧栏）。
+    const setChatWidth = (px: number) => {
+      chatWidth = Math.max(280, Math.min(px, Math.max(300, window.innerWidth - 640)));
+      chat.style.setProperty('--nf-chat-width', `${chatWidth}px`);
+    };
+    const savedChat = readStoredNumber(CHAT_WIDTH_KEY);
+    if (savedChat) {
+      setChatWidth(savedChat);
+    }
+    makeResizer(
+      chatResizer,
+      // 对话栏在分隔条右边：往右拖是把它压窄。
+      (e) => setChatWidth(chat.getBoundingClientRect().right - e.clientX),
+      () => storeNumber(CHAT_WIDTH_KEY, chatWidth),
+      () => setChatWidth(DEFAULT_CHAT_WIDTH)
+    );
+  }
 
   makeResizer(
     shell.draftResizer,

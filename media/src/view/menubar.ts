@@ -1,6 +1,7 @@
 /**
- * 独立版标题栏「文件 / 编辑 / 视图 / 帮助」。没有 `#wbMenubar` 就直接 return（插件）。
- * 窄屏上这一排藏起来（narrow.css），标题栏右端的「⋯」先列这四个，点一个换成它的下拉、仍贴着「⋯」。
+ * 独立版的「文件 / 编辑 / 视图 / 帮助」：活动栏顶上那颗「≡」（`#wbMenubar` 里，没有它就直接 return——插件）。
+ * 「≡」先列这四个与「转到…」「全书查找替换…」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
+ * 点一下是把下拉换成它的、仍贴着「≡」（窄屏与手指没有悬停，贴边的级联会盖住手指）。状态栏左端的书名（`#wbTitle`）点开是「最近打开 / 换书」。
  *
  * 不复用右键菜单引擎：缺悬停切菜单和子菜单。
  */
@@ -25,6 +26,7 @@ import {
   showWelcome,
 } from './welcome';
 import { hasWorkspace, store, vscode } from './store';
+import { narrowScreen } from '../narrow';
 import { placeNear, visibleArea } from './menuPlace';
 import type { Placement } from './menuPlace';
 import { lastPointerWasTouch, touchDevice, trackPointer } from '../touch';
@@ -46,8 +48,10 @@ export interface MenuEntry {
   run?: () => void;
   /** 悬停提示（置灰时说为什么）。 */
   detail?: string;
-  /** 点了换成另一个菜单的下拉（窄屏「⋯」里的文件 / 编辑 / 视图 / 帮助），贴着同一颗按钮。 */
+  /** 「≡」里的文件 / 编辑 / 视图 / 帮助：在旁边展开那一份菜单（窄屏上换成它的下拉，贴着同一颗按钮）。 */
   menu?: string;
+  /** 一组的小标题（「布局」），不是一项、点不了。 */
+  heading?: boolean;
 }
 
 export interface SubEntry {
@@ -62,12 +66,16 @@ export interface SubEntry {
 
 let openKey: string | null = null;
 let drop: HTMLElement | undefined;
+/** 「≡」里移到「文件」等四项之一时，旁边展开的那一整份菜单。 */
+let cascade: HTMLElement | undefined;
 let subDrop: HTMLElement | undefined;
-/** 开着的下拉贴着的那颗按钮（菜单栏上的一个，或窄屏的「⋯」）。 */
+/** 开着的下拉贴着的那颗按钮（「≡」或状态栏的书名）。 */
 let anchor: HTMLElement | undefined;
 
-/** 窄屏「⋯」先列的那一层。 */
-const MORE_KEY = 'more';
+/** 「≡」先列的那一层。 */
+const MAIN_KEY = 'main';
+/** 状态栏书名的下拉：最近打开、换书。 */
+const BOOK_KEY = 'book';
 
 export function installMenubar(): void {
   const bar = document.getElementById('wbMenubar');
@@ -86,23 +94,27 @@ export function installMenubar(): void {
       return;
     }
     e.stopPropagation();
-    if (openKey === btn.dataset.menu) {
+    // 开着的下拉贴着的正是它（哪怕已经换成了「文件」那一份）：再点一下收起。
+    if (openKey !== null && anchor === btn) {
       closeMenubar();
       return;
     }
     openMenu(btn.dataset.menu, btn);
   });
 
-  const more = document.getElementById('wbMoreBtn');
-  more?.addEventListener('mousedown', keepFocus);
-  more?.addEventListener('click', (e) => {
-    e.stopPropagation();
-    if (openKey !== null && anchor === more) {
-      closeMenubar();
-      return;
-    }
-    openMenu(MORE_KEY, more);
-  });
+  // 状态栏左端的书名：最近打开、换一本书。
+  const book = document.getElementById('wbTitle');
+  if (book instanceof HTMLButtonElement) {
+    book.addEventListener('mousedown', keepFocus);
+    book.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (openKey === BOOK_KEY) {
+        closeMenubar();
+        return;
+      }
+      openMenu(BOOK_KEY, book);
+    });
+  }
 
   // 已经开着一个菜单时移到别的菜单按钮上就换过去。手指点别的按钮之前补发的 mouseover 不算：
   // 不然先换过去、紧接着的 click 又看见「点的正是开着的那个」就把它关了——手指想换菜单却全关掉。
@@ -147,11 +159,39 @@ function openMenu(key: string, btn: HTMLElement): void {
   openKey = key;
   anchor = btn;
   btn.classList.add('open');
-  // 功能模块自带的项接在后面（「编辑」里段落那一组，见 paragraphMenu.ts）。
-  drop = buildDrop([...entriesOf(key), ...(key === 'edit' ? paragraphMenuEntries() : [])]);
+  drop = buildDrop(fullEntriesOf(key));
   document.body.appendChild(drop);
-  // 整个落在可视区里（窄屏上「帮助」的下拉从前伸出右边，见 menuPlace.ts）。
-  place(drop, placeNear(btn.getBoundingClientRect(), drop.offsetWidth, drop.offsetHeight, visibleArea(), 'below'));
+  // 整个落在可视区里（窄屏上「帮助」的下拉从前伸出右边，见 menuPlace.ts）：「≡」在活动栏左上角，菜单开在它右边；
+  // 书名在页底状态栏上，往上开；窄屏上「≡」在底栏里，也往上开。
+  const inBar = !!btn.closest('.tabbar');
+  const mode = btn.closest('#wbStatus') || (inBar && narrowScreen()) ? 'above' : inBar ? 'side' : 'below';
+  place(drop, placeNear(btn.getBoundingClientRect(), drop.offsetWidth, drop.offsetHeight, visibleArea(), mode));
+}
+
+/** 一个菜单的全部项：功能模块自带的项接在后面（「编辑」里段落那一组，见 paragraphMenu.ts）。 */
+function fullEntriesOf(key: string): MenuEntry[] {
+  return [...entriesOf(key), ...(key === 'edit' ? paragraphMenuEntries() : [])];
+}
+
+/** 「≡」里的「文件」等四项：在旁边展开那一整份菜单（它里面的子菜单照旧再往旁边开一层）。 */
+function openCascade(key: string, item: HTMLElement): void {
+  if (cascade?.dataset.menu === key) {
+    return;
+  }
+  closeCascade();
+  item.classList.add('open');
+  cascade = buildDrop(fullEntriesOf(key), true);
+  cascade.classList.add('wb-menu-cascade');
+  cascade.dataset.menu = key;
+  document.body.appendChild(cascade);
+  place(cascade, placeNear(item.getBoundingClientRect(), cascade.offsetWidth, cascade.offsetHeight, visibleArea(), 'side'));
+}
+
+function closeCascade(): void {
+  hideSubmenu();
+  drop?.querySelectorAll('.wb-menu-item.open').forEach((n) => n.classList.remove('open'));
+  cascade?.remove();
+  cascade = undefined;
 }
 
 function place(menu: HTMLElement, at: Placement): void {
@@ -164,6 +204,7 @@ function place(menu: HTMLElement, at: Placement): void {
 
 function closeMenubar(): void {
   openKey = null;
+  closeCascade();
   drop?.remove();
   drop = undefined;
   subDrop?.remove();
@@ -181,12 +222,30 @@ function entriesOf(key: string): MenuEntry[] {
   const ed = queryEditor();
   // 手机、平板上没用的几项不列（touch.ts 的 touchDevice）。
   const desktop = !touchDevice();
-  if (key === MORE_KEY) {
+  if (key === MAIN_KEY) {
     return [
       { label: '文件', menu: 'file' },
       { label: '编辑', menu: 'edit' },
       { label: '视图', menu: 'view' },
       { label: '帮助', menu: 'help' },
+      { label: 'sep' },
+      quickOpenMenuEntry(),
+      bookFindMenuEntry(),
+    ];
+  }
+  if (key === BOOK_KEY) {
+    const recents: MenuEntry[] =
+      store.recents.length === 0
+        ? [{ label: '没有最近打开的工程', disabled: true }]
+        : store.recents.map((r) => ({ label: r.name, detail: r.root, checked: r.root === store.currentId, run: () => openRecent(r.root) }));
+    return [
+      ...recents,
+      { label: 'sep' },
+      { label: '打开文件夹…', action: 'openFolder', kbd: shortcutLabel('openFolder') },
+      { label: '新建一本书…', action: 'newProject' },
+      { label: '导入写好的书（txt）…', action: 'importBook' },
+      { label: 'sep' },
+      { label: '关闭文件夹', action: 'closeFolder', disabled: !ws },
     ];
   }
   if (key === 'file') {
@@ -264,9 +323,15 @@ function recentEntries(): SubEntry[] {
 
 function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
   const menu = mk('div', submenu ? 'wb-menu-drop submenu' : 'wb-menu-drop');
+  // 级联出来的那一份里移到一项上只收它自己的子菜单；「≡」那一层移到别的项上连级联一起收。
+  const hideBelow = submenu ? hideSubmenu : closeCascade;
   for (const entry of entries) {
     if (entry.label === 'sep') {
       menu.appendChild(mk('div', 'wb-menu-sep'));
+      continue;
+    }
+    if (entry.heading) {
+      menu.appendChild(mk('div', 'wb-menu-head', entry.label));
       continue;
     }
     const btn = mk('button', 'wb-menu-item');
@@ -286,9 +351,15 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
     }
     if (entry.menu) {
       const key = entry.menu;
+      btn.addEventListener('mouseenter', () => {
+        if (!lastPointerWasTouch() && !narrowScreen()) {
+          openCascade(key, btn);
+        }
+      });
+      // 点一下（键盘、手指、没先移上去的鼠标）：下拉换成这一份，仍贴着「≡」。已经移上去展开了就不动它。
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (anchor) {
+        if (cascade?.dataset.menu !== key && anchor) {
           openMenu(key, anchor);
         }
       });
@@ -301,7 +372,7 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
           return;
         }
         if (entry.disabled) {
-          hideSubmenu();
+          hideBelow();
         } else {
           showSubmenu(btn, entry.submenu!);
         }
@@ -314,7 +385,7 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
         }
       });
     } else {
-      btn.addEventListener('mouseenter', () => hideSubmenu());
+      btn.addEventListener('mouseenter', () => hideBelow());
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         if (entry.disabled || (!entry.action && !entry.run)) {
@@ -390,7 +461,8 @@ function showSubmenu(anchor: HTMLElement, entries: SubEntry[]): void {
 }
 
 function hideSubmenu(): void {
-  drop?.querySelectorAll('.wb-menu-item.open').forEach((n) => n.classList.remove('open'));
+  // 只摘子菜单父项上的「open」：级联那一份的父项（「≡」里的「视图」）仍亮着。
+  (cascade ?? drop)?.querySelectorAll('.wb-menu-item.open').forEach((n) => n.classList.remove('open'));
   subDrop?.remove();
   subDrop = undefined;
 }

@@ -1,14 +1,14 @@
 /**
- * 窄屏导航（2026-10-31，手机端全面优化）：底栏的「正文」「更多」、标题栏的「⋯」、返回键一层层收、软键盘弹着时底栏让位、
+ * 窄屏导航（2026-10-31，手机端全面优化；2026-12-14 工作台改版后标题栏没了，「≡」在底栏最左）：底栏的「对话」「正文」「更多」与「≡」、返回键一层层收、软键盘弹着时底栏让位、
  * 编辑区顶上只留两行（标签条末尾的「保存」「⋯」、章节条的「操作 ▾」）、窄屏上不并排开第二块。
  * 样式那一半（底栏的排布、藏哪几样）在 touch.test.js；后端 `openChapter` 的 `beside: false` 在 integration/generation/chapterWorkbench.test.js。
  * 真浏览器（412×915 触屏）的核对见 media/README.md「触屏与窄屏」。
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | 页面 | 底栏多「正文」「更多」两颗，是 `data-nav` 不是 `data-tab`；标题栏有「⋯」，没有从前那颗「编辑器」开关 |
+ * | 页面 | 底栏多「对话」「正文」「更多」三颗，是 `data-nav` 不是 `data-tab`；有「≡」，没有从前标题栏的「⋯」与「编辑器」开关 |
  * | 底栏 | 点「正文」翻上编辑区、不发 switchTab；点侧栏的页签、「更多」里挑一页、编辑器要在文件页定位：都先把编辑区收下去；「更多」列文件 / 历史 / 日志 / 设置，日志有没看过的错误时那一项说出来 |
- * | 标题栏「⋯」 | 先列文件 / 编辑 / 视图 / 帮助，点一个换成它的下拉、仍贴着「⋯」，再点「⋯」收起；手机、平板上不列「退出」「打开日志目录」 |
+ * | 「≡」 | 先列文件 / 编辑 / 视图 / 帮助，点一个换成它的下拉、仍贴着「≡」，再点「≡」收起；手机、平板上不列「退出」「打开日志目录」 |
  * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
  * | 软键盘 | 焦点在输入框里、可视高度比没键盘时矮了一截：挂 kb-open；高度回来（按返回收了键盘）就摘掉；不在输入框里不算 |
  * | 编辑区顶上两行 | 标签条末尾「保存」亮灭跟着工具栏那颗、点了就是保存；「↶」「↷」亮灭跟着这份文件的撤销记录、按下不夺焦点；「⋯」列工具栏的按钮（不列保存与面包屑里的目录段），点一项就是点那颗，最后一项「补全名词」；章节条「操作 ▾」列那一排动作、带调用次数、亮灭照旧，点了发 chapterAction 并收起编辑区（生成在对话页） |
@@ -50,12 +50,13 @@ const pickDrop = (ui, label) =>
   ui.clickEl([...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find((b) => b.querySelector('.wb-menu-label')?.textContent === label));
 
 describe('窄屏导航：页面', { skip: JSDOM_SKIP }, () => {
-  test('底栏多「正文」「更多」两颗，是 data-nav 不是 data-tab；标题栏有「⋯」，没有「编辑器」开关', () => {
+  test('底栏多「对话」「正文」「更多」三颗，是 data-nav 不是 data-tab；有「≡」，没有标题栏的「⋯」与「编辑器」开关', () => {
     const ui = phone(['view.js']);
-    assert.ok(nav(ui, 'editor') && nav(ui, 'more'));
+    assert.ok(nav(ui, 'chat') && nav(ui, 'editor') && nav(ui, 'more'));
     assert.equal(nav(ui, 'editor').dataset.tab, undefined);
     assert.equal(nav(ui, 'more').classList.contains('active'), false);
-    assert.ok(ui.doc.getElementById('wbMoreBtn'));
+    assert.ok(ui.doc.getElementById('wbMenuBtn'));
+    assert.equal(ui.doc.getElementById('wbMoreBtn'), null);
     assert.equal(ui.doc.getElementById('wbEditorToggle'), null);
   });
 });
@@ -80,10 +81,10 @@ describe('窄屏导航：底栏', { skip: JSDOM_SKIP }, () => {
     assert.ok(ui.doc.getElementById('pane-project').classList.contains('active'));
   });
 
-  test('「更多」：列 Agent / 文件 / 历史 / 日志 / 设置；挑一页切过去、编辑区收下去', () => {
+  test('「更多」：列 角色 / 设定 / 叙事线 / Agent / 文件 / 历史 / 日志 / 设置；挑一页切过去、编辑区收下去', () => {
     ui.clickEl(nav(ui, 'editor'));
     ui.clickEl(nav(ui, 'more'));
-    assert.deepEqual(menuItems(ui), ['Agent', '文件', '历史', '日志', '设置']);
+    assert.deepEqual(menuItems(ui), ['角色', '设定', '叙事线', 'Agent', '文件', '历史', '日志', '设置']);
     pickMenu(ui, '日志');
     assert.equal(editorOpen(ui), false);
     assert.equal(ui.last('switchTab').tab, 'logs');
@@ -92,15 +93,19 @@ describe('窄屏导航：底栏', { skip: JSDOM_SKIP }, () => {
   });
 
   test('「更多」：正开着的那一页打 ✓；日志有没看过的错误时那一项说出来', () => {
-    ui.clickEl(tab(ui, 'chat'));
+    ui.clickEl(nav(ui, 'chat'));
+    assert.equal(ui.doc.body.classList.contains('narrow-chat'), true);
+    // 上一条打开的日志面板收起来（它与对话栏能同时开着，不像从前日志也是侧栏的一页）。
+    ui.clickEl(ui.doc.getElementById('wbPanelClose'));
     ui.doc.getElementById('logsErrorDot').classList.remove('hidden');
     ui.clickEl(nav(ui, 'more'));
     assert.ok(menuItems(ui).includes('日志（有新的错误）'), menuItems(ui).join(' / '));
     ui.closeMenu();
     ui.doc.getElementById('logsErrorDot').classList.add('hidden');
-    pickMenuAfterOpen(ui, '设置');
+    pickMenuAfterOpen(ui, '叙事线');
+    assert.equal(ui.doc.body.classList.contains('narrow-chat'), false);
     ui.clickEl(nav(ui, 'more'));
-    assert.ok(menuItems(ui).includes('✓ 设置'), menuItems(ui).join(' / '));
+    assert.ok(menuItems(ui).includes('✓ 叙事线'), menuItems(ui).join(' / '));
     ui.closeMenu();
   });
 
@@ -117,17 +122,17 @@ function pickMenuAfterOpen(ui, label) {
   pickMenu(ui, label);
 }
 
-describe('窄屏导航：标题栏「⋯」', { skip: JSDOM_SKIP }, () => {
-  test('先列文件 / 编辑 / 视图 / 帮助；点一个换成它的下拉，仍贴着「⋯」；再点「⋯」收起', () => {
+describe('窄屏导航：「≡」', { skip: JSDOM_SKIP }, () => {
+  test('先列文件 / 编辑 / 视图 / 帮助；点一个换成它的下拉，仍贴着「≡」；再点「≡」收起', () => {
     const ui = phone(['view.js']);
-    const more = ui.doc.getElementById('wbMoreBtn');
+    const more = ui.doc.getElementById('wbMenuBtn');
     ui.clickEl(more);
-    assert.deepEqual(dropItems(ui), ['文件', '编辑', '视图', '帮助']);
+    assert.deepEqual(dropItems(ui).slice(0, 4), ['文件', '编辑', '视图', '帮助']);
     assert.ok(more.classList.contains('open'));
     pickDrop(ui, '文件');
     assert.ok(dropItems(ui).includes('新建文件'), dropItems(ui).join(' / '));
     assert.equal(ui.doc.querySelectorAll('.wb-menu-drop').length, 1);
-    assert.ok(more.classList.contains('open'), '换成「文件」之后仍贴着「⋯」');
+    assert.ok(more.classList.contains('open'), '换成「文件」之后仍贴着「≡」');
     ui.clickEl(more);
     assert.equal(ui.doc.querySelector('.wb-menu-drop'), null);
     assert.equal(more.classList.contains('open'), false);
@@ -135,7 +140,7 @@ describe('窄屏导航：标题栏「⋯」', { skip: JSDOM_SKIP }, () => {
 
   test('手机、平板（主指针不能悬停）上不列「退出」「打开日志目录」；桌面列', () => {
     const ui = phone(['view.js']);
-    const more = ui.doc.getElementById('wbMoreBtn');
+    const more = ui.doc.getElementById('wbMenuBtn');
     const labels = (key) => {
       ui.clickEl(more);
       pickDrop(ui, key);
@@ -194,7 +199,7 @@ describe('窄屏导航：返回键', { skip: JSDOM_SKIP }, () => {
 
   test('弹窗（存档点）开着：按返回收弹窗', async () => {
     const ui = phone();
-    ui.clickEl(ui.doc.getElementById('wbMoreBtn'));
+    ui.clickEl(ui.doc.getElementById('wbMenuBtn'));
     pickDrop(ui, '文件');
     pickDrop(ui, '存档点…');
     await until(() => depth(ui) === 1);

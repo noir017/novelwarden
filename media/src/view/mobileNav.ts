@@ -23,9 +23,14 @@ import type { Tab } from '../protocol';
 import { narrowScreen as narrow } from '../narrow';
 import { el } from './refs';
 import { isTabActive, revealTab } from './tabs';
+import { currentProjectTab, showProjectTab } from './project/tabs';
+import type { ProjectTab } from './project/tabs';
 
-/** 「更多」里的几页（窄屏底栏上不单独露）。 */
-const MORE_TABS: { tab: Tab; label: string }[] = [
+/** 「更多」里的几页（窄屏底栏上不单独露）。`projectTab`：工程页的那一个子页签（活动栏上的角色、设定、叙事线）。 */
+const MORE_TABS: { tab: Tab; label: string; projectTab?: ProjectTab }[] = [
+  { tab: 'project', projectTab: 'characters', label: '角色' },
+  { tab: 'project', projectTab: 'lore', label: '设定' },
+  { tab: 'project', projectTab: 'threads', label: '叙事线' },
   { tab: 'agent', label: 'Agent' },
   { tab: 'files', label: '文件' },
   { tab: 'history', label: '历史' },
@@ -45,6 +50,7 @@ const LAYERS = [
   '.wb-menu-drop',
   '.msg-menu',
   '.new-session-menu',
+  '.wb-session-drop',
   '.qo-panel',
   '.ed-look-overlay',
   '.ed-check-panel',
@@ -189,10 +195,22 @@ function trackKeyboard(): void {
 function showMoreMenu(btn: HTMLElement): void {
   const logsDot = document.getElementById('logsErrorDot');
   const unseenErrors = !!logsDot && !logsDot.classList.contains('hidden');
-  const items: MenuItem[] = MORE_TABS.filter(({ tab }) => document.getElementById(`pane-${tab}`)).map(({ tab, label }) => ({
-    label: `${isTabActive(tab) && !editorOpen() ? '✓ ' : ''}${label}${tab === 'logs' && unseenErrors ? '（有新的错误）' : ''}`,
-    run: () => revealTab(tab),
-  }));
+  // 工程页的子页签只在活动栏上有入口时才列（插件形态没有这个底栏，不会走到这里）。
+  const nav = !!document.querySelector('.tabbar [data-project-tab]');
+  const items: MenuItem[] = MORE_TABS.filter(({ tab, projectTab }) => document.getElementById(`pane-${tab}`) && (!projectTab || nav)).map(
+    ({ tab, label, projectTab }) => ({
+      label: `${isTabActive(tab) && !editorOpen() && (!projectTab || currentProjectTab() === projectTab) ? '✓ ' : ''}${label}${
+        tab === 'logs' && unseenErrors ? '（有新的错误）' : ''
+      }`,
+      run: () => {
+        document.body.classList.remove('narrow-chat');
+        if (projectTab) {
+          showProjectTab(projectTab);
+        }
+        revealTab(tab);
+      },
+    })
+  );
   const rect = btn.getBoundingClientRect();
   // 贴着按钮上沿往上弹（下面没地方，menuPlace 会翻上去）。
   window.__nfShowMenu?.(items, rect.right, rect.top);
@@ -211,6 +229,11 @@ export function installMobileNav(): void {
     }
     if (nav === 'editor') {
       document.body.classList.add('editor-open');
+    } else if (nav === 'chat') {
+      // 对话栏在窄屏上与左侧栏占同一块地方（narrow.css）：盖上它、把编辑区那层收下去。
+      document.body.classList.remove('editor-open');
+      document.body.classList.add('narrow-chat');
+      revealTab(isTabActive('agent') ? 'agent' : 'chat');
     } else if (nav === 'more') {
       // 菜单挂在 body 上、document 的 click 会收掉它：这一下别冒上去。
       e.stopPropagation();

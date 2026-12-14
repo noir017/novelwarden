@@ -71,7 +71,8 @@ function harness(opts = {}) {
     checkMarks() {
       return h.marks().map((m) => [m.textContent, [...m.classList].filter((c) => c.startsWith('ed-hl-chk-')).map((c) => c.slice(10)).join('+')]);
     },
-    cell: () => main().querySelector('.ed-status .ed-check'),
+    // 主区状态栏那一格挂在页底状态栏里（2026-12-14 改版）。
+    cell: () => ui.doc.querySelector('#wbStatusEditor .ed-status[data-pane="main"] .ed-check'),
     cellShown: () => !!h.cell() && !h.cell().classList.contains('hidden'),
     panel: () => ui.doc.querySelector('.ed-check-panel'),
     clickCell() {
@@ -121,7 +122,7 @@ function harness(opts = {}) {
     redo: () => h.key({ key: 'y', ctrlKey: true }),
     viewMenu() {
       ui.closeMenu();
-      ui.clickEl(ui.doc.querySelector('[data-menu="view"]'));
+      ui.openMenu('view');
       return ui.doc.querySelector('.wb-menu-drop');
     },
     menuItem(label) {

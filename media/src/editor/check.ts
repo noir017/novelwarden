@@ -49,6 +49,7 @@ import { scrollToOffset, tooLargeToHighlight } from './highlight';
 import { createLiveLayer, shownText } from './liveLayer';
 import type { LiveLayer } from './liveLayer';
 import { setStoredPrefs, storedPrefs } from './paragraphState';
+import { statusOf } from './paneElements';
 
 /** 高亮镜像层上的图层名。 */
 export const CHECK_LAYER = 'check';
@@ -157,7 +158,7 @@ function cellOf(pane: Pane): HTMLElement | undefined {
   if (known?.isConnected) {
     return known;
   }
-  const status = pane.root.querySelector<HTMLElement>('.ed-status');
+  const status = statusOf(pane);
   if (!status) {
     return undefined;
   }

@@ -388,7 +388,7 @@ describe('「视图 → 名词高亮」', { skip: JSDOM_SKIP }, () => {
   let at;
   const viewMenu = () => {
     h.ui.closeMenu();
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="view"]'));
+    h.ui.openMenu('view');
     return h.ui.doc.querySelector('.wb-menu-drop');
   };
   const item = (label) =>

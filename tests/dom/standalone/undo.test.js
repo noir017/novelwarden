@@ -303,7 +303,7 @@ describe('标题栏「编辑 → 撤销 / 重做」', { skip: JSDOM_SKIP }, () =
   let execCalls;
   const area = () => ui.doc.getElementById('edArea');
   const menuItem = (label) => {
-    ui.clickEl(ui.doc.querySelector('[data-menu="edit"]'));
+    ui.openMenu('edit');
     return [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
       (b) => b.querySelector('.wb-menu-label').textContent === label
     );
@@ -338,7 +338,7 @@ describe('标题栏「编辑 → 撤销 / 重做」', { skip: JSDOM_SKIP }, () =
 
   test('按下菜单按钮不夺走焦点', () => {
     area().focus();
-    const btn = ui.doc.querySelector('[data-menu="edit"]');
+    const btn = ui.doc.getElementById('wbMenuBtn');
     const ev = new ui.window.MouseEvent('mousedown', { bubbles: true, cancelable: true });
     btn.dispatchEvent(ev);
     assert.equal(ev.defaultPrevented, true);

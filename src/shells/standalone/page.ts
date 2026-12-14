@@ -20,7 +20,9 @@ import {
  * 独立版的页面。
  *
  * pane 的 DOM 全部来自 [../shared/panes.ts](../shared/panes.ts)，与插件壳同一份；
- * 这里只剩**布局**——一套 VS Code 式工作台：标题栏（文件 / 编辑 / 视图 / 帮助）+ 活动栏 + 侧栏 + 内置编辑器。
+ * 这里只剩**布局**——一套 VS Code 式工作台（2026-12-14 改版，设计见
+ * docs/design/specs/2026-12-14-workbench-layout-design.md）：活动栏（顶上「≡」菜单）+ 左侧栏（只放列表）+
+ * 编辑区与底部面板（日志）+ 右侧对话栏 + 页底状态栏；设置开成编辑区里的一个标签。没有标题栏，书名在状态栏左端。
  * 无工程时 body 带 `no-workspace`，编辑器区是 Get Started；工程名不写进首屏 HTML，
  * 由前端跟 `workspaces` 更新。
  * 布局本来就该按宿主分叉，内容不该。
@@ -67,66 +69,47 @@ ${extraStyles ? `${extraStyles}\n` : ''}<link href="/media/standalone.css" rel="
 </head>
 <body class="${bodyClass}">
 
-<!-- ------------------------------------------------------------ 标题栏 -->
-<header class="wb-title" id="wbTitle" data-version="${escapeHtml(version)}">
-  <span class="wb-logo">${LOGO_SVG}</span>
-  <nav class="wb-menubar" id="wbMenubar">
-    <button type="button" class="wb-menu-btn" data-menu="file">文件</button>
-    <button type="button" class="wb-menu-btn" data-menu="edit">编辑</button>
-    <button type="button" class="wb-menu-btn" data-menu="view">视图</button>
-    <button type="button" class="wb-menu-btn" data-menu="help">帮助</button>
-  </nav>
-  <span class="wb-title-text" id="wbTitleText">Novelwarden</span>
-  <span class="spacer"></span>
-  <button type="button" class="wb-git-sync hidden" id="wbGitSync" title="Git 自动同步"></button>
-  <button class="icon-btn" id="wbThemeBtn" title="切换主题">☀</button>
-  <!-- 窄屏上菜单栏收进这一颗（view/menubar.ts）；宽屏不显示。 -->
-  <button type="button" class="icon-btn" id="wbMoreBtn" title="菜单" aria-label="菜单">⋯</button>
-</header>
-
 <div class="wb-main">
 
   <!-- ---------------------------------------------------------- 活动栏 -->
-  <!-- 窄屏上它是底栏（narrow.css）：「正文」「更多」只在那儿出现，文件 / 历史 / 日志 / 设置收进「更多」（view/mobileNav.ts）。 -->
-${tabbar([
-  { tab: 'chat', label: '对话', icon: '✎' },
-  ...(caps.hostedAgents ? [{ tab: 'agent', label: 'Agent', icon: '✦' }] : []),
-  { tab: 'project', label: '工程', icon: '❐', dotId: 'projectStaleDot' },
-  { tab: 'editor', label: '正文', icon: '¶', nav: true },
-  { tab: 'files', label: '文件', icon: '🗀' },
-  { tab: 'versions', label: '版本', icon: '±' },
-  { tab: 'history', label: '历史', icon: '◷' },
-  { tab: 'logs', label: '日志', icon: '☰', dotId: 'logsErrorDot', dotClass: 'err' },
-  { tab: 'settings', label: '设置', icon: '⚙' },
-  { tab: 'more', label: '更多', icon: '⋯', nav: true },
-])}
+  <!-- 顶上「≡」是原来标题栏的「文件 / 编辑 / 视图 / 帮助」（view/menubar.ts，id 沿用 wbMenubar）；导航项只切左侧栏的列表，设置沉底、
+       点了在编辑区开成一个标签。窄屏上它是底栏（narrow.css）：「对话」「正文」「更多」只在那儿出现（view/mobileNav.ts）。 -->
+${tabbar(
+  [
+    { tab: 'project', projectTab: 'chapters', label: '章节', icon: '❐', dotId: 'projectStaleDot' },
+    { tab: 'project', projectTab: 'characters', label: '角色', icon: '☺' },
+    { tab: 'project', projectTab: 'lore', label: '设定', icon: '◈' },
+    { tab: 'project', projectTab: 'threads', label: '叙事线', icon: '≋' },
+    { tab: 'files', label: '文件', icon: '🗀' },
+    { tab: 'versions', label: '版本', icon: '±' },
+    { tab: 'chat', label: '对话', icon: '✎', nav: true },
+    { tab: 'editor', label: '正文', icon: '¶', nav: true },
+    { tab: 'more', label: '更多', icon: '⋯', nav: true },
+    { tab: 'settings', label: '设置', icon: '⚙', push: true },
+  ],
+  {
+    lead:
+      '  <div class="wb-menubar" id="wbMenubar">' +
+      '<button type="button" class="wb-menu-btn wb-menu-launch" id="wbMenuBtn" data-menu="main" title="菜单" aria-label="菜单">≡</button>' +
+      '</div>',
+  }
+)}
 
-  <!-- ---------------------------------------------------------- 侧栏 -->
+  <!-- ---------------------------------------------------------- 左侧栏：只放列表 -->
   <div class="wb-side" id="wbSide">
-
-${taskBar()}
-
-${chatPane(caps)}
-
-${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}
-${projectPane()}
+${projectPane({ projectNav: true })}
 
 <!-- 文件页：插件形态由 VS Code 自己的资源管理器承担，那边不装配这一块。 -->
 ${filesPane()}
 
 <!-- 版本页：编辑区当前那份文件的时间线（editor.js 画）。插件形态用 VS Code 自己的时间线，不装配。 -->
 ${versionsPane()}
-
-${historyPane()}
-
-${logsPane()}
-
-${settingsPane(caps)}
   </div>
 
   <div class="wb-resizer" id="wbResizer" title="拖动调整宽度，双击复位"></div>
 
-  <!-- ---------------------------------------------------------- 编辑器 -->
+  <!-- ---------------------------------------------------------- 编辑区 + 底部面板 -->
+  <div class="wb-center" id="wbCenter">
   <!-- 两块编辑区并列：主区放正文，草稿区按需出现。草稿区的 DOM 由
        editor.js 克隆主区结构生成，这里只留容器与那条分隔条。 -->
   <div class="wb-editors" id="wbEditors">
@@ -168,9 +151,9 @@ ${settingsPane(caps)}
           <h2>怎么上手</h2>
           <p>写长篇小说的编辑器，边写边把整本书整理清楚。</p>
           <ol class="nf-welcome-steps">
-            <li><strong>写新书</strong>：「新建一本书」起个书名，再在「工程 → 章节」里新建第 1 章，右边就能写。</li>
+            <li><strong>写新书</strong>：「新建一本书」起个书名，再在左边「章节」里新建第 1 章，中间就能写。</li>
             <li><strong>已经写好的书</strong>：「导入写好的书」挑一本 txt，按「第一章 雪夜」这样单独一行的章标题切成一章一份。</li>
-            <li><strong>让它帮你整理</strong>：到「设置」配一个模型。导入的书点对话页的主按钮「从已写正文补齐」；之后每写完一章点一下「同步」，细纲、角色卡、设定、剧情线就跟到这一章。</li>
+            <li><strong>让它帮你整理</strong>：到「设置」配一个模型。导入的书点对话栏的主按钮「从已写正文补齐」；之后每写完一章点一下「同步」，细纲、角色卡、设定、剧情线就跟到这一章。</li>
             <li>光写字不需要模型。书就是文件夹里的普通文件，可以拿 Git 备份；已经在用的书用「打开文件夹」。</li>
           </ol>
           <dl>
@@ -183,29 +166,87 @@ ${settingsPane(caps)}
       <div class="ed-welcome" id="edWelcome">
         <span class="ed-welcome-logo">${LOGO_SVG}</span>
         <h2>还没有打开文件</h2>
-        <p>在「工程」页点章节、角色卡或设定条目即可在这里编辑；模型采纳写入后也会自动打开。</p>
+        <p>在左边点章节、角色卡或设定条目即可在这里编辑；模型采纳写入后也会自动打开。</p>
         <dl>
           <dt><kbd>Ctrl</kbd>+<kbd>S</kbd></dt><dd>保存当前文件</dd>
-          <dt><kbd>Enter</kbd></dt><dd>在对话页发送消息</dd>
+          <dt><kbd>Enter</kbd></dt><dd>在对话栏发送消息</dd>
           <dt><kbd>@</kbd></dt><dd>引用章节 / 角色 / 设定</dd>
         </dl>
       </div>
       <textarea class="ed-area hidden" id="edArea" spellcheck="false" wrap="soft"></textarea>
       <div class="ed-preview hidden" id="edPreview"></div>
     </div>
+    <!-- 这一块的状态栏那一格不在这里：挪到了页底的状态栏（#wbStatusEditor），id 不变。 -->
+  </section>
 
-    <div class="ed-status">
-      <span id="edStatusFile"></span>
+  <div class="wb-resizer wb-draft-resizer hidden" id="wbDraftResizer" title="拖动调整草稿栏宽度，双击复位"></div>
+  </div>
+
+  <!-- 设置在编辑区里开成一个标签（editor/settingsTab.ts 把它挂进那一块的 .ed-stage），没开之前收在这里。 -->
+  <div class="wb-tab-host" id="wbTabHost" hidden>
+${settingsPane(caps)}
+  </div>
+
+  <!-- 底部面板：日志。状态栏「日志」与 Ctrl+J 开关（view/layout.ts）。 -->
+  <section class="wb-panel hidden" id="wbPanel" aria-label="底部面板">
+    <div class="wb-panel-head">
+      <span class="wb-panel-tab active">日志</span>
+      <span class="spacer"></span>
+      <button type="button" class="icon-btn" id="wbPanelClose" title="收起底部面板" aria-label="收起底部面板">×</button>
+    </div>
+${logsPane()}
+  </section>
+  </div>
+
+  <div class="wb-resizer wb-chat-resizer" id="wbChatResizer" title="拖动调整对话栏宽度，双击复位"></div>
+
+  <!-- ---------------------------------------------------------- 右侧栏：对话 | Agent -->
+  <aside class="wb-chat" id="wbChat" aria-label="对话栏">
+    <div class="wb-chat-head" id="wbChatHead">
+${
+  caps.hostedAgents
+    ? `      <span class="wb-seg" role="tablist" aria-label="对话栏">
+        <button type="button" class="wb-seg-btn active" data-chat-seg="chat" role="tab" aria-selected="true">对话</button>
+        <button type="button" class="wb-seg-btn" data-chat-seg="agent" role="tab" aria-selected="false">Agent</button>
+      </span>`
+    : '      <span class="wb-chat-title">对话</span>'
+}
+      <span class="spacer"></span>
+      <button type="button" class="wb-session-btn" id="wbSessionBtn" title="切换对话（对话历史）" aria-haspopup="true" aria-expanded="false"><span class="wb-session-title" id="wbSessionTitle">对话历史</span><span class="wb-caret">▾</span></button>
+      <button type="button" class="icon-btn" id="wbChatHide" title="收起对话栏" aria-label="收起对话栏">×</button>
+    </div>
+    <!-- 会话下拉（原「历史」页）：点右上角的会话名展开。 -->
+    <div class="wb-session-drop hidden" id="wbSessionDrop">
+${historyPane()}
+    </div>
+
+${chatPane(caps)}
+
+${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}  </aside>
+</div>
+
+<!-- ------------------------------------------------------------ 状态栏 -->
+<footer class="wb-status" id="wbStatus">
+  <button type="button" class="wb-status-item wb-book" id="wbTitle" data-version="${escapeHtml(version)}" title="换一本书">
+    <span class="wb-logo">${LOGO_SVG}</span><span class="wb-title-text" id="wbTitleText">Novelwarden</span><span class="wb-caret">▾</span>
+  </button>
+  <button type="button" class="wb-git-sync hidden" id="wbGitSync" title="Git 自动同步"></button>
+${taskBar()}
+  <span class="spacer"></span>
+  <!-- 编辑区当前那一块的字数、今日码字、体检、行列、保存状态（editor.js 写；草稿区那一格也挂进来，只露当前那一块的）。 -->
+  <div class="wb-status-editor" id="wbStatusEditor">
+    <div class="ed-status" data-pane="main">
+      <span class="ed-status-file" id="edStatusFile"></span>
       <span id="edStatusWords"></span>
       <span class="spacer"></span>
       <span id="edStatusPos"></span>
       <span class="ed-save-state" id="edStatusSave"></span>
     </div>
-  </section>
-
-  <div class="wb-resizer wb-draft-resizer hidden" id="wbDraftResizer" title="拖动调整草稿栏宽度，双击复位"></div>
   </div>
-</div>
+  <button type="button" class="wb-status-item" id="wbLogsBtn" title="日志">☰ 日志<span class="tab-dot err hidden" id="logsErrorDot"></span></button>
+  <button type="button" class="wb-status-item" id="wbChatBtn" title="显示 / 收起对话栏" aria-label="显示 / 收起对话栏">✎</button>
+  <button type="button" class="icon-btn wb-status-item" id="wbThemeBtn" title="切换主题">☀</button>
+</footer>
 
 ${providerModal()}
 ${mergeModal()}

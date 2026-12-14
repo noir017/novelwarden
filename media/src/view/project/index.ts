@@ -42,7 +42,7 @@ import {
   restoreLoreFilterFocus,
 } from './loreFilter';
 import { hideSummaryTip, installSummaryTip } from './summaryTip';
-import { buildPanel, installProjectTabs } from './tabs';
+import { buildPanel, installProjectTabs, projectTabsInNav } from './tabs';
 import { buildThreadRows, buildTimelineRows, threadsGroupLabel, threadsHead, threadsMenuItems, timelineGroupLabel, timelineGroupTip, timelineHead, timelineMenuItems } from './threads';
 import { lastTree, loreView, setLastTree } from './treeState';
 
@@ -73,39 +73,56 @@ function buildProjectPage(tree: ProjectTree): void {
     return;
   }
 
-  const overview = buildPanel('overview');
+  // 子页签摆在活动栏上（独立版工作台）时没有「概览」一页：横幅与「全书」那几行放在章节页最上面，
+  // 角色图谱、设定清单就是角色、设定两组本身（它们没有自己的文件，从前那两行只是指向这两组）。
+  const inNav = projectTabsInNav();
+  const overview = inNav ? undefined : buildPanel('overview');
   const chapters = buildPanel('chapters');
   const characters = buildPanel('characters');
   const lore = buildPanel('lore');
   const threads = buildPanel('threads');
-  el.projectBody.append(overview, chapters, characters, lore, threads);
+  el.projectBody.append(...(overview ? [overview] : []), chapters, characters, lore, threads);
+  const bookPanel = overview ?? chapters;
 
   if (tree.staleCount > 0) {
-    overview.appendChild(buildSummaryBanner(tree));
+    bookPanel.appendChild(buildSummaryBanner(tree));
   }
 
-  // 故事架构：后面一切的上游，排在最前面。
-  const filled = tree.architecture.filter((a) => a.filled).length;
-  overview.appendChild(
-    buildGroup('architecture', '故事架构', `${filled}/${tree.architecture.length}`, {
-      extraItems: () => [
-        // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
-        { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
-        { sep: true },
-      ],
-      build: () => buildArchitectureRows(tree.architecture),
-    })
-  );
+  // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
+  const deriveItems = () => [
+    { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
+    { sep: true as const },
+  ];
+  if (inNav) {
+    // 全书：小说配置、全书走向（架构里有自己文件的那两件）与文风指南、全文大纲。
+    const own = tree.architecture.filter((a) => a.key === 'config' || a.key === 'premise');
+    bookPanel.appendChild(
+      buildGroup('book', '全书', `${own.filter((a) => a.filled).length}/${own.length}`, {
+        extraItems: deriveItems,
+        // 文风指南排在全文大纲前面（线框稿的顺序）：buildMetaRows 给的是 [全文大纲, 文风指南]。
+        build: () => [...buildArchitectureRows(own), ...buildMetaRows(tree).reverse()],
+      })
+    );
+  } else {
+    // 故事架构：后面一切的上游，排在最前面。
+    const filled = tree.architecture.filter((a) => a.filled).length;
+    bookPanel.appendChild(
+      buildGroup('architecture', '故事架构', `${filled}/${tree.architecture.length}`, {
+        extraItems: deriveItems,
+        build: () => buildArchitectureRows(tree.architecture),
+      })
+    );
 
-  overview.appendChild(
-    buildGroup('meta', '文风与摘要', summaryGroupLabel(tree), {
-      build: () => buildMetaRows(tree),
-    })
-  );
+    bookPanel.appendChild(
+      buildGroup('meta', '文风与摘要', summaryGroupLabel(tree), {
+        build: () => buildMetaRows(tree),
+      })
+    );
+  }
 
   // 一个章号一行（细纲号 = 章号）。细纲与正文是同一行的两面。分了卷的书按卷分段，卷里照旧按章号。
   chapters.appendChild(
-    buildGroup('plots', '章节', `${tree.chapterCount} 章 · ${formatWords(tree.totalWords)}`, {
+    buildGroup('plots', inNav ? '正文' : '章节', `${tree.chapterCount} 章 · ${formatWords(tree.totalWords)}`, {
       panel: chapters,
       extraItems: () => [
         { label: '新建细纲（接在最后一章之后）', run: () => projectAction('newPlot') },
@@ -129,7 +146,7 @@ function buildProjectPage(tree: ProjectTree): void {
   );
 
   characters.appendChild(
-    buildGroup('characters', '角色', countLabel(tree.characters, '人'), {
+    buildGroup('characters', inNav ? '角色图谱' : '角色', countLabel(tree.characters, '人'), {
       section: SECTIONS.characters,
       root: tree.charactersRoot,
       panel: characters,
@@ -175,7 +192,7 @@ function buildProjectPage(tree: ProjectTree): void {
   // 没东西可筛就不摆框；正筛着的时候哪怕条目都没了也留着，不然筛选串看不见、也清不掉。
   const showFilter = tree.lore.length > 0 || unfiledAll.length > 0 || thinAll.length > 0 || loreView.filter !== '';
   lore.appendChild(
-    buildGroup('lore', '设定', countLabel(tree.lore, '条'), {
+    buildGroup('lore', inNav ? '设定清单' : '设定', countLabel(tree.lore, '条'), {
       section: SECTIONS.lore,
       root: tree.loreRoot,
       panel: lore,

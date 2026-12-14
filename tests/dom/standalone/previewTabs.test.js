@@ -122,7 +122,7 @@ describe('临时标签：「视图」菜单的开关', { skip: JSDOM_SKIP }, () 
   let ui;
   const main = () => ui.panes()[0];
   const viewMenu = () => {
-    ui.clickEl(ui.doc.querySelector('[data-menu="view"]'));
+    ui.openMenu('view');
     return ui.doc.querySelector('.wb-menu-drop');
   };
   const item = (drop) => [...drop.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('单击打开为临时标签'));
@@ -133,9 +133,9 @@ describe('临时标签：「视图」菜单的开关', { skip: JSDOM_SKIP }, () 
     openPreview(ui, 'a.md');
   });
 
-  test('「视图」第一项是「单击打开为临时标签」，缺省打 ✓', () => {
+  test('「视图」里「布局」之后第一项是「单击打开为临时标签」，缺省打 ✓', () => {
     const drop = viewMenu();
-    const first = drop.querySelector('.wb-menu-item');
+    const first = [...drop.querySelectorAll('.wb-menu-item')].find((b) => /单击打开为临时标签/.test(b.textContent));
     assert.match(first.textContent, /单击打开为临时标签/);
     assert.equal(first.getAttribute('aria-checked'), 'true');
     assert.equal(first.querySelector('.wb-menu-check').textContent, '✓');

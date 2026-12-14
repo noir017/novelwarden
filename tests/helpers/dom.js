@@ -383,6 +383,27 @@ function mount({
   const last = (type) => [...sent].reverse().find((m) => m.type === type);
   /** 收起当前打开的菜单（点一下 body），免得它挂在那儿影响后续断言。 */
   const closeMenu = () => doc.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  /**
+   * 打开「文件 / 编辑 / 视图 / 帮助」之一（独立版）：点活动栏顶上的「≡」，再点那一项——下拉换成它的整份菜单、
+   * 仍贴着「≡」（鼠标移上去才是旁边级联展开，jsdom 里没有悬停）。返回那一份下拉；页面上没有「≡」时是 null。
+   */
+  const MENU_LABEL = { file: '文件', edit: '编辑', view: '视图', help: '帮助' };
+  const openMenu = (key) => {
+    const launch = doc.getElementById('wbMenuBtn');
+    if (!launch) {
+      return null;
+    }
+    closeMenu();
+    clickEl(launch);
+    const item = [...doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
+      (b) => b.querySelector('.wb-menu-label')?.textContent === MENU_LABEL[key]
+    );
+    if (!item) {
+      throw new Error(`「≡」里没有「${MENU_LABEL[key]}」`);
+    }
+    clickEl(item);
+    return doc.querySelector('.wb-menu-drop');
+  };
 
   // ---- 内置编辑器的页内对话框（editor/dialog.ts）
   /** 等页面里排着的 Promise 后续跑完（对话框答完之后的保存、关标签都在 then 里）。 */
@@ -406,7 +427,7 @@ function mount({
     bubble, bodyOf,
     panes,
     rows, names, click,
-    clickEl, rightClick, auxClick, itemsOf, pick, last, closeMenu,
+    clickEl, rightClick, auxClick, itemsOf, pick, last, closeMenu, openMenu,
     flush, dialog, dialogButtons, answer,
   };
 }

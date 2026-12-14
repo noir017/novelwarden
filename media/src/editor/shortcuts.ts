@@ -194,6 +194,17 @@ export const SHORTCUTS = [
   },
   { id: 'zoomOut', keys: ['Mod+-'], label: '正文字号缩小', group: '视图', scope: 'editor', menu: '视图 › 缩小字号' },
   { id: 'zoomReset', keys: ['Mod+0'], label: '正文字号还原', group: '视图', scope: 'editor', menu: '视图 › 还原字号' },
+  // 工作台的三栏（独立版 2026-12-14 改版，view/layout.ts）。
+  { id: 'toggleSide', keys: ['Mod+B'], label: '显示 / 收起左侧栏', group: '视图', scope: 'global', menu: '视图 › 左侧栏' },
+  { id: 'toggleChat', keys: ['Mod+Alt+B'], label: '显示 / 收起对话栏', group: '视图', scope: 'global', menu: '视图 › 对话栏' },
+  {
+    id: 'togglePanel',
+    keys: ['Mod+J'],
+    label: '显示 / 收起底部面板（日志）',
+    group: '视图',
+    scope: 'global',
+    menu: '视图 › 底部面板（日志）',
+  },
   { id: 'focusMode', keys: ['F8'], label: '专注模式：进去 / 出来', group: '视图', scope: 'global', menu: '视图 › 专注模式' },
   {
     id: 'focusExit',

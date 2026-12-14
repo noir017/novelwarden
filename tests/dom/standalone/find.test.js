@@ -460,7 +460,7 @@ describe('查找快捷键的边界', { skip: JSDOM_SKIP }, () => {
   });
 
   test('「编辑」菜单：「查找」后面紧跟着「替换」，点了打开并展开替换行', () => {
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="edit"]'));
+    h.ui.openMenu('edit');
     const items = [...h.ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
     const labels = items.map((b) => b.querySelector('.wb-menu-label').textContent);
     const at = labels.indexOf('查找');

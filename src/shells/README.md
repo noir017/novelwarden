@@ -26,7 +26,7 @@
   同时服务插件命令、网页按钮与 CLI `init`，就是这一条的样板。
 - **页面内容。** DOM 与文案属于前端，不属于宿主。被两个以上壳用到的结构必须放
   [shared/panes.ts](shared/panes.ts)；只有一个壳用到的可以留在那个壳里，但**仍然不许出现第二份**。
-  壳负责的只是布局外壳（插件是 tabbar 直排，独立版是标题栏＋活动栏＋侧栏＋编辑器）与 head/CSP/资源 URL。
+  壳负责的只是布局外壳（插件是 tabbar 直排，独立版是活动栏＋左侧栏＋编辑区与底部面板＋右侧对话栏＋状态栏，各页分装在几栏里）与 head/CSP/资源 URL。
 - **「我是哪个壳」的分支。** 差异一律表达成「宿主有没有这个能力」：`Host` 上的可选方法
   （`openInEditor` / `reviewReplace` / `openNativeSettings` …），或渲染期的选项
   （`settingsPane({ nativeSettings })`）。`Host.name` 只用于日志与诊断。
@@ -42,9 +42,9 @@
 
 `media/` 是**浏览器**产物（esbuild `platform: browser`，自己一份 tsconfig 带 DOM lib）。
 页面骨架是宿主在 Node / Bun 里拼出来的字符串，跑在服务端那一侧，所以它归壳这一层。
-页头的任务条（`taskBar()`，四期 W8）也在这里：两个壳各自把它放在页签之上的那一处——插件在标签栏下面、独立版在侧栏顶上——位置不同是布局外壳的事，DOM 仍只有这一份。
+页头的任务条（`taskBar()`，四期 W8）也在这里：两个壳各自把它放在一处——插件在标签栏下面、独立版在页底状态栏里——位置不同是布局外壳的事，DOM 仍只有这一份。
 
-当构建包含独立可选扩展 `extensions/acp/` 时，支持托管 ACP agent 的壳（独立版与 VS Code）经 `hasAddonCapability('hostedAgents')` 在 `PaneOptions` 传 `hostedAgents: true`，在「对话」之后加入 `data-tab="agent"` 并渲染 `agentPane()` 与设置页「托管 Agent」子页签；删掉 `extensions/acp/` 或不支持的壳均不渲染对应入口。
+当构建包含独立可选扩展 `extensions/acp/` 时，支持托管 ACP agent 的壳（独立版与 VS Code）经 `hasAddonCapability('hostedAgents')` 在 `PaneOptions` 传 `hostedAgents: true`，在「对话」之后加入 Agent 入口（插件是 `data-tab="agent"`，独立版是对话栏头上的 `data-chat-seg="agent"`）并渲染 `agentPane()` 与设置页「托管 Agent」子页签；删掉 `extensions/acp/` 或不支持的壳均不渲染对应入口。
 
 `shared/panes.ts` 因此是零 import 的纯字符串函数：不碰 `vscode`、不碰 `node:`、不碰 `bun:`
 ——这条由 [tests/contract/shellPurity.test.js](../../tests/contract/shellPurity.test.js) 守着。

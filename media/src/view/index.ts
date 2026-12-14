@@ -17,6 +17,7 @@ import { appendLog, installLogs, prependLogHistory, renderLogs } from './logs';
 import { installMenubar } from './menubar';
 import { installMenus } from './menu';
 import { installMobileNav } from './mobileNav';
+import { installLayout } from './layout';
 import {
   bindPayload,
   buildContextDetails,
@@ -79,6 +80,8 @@ installSyncJudge();
 installWorkbench();
 installMenubar();
 installMobileNav();
+// 独立版工作台的几栏（找不到 #wbChat 就不装）：要在工程页签装好之后。
+installLayout();
 installWelcome();
 installFolderPicker();
 

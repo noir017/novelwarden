@@ -32,7 +32,7 @@ function harness(extraShims = []) {
     mergeBtn: () => ui.doc.querySelector('#edConflict .ed-conflict-merge'),
     tab: () => ui.doc.querySelector('#edTabs .ed-tab'),
     status: () => ui.doc.getElementById('edStatusSave').textContent,
-    autoFlag: () => ui.doc.querySelector('#wbEditor .ed-status .ed-autosave'),
+    autoFlag: () => ui.doc.querySelector('#wbStatusEditor .ed-status[data-pane="main"] .ed-autosave'),
     saves: () => ui.sent.filter((m) => m.type === 'saveFile'),
     tick: (ms) => ui.window.__clock.tick(ms),
     toggleAutoSave: () =>

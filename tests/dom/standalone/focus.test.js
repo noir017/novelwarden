@@ -35,7 +35,7 @@ function harness(opts = {}) {
     return ev;
   };
   const viewMenu = () => {
-    ui.clickEl(ui.doc.querySelector('[data-menu="view"]'));
+    ui.openMenu('view');
     return ui.doc.querySelector('.wb-menu-drop');
   };
   const closeBar = () => ui.doc.body.dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true }));
@@ -68,19 +68,21 @@ describe('专注：「视图」菜单那一组', { skip: JSDOM_SKIP }, () => {
     h.open('chapters/001.md', '雨夜。');
   });
 
-  test('第三组「专注」：专注模式（F8）、全屏、打字机滚动、段落聚焦，缺省都没打 ✓', () => {
+  test('「专注」那一组：专注模式（F8）、全屏、打字机滚动、段落聚焦，缺省都没打 ✓', () => {
     const drop = h.viewMenu();
     const groups = [[]];
     for (const node of drop.children) {
       if (node.classList.contains('wb-menu-sep')) {
         groups.push([]);
-      } else {
+      } else if (!node.classList.contains('wb-menu-head')) {
         const kbd = node.querySelector('.wb-menu-kbd')?.textContent;
         groups[groups.length - 1].push(`${node.querySelector('.wb-menu-label').textContent}${kbd ? `|${kbd}` : ''}|${node.getAttribute('aria-checked')}`);
       }
     }
     h.closeBar();
-    assert.deepEqual(groups[2], ['专注模式|F8|false', '全屏|false', '打字机滚动|false', '段落聚焦|false']);
+    // 第一组是「布局」（工作台的三栏，2026-12-14 改版），之后才是从前那几组：标签 → 外观 → 专注。
+    assert.deepEqual(groups[0].map((t) => t.split('|')[0]), ['左侧栏', '对话栏', '底部面板（日志）']);
+    assert.deepEqual(groups[3], ['专注模式|F8|false', '全屏|false', '打字机滚动|false', '段落聚焦|false']);
   });
 
   test('jsdom 没有 Fullscreen API：「全屏」置灰，提示说不支持', () => {
@@ -235,7 +237,7 @@ describe('专注：专注模式进出', { skip: JSDOM_SKIP }, () => {
 
   test('专注模式下状态栏淡成一行，码字统计那一格照样点得开面板', () => {
     h.key(h.area(), { key: 'F8' });
-    const status = h.main().querySelector('.ed-status');
+    const status = h.ui.doc.querySelector('#wbStatusEditor .ed-status[data-pane="main"]');
     h.ui.clickEl(h.ui.doc.getElementById('edStatusWords'));
     const panel = h.ui.doc.querySelector('.ed-stats-panel');
     assert.deepEqual([h.focusOn(), status.classList.contains('hidden'), !!panel, panel?.parentElement], [true, false, true, h.ui.doc.body]);

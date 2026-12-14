@@ -19,8 +19,35 @@ export type ProjectTab = 'overview' | 'chapters' | 'characters' | 'lore' | 'thre
 
 const TABS: readonly ProjectTab[] = ['overview', 'chapters', 'characters', 'lore', 'threads'];
 
+/** 各页的名字（活动栏形态下标题栏上写当前那一页）。 */
+export const PROJECT_TAB_LABEL: Record<ProjectTab, string> = {
+  overview: '概览',
+  chapters: '章节',
+  characters: '角色',
+  lore: '设定',
+  threads: '叙事线',
+};
+
 let current: ProjectTab = 'overview';
 const scrollOf: Partial<Record<ProjectTab, number>> = {};
+const listeners: ((tab: ProjectTab) => void)[] = [];
+
+/**
+ * 子页签摆在宿主的活动栏上（独立版工作台，`panes.ts` 的 `projectNav`）：工程页没有自己的页签条，
+ * 也没有「概览」一页——那几行并进章节、角色、设定各页顶上（`index.ts`）。
+ */
+export function projectTabsInNav(): boolean {
+  return !!document.getElementById('pane-project')?.dataset.projectNav;
+}
+
+export function currentProjectTab(): ProjectTab {
+  return current;
+}
+
+/** 当前子页签变了（活动栏据此换亮哪一颗）。 */
+export function onProjectTabChange(fn: (tab: ProjectTab) => void): void {
+  listeners.push(fn);
+}
 
 /** 一页的容器。按当前页签决定露不露，整页重画之后不用再同步一遍。 */
 export function buildPanel(tab: ProjectTab): HTMLElement {
@@ -34,6 +61,10 @@ export function buildPanel(tab: ProjectTab): HTMLElement {
 
 /** 切到某一页：记下这一页滚到哪，放回那一页上次的位置。 */
 export function showProjectTab(tab: ProjectTab, focus = false): void {
+  // 活动栏形态没有「概览」：要它的地方落到「章节」（那几行在章节页顶上的「全书」组里）。
+  if (tab === 'overview' && projectTabsInNav()) {
+    tab = 'chapters';
+  }
   if (tab !== current) {
     scrollOf[current] = el.projectBody.scrollTop;
     current = tab;
@@ -51,10 +82,20 @@ export function showProjectTab(tab: ProjectTab, focus = false): void {
     panel.hidden = panel.dataset.projectPanel !== tab;
   }
   el.projectBody.scrollTop = scrollOf[tab] ?? 0;
+  const title = document.getElementById('projectTitle');
+  if (title) {
+    title.textContent = PROJECT_TAB_LABEL[tab];
+  }
+  for (const fn of listeners) {
+    fn(tab);
+  }
 }
 
 /** 点页签切页；左右方向键、Home / End 在页签之间走（同设置页的分类页签）。 */
 export function installProjectTabs(): void {
+  if (projectTabsInNav()) {
+    current = 'chapters';
+  }
   for (const btn of el.projectTabs.querySelectorAll<HTMLButtonElement>('[data-project-tab]')) {
     const tab = btn.dataset.projectTab as ProjectTab;
     btn.addEventListener('click', () => showProjectTab(tab));

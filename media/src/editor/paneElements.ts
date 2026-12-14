@@ -206,7 +206,7 @@ export function createPaneElements(welcomeText: string): PaneRefs {
   stage.append(welcome, area, preview);
 
   const status = el('div', 'ed-status');
-  const statusFile = el('span');
+  const statusFile = el('span', 'ed-status-file');
   const statusWords = el('span');
   const statusPos = el('span');
   const statusSave = el('span', 'ed-save-state');
@@ -223,3 +223,42 @@ export function createPaneElements(welcomeText: string): PaneRefs {
 
 /** pane 的 id 与协议里的 `EditorPane` 是同一套取值。 */
 export type PaneId = EditorPane;
+
+// ---------------------------------------------------------------- 页底状态栏（独立版工作台）
+
+/** 页底状态栏里放各块编辑区那一格的地方（`#wbStatusEditor`）。没有就照旧留在那一块底下。 */
+function statusDock(): HTMLElement | null {
+  return document.getElementById('wbStatusEditor');
+}
+
+/** 把这一块的状态栏那一格挂到页底状态栏里（现造的草稿区用；主区那一格在页面模板里就在那儿）。 */
+export function dockStatus(refs: PaneRefs, id: PaneId): void {
+  const dock = statusDock();
+  const status = refs.root.querySelector<HTMLElement>('.ed-status');
+  if (!dock || !status) {
+    return;
+  }
+  status.dataset.pane = id;
+  dock.appendChild(status);
+  syncStatusDock();
+}
+
+/** 这一块编辑区状态栏的那一格：在这一块底下，或挂在页底状态栏里（`data-pane`）。 */
+export function statusOf(pane: { id: string; root: HTMLElement }): HTMLElement | null {
+  return (
+    pane.root.querySelector<HTMLElement>('.ed-status') ??
+    statusDock()?.querySelector<HTMLElement>(`.ed-status[data-pane="${pane.id}"]`) ??
+    null
+  );
+}
+
+/** 页底状态栏只露当前那一块的（`activeId`；不给就是主区）。 */
+export function syncStatusDock(activeId?: string): void {
+  const cells = statusDock()?.querySelectorAll<HTMLElement>('.ed-status[data-pane]') ?? [];
+  const want = activeId ?? (document.querySelector<HTMLElement>('#wbStatusEditor .ed-status[data-active]')?.dataset.pane || 'main');
+  for (const cell of cells) {
+    const on = cell.dataset.pane === want;
+    cell.hidden = !on;
+    cell.toggleAttribute('data-active', on);
+  }
+}

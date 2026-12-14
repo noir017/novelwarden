@@ -1,8 +1,9 @@
-/* 窄屏（≤900px）：活动栏成了底栏，编辑区成了盖在侧栏上的一层，标题栏只留书名与「⋯」。 */
+/* 窄屏（≤900px）：活动栏成了底栏，编辑区成了盖在侧栏上的一层，对话栏与侧栏轮流占同一块地方。 */
 
 /*
  * 窄屏（手机 / 分屏）没有并排的余地：侧栏占满，编辑区改成覆盖层，由底栏「正文」翻上来（view/mobileNav.ts）；
- * 活动栏排到底下、拇指够得着，只露对话 · 工程 · 正文 · 版本 · 更多，文件 / 历史 / 日志 / 设置收进「更多」。
+ * 活动栏排到底下、拇指够得着，只露 ≡ · 章节 · 对话 · 正文 · 版本 · 更多，角色 / 设定 / 叙事线 / 文件 / 历史 / 日志 / 设置收进「更多」。
+ * 平板抽屉与手机新底栏是下一期（设计稿「分期」P3），这里只求不崩、能用。
  */
 @media (max-width: 900px) {
   /* 底栏高度（编辑区那层的下沿跟它走）；编辑区与预览的内边距收窄一点：改的是 look.css 那一组变量，textarea 与镜像层一起跟着变。 */
@@ -17,13 +18,19 @@
     --nf-nav-height: 0px;
   }
 
-  body.kb-open .tabbar {
+  body.kb-open {
+    --nf-status-height: 0px;
+  }
+
+  body.kb-open .tabbar,
+  body.kb-open .wb-status {
     display: none;
   }
 
   /* 专注模式藏起了底栏（focus.css），编辑区同样落到底。 */
   body.nf-focus {
     --nf-nav-height: 0px;
+    --nf-status-height: 0px;
   }
 
   /* ---- 底栏：.wb-main 是竖排，order 把活动栏排到侧栏下面 */
@@ -64,35 +71,55 @@
     background: transparent;
   }
 
-  .workbench .tab.active .tab-icon,
+  .workbench .tab.active::before {
+    display: none;
+  }
+
+  body:not(.editor-open, .narrow-chat) .tab.active .tab-icon,
   body.editor-open .tab[data-nav='editor'] .tab-icon,
-  body:not(.editor-open) .tabbar:has(.tab.active:is([data-tab='agent'], [data-tab='files'], [data-tab='history'], [data-tab='logs'], [data-tab='settings']))
+  body.narrow-chat:not(.editor-open) .tab[data-nav='chat'] .tab-icon,
+  body:not(.editor-open, .narrow-chat)
+    .tabbar:has(.tab.active:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']))
     .tab[data-nav='more']
     .tab-icon {
     background: var(--vscode-list-activeSelectionBackground);
   }
 
   body.editor-open .tab[data-nav='editor'],
-  body:not(.editor-open) .tabbar:has(.tab.active:is([data-tab='agent'], [data-tab='files'], [data-tab='history'], [data-tab='logs'], [data-tab='settings']))
+  body.narrow-chat:not(.editor-open) .tab[data-nav='chat'],
+  body:not(.editor-open, .narrow-chat)
+    .tabbar:has(.tab.active:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']))
     .tab[data-nav='more'] {
     color: var(--vscode-foreground);
   }
 
-  /* 编辑区盖着侧栏时，侧栏那一页的页签不亮（亮的是「正文」）。 */
-  body.editor-open .tab.active {
+  /* 编辑区（或对话栏）盖着侧栏时，侧栏那一页的页签不亮（亮的是「正文」「对话」）。 */
+  body:is(.editor-open, .narrow-chat) .tab.active {
     color: var(--vscode-descriptionForeground);
   }
 
-  body.editor-open .tab.active .tab-icon {
+  body:is(.editor-open, .narrow-chat) .tab.active .tab-icon {
     background: transparent;
   }
 
-  .workbench .tab:is([data-tab='agent'], [data-tab='files'], [data-tab='history'], [data-tab='logs'], [data-tab='settings']) {
+  .workbench .tab:is([data-project-tab='characters'], [data-project-tab='lore'], [data-project-tab='threads'], [data-tab='files'], [data-tab='settings']) {
     display: none;
   }
 
+  /* 「≡」排在底栏最左，与别的几颗一样宽。 */
+  .wb-menubar {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    border-bottom: none;
+  }
+
+  .wb-menu-launch {
+    height: 100%;
+  }
+
   /* 日志里有没看过的错误：红点也挂到「更多」上（日志那颗藏着）。 */
-  .tabbar:has(#logsErrorDot:not(.hidden)) .tab[data-nav='more']::after {
+  .workbench:has(#logsErrorDot:not(.hidden)) .tab[data-nav='more']::after {
     content: '';
     position: absolute;
     top: 6px;
@@ -130,36 +157,49 @@
     display: none;
   }
 
-  /* ---- 标题栏：菜单栏收进右端的「⋯」（view/menubar.ts），书名占满中间 */
+  /* ---- 对话栏：与侧栏占同一块地方，底栏「对话」翻它上来（view/mobileNav.ts 挂 narrow-chat） */
+  .wb-chat {
+    display: none;
+    width: auto;
+    border-left: none;
+  }
 
-  .wb-menubar {
+  body.narrow-chat .wb-chat:not([hidden]) {
+    display: flex;
+    flex: 1;
+  }
+
+  body.narrow-chat .wb-side {
     display: none;
   }
 
-  /*
-   * 完整目录换成书名（view/welcome.ts 两份都写着）。360px 宽时菜单与两颗按钮占去两百多像素，
-   * 工程目录只露得出 `/storage/emulated/0/Docu…`。
-   */
-  .wb-title-full {
-    display: none;
+  /* 编辑区与底部面板各是一层覆盖（下面），中间那一栏本身不占地方。 */
+  .wb-center {
+    display: contents;
   }
 
-  .wb-title-short {
-    display: inline;
+  .wb-panel:not(.hidden) {
+    position: fixed;
+    inset: 0 0 calc(var(--nf-nav-height) + var(--nf-status-height)) 0;
+    z-index: 16;
+    border-top: none;
   }
 
-  .wb-title-text {
-    margin-left: 10px;
-    color: var(--vscode-foreground);
-    font-size: 15px;
-    font-weight: 600;
+  /* 状态栏：横着滚。 */
+  .wb-status {
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  #wbMoreBtn {
-    font-size: 1.3em;
+  .wb-status::-webkit-scrollbar {
+    height: 0;
   }
 
-  /* ---- 编辑区：盖在侧栏上，上沿是标题栏、下沿是底栏 */
+  .wb-book {
+    max-width: 50vw;
+  }
+
+  /* ---- 编辑区：盖在侧栏上，上沿贴顶、下沿是底栏与状态栏 */
 
   /* 窄屏放不下两块并列的编辑区：草稿区整块收起，只留主区那层覆盖（要并排开的细纲、草稿开在主区，editor/index.ts）。 */
   .wb-editors {
@@ -172,7 +212,7 @@
 
   .wb-editor {
     position: fixed;
-    inset: var(--nf-title-height) 0 var(--nf-nav-height);
+    inset: var(--nf-title-height) 0 calc(var(--nf-nav-height) + var(--nf-status-height));
     z-index: 15;
     display: none;
     border-bottom: 1px solid var(--vscode-panel-border);
@@ -282,12 +322,11 @@
   }
 
   /* 正在打字：章节条也让出来（标签条、状态栏留着），键盘上面多几行字。对话页同理，收起流水线条、下一步与输入框底下那行小字。 */
-  /* 光标在正文里时标题栏也让出来（书名、主题、「⋯」菜单打字时用不着），编辑区那层顶到最上面；标签条上保存、撤销都在。 */
+  /* 光标在正文里时编辑区那层顶到最上面；标签条上保存、撤销都在。 */
   body.kb-open:has(.ed-area:focus) {
     --nf-title-height: 0px;
   }
 
-  body.kb-open:has(.ed-area:focus) .wb-title,
   body.kb-open:has(.ed-area:focus) .ed-chapter-bar,
   body.kb-open:has(#input:focus) :is(.pipeline, .nextstep, .composer-meta),
   body.kb-open:has(#agentInput:focus) :is(.agent-head, .composer-meta) {
@@ -337,12 +376,11 @@
 }
 
 /*
- * 宽屏：底栏的「正文」「更多」、标题栏的「⋯」、标签条末尾的「↶」「↷」「保存」「⋯」与章节条的「操作 ▾」都用不着（编辑区常驻、菜单栏与工具栏都在）。
+ * 宽屏：底栏的「对话」「正文」「更多」、标签条末尾的「↶」「↷」「保存」「⋯」与章节条的「操作 ▾」都用不着（编辑区常驻、菜单栏与工具栏都在）。
  * 按钮写成 `button.…`：`button.primary` / `button.chip-btn` 自带 `display: inline-flex`，只写类名压不过它。
  */
 @media (min-width: 901px) {
   .tab[data-nav],
-  #wbMoreBtn,
   button.ed-tabs-icon,
   button.ed-tabs-save,
   button.ed-tabs-tools,

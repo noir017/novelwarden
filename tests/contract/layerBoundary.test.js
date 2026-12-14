@@ -145,8 +145,9 @@ describe('主工程不直接依赖 extensions/acp/', () => {
       standalonePage(),
       renderHtml({ asset: (name) => `/media/${name}`, cspSource: 'test:' }),
     ];
+    // Agent 的入口：插件形态是标签栏上的一项，独立版工作台是右侧对话栏头上的一段（2026-12-14 改版）。
     const markers = [
-      'data-tab="agent"',
+      /data-(tab|chat-seg)="agent"/,
       'id="pane-agent"',
       'id="settingsTabAgents"',
       'id="settingsPanelAgents"',
@@ -154,7 +155,8 @@ describe('主工程不直接依赖 extensions/acp/', () => {
     ];
     for (const html of htmls) {
       for (const m of markers) {
-        assert.equal(html.includes(m), hasAcpAddon, `预期 ${m} 存在性为 ${hasAcpAddon}`);
+        const has = typeof m === 'string' ? html.includes(m) : m.test(html);
+        assert.equal(has, hasAcpAddon, `预期 ${m} 存在性为 ${hasAcpAddon}`);
       }
     }
   });

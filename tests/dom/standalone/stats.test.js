@@ -450,7 +450,7 @@ describe('「视图 → 统计」', { skip: JSDOM_SKIP }, () => {
   let h;
   const viewMenu = () => {
     h.ui.closeMenu();
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="view"]'));
+    h.ui.openMenu('view');
     return h.ui.doc.querySelector('.wb-menu-drop');
   };
   const item = (drop, label) =>
@@ -509,7 +509,7 @@ describe('「视图 → 统计」', { skip: JSDOM_SKIP }, () => {
 
   test('反过来：「编辑」菜单切成对符号，统计的偏好还在', () => {
     h.ui.closeMenu();
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="edit"]'));
+    h.ui.openMenu('edit');
     const pair = [...h.ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
       (b) => b.querySelector('.wb-menu-label').textContent === '成对符号自动补全'
     );

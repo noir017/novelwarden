@@ -129,7 +129,8 @@ describe('1. 对话页回归纯普通会话 & Agent 页签/新建选择器', { s
   test('独立版与 VS Code 都渲染 Agent 页签，且全部不可用时页签照样在并给出原因与设置入口', () => {
     for (const body of ['standalone', 'vscode']) {
       const ui = mount({ body });
-      const tab = ui.doc.querySelector('#tabbar button[data-tab="agent"]');
+      // 独立版的 Agent 在右侧对话栏头上的分段里（2026-12-14 改版），插件形态仍是标签栏上的一项。
+      const tab = ui.doc.querySelector('#tabbar button[data-tab="agent"], #wbChatHead [data-chat-seg="agent"]');
       assert.ok(tab, `${body} 应渲染 Agent 页签`);
       assert.ok(ui.doc.getElementById('pane-agent'), `${body} 应渲染 #pane-agent`);
 

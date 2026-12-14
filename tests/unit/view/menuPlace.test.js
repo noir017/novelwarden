@@ -118,3 +118,26 @@ describe('visibleArea', () => {
     assert.deepEqual(visibleArea({ innerWidth: 1440, innerHeight: 860 }), { left: 0, top: 0, width: 1440, height: 860 });
   });
 });
+
+describe('placeNear above：页底状态栏 / 窄屏底栏上的下拉', () => {
+  const desk = { left: 0, top: 0, width: 1440, height: 900 };
+
+  test('放得下：贴按钮上沿往上开、左对齐', () => {
+    const btn = { left: 0, right: 120, top: 878, bottom: 900 };
+    assert.deepEqual(placeNear(btn, 260, 300, desk, 'above'), { left: m, top: 878 - 300 });
+  });
+
+  test('右边伸出去：与按钮右沿对齐（往左收）', () => {
+    const btn = { left: 300, right: 340, top: 584, bottom: 640 };
+    const p = placeNear(btn, 220, 300, phone, 'above');
+    assert.deepEqual(p, { left: 120, top: 284 });
+    inside(p, 220, 300);
+  });
+
+  test('上面放不下：从顶上开始、压高度在菜单里滚', () => {
+    const btn = { left: 0, right: 60, top: 300, bottom: 340 };
+    const p = placeNear(btn, 220, 500, phone, 'above');
+    assert.deepEqual(p, { left: m, top: m, maxHeight: 300 - m });
+    inside(p, 220, 500);
+  });
+});

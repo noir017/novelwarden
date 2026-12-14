@@ -9,16 +9,19 @@
 import { commandViewPrefs, queryViewPrefs } from '../globals';
 import type { ViewPrefsStatus } from '../globals';
 import { checkMenuEntries } from './checkMenu';
+import { layoutInstalled, layoutToggles } from './layout';
+import { shortcutLabel } from '../editor/shortcuts';
 import { appearanceEntries, focusEntries } from './lookMenu';
 import type { MenuEntry } from './menubar';
 import { namesMenuEntries } from './namesMenu';
 import { statsMenuEntries } from './statsMenu';
 
 /**
- * 「视图」里的各组，从上到下：标签 → 外观 → 专注 → 统计 → 体检 → 补全。「外观」「专注」两组在 `lookMenu.ts`，「统计」在
+ * 「视图」里的各组，从上到下：布局 → 标签 → 外观 → 专注 → 统计 → 体检 → 补全。「布局」只有工作台装了三栏（`layout.ts`）才有。「外观」「专注」两组在 `lookMenu.ts`，「统计」在
  * `statsMenu.ts`，「体检」在 `checkMenu.ts`，「补全」在 `namesMenu.ts`（后三组的状态自己问编辑器）。
  */
 const GROUPS: ((status: ViewPrefsStatus) => MenuEntry[])[] = [
+  layoutEntries,
   editorTabs,
   appearanceEntries,
   focusEntries,
@@ -41,6 +44,20 @@ export function viewMenuEntries(): MenuEntry[] {
     out.push(...entries);
   }
   return out;
+}
+
+/** 工作台的三栏：左侧栏、对话栏、底部面板（日志）。开着打 ✓。 */
+function layoutEntries(): MenuEntry[] {
+  if (!layoutInstalled()) {
+    return [];
+  }
+  const { side, chat, panel } = layoutToggles;
+  return [
+    { label: '布局', heading: true },
+    { label: '左侧栏', checked: side.open(), kbd: shortcutLabel('toggleSide'), run: () => side.set(!side.open()) },
+    { label: '对话栏', checked: chat.open(), kbd: shortcutLabel('toggleChat'), run: () => chat.set(!chat.open()) },
+    { label: '底部面板（日志）', checked: panel.open(), kbd: shortcutLabel('togglePanel'), run: () => panel.set(!panel.open()) },
+  ];
 }
 
 /** 编辑器的标签：单击打开为临时标签。 */

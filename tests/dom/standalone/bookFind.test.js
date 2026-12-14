@@ -179,7 +179,7 @@ describe('全书查找替换 · 打开与收起', { skip: JSDOM_SKIP }, () => {
 describe('全书查找替换 · 菜单与没开工程', { skip: JSDOM_SKIP }, () => {
   test('「编辑」菜单「替换」后面紧跟「全书查找替换…」，写着 Ctrl+Shift+F，点了打开', () => {
     const h = harness();
-    h.ui.clickEl(h.doc.querySelector('[data-menu="edit"]'));
+    h.ui.openMenu('edit');
     const items = [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
     const labels = items.map((b) => b.querySelector('.wb-menu-label').textContent);
     const at = labels.indexOf('替换');
@@ -192,7 +192,7 @@ describe('全书查找替换 · 菜单与没开工程', { skip: JSDOM_SKIP }, ()
 
   test('没开工程：菜单项置灰、提示原因；快捷键不开面板、说一句', () => {
     const h = harness({ empty: true });
-    h.ui.clickEl(h.doc.querySelector('[data-menu="edit"]'));
+    h.ui.openMenu('edit');
     const item = [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
       (b) => b.querySelector('.wb-menu-label').textContent === '全书查找替换…'
     );

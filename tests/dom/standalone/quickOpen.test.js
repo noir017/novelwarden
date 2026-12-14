@@ -460,7 +460,7 @@ describe('「文件 → 转到…」', { skip: JSDOM_SKIP }, () => {
   /** 打开「文件」菜单，取一项。 */
   function fileItems(h) {
     h.ui.closeMenu();
-    h.ui.clickEl(h.doc.querySelector('[data-menu="file"]'));
+    h.ui.openMenu('file');
     return [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
   }
   const label = (b) => b.querySelector('.wb-menu-label').textContent;
@@ -497,7 +497,7 @@ describe('「转到…」 · 没开工程', { skip: JSDOM_SKIP }, () => {
 
   test('「文件 → 转到…」置灰，提示说为什么', () => {
     const h = harness({ empty: true });
-    h.ui.clickEl(h.doc.querySelector('[data-menu="file"]'));
+    h.ui.openMenu('file');
     const item = [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
       (b) => b.querySelector('.wb-menu-label').textContent === '转到…'
     );

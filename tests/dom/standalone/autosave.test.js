@@ -30,7 +30,7 @@ function setup(scripts = ['editor.js']) {
     area().dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...extra }));
   const saves = () => ui.sent.filter((m) => m.type === 'saveFile');
   const status = () => ui.doc.getElementById('edStatusSave').textContent;
-  const flag = () => ui.panes()[0].querySelector('.ed-status .ed-autosave');
+  const flag = () => ui.doc.querySelector('#wbStatusEditor .ed-status[data-pane="main"] .ed-autosave');
   const tick = (ms) => ui.window.__clock.tick(ms);
   const toggleAutoSave = () =>
     ui.window.dispatchEvent(new ui.window.CustomEvent('nf-editor-command', { detail: { name: 'toggleAutoSave' } }));
@@ -147,7 +147,7 @@ describe('同一份同一时刻只有一个保存在路上', { skip: JSDOM_SKIP 
 describe('自动保存：开关', { skip: JSDOM_SKIP }, () => {
   let s;
   const fileMenu = () => {
-    s.ui.clickEl(s.ui.doc.querySelector('[data-menu="file"]'));
+    s.ui.openMenu('file');
     return [...s.ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')];
   };
   const autoItem = () => fileMenu().find((b) => b.querySelector('.wb-menu-label')?.textContent === '自动保存');

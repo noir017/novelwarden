@@ -336,7 +336,7 @@ const MENUS = { file: '文件', edit: '编辑', view: '视图', help: '帮助' }
 function menuKbds(h) {
   const out = new Map();
   for (const [key, name] of Object.entries(MENUS)) {
-    h.ui.clickEl(h.doc.querySelector(`[data-menu="${key}"]`));
+    h.ui.openMenu(key);
     for (const item of h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')) {
       const kbd = item.querySelector('.wb-menu-kbd');
       if (kbd) {
@@ -383,7 +383,7 @@ describe('快捷键一览：Ctrl+/ 与「帮助 → 快捷键一览」', { skip:
 
   test('页面模板里没有它；「帮助」里紧跟「使用说明」，写着 Ctrl+/', () => {
     assert.equal(panel(), null);
-    h.ui.clickEl(h.doc.querySelector('[data-menu="help"]'));
+    h.ui.openMenu('help');
     const labels = [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].map(
       (b) => `${b.querySelector('.wb-menu-label').textContent}${b.querySelector('.wb-menu-kbd') ? `|${b.querySelector('.wb-menu-kbd').textContent}` : ''}`
     );
@@ -392,7 +392,7 @@ describe('快捷键一览：Ctrl+/ 与「帮助 → 快捷键一览」', { skip:
   });
 
   test('点菜单那一项打开：模态（.modal-overlay）、焦点进筛选框、按分组列出全部', () => {
-    h.ui.clickEl(h.doc.querySelector('[data-menu="help"]'));
+    h.ui.openMenu('help');
     const item = [...h.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find((b) => b.textContent.includes('快捷键一览'));
     h.ui.clickEl(item);
     assert.ok(panel());

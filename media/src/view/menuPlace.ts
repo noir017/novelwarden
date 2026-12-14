@@ -84,10 +84,19 @@ export interface Anchor {
 
 /**
  * 贴着 `anchor` 弹：`below` 是标题栏下拉（按钮下方、左对齐，右边放不下往左收，只往下、放不下压高度）；`side` 是子菜单
- * （父菜单项右边、顶对齐，右边放不下翻到父菜单项左边，再不行就贴边盖住一点父菜单；下面放不下往上平移）。
+ * （父菜单项右边、顶对齐，右边放不下翻到父菜单项左边，再不行就贴边盖住一点父菜单；下面放不下往上平移）；
+ * `above` 是页底状态栏上的下拉（按钮上方、左对齐，上面放不下从顶上开始压高度）。
  */
-export function placeNear(anchor: Anchor, w: number, h: number, area: Area, mode: 'below' | 'side', margin = MENU_MARGIN): Placement {
-  const near = mode === 'below' ? { x: anchor.left, y: anchor.bottom } : { x: anchor.right, y: anchor.top };
+export function placeNear(
+  anchor: Anchor,
+  w: number,
+  h: number,
+  area: Area,
+  mode: 'below' | 'above' | 'side',
+  margin = MENU_MARGIN
+): Placement {
+  const near =
+    mode === 'below' ? { x: anchor.left, y: anchor.bottom } : mode === 'above' ? { x: anchor.left, y: anchor.top - h } : { x: anchor.right, y: anchor.top };
   if (w <= 0 || h <= 0 || area.width <= 0 || area.height <= 0) {
     return { left: near.x, top: near.y };
   }
@@ -96,6 +105,13 @@ export function placeNear(anchor: Anchor, w: number, h: number, area: Area, mode
     const max = area.top + area.height - margin;
     const top = Math.max(area.top + margin, anchor.bottom);
     return h > max - top ? { left, top, maxHeight: Math.max(0, max - top) } : { left, top };
+  }
+  if (mode === 'above') {
+    // 页底状态栏上的下拉：贴按钮上沿往上开；上面放不下就从可视区顶上开始、压高度。
+    const left = fitX(anchor.left, anchor.right - w, w, area, margin);
+    const min = area.top + margin;
+    const bottom = Math.min(anchor.top, area.top + area.height - margin);
+    return bottom - h >= min ? { left, top: bottom - h } : { left, top: min, maxHeight: Math.max(0, bottom - min) };
   }
   return { left: fitX(anchor.right, anchor.left - w, w, area, margin), ...fitY(anchor.top, undefined, h, area, margin) };
 }

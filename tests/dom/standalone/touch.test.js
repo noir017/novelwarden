@@ -78,7 +78,7 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     assert.match(coarse, /\.fx-row\s*\{[^}]*min-height:\s*40px/);
     assert.match(coarse, /\.icon-btn\s*\{[^}]*min-width:\s*40px/);
     assert.match(coarse, /--nf-title-height:\s*44px/);
-    assert.match(narrow, /inset:\s*var\(--nf-title-height\) 0 var\(--nf-nav-height\)/);
+    assert.match(narrow, /inset:\s*var\(--nf-title-height\) 0 calc\(var\(--nf-nav-height\) \+ var\(--nf-status-height\)\)/);
   });
 
   test('放大点击目标那一段也认 (pointer: none)（Android 模拟器 / 容器里没有登记触屏）', () => {
@@ -96,18 +96,22 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
   test('窄屏 + 软键盘弹着（kb-open）：底栏让出来、编辑区落到底；在正文里打字时标题栏、章节条也让出来，编辑区顶到最上面；对话页让出流水线条', () => {
     assert.match(narrow, /body\.kb-open\s*\{[^}]*--nf-nav-height:\s*0px/);
     assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\)\s*\{[^}]*--nf-title-height:\s*0px/);
-    assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.wb-title,/);
-    assert.match(narrow, /body\.kb-open \.tabbar\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.kb-open\s*\{[^}]*--nf-status-height:\s*0px/);
+    assert.match(narrow, /body\.kb-open \.tabbar,\s*body\.kb-open \.wb-status\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /body\.kb-open:has\(\.ed-area:focus\) \.ed-chapter-bar,\s*body\.kb-open:has\(#input:focus\) :is\(\.pipeline, \.nextstep, \.composer-meta\)[^{]*\{[^}]*display:\s*none/);
   });
 
-  test('窄屏：活动栏成了底栏（排到侧栏下面），Agent / 文件 / 历史 / 日志 / 设置收进「更多」；标题栏藏菜单栏、露书名；编辑区顶上只留标签条与章节条', () => {
+  test('窄屏：活动栏成了底栏（排到侧栏下面），角色 / 设定 / 叙事线 / 文件 / 设置收进「更多」，「≡」排在底栏最左；对话栏与侧栏轮流占一块；编辑区顶上只留标签条与章节条', () => {
     assert.match(narrow, /\.workbench \.tabbar\s*\{[^}]*order:\s*1[^}]*height:\s*var\(--nf-nav-height\)/);
     // 构建会把属性值的引号去掉。
-    assert.match(narrow, /\.workbench \.tab:is\(\[data-tab='?agent'?\], \[data-tab='?files'?\], \[data-tab='?history'?\], \[data-tab='?logs'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.wb-menubar\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.wb-title-full\s*\{[^}]*display:\s*none/);
-    assert.match(narrow, /\.wb-title-short\s*\{[^}]*display:\s*inline/);
+    assert.match(
+      narrow,
+      /\.workbench \.tab:is\(\[data-project-tab='?characters'?\], \[data-project-tab='?lore'?\], \[data-project-tab='?threads'?\], \[data-tab='?files'?\], \[data-tab='?settings'?\]\)\s*\{[^}]*display:\s*none/
+    );
+    assert.match(narrow, /\.wb-menubar\s*\{[^}]*flex:\s*1 1 0/);
+    assert.match(narrow, /\.wb-chat\s*\{[^}]*display:\s*none/);
+    assert.match(narrow, /body\.narrow-chat \.wb-chat:not\(\[hidden\]\)\s*\{[^}]*display:\s*flex/);
+    assert.match(narrow, /body\.narrow-chat \.wb-side\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.ed-toolbar\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.ed-chapter-actions,\s*\.ed-chapter-nav-word\s*\{[^}]*display:\s*none/);
     assert.match(narrow, /\.workbench \.toast\s*\{[^}]*bottom:\s*calc\(var\(--nf-nav-height\)/);
@@ -115,7 +119,7 @@ describe('触屏与窄屏：样式', { skip: JSDOM_SKIP }, () => {
     // 宽屏上这几颗都不出来。
     const wide = mediaBlocks(css, '(min-width: 901px)').join('\n');
     // 按钮要写成 button.…：button.primary / button.chip-btn 自带 display，只写类名压不过（桌面上露出来过）。
-    assert.match(wide, /\.tab\[data-nav\],\s*#wbMoreBtn,\s*button\.ed-tabs-icon,\s*button\.ed-tabs-save,\s*button\.ed-tabs-tools,\s*button\.ed-chapter-menu\s*\{[^}]*display:\s*none/);
+    assert.match(wide, /\.tab\[data-nav\],\s*button\.ed-tabs-icon,\s*button\.ed-tabs-save,\s*button\.ed-tabs-tools,\s*button\.ed-chapter-menu\s*\{[^}]*display:\s*none/);
   });
 
   test('(hover: none)：能打字的框把整页关掉的长按 callout 还回来（走系统的选字菜单）', () => {
@@ -184,17 +188,18 @@ describe('触屏与窄屏：菜单整个落在可视区里（360×640）', { ski
     ui.closeMenu();
   });
 
-  test('「帮助」的下拉伸出右边就往左收；「打开最近打开的」子菜单右边放不下翻到左边、再不行贴边；点一下父项也展开', () => {
-    const help = ui.doc.querySelector('[data-menu="help"]');
-    help.getBoundingClientRect = () => ({ left: 300, right: 340, top: 0, bottom: 44, width: 40, height: 44 });
-    ui.clickEl(help);
+  test('底栏上的「≡」：下拉贴按钮上沿往上开、伸出右边就往左收；「打开最近打开的」子菜单右边放不下翻到左边、再不行贴边；点一下父项也展开', () => {
+    const launch = ui.doc.getElementById('wbMenuBtn');
+    launch.getBoundingClientRect = () => ({ left: 300, right: 340, top: 584, bottom: 640, width: 40, height: 56 });
+    ui.clickEl(launch);
     const drop = ui.doc.querySelector('.wb-menu-drop');
-    // 右边伸出去：与按钮右沿对齐（往左收）
+    // 右边伸出去：与按钮右沿对齐（往左收）；底栏在最下面：往上开
     assert.equal(drop.style.left, `${340 - 220}px`);
-    assert.equal(drop.style.top, '44px');
-    ui.clickEl(help);
+    assert.equal(drop.style.top, `${584 - 300}px`);
+    ui.clickEl(launch);
+    assert.equal(ui.doc.querySelector('.wb-menu-drop'), null);
 
-    ui.clickEl(ui.doc.querySelector('[data-menu="file"]'));
+    ui.openMenu('file');
     const parent = [...ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('打开最近打开的'));
     parent.getBoundingClientRect = () => ({ left: 4, right: 224, top: 200, bottom: 240, width: 220, height: 40 });
     ui.clickEl(parent);
@@ -207,7 +212,7 @@ describe('触屏与窄屏：菜单整个落在可视区里（360×640）', { ski
 
   test('手指点子菜单的父项：点之前补发的 mouseenter 不展开（不然紧跟的 click 落到盖过来的子菜单项上），靠 click 展开', () => {
     const finger = (node) => node.dispatchEvent(new ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
-    ui.clickEl(ui.doc.querySelector('[data-menu="file"]'));
+    ui.openMenu('file');
     const parent = [...ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('打开最近打开的'));
     finger(parent);
     parent.dispatchEvent(new ui.window.MouseEvent('mouseenter'));
@@ -217,21 +222,18 @@ describe('触屏与窄屏：菜单整个落在可视区里（360×640）', { ski
     ui.closeMenu();
   });
 
-  test('开着「文件」时手指点「编辑」：换成「编辑」的下拉，不是全关掉；鼠标移过去照旧换', () => {
+  test('「≡」里手指点「编辑」：补发的 mouseenter 不在旁边级联（会盖住手指），点下去下拉换成「编辑」的', () => {
     const finger = (node) => node.dispatchEvent(new ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
-    const mouse = (node) => node.dispatchEvent(new ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
-    const file = ui.doc.querySelector('[data-menu="file"]');
-    const edit = ui.doc.querySelector('[data-menu="edit"]');
     const dropText = () => ui.doc.querySelector('.wb-menu-drop')?.textContent ?? '';
-    ui.clickEl(file);
-    assert.match(dropText(), /新建一本书/);
+    ui.closeMenu();
+    ui.clickEl(ui.doc.getElementById('wbMenuBtn'));
+    const edit = [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find((b) => b.querySelector('.wb-menu-label')?.textContent === '编辑');
     finger(edit);
-    edit.dispatchEvent(new ui.window.MouseEvent('mouseover', { bubbles: true }));
+    edit.dispatchEvent(new ui.window.MouseEvent('mouseenter'));
+    assert.equal(ui.doc.querySelector('.wb-menu-cascade'), null);
     ui.clickEl(edit);
     assert.match(dropText(), /撤销/);
-    mouse(file);
-    file.dispatchEvent(new ui.window.MouseEvent('mouseover', { bubbles: true }));
-    assert.match(dropText(), /新建一本书/);
+    assert.equal(ui.doc.querySelectorAll('.wb-menu-drop').length, 1);
     ui.closeMenu();
   });
 });
@@ -340,10 +342,12 @@ describe('触屏与窄屏：工程页浮窗在手指下的入口', { skip: JSDOM
 describe('触屏与窄屏：切页、打开文件不顺手聚焦输入框（手机上一聚焦就弹软键盘）', { skip: JSDOM_SKIP }, () => {
   const finger = (ui, node) => node.dispatchEvent(new ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
   const mouse = (ui, node) => node.dispatchEvent(new ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse' }));
-  const chatTab = (ui) => ui.doc.querySelector('.tab[data-tab="chat"]');
-  const otherTab = (ui) => ui.doc.querySelector('.tab[data-tab="project"]');
+  // 独立版的对话与 Agent 是右侧对话栏头上的两段（2026-12-14 改版）：从 Agent 切回对话就是「切到对话页」。
+  const chatTab = (ui) => ui.doc.querySelector('[data-chat-seg="chat"]');
+  const otherTab = (ui) => ui.doc.querySelector('[data-chat-seg="agent"]');
+  const NO_AGENT = !require('node:fs').existsSync(require('node:path').join(__dirname, '../../../extensions/acp/addon.ts')) && '没有 extensions/acp/：对话栏上只有对话一页';
 
-  test('手指点「对话」页签：不聚焦输入框；鼠标点照旧聚焦', () => {
+  test('手指点「对话」页签：不聚焦输入框；鼠标点照旧聚焦', { skip: NO_AGENT }, () => {
     const ui = mount({ body: 'standalone', scripts: ['view.js'] });
     ui.post({ type: 'state', state: viewState() });
     const input = ui.doc.getElementById('input');
@@ -358,7 +362,7 @@ describe('触屏与窄屏：切页、打开文件不顺手聚焦输入框（手�
     assert.equal(ui.doc.activeElement, input);
   });
 
-  test('主指针不能悬停的设备（手机）：一载入停在对话页也不聚焦输入框', () => {
+  test('主指针不能悬停的设备（手机）：一载入停在对话页也不聚焦输入框', { skip: NO_AGENT }, () => {
     const ui = mount({ body: 'standalone', scripts: ['view.js'] });
     ui.window.matchMedia = (q) => ({ matches: /hover:\s*none/.test(q), addEventListener() {}, removeEventListener() {} });
     ui.doc.getElementById('input').blur();
@@ -410,7 +414,7 @@ describe('触屏与窄屏：窄屏上把欢迎页翻上来', { skip: JSDOM_SKIP 
     const ui = mount({ body: 'standalone', scripts: ['view.js'], shims: ['clipboard', 'scrollIntoView', 'narrow'] });
     open(ui, '/tmp/my-book');
     assert.equal(editorOpen(ui), false);
-    ui.clickEl(ui.doc.querySelector('[data-menu="help"]'));
+    ui.openMenu('help');
     ui.clickEl([...ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('欢迎页面')));
     assert.equal(ui.doc.body.classList.contains('show-welcome'), true);
     assert.equal(editorOpen(ui), true);

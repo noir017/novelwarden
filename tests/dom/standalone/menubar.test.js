@@ -1,13 +1,17 @@
 /**
- * 独立版标题栏「文件 / 编辑 / 视图 / 帮助」：结构、点开、悬停切隔壁。「视图」里那几项在 previewTabs.test.js（临时标签）、
- * look.test.js（外观）与 focus.test.js（专注）。
+ * 独立版的「文件 / 编辑 / 视图 / 帮助」：活动栏顶上的「≡」（2026-12-14 改版，原来的标题栏收进这一颗）。
+ * 点开、鼠标移上去在旁边级联、点一下换成那一份；状态栏书名的「最近打开 / 换书」。「视图」里那几项在
+ * previewTabs.test.js（临时标签）、look.test.js（外观）、focus.test.js（专注）与 workbenchLayout.test.js（布局）。
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP } = require('../../helpers/dom');
 
-describe('独立版标题栏菜单', { skip: JSDOM_SKIP }, () => {
+describe('独立版「≡」菜单', { skip: JSDOM_SKIP }, () => {
   let ui;
+  const drops = () => [...ui.doc.querySelectorAll('.wb-menu-drop')];
+  const labelsOf = (drop) => [...drop.querySelectorAll('.wb-menu-item')].map((b) => b.querySelector('.wb-menu-label').textContent);
+  const item = (drop, label) => [...drop.querySelectorAll('.wb-menu-item')].find((b) => b.querySelector('.wb-menu-label').textContent === label);
 
   before(() => {
     ui = mount({
@@ -17,38 +21,63 @@ describe('独立版标题栏菜单', { skip: JSDOM_SKIP }, () => {
     });
   });
 
-  test('有菜单栏和四个菜单按钮，「视图」在「编辑」与「帮助」之间', () => {
+  test('没有标题栏；「≡」在活动栏顶上，排在全部导航项前面', () => {
+    assert.equal(ui.doc.querySelector('.wb-title'), null);
     const bar = ui.doc.getElementById('wbMenubar');
     assert.ok(bar);
-    const btns = [...bar.querySelectorAll('.wb-menu-btn')];
-    assert.deepEqual(
-      btns.map((b) => b.textContent),
-      ['文件', '编辑', '视图', '帮助']
-    );
+    assert.equal(bar.parentElement.id, 'tabbar');
+    assert.equal(bar.parentElement.firstElementChild, bar);
+    assert.deepEqual([...bar.querySelectorAll('.wb-menu-btn')].map((b) => b.textContent), ['≡']);
   });
 
-  test('标题栏带版本号', () => {
+  test('状态栏上的书名带版本号（「帮助 → 关于」用）', () => {
     const title = ui.doc.getElementById('wbTitle');
-    assert.ok(title?.dataset.version);
+    assert.ok(title?.closest('#wbStatus'));
+    assert.ok(title.dataset.version);
   });
 
-  test('点「文件」打开下拉', () => {
-    const file = ui.doc.querySelector('[data-menu="file"]');
-    ui.clickEl(file);
-    const drop = ui.doc.querySelector('.wb-menu-drop');
-    assert.ok(drop);
-    const labels = [...drop.querySelectorAll('.wb-menu-item')].map((b) => b.textContent);
-    assert.ok(labels.some((t) => t.includes('打开文件夹')));
-    assert.ok(labels.some((t) => t.includes('关闭文件夹')));
+  test('点「≡」：四个菜单与「转到…」「全书查找替换…」', () => {
+    ui.clickEl(ui.doc.getElementById('wbMenuBtn'));
+    assert.equal(drops().length, 1);
+    assert.deepEqual(labelsOf(drops()[0]), ['文件', '编辑', '视图', '帮助', '转到…', '全书查找替换…']);
   });
 
-  test('已打开时悬停「帮助」切过去', () => {
-    const help = ui.doc.querySelector('[data-menu="help"]');
-    help.dispatchEvent(new ui.window.MouseEvent('mouseover', { bubbles: true }));
-    const drop = ui.doc.querySelector('.wb-menu-drop');
-    assert.ok(drop);
-    const labels = [...drop.querySelectorAll('.wb-menu-item')].map((b) => b.textContent);
-    assert.ok(labels.some((t) => t.includes('欢迎')));
-    assert.ok(labels.some((t) => t.includes('关于')));
+  test('鼠标移到「视图」：旁边展开它的整份菜单，最前面是「布局」一组；移到「帮助」换成帮助的', () => {
+    const root = drops()[0];
+    item(root, '视图').dispatchEvent(new ui.window.MouseEvent('mouseenter'));
+    let cascade = ui.doc.querySelector('.wb-menu-cascade');
+    assert.ok(cascade);
+    assert.equal(cascade.querySelector('.wb-menu-head')?.textContent, '布局');
+    assert.deepEqual(labelsOf(cascade).slice(0, 3), ['左侧栏', '对话栏', '底部面板（日志）']);
+    assert.equal(item(root, '视图').classList.contains('open'), true);
+    item(root, '帮助').dispatchEvent(new ui.window.MouseEvent('mouseenter'));
+    cascade = ui.doc.querySelector('.wb-menu-cascade');
+    assert.ok(labelsOf(cascade).some((t) => t.includes('欢迎')));
+    assert.ok(labelsOf(cascade).some((t) => t.includes('关于')));
+    assert.equal(drops().length, 2, '「≡」那一层还开着');
+    // 移到不是菜单的一项上：级联收起
+    item(root, '转到…').dispatchEvent(new ui.window.MouseEvent('mouseenter'));
+    assert.equal(ui.doc.querySelector('.wb-menu-cascade'), null);
+    ui.closeMenu();
+    assert.equal(drops().length, 0);
+  });
+
+  test('点「文件」（没先移上去）：下拉换成文件菜单', () => {
+    const drop = ui.openMenu('file');
+    assert.equal(drops().length, 1);
+    const labels = labelsOf(drop);
+    assert.ok(labels.includes('打开文件夹…'));
+    assert.ok(labels.includes('关闭文件夹'));
+    ui.closeMenu();
+  });
+
+  test('点状态栏的书名：最近打开与换书', () => {
+    ui.clickEl(ui.doc.getElementById('wbTitle'));
+    const labels = labelsOf(drops()[0]);
+    assert.ok(labels.includes('没有最近打开的工程'));
+    assert.ok(labels.includes('打开文件夹…'));
+    assert.ok(labels.includes('新建一本书…'));
+    ui.clickEl(ui.doc.getElementById('wbTitle'));
+    assert.equal(drops().length, 0);
   });
 });

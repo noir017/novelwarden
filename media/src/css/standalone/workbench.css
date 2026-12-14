@@ -1,7 +1,7 @@
-/* 工作台骨架：标题栏 + 活动栏 + 侧栏 + 拖拽分隔条。 */
+/* 工作台骨架（2026-12-14 改版）：活动栏 + 左侧栏 + 编辑区与底部面板 + 右侧对话栏，页底一条状态栏。没有标题栏。 */
 
 /*
- * 列宽写死成 `minmax(0, 1fr)`：缺省的 auto 列会被里面最宽的 min-content 撑开（标题栏里不折行的工程路径就有几百像素），
+ * 列宽写死成 `minmax(0, 1fr)`：缺省的 auto 列会被里面最宽的 min-content 撑开（状态栏里不折行的长任务、路径就有几百像素），
  * 窄屏上整页于是比视口宽、右边一截被切掉，手机浏览器还会把页面缩小去装它。
  * 高度用 100% 而不是 100vh：手机上弹出软键盘时 100vh 不一定跟着变（Chromium 缺省只缩可视区），
  * 100% 跟的是布局视口——Android 壳是 adjustResize、页面头上又声明了 `interactive-widget=resizes-content`，
@@ -9,64 +9,63 @@
  */
 body.workbench {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
   overflow: hidden;
   background: var(--vscode-editor-background);
+  /* 没有标题栏：窄屏上编辑区那层覆盖从顶上开始（narrow.css 认这个变量；touch.css 在 :root 上加高它，这里压回 0）。 */
+  --nf-title-height: 0px;
+  --nf-status-height: 22px;
+  /* 左侧栏只放列表，比从前放对话时窄得多（拖过的宽度由 editor/shell.ts 写在 .wb-side 上）。 */
+  --nf-side-width: 264px;
 }
 
-/* ---- 标题栏 */
-
-/* 标题栏高度：窄屏上编辑区那层覆盖从它下沿开始（narrow.css），触屏上加高到手指点得中（touch.css）。 */
-:root {
-  --nf-title-height: 38px;
-}
-
-.wb-title {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0 8px 0 10px;
-  height: var(--nf-title-height);
-  flex: 0 0 auto;
-  background: var(--nf-titlebar-background);
-  border-bottom: 1px solid var(--vscode-panel-border);
-  -webkit-user-select: none;
-  user-select: none;
+/* 栏收起来（view/layout.ts 挂 hidden）：这几块自己写了 display，压不过 [hidden] 的缺省样式。 */
+.wb-side[hidden],
+.wb-chat[hidden],
+.wb-resizer[hidden],
+.wb-tab-host[hidden],
+.wb-session-btn[hidden] {
+  display: none;
 }
 
 .wb-logo {
   display: flex;
   flex: 0 0 auto;
-  color: var(--vscode-textLink-foreground);
 }
 
-/* 标题栏上挤不下时让的只有工程名那一段（它自己带省略号），菜单与右边两颗按钮一律不缩。 */
-.wb-title > .icon-btn {
+.wb-logo svg {
+  width: 14px;
+  height: 14px;
+}
+
+.wb-caret {
   flex: 0 0 auto;
+  font-size: 10px;
+  opacity: 0.8;
 }
 
-/* 标题栏上的 Git 自动同步状态徽标（开启时显示，点击跳到设置页）。 */
+/* Git 自动同步的徽标（开启时显示，点击打开设置标签「通用」）。在状态栏左端。 */
 .wb-git-sync {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  height: 24px;
-  border-radius: 12px;
-  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  padding: 0 9px;
+  border: none;
+  border-radius: 0;
   background: transparent;
   color: var(--vscode-descriptionForeground);
-  font-size: 0.8em;
+  font: inherit;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .wb-git-sync:hover {
-  background: var(--vscode-list-hoverBackground);
+  background: var(--vscode-toolbar-hoverBackground);
   color: var(--vscode-foreground);
 }
 
@@ -80,34 +79,10 @@ body.workbench {
 
 .wb-git-sync.is-warn {
   color: var(--vscode-editorWarning-foreground, #cca700);
-  border-color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
 .wb-git-sync.is-error {
   color: var(--vscode-errorForeground, #f48771);
-  border-color: var(--vscode-errorForeground, #f48771);
-}
-
-.wb-logo svg {
-  width: 17px;
-  height: 17px;
-}
-
-.wb-name {
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  flex: 0 0 auto;
-}
-
-.wb-project {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.wb-title .spacer {
-  flex: 1;
 }
 
 /* ---- 主区 */
@@ -118,64 +93,86 @@ body.workbench {
   min-width: 0;
 }
 
-/* 活动栏：view.css 里的水平 tabbar 在这里改成竖排图标栏。 */
+/* 活动栏：view.css 里的水平 tabbar 在这里改成竖排图标栏。顶上「≡」，设置沉底（.tab-push）。 */
 .workbench .tabbar {
   flex-direction: column;
   align-items: stretch;
-  gap: 2px;
-  width: 62px;
-  flex: 0 0 62px;
-  padding: 6px 4px;
+  gap: 0;
+  width: 48px;
+  flex: 0 0 48px;
+  padding: 4px 0;
   border-bottom: none;
   border-right: 1px solid var(--vscode-panel-border);
   background: var(--nf-activitybar-background);
 }
 
 .workbench .tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 7px 2px;
-  border-bottom: none;
-  border-left: 2px solid transparent;
-  border-radius: 5px;
-  font-size: 0.78em;
+  gap: 2px;
+  padding: 7px 0 5px;
+  border: none;
+  border-radius: 0;
+  font-size: 10px;
   line-height: 1.2;
 }
 
+.workbench .tab:hover {
+  background: transparent;
+}
+
 .workbench .tab .tab-icon {
-  font-size: 1.35em;
+  font-size: 18px;
   line-height: 1;
   opacity: 0.85;
 }
 
 .workbench .tab.active {
-  border-bottom-color: transparent;
-  border-left-color: var(--vscode-focusBorder);
-  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-foreground);
+}
+
+/* 亮着的那一项：左边一道强调色（VS Code 活动栏的样子）。 */
+.workbench .tab.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--vscode-focusBorder);
 }
 
 .workbench .tab.active .tab-icon {
   opacity: 1;
 }
 
-/* 活动栏底部的徽标：过期摘要数。 */
+.workbench .tab-push {
+  margin-top: auto;
+}
+
+/* 活动栏上的徽标：过期摘要数（「章节」）。 */
 .tab-dot {
   position: absolute;
   top: 4px;
-  right: 6px;
+  right: 8px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--vscode-editorWarning-foreground);
 }
 
-.workbench .tab {
-  position: relative;
+/* 没打开书：活动栏只留「≡」与设置，左右两栏都不露（欢迎页占满编辑区）。 */
+body.no-workspace .tabbar .tab:not([data-tab='settings']),
+body.no-workspace .wb-side,
+body.no-workspace #wbResizer,
+body.no-workspace .wb-chat,
+body.no-workspace .wb-chat-resizer {
+  display: none;
 }
 
-/* ---- 侧栏（承载原有四个 pane） */
+/* ---- 左侧栏（只放列表：工程的四个子页签、文件、版本） */
 
 .wb-side {
   display: flex;
@@ -188,7 +185,281 @@ body.workbench {
   border-right: 1px solid var(--vscode-panel-border);
 }
 
-/* ---- 拖拽分隔条 */
+/* 工程页的标题栏（子页签在活动栏上，这里只写当前那一页的名字 + 存档点、刷新）。 */
+.project-head {
+  align-items: center;
+  height: 36px;
+  padding: 0 6px 0 14px;
+  border-bottom: none;
+}
+
+.project-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* ---- 中间：编辑区 + 底部面板 */
+
+.wb-center {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wb-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 240px;
+  min-height: 0;
+  border-top: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editor-background);
+}
+
+.wb-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 35px;
+  flex: 0 0 auto;
+  padding: 0 8px 0 16px;
+}
+
+.wb-panel-tab {
+  padding: 6px 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.wb-panel-tab.active {
+  color: var(--vscode-foreground);
+  box-shadow: inset 0 -1px 0 var(--vscode-foreground);
+}
+
+.wb-panel .log-toolbar {
+  padding: 0 16px 6px;
+}
+
+.wb-panel .log-body {
+  padding: 0 16px 8px;
+}
+
+/* 设置标签（editor/settingsTab.ts 把 #pane-settings 挂进 .ed-stage）：左边一列分类、右边内容，同叙事线总览盖住正文区。 */
+.ed-stage > #pane-settings.ed-settings {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  grid-auto-rows: min-content;
+  align-content: start;
+  column-gap: 28px;
+  row-gap: 10px;
+  padding: 0 28px 0 0;
+  overflow-y: auto;
+  background: var(--vscode-editor-background);
+}
+
+.ed-stage > #pane-settings.ed-settings.hidden {
+  display: none;
+}
+
+.ed-stage > #pane-settings > * {
+  grid-column: 2;
+  max-width: 760px;
+}
+
+.ed-stage > #pane-settings > .settings-subtabs {
+  grid-column: 1;
+  grid-row: 1 / span 20;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: 100%;
+  min-height: 100%;
+  padding: 12px 0;
+  border-bottom: none;
+  border-right: 1px solid var(--vscode-panel-border);
+}
+
+.ed-stage > #pane-settings > .settings-subtabs .settings-subtab {
+  text-align: left;
+  padding: 4px 12px 4px 18px;
+  border: none;
+  border-radius: 0;
+}
+
+.ed-stage > #pane-settings > .settings-subtabs .settings-subtab.active {
+  background: var(--vscode-list-activeSelectionBackground);
+}
+
+.ed-stage > #pane-settings > .settings-panel {
+  padding-top: 16px;
+}
+
+.ed-stage > #pane-settings > #settingsSaveRow {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 10px;
+  padding: 10px 0;
+  background: var(--vscode-editor-background);
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.ed-stage > #pane-settings > #settingsStorageHint {
+  padding-bottom: 40px;
+}
+
+/* 设置标签开在窄的那一块里（并排着细纲、草稿）：分类改成顶上一排，内容一栏。 */
+.wb-editor .ed-stage {
+  container: edstage / inline-size;
+}
+
+@container edstage (max-width: 560px) {
+  .ed-stage > #pane-settings.ed-settings {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 14px;
+  }
+
+  .ed-stage > #pane-settings > * {
+    grid-column: 1;
+  }
+
+  .ed-stage > #pane-settings > .settings-subtabs {
+    grid-row: auto;
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 0;
+    padding: 8px 0 0;
+    border-right: none;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+
+  .ed-stage > #pane-settings > .settings-subtabs .settings-subtab {
+    padding: 4px 10px;
+  }
+}
+
+/* ---- 右侧对话栏：对话 | Agent */
+
+.wb-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--nf-chat-width, 372px);
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--vscode-sideBar-background);
+  border-left: 1px solid var(--vscode-panel-border);
+}
+
+.wb-chat-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 36px;
+  flex: 0 0 auto;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.wb-chat-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.wb-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 3px;
+  background: var(--vscode-editorWidget-background);
+}
+
+.wb-seg-btn {
+  appearance: none;
+  padding: 1px 10px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wb-seg-btn.active {
+  background: var(--vscode-list-activeSelectionBackground);
+  color: var(--vscode-foreground);
+}
+
+.wb-session-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 60%;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wb-session-btn:hover,
+.wb-session-btn[aria-expanded='true'] {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.wb-session-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 会话下拉（原「历史」页）：贴在对话栏头下面，盖住消息流上半截。 */
+.wb-session-drop {
+  position: absolute;
+  top: 34px;
+  left: 10px;
+  right: 6px;
+  z-index: 30;
+  display: flex;
+  max-height: 60%;
+  min-height: 0;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background);
+  box-shadow: var(--nf-shadow);
+}
+
+.workbench .wb-session-drop #pane-history {
+  padding: 8px 10px 10px;
+}
+
+.wb-chat > .pane {
+  min-height: 0;
+}
+
+/* ---- 拖拽分隔条（左侧栏右边、草稿栏左边、对话栏左边） */
 
 /* touch-action: none —— 手指拖它时浏览器不拿这一下去滚页面、缩放（指针事件才一路发过来，见 editor/shell.ts）。 */
 .wb-resizer {
@@ -211,4 +482,178 @@ body.resizing {
   cursor: col-resize;
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* 对话栏左边那条：同一套样子，靠左右负边距压在边框上。 */
+.wb-chat-resizer {
+  margin-left: -2px;
+  margin-right: -3px;
+}
+
+/* ---- 页底状态栏（22px，全宽）：左 书名、Git、长任务；右 编辑区那一格、日志、对话栏开关、主题 */
+
+.wb-status {
+  display: flex;
+  align-items: stretch;
+  height: var(--nf-status-height);
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  background: var(--vscode-sideBar-background);
+  border-top: 1px solid var(--vscode-panel-border);
+  color: var(--vscode-foreground);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.wb-status > .spacer {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.wb-status-item {
+  appearance: none;
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 100%;
+  padding: 0 9px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.wb-status-item:hover,
+.wb-status-item.on {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.wb-status #wbThemeBtn {
+  width: auto;
+  min-width: 0;
+  height: 100%;
+}
+
+/* 书名：强调色底（换书的入口），只写书名、完整目录在悬停提示里（view/welcome.ts 的 updateTitle）。 */
+.wb-book {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40vw;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+.wb-book:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.wb-book .wb-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-status .wb-title-full {
+  display: none;
+}
+
+.wb-status .wb-title-short {
+  display: inline;
+}
+
+.wb-status .tab-dot {
+  top: 3px;
+  right: 3px;
+}
+
+/* 长任务：从前是侧栏顶上的一块，这里一行一个挤在状态栏里（标题 · 进度 · 计时 · 停止，说明一行截断）。 */
+.wb-status .tasks {
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+}
+
+.wb-status .task {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.wb-status .task-head {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wb-status .task-head .spacer {
+  display: none;
+}
+
+.wb-status .task-title {
+  font-weight: 400;
+  font-size: inherit;
+}
+
+.wb-status .task-bar {
+  width: 44px;
+  flex: 0 0 auto;
+}
+
+.wb-status .task-msg {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* 编辑区那一格（字数进度、今日码字、体检、行列、保存状态）：从编辑区底下挪上来，文件名不写（标签上有）。 */
+.wb-status-editor {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.wb-status .ed-status {
+  gap: 0;
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+.wb-status .ed-status[hidden],
+.wb-status .ed-status > .spacer,
+.wb-status .ed-status > .ed-status-file {
+  display: none;
+}
+
+.wb-status .ed-status > * {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 9px;
+  white-space: nowrap;
+}
+
+.wb-status .ed-status > :empty {
+  display: none;
 }

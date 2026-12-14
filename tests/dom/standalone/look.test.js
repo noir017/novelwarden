@@ -36,7 +36,7 @@ function harness(opts = {}) {
     return ev;
   };
   const viewMenu = () => {
-    ui.clickEl(ui.doc.querySelector('[data-menu="view"]'));
+    ui.openMenu('view');
     return ui.doc.querySelector('.wb-menu-drop');
   };
   const closeBar = () => ui.doc.body.dispatchEvent(new ui.window.MouseEvent('click', { bubbles: true }));
@@ -61,7 +61,7 @@ function menuGroups(drop) {
   for (const node of drop.children) {
     if (node.classList.contains('wb-menu-sep')) {
       groups.push([]);
-    } else {
+    } else if (!node.classList.contains('wb-menu-head')) {
       const label = node.querySelector('.wb-menu-label').textContent;
       const kbd = node.querySelector('.wb-menu-kbd')?.textContent;
       groups[groups.length - 1].push(kbd ? `${label}|${kbd}` : label);
@@ -76,10 +76,11 @@ describe('外观：「视图」菜单那一组', { skip: JSDOM_SKIP }, () => {
     h = harness();
   });
 
-  test('第一组仍是「单击打开为临时标签」，第二组是「外观」', () => {
+  test('「布局」一组之后仍是「单击打开为临时标签」，再是「外观」', () => {
     const groups = menuGroups(h.viewMenu());
     h.closeBar();
-    assert.deepEqual(groups.slice(0, 2), [
+    assert.deepEqual(groups.slice(0, 3), [
+      ['左侧栏|Ctrl+B', '对话栏|Ctrl+Alt+B', '底部面板（日志）|Ctrl+J'],
       ['单击打开为临时标签'],
       ['放大字号|Ctrl+=', '缩小字号|Ctrl+-', '还原字号|Ctrl+0', '外观设置…'],
     ]);
@@ -474,7 +475,7 @@ describe('外观：记在本地', { skip: JSDOM_SKIP }, () => {
 
   test('别的开关存一下也不冲掉外观那几项', () => {
     const h = harness({ storage: { 'novelforge.editor.prefs': JSON.stringify({ fontSize: 20 }) } });
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="edit"]'));
+    h.ui.openMenu('edit');
     const toggle = [...h.ui.doc.querySelectorAll('.wb-menu-item')].find((b) => b.textContent.includes('成对符号'));
     h.ui.clickEl(toggle);
     const saved = JSON.parse(h.ui.window.localStorage.getItem('novelforge.editor.prefs'));

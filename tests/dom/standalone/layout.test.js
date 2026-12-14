@@ -49,7 +49,7 @@ function harness(opts = {}) {
     /** 打开「编辑」菜单，按标签找一项。 */
     menuItem(label) {
       ui.closeMenu();
-      ui.clickEl(ui.doc.querySelector('[data-menu="edit"]'));
+      ui.openMenu('edit');
       return [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find(
         (b) => b.querySelector('.wb-menu-label').textContent === label
       );

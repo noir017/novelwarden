@@ -1,25 +1,26 @@
 /*
  * 专注（editor/focus.ts、typewriter.ts、paragraphFocus.ts）。
  *
- * 专注模式：<body> 挂 .nf-focus，当前那一块编辑区挂 .ed-focused。藏起活动栏、侧栏、标题栏里菜单以外的杂项、
- * 另一块编辑区、标签条、工具栏、章节条，状态栏淡成一行；冲突条、查找条、「版本」的对比标签照常（一个是「不丢稿」的提醒，
- * 两个是作者自己打开的）。菜单栏留着：退出不靠记快捷键（视图 → 专注模式）。
+ * 专注模式：<body> 挂 .nf-focus，当前那一块编辑区挂 .ed-focused。藏起活动栏上「≡」以外的项、左右两栏、底部面板、
+ * 另一块编辑区、标签条、工具栏、章节条，状态栏只留编辑区那一格、淡成一行；冲突条、查找条、「版本」的对比标签照常（一个是「不丢稿」的提醒，
+ * 两个是作者自己打开的）。「≡」留着：退出不靠记快捷键（视图 → 专注模式）。
  */
 
-body.nf-focus .tabbar,
+body.nf-focus .tabbar > .tab,
 body.nf-focus .wb-side,
 body.nf-focus #wbResizer,
 body.nf-focus .wb-draft-resizer,
-body.nf-focus .wb-logo,
-body.nf-focus .wb-title-text,
-body.nf-focus #wbEditorToggle,
-body.nf-focus #wbThemeBtn {
+body.nf-focus .wb-chat,
+body.nf-focus .wb-chat-resizer,
+body.nf-focus .wb-panel,
+body.nf-focus .wb-status > :not(.wb-status-editor, .spacer),
+body.nf-focus #wbEditorToggle {
   display: none !important;
 }
 
-body.nf-focus .wb-title {
+body.nf-focus .tabbar {
   background: var(--vscode-editor-background);
-  border-bottom-color: transparent;
+  border-right-color: transparent;
 }
 
 /* 只专注当前那一块：另一块藏起来，这一块占满（草稿区平时是固定宽度）。 */
@@ -42,20 +43,20 @@ body.nf-focus .ed-focused .ed-chapter-bar {
 
 /* 淡归淡，照样能点：字数那一格点开码字统计面板（挂在 body 上，不跟着淡）。鼠标移上去、键盘焦点进来、面板开着时
    都恢复清楚。 */
-body.nf-focus .ed-focused .ed-status {
+body.nf-focus .wb-status {
   border-top-color: transparent;
-  background: transparent;
+  background: var(--vscode-editor-background);
   opacity: 0.35;
   transition: opacity 160ms ease;
 }
 
-body.nf-focus .ed-focused .ed-status:hover,
-body.nf-focus .ed-focused .ed-status:focus-within {
+body.nf-focus .wb-status:hover,
+body.nf-focus .wb-status:focus-within {
   opacity: 1;
 }
 
 /* 单独一条：不认 :has 的浏览器只丢这一条，不连累上面那条。 */
-body.nf-focus .ed-focused .ed-status:has([aria-expanded='true']) {
+body.nf-focus .wb-status:has([aria-expanded='true']) {
   opacity: 1;
 }
 

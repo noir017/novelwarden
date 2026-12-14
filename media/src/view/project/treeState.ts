@@ -16,6 +16,7 @@ import type { ProjectTree } from '../../protocol';
  */
 export const openGroups: Record<string, boolean> = {
   architecture: true,
+  book: true,
   plots: true,
   characters: true,
   cast: true,

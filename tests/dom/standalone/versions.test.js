@@ -84,8 +84,9 @@ function harness(extraShims = [], opts = {}) {
       ui.clickEl(doc.querySelector('[data-tab="versions"]'));
       await tick();
     },
+    // 侧栏换到别的一页（2026-12-14 改版后对话不在侧栏里了，换成「章节」）：版本页藏起来。
     async showChat() {
-      ui.clickEl(doc.querySelector('[data-tab="chat"]'));
+      ui.clickEl(doc.querySelector('.tab[data-tab="project"]'));
       await tick();
     },
     type(text) {
@@ -104,12 +105,12 @@ function harness(extraShims = [], opts = {}) {
     /** 打开「文件」菜单，按标签找一项。 */
     fileItem(label) {
       ui.closeMenu();
-      ui.clickEl(doc.querySelector('[data-menu="file"]'));
+      ui.openMenu('file');
       return [...doc.querySelectorAll('.wb-menu-drop .wb-menu-item')].find((b) => b.querySelector('.wb-menu-label').textContent === label);
     },
     fileLabels() {
       ui.closeMenu();
-      ui.clickEl(doc.querySelector('[data-menu="file"]'));
+      ui.openMenu('file');
       const labels = [...doc.querySelectorAll('.wb-menu-drop .wb-menu-item .wb-menu-label')].map((n) => n.textContent);
       ui.closeMenu();
       return labels;

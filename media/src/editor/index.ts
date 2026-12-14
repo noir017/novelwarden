@@ -46,8 +46,9 @@ import { installThreadsOverview } from './threadsOverview';
 import { installTimelineOverview } from './timelineOverview';
 import { installWritingStats } from './stats';
 import { installVersions } from './versions';
+import { installSettingsTab } from './settingsTab';
 import { installViewPrefs } from './viewPrefs';
-import { createPaneElements, mainRefs } from './paneElements';
+import { createPaneElements, dockStatus, mainRefs } from './paneElements';
 import type { CarriedDraft } from './paneElements';
 import {
   collectShell,
@@ -98,6 +99,8 @@ function start(stage: HTMLElement): void {
   installEditorReplace();
   installConflictMerge(post);
   installVersions(post);
+  // 设置开成编辑区里的一个标签（特殊标签，同样要在 restore() 之前登记）。
+  installSettingsTab();
 
   setActivePane(registerPane(createPane('main', mainRefs(stage), post)));
   // 章节索引（后端 chapterIndex，哪个页签都推）→ 章节条与上一章 / 下一章（Alt+PageUp / Alt+PageDown）。
@@ -124,6 +127,8 @@ function start(stage: HTMLElement): void {
     if (!panes.draft) {
       const refs = createPaneElements('这一块放草稿或细纲');
       shell.editors.appendChild(refs.root);
+      // 它的状态栏那一格挂到页底状态栏里（独立版工作台；只露当前那一块的）。
+      dockStatus(refs, 'draft');
       registerPane(createPane('draft', refs, post));
     }
     syncDraftVisibility();

@@ -448,7 +448,7 @@ describe('「视图 → 补全」', { skip: JSDOM_SKIP }, () => {
   let h;
   const viewMenu = () => {
     h.ui.closeMenu();
-    h.ui.clickEl(h.ui.doc.querySelector('[data-menu="view"]'));
+    h.ui.openMenu('view');
     return h.ui.doc.querySelector('.wb-menu-drop');
   };
   const item = (label) =>

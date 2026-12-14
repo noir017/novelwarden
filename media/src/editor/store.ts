@@ -11,6 +11,7 @@ import type { MenuItem } from '../globals';
 import type { EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
 import type { TextSelection } from './history';
 import type { CarriedDraft, FileView, OpenFile, PaneId } from './paneElements';
+import { syncStatusDock } from './paneElements';
 
 /** `Pane.applyEdit` 的选项。 */
 export interface ApplyEditOptions {
@@ -352,6 +353,8 @@ export let activePane: Pane;
 
 export function setActivePane(pane: Pane): void {
   activePane = pane;
+  // 页底状态栏（独立版工作台）只露这一块的字数、行列、保存状态。
+  syncStatusDock(pane.id);
 }
 
 /**
