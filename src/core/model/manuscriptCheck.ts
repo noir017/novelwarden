@@ -12,11 +12,14 @@
  * - **续写越过章末的收尾**：第一次调用已经收了尾、只是篇幅不够时，续写接在收尾后面必然越过它。
  *   这种情况先回退到结尾那一场之前（{@link rewindPoint}，见 generation/continuation.ts）。
  *
- * 零 import。内置编辑器的「写作体检」（`media/src/editor/checkCore.ts`）也打包这一份：编辑器里标出来的禁用词、
+ * 只依赖纯函数 `markdown.ts`（零 I/O，浏览器安全）。内置编辑器的「写作体检」（`media/src/editor/checkCore.ts`）也打包这一份：编辑器里标出来的禁用词、
  * 比喻词、拉丁缩写与写完一章之后数的是**同一个函数**——计数（{@link countBanned} / {@link countSimiles} /
  * {@link latinAcronyms}）都建在找位置的那两个函数上（{@link locateTerms} / {@link latinAcronymRanges}），
  * 编辑器拿位置画高亮，生成链拿个数写说明，两边不会一个说三次、一个画出四处。
  */
+import { hasContent } from './markdown';
+import type { Plot } from './plotFile';
+import type { CharacterCard } from './types';
 
 // ---------------------------------------------------------------- 找位置
 
@@ -354,6 +357,34 @@ export function namesOf(name: string, aliases: readonly string[] = []): string[]
  */
 export function dropMentioned<T extends NotYet & { aliases?: readonly string[] }>(list: readonly T[], selfText: string): T[] {
   return list.filter((who) => !namesOf(who.name, who.aliases).some((n) => selfText.includes(n)));
+}
+
+/**
+ * 写第 `no` 章时「本章不出场」的名单：章号大于 `no`、`ahead` 章之内、排过的细纲里排了，而本章与前面各章细纲都没排过的人；
+ * 本章细纲自己提到的不算（`dropMentioned`）。名字带上角色卡的别名，查正文时一起认。
+ *
+ * `ahead` 缺省不限（补写旧章时后面二十章才登场的人也不该露脸）；对话页单章生成传 `PLOT_AHEAD`，与执行卡点名的一致。
+ * `plots` 由调用方给（外部 agent 这条路先经 `pairPlots` 滤掉孤儿）。纯函数。
+ */
+export function notYetFor(
+  selfPlot: Pick<Plot, 'title' | 'characters' | 'sections'> | undefined,
+  no: number | undefined,
+  plots: readonly Pick<Plot, 'no' | 'characters' | 'sections'>[],
+  cards: readonly Pick<CharacterCard, 'name' | 'aliases'>[],
+  ahead = Number.POSITIVE_INFINITY
+): NotYet[] {
+  if (no === undefined) {
+    return [];
+  }
+  const previous = plots.filter((p) => p.no < no).map((p) => ({ no: p.no, characters: p.characters ?? [] }));
+  const later = plots
+    .filter((p) => p.no > no && p.no <= no + ahead && hasContent(p.sections.关键事件))
+    .map((p) => ({ no: p.no, characters: p.characters ?? [] }));
+  const raw = notYetOnStage({ self: selfPlot?.characters ?? [], previous, ahead: later });
+  const aliasMap = new Map(cards.map((c) => [c.name, c.aliases]));
+  const enriched: NotYet[] = raw.map((item) => ({ ...item, aliases: aliasMap.get(item.name) ?? [] }));
+  const selfText = selfPlot ? [selfPlot.title, ...Object.values(selfPlot.sections)].join('\n') : '';
+  return selfText ? dropMentioned(enriched, selfText) : enriched;
 }
 
 /**

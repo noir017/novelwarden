@@ -142,9 +142,11 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
     assert.ok(!text.includes('伤好了'), '第 9 章的计划处境漏进来了');
   });
 
-  test('本章点名的设定：一句话 + 本章说明 + 水位剧透警告', () => {
-    assert.ok(text.includes('青玉佩：雕着半只鹤的青色玉佩｜本章：沈秋认得它'), text);
-    assert.ok(text.includes('条目整合到第 7 章'));
+  test('本章点名的设定：明面整条（剥暗设）+ 本章说明 + 水位剧透警告', () => {
+    assert.ok(text.includes('【青玉佩】雕着半只鹤的青色玉佩'), text);
+    assert.ok(text.includes('雕着半只鹤。'), text);
+    assert.ok(text.includes('（本章：沈秋认得它）'), text);
+    assert.ok(text.includes('条目整合到第 7 章'), text);
   });
 });
 
@@ -159,9 +161,12 @@ describe('brief 重写旧章：严格不剧透', () => {
   });
 
   test('第 3 章及以后的事实与处境一概不出', () => {
-    assert.ok(!text.includes('左臂'), text);
-    assert.ok(!text.includes('结盟'), text);
-    assert.ok(text.includes('第 2 章：林昭的玉佩是青色的'));
+    const beforeAhead = text.slice(0, text.indexOf('## 后续章节预告'));
+    assert.ok(!beforeAhead.includes('左臂'), beforeAhead);
+    assert.ok(!beforeAhead.includes('结盟'), beforeAhead);
+    assert.ok(beforeAhead.includes('第 2 章：林昭的玉佩是青色的'));
+    // 后续章节预告只给后几章关键事件边界，提醒不要提前写掉。
+    assert.ok(text.includes('## 后续章节预告'), text);
   });
 
   test('没到回收章的伏笔写「第 b 章前不要揭开」；后几章才登场的点名', () => {
@@ -213,7 +218,8 @@ describe('brief 边界', () => {
     const text = await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false });
     assert.ok(text.length <= 1000, `${text.length} 字`);
     assert.ok(text.includes('## 省略'), text);
-    assert.ok(/条没放下（超出字数预算 1000）/.test(text), text);
+    assert.ok(/超出字数预算 1000/.test(text), text);
+    assert.ok(text.includes('补查：'), text);
   });
 
   test('连续性事实：标题写着近 3 章全列', async () => {
@@ -482,19 +488,24 @@ describe('brief：相关对象', () => {
     return text.slice(from, next < 0 ? undefined : next).trimEnd();
   };
 
-  test('brief 相关对象：plot:7、后几章存在的细纲、chapter:6、本章与前文的角色卡、本章点名的设定、相关叙事线', async () => {
+  test('brief 相关对象（瘦身）：已完整内联的不重复列，保留未内联正文、叙事线全文与远期伏笔种子章', async () => {
     const text = await brief({ chapter: 7, includePrevChapter: false });
     const block = related(text);
-    assert.ok(block.startsWith('## 相关对象（要看原文就一轮并发 read）'), block);
-    for (const want of ['- plot:7（本章细纲）', '- plot:9（后几章计划，别写穿）', '- chapter:6（上一章正文，接住结尾）', 'character:沈青', 'character:沈秋', '- lore:青玉佩', 'thread:夺牌']) {
+    assert.ok(block.startsWith('## 相关对象（按需补查，一轮并发 read）'), block);
+    for (const want of ['- chapter:6（上一章正文，接住结尾）', 'thread:夺牌', 'chapter:2（伏笔〈玉佩的来历〉种子所在章）']) {
       assert.ok(block.includes(want), `${want}\n${block}`);
+    }
+    // 已完整内联的细纲、角色卡、设定不再重复列出。
+    for (const omitted of ['plot:7', 'plot:9', 'character:林昭', 'character:沈青', 'lore:青玉佩']) {
+      assert.ok(!block.includes(omitted), `已内联不应重复列出 ${omitted}\n${block}`);
     }
     // 渲染在各块之后、「省略」之前。
     assert.ok(text.indexOf('## 相关对象') > text.indexOf('## 相关设定'), text);
   });
 
-  test('brief 相关对象：角色卡水位不早于本章的标剧透', async () => {
-    const block = related(await brief({ chapter: 7 }));
+  test('brief 相关对象：角色卡未完整内联时，水位不早于本章的标剧透', async () => {
+    // 预算紧张导致角色卡降级或未完整内联时，相关对象列出角色卡并保留水位剧透警告。
+    const block = related(await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false }));
     assert.ok(block.includes('character:林昭（⚠ 卡片水位第 8 章，可能写着本章之后的事）'), block);
     assert.ok(!block.includes('character:沈青（⚠'), block);
   });
@@ -505,20 +516,23 @@ describe('brief：相关对象', () => {
     assert.ok(!related(text).includes('character:沈秋'), related(text));
   });
 
-  test('brief 第 1 章：没有上一章正文；跳号时只列存在的细纲', async () => {
+  test('brief 第 1 章：没有上一章正文；无细纲且未内联时只列存在的对象', async () => {
     const first = related(await brief({ chapter: 1 }));
     assert.ok(!first.includes('chapter:0'), first);
-    assert.ok(first.includes('- plot:1（本章细纲）'), first);
-    const eight = related(await brief({ chapter: 8 }));
+    // 第 1 章 plot:1 已完整内联，不再重复列；预算紧张未内联时才列。
+    assert.ok(!first.includes('- plot:1（本章细纲）'), first);
+    const eight = related(await brief({ chapter: 8, maxChars: 1000, includePrevChapter: false }));
     assert.ok(eight.includes('- plot:9（后几章计划，别写穿）'), eight);
     assert.ok(!eight.includes('（本章细纲）'), eight);
   });
 
-  test('brief maxChars=1000 时相关对象仍完整，被裁的是别的块', async () => {
-    const full = related(await brief({ chapter: 7, includePrevChapter: false }));
+  test('brief maxChars=1000 时预算被裁的块自动补进相关对象，末尾写明省略', async () => {
     const small = await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false });
     assert.ok(small.length <= 1000, `${small.length} 字`);
-    assert.equal(related(small), full);
+    const block = related(small);
+    assert.ok(block.includes('- plot:7（本章细纲）'), block);
+    assert.ok(block.includes('- chapter:6（上一章正文，接住结尾）'), block);
+    assert.ok(block.includes('thread:夺牌'), block);
     assert.ok(small.includes('## 省略'), small);
   });
 
@@ -636,9 +650,9 @@ describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色�
     if (t3) cleanup(t3.dir);
   });
 
-  test('相关设定：常驻置顶，再是细纲点名的，再是细纲与出场角色卡明面提到的', async () => {
+  test('相关设定：常驻置顶，再是细纲点名的，再是细纲与出场角色卡明面提到的（整条明面）', async () => {
     const block = section(await briefIn({ chapter: 2 }), '相关设定');
-    const order = ['- 寿命抽取：异能以寿命为代价｜常驻底盘', '- 后山〔地域〕：后山禁地｜本章：入口在瀑布后', '- 测光球：测灵根的水晶球｜本章细纲提到「光球」', '- 异能规则：异能分三阶｜林昭的角色卡提到「异能」'];
+    const order = ['【寿命抽取】异能以寿命为代价', '（常驻底盘）', '【后山〔地域〕】后山禁地', '（本章：入口在瀑布后）', '【测光球】测灵根的水晶球', '（本章细纲提到「光球」）', '【异能规则】异能分三阶', '（林昭的角色卡提到「异能」）'];
     let at = -1;
     for (const want of order) {
       const next = block.indexOf(want);
@@ -647,30 +661,41 @@ describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色�
     }
   });
 
-  test('暗设不出，也不靠暗设里的词召回；其余条目进全书索引，水位不早于本章的标剧透', async () => {
+  test('暗设不出，也不靠暗设里的词召回；不再附全书设定索引', async () => {
     const text = await briefIn({ chapter: 2 });
     assert.ok(!text.includes('教主'), text);
     assert.ok(!section(text, '相关设定').includes('血契'), text);
-    const index = section(text, '全书设定索引');
-    assert.ok(index.startsWith('## 全书设定索引（其余 32 条'), index);
-    assert.ok(index.includes('- 血契：以血立约'), index);
-    assert.ok(index.includes('- 远方王国：海那边的国家（⚠ 整合到第 5 章'), index);
-    assert.ok(!index.includes('寿命抽取'), index);
+    assert.ok(!text.includes('## 全书设定索引'), text);
+    assert.ok(!text.includes('远方王国'), text);
   });
 
-  test('索引放不下按上限裁并写进「省略」；常驻与点名的照样留着', async () => {
-    const text = await briefIn({ chapter: 2, sections: 'lore', maxChars: 1500 });
-    assert.ok(text.length <= 1500, `${text.length} 字`);
-    assert.ok(section(text, '相关设定').includes('寿命抽取'), text);
-    assert.ok(/全书设定索引：\d+ 条没放下/.test(text), text);
+  test('设定预算紧张时降级为一句话并写进「省略」；常驻与点名的照样留着', async () => {
+    const tLong = await makeTempProject(bundle.project, { prefix: 'querytools-lore-deg' });
+    try {
+      const detail = '这是一段详细的设定规则与历史渊源，用来测试预算紧张时设定条目从整条降级为一句话。'.repeat(8);
+      tLong.write('.novelwarden/lore/shouming.md', `---\ntitle: 寿命抽取\nsummary: 异能以寿命为代价\nalwaysInclude: true\n---\n\n# 寿命抽取\n\n## 概要\n\n${detail}\n`);
+      tLong.write('.novelwarden/lore/houshan.md', `---\ntitle: 后山\ncategory: 地域\nsummary: 后山禁地\n---\n\n# 后山\n\n## 概要\n\n${detail}\n`);
+      tLong.write('.novelwarden/summaries/001-测灵.md', `---\nno: 1\ntitle: 测灵\n---\n\n# 第1章 测灵\n\n## 梗概\n\n进后山。\n\n## 设定\n\n- 后山〔地域〕：入口在瀑布后\n`);
+      tLong.project.invalidate();
+      const ctxLong = { ...ctx, project: tLong.project, workspace: new bundle.ws.Workspace(tLong.project) };
+      const r = await tool('brief').run(ctxLong, { chapter: 1, sections: 'lore', maxChars: 1000 });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.length <= 1000, `${r.text.length} 字`);
+      assert.ok(section(r.text, '相关设定').includes('寿命抽取'), r.text);
+      assert.ok(section(r.text, '相关设定').includes('后山'), r.text);
+      assert.ok(/降级为一句话/.test(section(r.text, '省略')), r.text);
+      assert.ok(section(r.text, '相关对象').includes('lore:'), r.text);
+    } finally {
+      cleanup(tLong.dir);
+    }
   });
 
-  test('相关对象：常驻、点名与提到的设定都列，索引里的不列', async () => {
+  test('相关对象：已完整内联的设定不再重复列，未召回的也不列', async () => {
     const text = await briefIn({ chapter: 2 });
     const from = text.indexOf('## 相关对象');
     const block = text.slice(from, text.indexOf('\n## ', from + 1) < 0 ? undefined : text.indexOf('\n## ', from + 1));
-    for (const want of ['lore:寿命抽取', 'lore:地域/后山', 'lore:测光球', 'lore:异能规则']) {
-      assert.ok(block.includes(want), `${want}\n${block}`);
+    for (const inlined of ['lore:寿命抽取', 'lore:地域/后山', 'lore:测光球', 'lore:异能规则']) {
+      assert.ok(!block.includes(inlined), `已完整内联不应重复列 ${inlined}\n${block}`);
     }
     assert.ok(!block.includes('lore:血契') && !block.includes('lore:远方王国'), block);
   });
@@ -689,23 +714,23 @@ describe('brief：前文正文', () => {
   };
   const titles = (text) => [...text.matchAll(/^## (上一章全文|前文正文)（(chapter:\d+)）$/gmu)].map((m) => `${m[1]} ${m[2]}`);
 
-  test('缺省附前 2 章正文（正序），不占 maxChars；相关对象不再列附了的章', async () => {
-    const text = await brief({ chapter: 7, maxChars: 1000 });
-    assert.deepEqual(titles(text), ['前文正文 chapter:5', '上一章全文 chapter:6'], text);
+  test('缺省附前 1 章正文，不占 maxChars；相关对象不再列附了的章；prevChapters=2 附两章（正序）', async () => {
+    const text = await brief({ chapter: 7, maxChars: 2500 });
+    assert.deepEqual(titles(text), ['上一章全文 chapter:6'], text);
     const prev = section(text, '上一章全文');
-    const earlier = section(text, '前文正文');
     assert.ok(prev.startsWith('## 上一章全文（chapter:6）\n'), text);
-    assert.ok(earlier.includes('天亮之前，两人在渡口说定了'), earlier);
-    assert.ok(!prev.includes('（前略）') && !earlier.includes('（前略）'), prev);
-    // 去掉全文那一块，简报本身仍在 maxChars 之内、各块照常：全文是另外接上的，不占预算。
-    const rest = text.replace(`\n\n${earlier.trimEnd()}`, '').replace(`\n\n${prev.trimEnd()}`, '');
-    assert.ok(rest.length <= 1000, `${rest.length} 字`);
-    assert.ok(text.length > 1000, `${text.length} 字`);
-    for (const title of ['故事时间', '近期连续性事实', '相关对象']) {
-      assert.ok(rest.includes(`## ${title}`), `${title}\n${rest}`);
-    }
-    assert.ok(!section(text, '相关对象').includes('chapter:6') && !section(text, '相关对象').includes('chapter:5'), text);
-    assert.ok(text.indexOf('## 前文正文') > text.indexOf('## 相关对象') && text.indexOf('## 上一章全文') < text.indexOf('## 省略'), text);
+    assert.ok(!prev.includes('（前略）'), prev);
+    // 去掉全文那一块，简报本身仍在 maxChars 之内：全文是另外接上的，不占预算。
+    const rest = text.replace(`\n\n${prev.trimEnd()}`, '');
+    assert.ok(rest.length <= 2500, `${rest.length} 字`);
+    assert.ok(!section(text, '相关对象').includes('chapter:6'), text);
+    // 输出顺序：前文正文插在「近期连续性事实」之后、「故事时间」之前。
+    assert.ok(text.indexOf('## 上一章全文') < text.indexOf('## 相关对象'), text);
+    // 显式传 prevChapters=2 附两章正序。
+    const two = await brief({ chapter: 7, prevChapters: 2 });
+    assert.deepEqual(titles(two), ['前文正文 chapter:5', '上一章全文 chapter:6'], two);
+    assert.ok(section(two, '前文正文').includes('天亮之前，两人在渡口说定了'), two);
+    assert.ok(!section(two, '相关对象').includes('chapter:5') && !section(two, '相关对象').includes('chapter:6'), two);
   });
 
   test('传 sections 或 includePrevChapter=false 不附；sections 加显式 true 照附 1 章', async () => {
@@ -748,11 +773,11 @@ describe('brief：前文正文', () => {
 
   test('第 1 章、前几章没正文时不出这一块；跳号与只有细纲的章不算', async () => {
     assert.ok(!(await brief({ chapter: 1 })).includes('## 上一章全文'));
-    // 第 7 章只有细纲没正文：第 8 章的上一章没字，不出「上一章全文」；往前数第 2 章（第 6 章）有字，作前文正文附上。
+    // 第 7 章只有细纲没正文：缺省 prevChapters=1 只看紧挨着的上一章（第 7 章），没字就不附；prevChapters=2 才往前带出第 6 章。
     const eight = await brief({ chapter: 8 });
     assert.ok(!eight.includes('## 上一章全文'));
-    assert.deepEqual(titles(eight), ['前文正文 chapter:6'], eight);
-    assert.deepEqual(titles(await brief({ chapter: 8, prevChapters: 1 })), []);
+    assert.deepEqual(titles(eight), [], eight);
+    assert.deepEqual(titles(await brief({ chapter: 8, prevChapters: 2 })), ['前文正文 chapter:6']);
   });
 
   test('跳号认实际上一章；超出独立上限取末尾，「省略」写明略了多少、怎么补查', async () => {
@@ -802,6 +827,109 @@ describe('brief：前文正文', () => {
       assert.ok(!section(r.text, '相关对象').includes('chapter:3'), r.text);
     } finally {
       cleanup(t5.dir);
+    }
+  });
+});
+
+describe('brief 一期基线：内联四项、降级、R2/上一章末尾召回与输出顺序', () => {
+  const section = (text, title) => {
+    const from = text.indexOf(`## ${title}`);
+    const next = text.indexOf('\n## ', from + 1);
+    return from < 0 ? '' : text.slice(from, next < 0 ? undefined : next);
+  };
+
+  test('缺省内联文风指南、全局要求、本章细纲、后续章节预告、前几章细纲与角色卡明面，严格按规定顺序输出', async () => {
+    const text = await brief({ chapter: 7 });
+    const order = [
+      '## 文风指南',
+      '## 全局要求',
+      '## 相关设定',
+      '## 相关人物',
+      '## 前几章细纲',
+      '## 近期连续性事实',
+      '## 上一章全文',
+      '## 故事时间',
+      '## 叙事线与伏笔',
+      '## 禁止提前登场',
+      '## 本章细纲',
+      '## 后续章节预告',
+      '## 相关对象',
+    ];
+    let at = -1;
+    for (const heading of order) {
+      const idx = text.indexOf(heading);
+      assert.ok(idx > at, `缺少或顺序不对：${heading}\n${text}`);
+      at = idx;
+    }
+    assert.ok(section(text, '文风指南').includes('「能量」'), text);
+    assert.ok(section(text, '全局要求').includes('不要写内心独白'), text);
+    assert.ok(section(text, '本章细纲').includes('到了沈家老宅'), text);
+    assert.ok(section(text, '后续章节预告').includes('第9章 火场'), text);
+    assert.ok(section(text, '前几章细纲').includes('已同步') && section(text, '前几章细纲').includes('计划'), text);
+    // 角色卡明面内联，暗设零字。
+    assert.ok(section(text, '相关人物').includes('外来者。'), text);
+    assert.ok(!text.includes('沈家旧部之子') && !text.includes('沈家的信物'), text);
+  });
+
+  test('sections 支持 style / plot / prev 单独筛选', async () => {
+    const s = await brief({ chapter: 7, sections: 'style' });
+    assert.ok(s.includes('## 文风指南') && s.includes('## 全局要求'), s);
+    assert.ok(!s.includes('## 本章细纲') && !s.includes('## 故事时间'), s);
+
+    const p = await brief({ chapter: 7, sections: 'plot' });
+    assert.ok(p.includes('## 本章细纲') && p.includes('## 后续章节预告'), p);
+    assert.ok(!p.includes('## 文风指南') && !p.includes('## 前几章细纲'), p);
+
+    const pr = await brief({ chapter: 7, sections: 'prev' });
+    assert.ok(pr.includes('## 前几章细纲'), pr);
+    assert.ok(!pr.includes('## 本章细纲') && !pr.includes('## 故事时间'), pr);
+  });
+
+  test('人物卡预算紧张时按整张→要点→处境降级，省略与相关对象同步反映', async () => {
+    const t6 = await makeTempProject(bundle.project, { prefix: 'querytools-cast-deg' });
+    writeQueryNovel(t6, hashOf);
+    try {
+      const long = '这是一段很长的背景经历说明，用来测试角色卡预算紧张时的逐档降级逻辑。'.repeat(12);
+      t6.write(
+        '.novelwarden/characters/林昭.md',
+        `---\nname: 林昭\naliases: [阿昭]\nrole: 主角\n---\n\n# 林昭\n\n## 身份\n\n外来者。\n\n## 性格\n\n谨慎寡言。\n\n## 外貌\n\n${long}\n\n## 暗设\n\n绝对不能出现的隐藏身世。\n`
+      );
+      t6.project.invalidate();
+      const ctx6 = { ...ctx, project: t6.project, workspace: new bundle.ws.Workspace(t6.project) };
+      const r = await tool('brief').run(ctx6, { chapter: 7, sections: 'cast', maxChars: 1100 });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.length <= 1100, `${r.text.length} 字`);
+      assert.ok(!r.text.includes('绝对不能出现的隐藏身世'), r.text);
+      assert.ok(/降级为要点|降级为处境一行/.test(section(r.text, '省略')), r.text);
+      assert.ok(section(r.text, '相关对象').includes('character:林昭'), r.text);
+    } finally {
+      cleanup(t6.dir);
+    }
+  });
+
+  test('设定召回：扫描上一章正文末尾 1500 字（R1 整条）+ 近章定稿出现过的设定（R2 一句话）', async () => {
+    const t7 = await makeTempProject(bundle.project, { prefix: 'querytools-lore-r2' });
+    writeQueryNovel(t7, hashOf);
+    try {
+      // 上一章（第 6 章）正文含「江心」；新建设定「江心雾阵」关键词命中「江心」。
+      t7.write(
+        '.novelwarden/lore/jiangxin.md',
+        `---\ntitle: 江心雾阵\nkeywords: [江心]\nbrief: 江心起雾时遮蔽灵识\ncategory: 阵法\n---\n\n# 江心雾阵\n\n## 概要\n\n江心起雾时遮蔽灵识。\n\n## 暗设\n\n幕后阵眼在船底。\n`
+      );
+      t7.project.invalidate();
+      const ctx7 = { ...ctx, project: t7.project, workspace: new bundle.ws.Workspace(t7.project) };
+      const r7 = await tool('brief').run(ctx7, { chapter: 7, sections: 'lore' });
+      assert.equal(r7.error, undefined, r7.error);
+      const lore7 = section(r7.text, '相关设定');
+      assert.ok(lore7.includes('【江心雾阵】') && lore7.includes('上一章正文末尾提到「江心」'), lore7);
+      assert.ok(!r7.text.includes('幕后阵眼在船底'), r7.text);
+
+      // 第 8 章没有细纲也不点名青玉佩，但第 3 章已同步细纲「设定」里有青玉佩 → R2 一句话召回。
+      const r8 = await tool('brief').run(ctx7, { chapter: 8, sections: 'lore' });
+      assert.equal(r8.error, undefined, r8.error);
+      assert.ok(section(r8.text, '相关设定').includes('- 青玉佩：雕着半只鹤的青色玉佩｜第 3 章出现过'), r8.text);
+    } finally {
+      cleanup(t7.dir);
     }
   });
 });

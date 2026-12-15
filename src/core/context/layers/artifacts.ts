@@ -1,7 +1,7 @@
 import { plotLabel } from '../../model/pipeline';
 import { freshnessOf } from '../../model/syncFresh';
 import { hasContent, stringifySections } from '../../model/markdown';
-import { sectionLine } from '../../model/plotFile';
+import { Plot, sectionLine } from '../../model/plotFile';
 import { SETTING_DOC_HEADING, SETTING_FILE_DOCS, SETTING_SECTION_KEYS, SettingFileDoc } from '../../model/settingFile';
 import type { Assembly, LayerFn } from './assembly';
 import { LayerSpec } from '../types';
@@ -98,16 +98,23 @@ export const plotPrev: LayerFn = async (a, spec) => {
 
 const AHEAD_EVENT_CHARS = 300;
 
+/** 后几章细纲关键事件边界（`plotAhead` 层与 MCP `brief` 共用）。 */
+export function renderPlotAheadLines(ahead: readonly { no: number; plot?: Pick<Plot, 'title' | 'sections'> }[]): string[] {
+  return ahead
+    .filter((item): item is { no: number; plot: Pick<Plot, 'title' | 'sections'> } => !!item.plot)
+    .map(({ no, plot }) => {
+      const title = plot.title ? ` ${plot.title}` : '';
+      return `第${no}章${title}：${clipLine(sectionLine(plot.sections.关键事件), AHEAD_EVENT_CHARS)}`;
+    });
+}
+
 /** 后 2–3 章的细纲边界（窗口与 `PLOT_AHEAD = 3` 对齐）。 */
 export const plotAhead: LayerFn = async (a, spec) => {
   const ahead = a.focus.aheadPlots;
   if (ahead.length === 0) {
     return;
   }
-  const lines = ahead.map(({ no, plot }) => {
-    const title = plot!.title ? ` ${plot!.title}` : '';
-    return `第${no}章${title}：${clipLine(sectionLine(plot!.sections.关键事件), AHEAD_EVENT_CHARS)}`;
-  });
+  const lines = renderPlotAheadLines(ahead);
   const first = ahead[0].no;
   const last = ahead[ahead.length - 1].no;
   a.admit(

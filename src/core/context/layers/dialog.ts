@@ -1,16 +1,18 @@
-import { notYetOnStage } from '../../model/manuscriptCheck';
+import { notYetFor } from '../../model/manuscriptCheck';
+import type { Plot } from '../../model/plotFile';
 import { isBuiltinAgentTurn } from '../../model/session';
 import { PromptFacts, buildSystemPrompt } from '../prompts';
 import { estimateTokens, takeHead, takeTail } from '../tokenizer';
 import { ContextItem } from '../types';
 import type { Assembly, LayerFn } from './assembly';
+import { PLOT_AHEAD } from './focus';
 import { ATTACHMENT_NOTE, LORE_HIDDEN_DROPPED_NOTE, hiddenTextIn, loreBodyFor, resolveAttachment } from './render';
 
 /**
  * 这一次装配交给提示词的事实。系统提示（这里）与输出契约（builder.ts）必须拿同一份，
  * 不然一个说「写第 6–10 章」，另一个说「写这一章」。
  */
-export function promptFactsOf(a: Pick<Assembly, 'request' | 'book' | 'focus'>): PromptFacts {
+export function promptFactsOf(a: Pick<Assembly, 'request' | 'book' | 'focus' | 'cards'>): PromptFacts {
   const r = a.request;
   const plot = a.focus.plot;
   const drafting = r.mode === 'write';
@@ -27,11 +29,15 @@ export function promptFactsOf(a: Pick<Assembly, 'request' | 'book' | 'focus'>): 
     ...(drafting
       ? {
           ...(r.banned?.length ? { banned: r.banned } : {}),
-          notYet: r.notYet ?? notYetOnStage({
-            self: plot?.characters ?? [],
-            previous: a.focus.previous.map((c) => ({ no: c.no, characters: c.plot?.characters ?? [] })),
-            ahead: a.focus.aheadPlots.map((c) => ({ no: c.no, characters: c.plot?.characters ?? [] })),
-          }),
+          notYet:
+            r.notYet ??
+            notYetFor(
+              plot,
+              Number.isFinite(a.focus.no) ? a.focus.no : undefined,
+              [...a.focus.previous, ...a.focus.aheadPlots].map((c) => c.plot).filter((p): p is Plot => !!p),
+              a.cards ?? [],
+              PLOT_AHEAD
+            ),
         }
       : {}),
   };

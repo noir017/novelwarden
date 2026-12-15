@@ -20,51 +20,23 @@ import {
   EarlyEntrance,
   NotYet,
   countBanned,
-  dropMentioned,
   endsMidSentence,
   findEarlyEntrances,
   locateTerms,
-  notYetOnStage,
+  notYetFor,
 } from '../model/manuscriptCheck';
 import { readTextIfExists } from '../model/fs';
-import { Plot, isPlotFilled } from '../model/plotFile';
+import { Plot } from '../model/plotFile';
 import { NovelProject } from '../model/project';
 import { SensitiveTerm, parseSensitiveWords } from '../model/sensitiveWords';
-import type { CharacterCard } from '../model/types';
 import { readBannedTerms } from '../views/checkTerms';
+
+export { notYetFor } from '../model/manuscriptCheck';
 
 /** 引一句原文时最多几个字。 */
 const QUOTE_CHARS = 60;
 /** 停在半句上时引结尾几个字。 */
 const TAIL_CHARS = 20;
-
-/**
- * 写第 `no` 章时「本章不出场」的名单：章号大于 `no`、`ahead` 章之内、排过的细纲里排了，而本章与前面各章细纲都没排过的人；
- * 本章细纲自己提到的不算（`dropMentioned`）。名字带上角色卡的别名，查正文时一起认。
- *
- * `ahead` 缺省不限（补写旧章时后面二十章才登场的人也不该露脸）；对话页单章生成传 `PLOT_AHEAD`，与执行卡点名的一致。
- * `plots` 由调用方给（外部 agent 这条路先经 `pairPlots` 滤掉孤儿）。纯函数。
- */
-export function notYetFor(
-  selfPlot: Plot | undefined,
-  no: number | undefined,
-  plots: readonly Plot[],
-  cards: readonly Pick<CharacterCard, 'name' | 'aliases'>[],
-  ahead = Number.POSITIVE_INFINITY
-): NotYet[] {
-  if (no === undefined) {
-    return [];
-  }
-  const previous = plots.filter((p) => p.no < no).map((p) => ({ no: p.no, characters: p.characters ?? [] }));
-  const later = plots
-    .filter((p) => p.no > no && p.no <= no + ahead && isPlotFilled(p.sections))
-    .map((p) => ({ no: p.no, characters: p.characters ?? [] }));
-  const raw = notYetOnStage({ self: selfPlot?.characters ?? [], previous, ahead: later });
-  const aliasMap = new Map(cards.map((c) => [c.name, c.aliases]));
-  const enriched: NotYet[] = raw.map((item) => ({ ...item, aliases: aliasMap.get(item.name) ?? [] }));
-  const selfText = selfPlot ? [selfPlot.title, ...Object.values(selfPlot.sections)].join('\n') : '';
-  return selfText ? dropMentioned(enriched, selfText) : enriched;
-}
 
 /** 体检一章要的原料（{@link chapterCheckMaterial} 读盘取，测试可以手搭）。 */
 export interface ChapterCheckMaterial {

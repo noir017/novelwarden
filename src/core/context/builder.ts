@@ -38,7 +38,11 @@ export async function buildContext(
   const recipe = recipeFor(request.mode);
   const detail = normalizeContextDetail(config.contextDetail);
   const limits = contextLimitsOf(config);
-  const [focus, book] = await Promise.all([resolveFocus(project, request, recipe, limits), project.readBookConfig()]);
+  const [focus, book, cards] = await Promise.all([
+    resolveFocus(project, request, recipe, limits),
+    project.readBookConfig(),
+    request.mode === 'write' && !request.notYet ? project.listCharacters() : Promise.resolve(undefined),
+  ]);
 
   const assembly: Assembly = {
     project,
@@ -48,6 +52,7 @@ export async function buildContext(
     limits,
     focus,
     book,
+    cards,
     budget,
     remaining: budget,
     items,

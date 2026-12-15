@@ -1,7 +1,7 @@
 import { NovelProject } from '../../model/project';
 import type { ContextDetail, ContextLimits } from '../../model/contextDetail';
 import { BookConfig } from '../../model/settingFile';
-import { NovelConfig } from '../../model/types';
+import { CharacterCard, NovelConfig } from '../../model/types';
 import { BuildRequest, ContextItem, LayerSpec } from '../types';
 import type { Focus } from './focus';
 
@@ -17,6 +17,8 @@ export interface Assembly {
   readonly focus: Focus;
   /** 磁盘上那份 `config.md`：规模、类型、结构。提示词与结构指导都要它，只读一次。 */
   readonly book: BookConfig;
+  /** 角色卡列表（`write` 模式兜底算 `notYetFor` 时带别名用）。 */
+  readonly cards?: readonly CharacterCard[];
   readonly budget: number;
   /** 剩余预算。**层可以直接改它**——降级路径需要自己算完再扣。 */
   remaining: number;
