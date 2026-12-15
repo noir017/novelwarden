@@ -30,6 +30,7 @@ describe('model/contextDetail · 级别表', () => {
   // 拆细纲带叙事线那三项（`plotThread*` / `plotForeshadowCount`）是叙事线二期加的：从前拆细纲一条线都不带。
   // 「更早章细纲最多带几章」（`summaryChapters`）2026-10-21 删了：写正文、写大纲都不再带更早几十章的细纲。
   // 2026-10-24：前序细纲一览从 100 降到 30（大纲的中段另成 `outlineBriefMax`，仍是 100）；角色图谱规划时只给近 20 章出场的一段。
+  // 2026-12-15：`facts` 层（brief 二期）的三项，各级一样（brief 固定第 3 级）。
   test('第 3 级逐项等于从前写死的常量，外加设定封顶、细纲一览与角色图谱', () => {
     assert.deepEqual(
       { ...m.CONTEXT_DETAIL_LIMITS[3] },
@@ -65,6 +66,9 @@ describe('model/contextDetail · 级别表', () => {
         loreLines: 40,
         loreChars: 5000,
         loreTail: 3,
+        factsAll: 3,
+        factsByCast: 10,
+        factsEvidence: false,
       }
     );
   });

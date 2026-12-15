@@ -89,6 +89,8 @@ export interface CastIndexOptions {
    * 不给就是全书。
    */
   beforeNo?: number;
+  /** 调用方已经读过的角色卡（装配器一次装配只读一遍）；不给就自己读。 */
+  cards?: readonly CharacterCard[];
 }
 
 /**
@@ -102,7 +104,7 @@ export async function buildCastIndex(
   plots?: readonly Plot[],
   opts: CastIndexOptions = {}
 ): Promise<CastIndex> {
-  const cards = await project.listCharacters();
+  const cards = opts.cards ?? (await project.listCharacters());
   const before = opts.beforeNo !== undefined && Number.isFinite(opts.beforeNo) ? opts.beforeNo : undefined;
   const finalized = finalizedPlots(
     project.pairPlots(plots ?? (await project.listPlots()), await project.listChapters())

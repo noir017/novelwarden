@@ -1,5 +1,4 @@
 import { exists, readText } from '../../model/fs';
-import { takeLast } from '../../model/contextDetail';
 import { hasContent, stringifySections } from '../../model/markdown';
 import { plotLabel } from '../../model/pipeline';
 import { Plot, PLOT_SECTION_KEYS, sectionItems } from '../../model/plotFile';
@@ -15,7 +14,6 @@ import {
 } from '../../model/types';
 import { LORE_HIDDEN_MARK, PLOT_LORE_KEY, loreBrief, renderLoreLines, splitLoreHidden } from '../../model/loreFile';
 import { CastState, describeCastState } from '../../model/castState';
-import type { Focus } from './focus';
 
 /**
  * 本章自己的细纲（`plotSelf`）。「设定」一节只在这里带：这一章打算引入什么、用到什么，写的人要知道；
@@ -60,15 +58,6 @@ export function labeledSection(key: string, value: string): string {
     return `${key}：\n${v}`;
   }
   return `${key}：${sectionItems(v)[0] ?? v}`;
-}
-
-/** 本层产物的文本，供设定关键词匹配。 */
-export function focusText(focus: Focus): string {
-  const parts: string[] = [];
-  if (focus.plot) {
-    parts.push(...Object.values(focus.plot.sections));
-  }
-  return parts.filter(Boolean).join('\n');
 }
 
 /** 设定名后面的 `〔分类〕`（分类就是目录，根目录下的不写）。 */
@@ -141,6 +130,21 @@ export function clipLine(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : one;
 }
 
+/** 压成一行并截短：连续空白（含换行）变一个空格，超过 `max` 字截断并补省略号。 */
+export function squeeze(text: string, max: number): string {
+  const one = (text ?? '').replace(/\s+/g, ' ').trim();
+  const chars = Array.from(one);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : one;
+}
+
+/**
+ * 内联 Markdown 文本里的标题整体下移两级（`#` → `###`、`##` → `####`……，最深到六级），保住原有层级，又不和 `brief` 本身的
+ * `##` 分区标题撞级。只动行首的 `#` + 空格；在剥暗设之后调（暗设那一节早已不在文本里）。
+ */
+export function demoteHeadings(text: string): string {
+  return text.replace(/^(#{1,6}) /gm, (_, marks: string) => `${'#'.repeat(Math.min(6, marks.length + 2))} `);
+}
+
 /** 名字后面那对括号：性别与别名，「（女；又称 清河）」。两样都没有就是空串。 */
 export function cardNote(card: Pick<CharacterCard, 'gender' | 'aliases'>): string {
   const parts = [card.gender, card.aliases.length > 0 ? `又称 ${card.aliases.join('、')}` : ''].filter(Boolean);
@@ -195,17 +199,19 @@ export function essentialCardKeys(withHidden: boolean): (keyof CharacterSections
  * 一张角色卡（`characters` 层）。`essentialOnly`：只带要点（{@link essentialCardKeys}，预算不足或上下文详细度「精简」）。
  *
  * `withHidden`：带不带「暗设」那一节（叙事线重做，设计稿「六、角色卡」⚑ 定案 B）——与设定条目的暗设同一个口径
- * （第 27 条、{@link loreBodyFor}）：写正文（正文阶段的写、接着写、重写、讨论，审稿与修稿，续写）不带，揭开靠那一章的
- * 细纲；规划时（架构 / 大纲 / 细纲）整份带，放在最后、标题换成 {@link LORE_HIDDEN_MARK}，让模型知道这是读者还不知道的事。
+ * （第 27 条、{@link loreBodyFor}）：写正文（正文阶段的写、接着写、重写，`brief`，审稿与修稿，续写）不带，揭开靠那一章的
+ * 细纲；规划时整份带，放在最后、标题换成 {@link LORE_HIDDEN_MARK}，让模型知道这是读者还不知道的事。
+ *
+ * `now`：此刻处境那一节（不在卡上，调用方从细纲现算，连同断档与水位提醒），整张、要点都带；空着就不出这一节。
  */
-export function renderCharacter(card: CharacterCard, essentialOnly: boolean, withHidden: boolean, state?: CastState): string {
+export function renderCharacter(card: CharacterCard, essentialOnly: boolean, withHidden: boolean, now?: string): string {
   const keys = (essentialOnly ? essentialCardKeys(withHidden) : CHARACTER_SECTION_KEYS).filter((k) => k !== CHARACTER_HIDDEN_KEY);
   // 性别跟着名字走，预算再紧只带几节时也在。
   const header = `【${card.name}${cardNote(card)}】`;
   const visible = stringifySections(card.sections as unknown as Record<string, string>, keys as readonly string[]);
-  const now = state ? `## ${CAST_STATE_HEADING}\n\n${describeCastState(state)}` : '';
+  const state = now?.trim() ? `## ${CAST_STATE_HEADING}\n\n${now.trim()}` : '';
   const hidden = withHidden ? cardHidden(card) : '';
-  const body = [visible, now, hidden ? `## ${LORE_HIDDEN_MARK}\n\n${hidden}` : ''].filter(Boolean).join('\n\n');
+  const body = [visible, state, hidden ? `## ${LORE_HIDDEN_MARK}\n\n${hidden}` : ''].filter(Boolean).join('\n\n');
   return `${header}\n${body || '（暂无设定）'}`;
 }
 
@@ -275,73 +281,6 @@ export async function resolveAttachment(project: NovelProject, att: Attachment):
   } catch {
     return '';
   }
-}
-
-export interface CharacterHit {
-  card: CharacterCard;
-  reason: string;
-}
-
-/**
- * 计划出场、提及人物、近邻章人物与主角的有序并集。
- *
- * **第一条是本章细纲的 `characters[]`**（D13）：细纲里明写了这一章有谁，那比在
- * 用户那句话里做子串匹配准得多。还没定稿时那是计划出场，只在**这里**用——出场统计
- * 只认定稿过的细纲（第 14 条），两者混在一起会污染统计。之后才是这一轮的输入、前几章
- * （`castWindow`，上下文详细度，缺省 2）定稿过的出场人物与主角。
- */
-export function selectCharacters(
-  cards: readonly CharacterCard[],
-  ask: string,
-  focus: Focus,
-  castWindow: number
-): CharacterHit[] {
-  const hits = new Map<string, CharacterHit>();
-
-  const planned = focus.plot?.characters ?? [];
-  for (const name of planned) {
-    const card = cards.find((c) => c.name === name || c.aliases.includes(name));
-    if (card && !hits.has(card.slug)) {
-      hits.set(card.slug, { card, reason: '本章细纲计划出场' });
-    }
-  }
-
-  for (const card of cards) {
-    if (hits.has(card.slug)) {
-      continue;
-    }
-    const hit = matchesKeywords(ask, [card.name, ...card.aliases]);
-    if (hit) {
-      hits.set(card.slug, { card, reason: `这一轮的要求里提到「${hit}」` });
-    }
-  }
-
-  for (const ref of takeLast(focus.previous, castWindow)) {
-    // 只认定稿过的细纲：没定稿的那一节写的是计划出场，不是这一章实际写到了谁。
-    const cast = ref.plot?.sourceHash ? ref.plot.sections.出场人物 : '';
-    if (!cast.trim()) {
-      continue;
-    }
-    for (const card of cards) {
-      if (hits.has(card.slug)) {
-        continue;
-      }
-      if (matchesKeywords(cast, [card.name, ...card.aliases])) {
-        hits.set(card.slug, { card, reason: `第 ${ref.no} 章出场` });
-      }
-    }
-  }
-
-  for (const card of cards) {
-    if (hits.has(card.slug)) {
-      continue;
-    }
-    if (isLeadCard(card)) {
-      hits.set(card.slug, { card, reason: '主角，始终注入' });
-    }
-  }
-
-  return [...hits.values()];
 }
 
 /** 主角（标签里有「主角」「主要人物」或 main）：角色卡层始终带，规划时角色图谱也始终给一段。 */

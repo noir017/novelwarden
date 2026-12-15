@@ -16,6 +16,8 @@
  *    钉死在某一个宿主上了。
  * 3. 工具体不认识预算：**`budget` 这个词在 `tools/novel/` 里不该出现**
  *    （工具只 `usage.record(n)` 报数，上限是调用方的事）。
+ * 4. 装配器（`src/core/context/`）**不 import `generation/`、`features/`、`tools/`**：它是这三处共用的下层
+ *    （`generation/` 单章生成、`tools/novel/brief.ts` 写前简报都调它），反过来会成环（brief 二期，设计稿 (i)）。
  *
  * 谁绑工具、谁接调用，见 `src/core/tools/README.md` 的那张分层图。
  */
@@ -27,6 +29,7 @@ const { ROOT, loadModule, hasAcpAddon, ACP_SKIP } = require('../helpers/load');
 
 const TOOLS = path.join(ROOT, 'src', 'core', 'tools');
 const MCP = path.join(ROOT, 'src', 'core', 'mcp');
+const CONTEXT = path.join(ROOT, 'src', 'core', 'context');
 const SRC = path.join(ROOT, 'src');
 const MEDIA_SRC = path.join(ROOT, 'media', 'src');
 const ACP_CORE = path.join(ROOT, 'extensions', 'acp', 'core');
@@ -115,6 +118,24 @@ describe('mcp 只认工具契约与运行时', () => {
       }
     }
     assert.deepEqual(bad, [], 'mcp 层钉死在某个宿主上了');
+  });
+});
+
+describe('context 是下层：不认识 generation / features / tools', () => {
+  const files = listTsFiles(CONTEXT);
+
+  test('至少扫到了文件', () => {
+    assert.ok(files.length > 0, CONTEXT);
+  });
+
+  test('没有任何一处 import generation/、features/、tools/', () => {
+    const bad = [];
+    for (const f of files) {
+      for (const i of imports(f)) {
+        if (/(^|\/)(generation|features|tools)(\/|$)/.test(i.from)) bad.push(`${rel(f)} → ${i.from}`);
+      }
+    }
+    assert.deepEqual(bad, [], 'context 层反向依赖了上层');
   });
 });
 

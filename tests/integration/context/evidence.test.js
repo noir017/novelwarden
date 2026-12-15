@@ -192,7 +192,7 @@ describe('evidence · 写第 9 章（前 8 章写过，第 8 章还没定稿）'
   test('角色卡的说明带「处境取自第 K 章细纲」', () => {
     const card = b.items.find((i) => i.id === 'character:林昭');
     assert.match(card.note, /处境取自第 7 章细纲/);
-    assert.ok(card.text.includes('## 此刻处境\n\n第 7 章之后：收着第7块令牌'), card.text);
+    assert.ok(card.text.includes('## 此刻处境\n\n第 7 章之后（已同步）：收着第7块令牌\n上次出场第 7 章（断档 1 章）'), card.text);
   });
 
   test('消息里一节，按章号正序', () => {

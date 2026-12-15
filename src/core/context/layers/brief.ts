@@ -1,0 +1,473 @@
+/**
+ * 写前简报（`brief` 配方）那一份：交给外部 agent 的是一节一节的 Markdown，按字数公平装箱（`pack.ts`），所以这里的层
+ * **只交候选**（{@link Assembly.offer}：一条几档形态，正文就是最终渲染的那一段，字数才算得准），不自己扣预算。
+ *
+ * 挑什么与 `write` 同一套（`select.ts`）：挑人、处境与断档、设定分档与扫描源、提前登场名单、叙事线。这里只管 `brief` 的样子：
+ * 内联的 Markdown 标题下移两级（{@link demoteHeadings}）、人物一行写明理由 / 处境 / 断档 / 水位、设定带本章说明与剧透提醒、
+ * 没内容的块说一句「没有」（块总要占个位，读的人才知道查过了）。
+ *
+ * `onstage` / `facts` / `threadAlerts` 三层是通用的（逐层扣的配方里交候选当场挑档），只是现在只有 `brief` 配方用：
+ * 单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线，「本章不出场」由系统提示点名，前情用定稿原文片段（`evidence`）。
+ */
+import { describeSourcedState } from '../../model/castState';
+import { takeLast } from '../../model/contextDetail';
+import { locateEvidence } from '../../model/continuity';
+import { loreBrief, createLoreLookup } from '../../model/loreFile';
+import { plotLabel } from '../../model/pipeline';
+import { freshnessOf } from '../../model/syncFresh';
+import {
+  ThreadFileBase,
+  ThreadBook,
+  asOf,
+  foreshadowingOf,
+  isClosed,
+  isForeshadowClosed,
+  plannedFor,
+  seedText,
+  threadKey,
+  threadPlanSpan,
+  threadStateAt,
+  threadStatus,
+} from '../../model/threadFile';
+import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
+import { LoreEntry } from '../../model/types';
+import { LayerSpec, isProseMode } from '../types';
+import type { Assembly, LayerFn } from './assembly';
+import { ChapterText, readChapterText } from './focus';
+import { demoteHeadings, renderCharacter, renderLoreFull, renderLoreLine, renderPlotBrief, squeeze, tailByChars } from './render';
+import { castNowsOf, castOf, loreIndexOf, notYetOf, plotsOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
+
+/** 一行里引的处境、原文最多几个字。 */
+const STATE_CHARS = 120;
+const EVIDENCE_CHARS = 160;
+/** 独立预算只剩这么点时，更早的章整章不附（附几十个字没用）。 */
+const PREV_MIN_CHARS = 200;
+
+type Spec = LayerSpec;
+
+/** 一条只有一档的候选。 */
+function plain(a: Assembly, spec: Spec, item: { id: string; kind: Parameters<Assembly['offer']>[0]['kind']; label: string; source?: string; text: string; note?: string; meta?: Parameters<Assembly['offer']>[0]['meta'] }): void {
+  const { text, ...rest } = item;
+  a.offer({ ...rest, priority: spec.priority, variants: [{ level: 'full', text }] });
+}
+
+// ---------------------------------------------------------------- 文风 / 全局要求 / 本章与前后细纲
+
+export function briefWhole(a: Assembly, spec: Spec, item: { id: string; kind: 'style' | 'guidance' | 'plot'; label: string; source?: string; text: string }): void {
+  plain(a, spec, { ...item, text: demoteHeadings(item.text.trim()) });
+}
+
+/** 前几章细纲：梗概 / 关键事件 / 状态变更，标「计划」「已同步」「同步后改过」。 */
+export async function briefPlotPrev(a: Assembly, spec: Spec): Promise<void> {
+  for (const { plot, chapter } of a.focus.prevPlots) {
+    if (!plot) {
+      continue;
+    }
+    const tag = !plot.sourceHash ? '计划' : chapter && freshnessOf(plot.sourceHash, chapter) === 'stale' ? '同步后改过' : '已同步';
+    plain(a, spec, {
+      id: `plot:${plot.relPath}`,
+      kind: 'plotSummary',
+      label: `${plotLabel(plot.no, plot.title)} · 细纲（上文）`,
+      source: plot.relPath,
+      text: renderPlotBrief(plot, '上文', tag),
+    });
+  }
+}
+
+/** 后几章关键事件边界：一章一条（放不下整行丢）。 */
+export function briefPlotAhead(a: Assembly, spec: Spec, lines: readonly string[]): void {
+  a.focus.aheadPlots.forEach((ref, k) => {
+    plain(a, spec, { id: `plotAhead:${ref.no}`, kind: 'boundary', label: `第 ${ref.no} 章 · 细纲（边界）`, source: ref.plot?.relPath, text: lines[k] });
+  });
+}
+
+// ---------------------------------------------------------------- 人物
+
+/**
+ * 相关人物：剥暗设的角色卡三档（整张 → 要点 → 只剩处境一行），一行写明为什么带、处境取自哪一章（同步过的优先，
+ * 之后没同步的计划另列）、上次出场与断档、卡片水位不早于本章的剧透提醒。没卡的人只有处境一行。
+ */
+export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
+  const [people, nows, later] = await Promise.all([castOf(a), castNowsOf(a), notYetOf(a)]);
+  const laterNames = new Set(later.map((x) => x.name));
+  for (const p of people) {
+    const now = nows.get(p)!;
+    const seen = !now.seen
+      ? p.card
+        ? '前文同步过的章里没出过场'
+        : '没有角色卡，前文同步过的章里也没出过场（本章新登场？）'
+      : `上次出场第 ${now.last} 章${now.gap !== undefined ? `（断档 ${now.gap} 章）` : ''}`;
+    const state = now.best ? squeeze(describeSourcedState(now.best), STATE_CHARS) : '处境：前文细纲「状态变更」没写到';
+    const extra = [
+      now.newerPlan ? `第 ${now.newerPlan.chapter} 章计划（未同步）另写：${squeeze(now.newerPlan.text, STATE_CHARS / 2)}` : '',
+      now.watermark !== undefined ? `⚠ 角色卡已读到第 ${now.watermark} 章（不早于本章），卡上可能写着本章之后的事，别照搬` : '',
+    ].filter(Boolean);
+    const stateLine = `- ${p.label}〔${p.why.join('；')}〕${state}。${seen}${extra.length > 0 ? `\n  ${extra.join('；')}` : ''}`;
+    const meta = {
+      ...(p.names.some((n) => laterNames.has(n)) ? { later: true } : {}),
+      ...(now.watermark !== undefined ? { watermark: now.watermark } : {}),
+    };
+    if (!p.card) {
+      a.offer({ id: `castName:${p.label}`, kind: 'character', priority: spec.priority, label: `角色 · ${p.label}`, meta, variants: [{ level: 'state', text: stateLine }] });
+      continue;
+    }
+    // 暗设剥不剥只看正文阶段谓词（第 27 条）：brief 交给写正文的 agent，和 write 一样不带。
+    const withHidden = !isProseMode(a.request.mode);
+    const full = demoteHeadings(renderCharacter(p.card, false, withHidden));
+    const essential = demoteHeadings(renderCharacter(p.card, true, withHidden));
+    a.offer({
+      id: `character:${p.card.slug}`,
+      kind: 'character',
+      priority: spec.priority,
+      label: `角色 · ${p.card.name}`,
+      source: p.card.relPath,
+      meta,
+      variants: [
+        { level: 'full', text: `${full}\n${stateLine}` },
+        ...(essential !== full ? [{ level: 'essential' as const, text: `${essential}\n${stateLine}` }] : []),
+        { level: 'state', text: stateLine },
+      ],
+    });
+  }
+  if (people.length === 0) {
+    plain(a, spec, {
+      id: 'character:none',
+      kind: 'character',
+      label: '相关人物',
+      text: '（本章细纲没排人、前两章也没人出场，又没有标「主角」的卡：用 characters 参数点名）',
+    });
+  }
+}
+
+/** 后文才首次登场、本章不该露脸的人（`notYetFor`，全书往后看；与 `check` 查正文同一份名单）。 */
+export const onstage: LayerFn = async (a, spec) => {
+  if (!Number.isFinite(a.focus.no)) {
+    return;
+  }
+  const list = await notYetOf(a);
+  for (const x of list) {
+    plain(a, spec, { id: `onstage:${x.name}`, kind: 'onstage', label: x.name, text: `- ${x.name}（第 ${x.no} 章才登场）` });
+  }
+  if (list.length === 0) {
+    plain(a, spec, { id: 'onstage:none', kind: 'onstage', label: '禁止提前登场', text: '（没有）' });
+  }
+};
+
+// ---------------------------------------------------------------- 设定
+
+/** 条目整合到的章不早于本章：可能写着本章之后的事（与 lore 层的 `spoilerNote` 同一条线）。不用提醒是空串。 */
+function loreSpoiler(entry: LoreEntry, no: number): string {
+  return entry.updatedThrough !== undefined && entry.updatedThrough >= no
+    ? `⚠ 条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事，别照搬`
+    : '';
+}
+
+/**
+ * 相关设定：常驻置顶；细纲点名的按细纲顺序（还没有条目的也在这里说一句）；再是关键词命中的——这三档整条（明面 + 水位之后的
+ * 新事实尾巴）放不下降一句话；最后是近几章定稿出现过的，一句话。暗设不出。
+ */
+export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
+  const [{ entries, index }, ranked, recent] = await Promise.all([loreIndexOf(a), rankedLoreOf(a), recentLoreOf(a)]);
+  const no = a.focus.no;
+  const records = new Map(index.known.map((r) => [r.entry.slug, r]));
+  const lookup = createLoreLookup(entries);
+  const offerRanked = (r: (typeof ranked)[number]): void => {
+    const { entry } = r;
+    const tags = [
+      r.rank === 'always' ? '常驻底盘' : '',
+      r.line?.note ? `本章：${r.line.note}` : '',
+      r.rank === 'mentioned' ? `${r.where ?? '上下文'}提到「${r.hit}」` : '',
+    ].filter(Boolean);
+    const spoiler = loreSpoiler(entry, no);
+    const rec = records.get(entry.slug);
+    const tail = rec ? takeLast(rec.pending.filter((f) => f.no < no), a.limits.loreTail) : [];
+    const full = [demoteHeadings(renderLoreFull(entry, tail, !isProseMode(a.request.mode))), tags.length > 0 ? `（${tags.join('｜')}）` : '', spoiler].filter(Boolean).join('\n');
+    const line = `- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${tags.map((t) => `｜${t}`).join('')}${spoiler ? `\n  ${spoiler}` : ''}`;
+    a.offer({
+      id: `lore:${entry.slug}`,
+      kind: 'lore',
+      priority: spec.priority,
+      label: `设定 · ${entry.title}`,
+      source: entry.relPath,
+      meta: { ranked: true },
+      variants: [
+        { level: 'full', text: full },
+        { level: 'line', text: line },
+      ],
+    });
+  };
+  let count = 0;
+  for (const r of ranked.filter((x) => x.rank === 'always')) {
+    offerRanked(r);
+    count++;
+  }
+  for (const line of a.focus.plot?.lore ?? []) {
+    const entry = lookup.find(line.name);
+    if (!entry) {
+      const name = `${line.name}${line.category ? `〔${line.category}〕` : ''}`;
+      plain(a, spec, {
+        id: `loreUnfiled:${line.name}`,
+        kind: 'lore',
+        label: `设定 · ${line.name}`,
+        meta: { unfiled: name },
+        text: `- ${name}：还没有条目${line.note ? `｜本章：${line.note}` : ''}`,
+      });
+      count++;
+      continue;
+    }
+    const r = ranked.find((x) => x.entry.slug === entry.slug);
+    if (r?.rank === 'named' && r.line === line) {
+      offerRanked(r);
+      count++;
+    }
+  }
+  for (const r of ranked.filter((x) => x.rank === 'mentioned')) {
+    offerRanked(r);
+    count++;
+  }
+  const taken = new Set(ranked.map((r) => r.entry.slug));
+  for (const { entry, no: at } of recent) {
+    if (taken.has(entry.slug)) {
+      continue;
+    }
+    const spoiler = loreSpoiler(entry, no);
+    plain(a, spec, {
+      id: `lore:${entry.slug}`,
+      kind: 'lore',
+      label: `设定 · ${entry.title}`,
+      source: entry.relPath,
+      text: `${renderLoreLine(entry)}｜第 ${at} 章出现过${spoiler ? `\n  ${spoiler}` : ''}`,
+    });
+    count++;
+  }
+  if (count === 0) {
+    plain(a, spec, {
+      id: 'lore:none',
+      kind: 'lore',
+      label: '相关设定',
+      text:
+        a.focus.plot?.lore === undefined
+          ? '（本章细纲没有「设定」一节，细纲、出场角色卡与上一章末尾也没提到已有条目）'
+          : '（本章细纲没点名设定，也没提到已有条目）',
+    });
+  }
+}
+
+// ---------------------------------------------------------------- 连续性事实
+
+/**
+ * 近期连续性事实（`finalizedFacts(N)`）：近 `factsAll` 章全列，再往前 `factsByCast` 章只列提到本章角色的；`factsEvidence` 时每条
+ * 回正文取原文段落。按设计没列的（与本章角色无关的、更早的）记一条 excluded 说明，不算截断。与 `evidence` 层口径不同（那边是原文
+ * 片段、按有正文的章计数、跳过没同步的章），所以另立一层。
+ */
+export const facts: LayerFn = async (a, spec) => {
+  const no = a.focus.no;
+  if (!Number.isFinite(no)) {
+    return;
+  }
+  const [all, people, { chapters }] = await Promise.all([a.project.finalizedFacts(no), castOf(a), plotsOf(a)]);
+  const names = [...new Set(people.flatMap((p) => p.names))].filter((n) => n.trim().length >= 2);
+  const recentFrom = no - a.limits.factsAll;
+  const earlierFrom = recentFrom - a.limits.factsByCast;
+  let unrelated = 0;
+  let older = 0;
+  let count = 0;
+  for (const ch of [...all].reverse()) {
+    if (ch.no < earlierFrom) {
+      older += ch.facts.length;
+      continue;
+    }
+    const list = ch.no >= recentFrom ? ch.facts : ch.facts.filter((f) => names.some((n) => f.statement.includes(n)));
+    unrelated += ch.facts.length - list.length;
+    if (list.length === 0) {
+      continue;
+    }
+    const chapter = a.limits.factsEvidence ? chapters.find((c) => c.order === ch.no && c.wordCount > 0) : undefined;
+    const body = chapter ? await a.project.readChapterText(chapter).catch(() => '') : '';
+    list.forEach((f, k) => {
+      let line = `- 第 ${ch.no} 章：${f.statement}`;
+      if (a.limits.factsEvidence) {
+        const passage = f.evidence && body ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
+        line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : '（正文里找不到这句证据，以事实为准）'}`;
+      }
+      plain(a, spec, { id: `fact:${ch.no}:${k}`, kind: 'fact', label: `${plotLabel(ch.no, ch.title)} · 连续性事实`, source: ch.relPath, text: line });
+      count++;
+    });
+  }
+  if (count === 0) {
+    plain(a, spec, { id: 'fact:none', kind: 'fact', label: '近期连续性事实', text: '（前面没有同步过、带连续性事实的章）' });
+  }
+  const notes = [
+    unrelated > 0 ? `第 ${Math.max(1, earlierFrom)}–${recentFrom - 1} 章里与本章角色无关的 ${unrelated} 条` : '',
+    older > 0 ? `第 ${earlierFrom - 1} 章及更早的 ${older} 条` : '',
+  ].filter(Boolean);
+  if (notes.length > 0) {
+    a.reject(
+      { id: 'design:facts', kind: 'fact', priority: spec.priority, label: '近期连续性事实', text: '' },
+      'excluded',
+      `连续性事实按设计没列：${notes.join('；')}（要查用 search to=${no - 1}，或 read plot:N#连续性事实）`
+    );
+  }
+};
+
+// ---------------------------------------------------------------- 故事时间
+
+/** 故事时间：按写到这一章时现算；第 1 章或之前没记时间时给 `config.md` 的历法与起点。 */
+export async function briefStoryTime(a: Assembly, spec: Spec): Promise<void> {
+  const no = a.focus.no;
+  const tl = (await threadBookOf(a)).timeline;
+  const ctx = tl?.exists ? timeContextText(tl, no, 'write') : undefined;
+  const lines = ctx ? ctx.split('\n').filter(Boolean) : [];
+  if (no === 1 || !ctx) {
+    const calendar = a.book.calendar?.trim() || '简单历（缺省）';
+    const start = a.book.storyStart?.trim();
+    lines.push(`历法：${calendar}；故事起点（第 1 章那天）：${start || '没写'}（在 config 的 frontmatter 里）`);
+    if (no > 1) {
+      lines.push('前面各章细纲还没记「故事时间」：本章的时间按「时间地点」一节与前文正文自己接。');
+    }
+  }
+  lines.forEach((text, k) => plain(a, spec, { id: `timeline:${k}`, kind: 'thread', label: STORY_TIME_LABEL, source: tl?.relPath, text }));
+}
+
+// ---------------------------------------------------------------- 叙事线告警
+
+/** 计划事件挂在哪条线上：写了线名找那条线，没写是未归线的那一份。 */
+function threadFileOf(book: ThreadBook, line: string | undefined): ThreadFileBase | undefined {
+  return line ? book.threads.find((t) => threadKey(t.name) === threadKey(line)) : book.unfiled;
+}
+
+/** 伏笔最早埋在第几章（第 `no` 章之前实际发生的「埋」，计划的不算）；没埋过是 undefined。 */
+function plantChapterOf(file: ThreadFileBase, foreshadowing: string, no: number): number | undefined {
+  const key = threadKey(foreshadowing);
+  const chapters = file.events
+    .filter((e) => !e.planned && e.chapter < no && e.type === '埋' && e.foreshadowing && threadKey(e.foreshadowing) === key)
+    .map((e) => e.chapter);
+  return chapters.length > 0 ? Math.min(...chapters) : undefined;
+}
+
+/**
+ * 给规划方看的叙事线告警：断线、逾期、伏笔逾期，本章计划埋 / 收 / 强化的伏笔（收的附种子原句与种子章号）。只按「写到第 N 章时」算。
+ * 本章计划挂在哪条线上也记下来（excluded、不占预算），读的人要补查那条线全文。
+ */
+export const threadAlerts: LayerFn = async (a, spec) => {
+  const no = a.focus.no;
+  if (!Number.isFinite(no)) {
+    return;
+  }
+  const book = await threadBookOf(a);
+  const alert = (id: string, text: string, extra: { source?: string; meta?: { seed: { name: string; chapter: number } } } = {}) =>
+    plain(a, spec, { id: `threadAlert:${id}`, kind: 'threadAlert', label: '叙事线告警', text, ...extra });
+  for (const full of book.threads) {
+    const t = asOf(full, no);
+    if (isClosed(threadStatus(t))) {
+      continue;
+    }
+    const st = threadStateAt(t, no - 1);
+    if (st.stalled) {
+      alert(`stalled:${t.relPath}`, `⚠ 断线：「${t.name}」（${t.kind}）已 ${st.gap} 章没动（最近第 ${st.lastActive} 章）`);
+    }
+    if (st.overdue) {
+      alert(`overdue:${t.relPath}`, `⚠ 逾期：「${t.name}」过了计划收束的第 ${threadPlanSpan(t).to} 章还没收束`);
+    }
+  }
+  for (const file of [...book.threads, book.unfiled]) {
+    for (const f of foreshadowingOf(asOf(file, no), no - 1, file.events)) {
+      if (!isForeshadowClosed(f.status) && f.overdue) {
+        alert(`fore:${file.relPath}:${f.name}`, `⚠ 伏笔〈${f.name}〉过了计划回收的第 ${f.resolveBy} 章还没收`);
+      }
+    }
+  }
+  const files = new Set<string>();
+  plannedFor(book, no).forEach(({ line, event }, k) => {
+    const file = threadFileOf(book, line);
+    if (!event.foreshadowing || (event.type !== '埋' && event.type !== '收' && event.type !== '强化')) {
+      if (file && !files.has(file.relPath)) {
+        files.add(file.relPath);
+        a.reject({ id: `threadAlert:file:${file.relPath}`, kind: 'threadAlert', priority: spec.priority, label: '本章计划', source: file.relPath, text: '' }, 'excluded', '本章计划挂在这条线上');
+      }
+      return;
+    }
+    const def = file?.foreshadowing.find((f) => threadKey(f.name) === threadKey(event.foreshadowing!));
+    const seed = event.type === '收' && file ? seedText({ name: event.foreshadowing, what: def?.what ?? '' }, file.events) : '';
+    const plant = event.type === '收' && file ? plantChapterOf(file, event.foreshadowing, no) : undefined;
+    const seedNoNote = plant !== undefined && !seed.includes(`第 ${plant} 章`) ? `（种子在第 ${plant} 章）` : '';
+    if (file) {
+      files.add(file.relPath);
+    }
+    alert(
+      `plan:${k}`,
+      `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}${seedNoNote}`,
+      {
+        ...(file ? { source: file.relPath } : {}),
+        ...(plant !== undefined ? { meta: { seed: { name: event.foreshadowing, chapter: plant } } } : {}),
+      }
+    );
+  });
+};
+
+/** 叙事线：写正文挑线同一个函数（`manuscriptThreads`），一条一行；这一块连同告警一条都没有时说一句。 */
+export function briefThreads(a: Assembly, spec: Spec, list: readonly { relPath: string; name: string; line: string }[]): void {
+  for (const c of list) {
+    plain(a, spec, { id: `thread:${c.relPath}`, kind: 'thread', label: `叙事线 · ${c.name}`, source: c.relPath, text: c.line });
+  }
+  if (list.length === 0 && !a.items.some((i) => i.layer === 'threadAlerts' && i.variants)) {
+    plain(a, spec, { id: 'thread:none', kind: 'thread', label: '叙事线与伏笔', text: '（没有进行中、与本章有关的叙事线）' });
+  }
+}
+
+// ---------------------------------------------------------------- 前文正文（独立预算槽）
+
+/**
+ * 独立预算槽里的前文正文（`LayerSpec.ownBudget`）：前 `fullTextChapters` 章（按实际存在的章往前数，跳号也认）有字的正文，
+ * 几章共享这一份预算，从最新一章往前分、最新一章先拿满；剩下的给更早的，放不下的从开头略，剩得太少就整章不附——
+ * 都写进 note（第 2 条）。上一章标「上一章全文」，更早的标「前文正文」。
+ */
+export async function slotManuscript(a: Assembly, spec: Spec): Promise<void> {
+  const previous = a.focus.previous;
+  const last = previous[previous.length - 1];
+  const picked: { ref: (typeof previous)[number]; body: ChapterText }[] = [];
+  for (const ref of takeLast(previous, a.limits.fullTextChapters)) {
+    const body = await readChapterText(a.project, ref).catch(() => undefined);
+    if (body?.text.trim()) {
+      picked.push({ ref, body: { ...body, text: body.text.trim() } });
+    }
+  }
+  const slot = spec.ownBudget ?? 0;
+  const limit = picked.length > 1 ? `前 ${picked.length} 章共享的独立上限 ${slot} 字（先保最新一章）` : `独立上限 ${slot} 字`;
+  const out: Parameters<Assembly['accept']>[0][] = [];
+  const tokens: number[] = [];
+  for (let i = picked.length - 1; i >= 0; i--) {
+    const { ref, body } = picked[i];
+    const text = body.text;
+    const base = {
+      id: `manuscriptFull:${ref.no}`,
+      kind: 'manuscriptFull' as const,
+      priority: spec.priority,
+      label: ref === last ? '上一章全文' : '前文正文',
+      source: body.relPath,
+    };
+    if (a.excluded.has(base.id)) {
+      out.unshift({ ...base, text: '', status: 'excluded', note: '已被手动排除' });
+      tokens.unshift(0);
+      continue;
+    }
+    if (a.remaining < Math.min(PREV_MIN_CHARS, text.length)) {
+      out.unshift({ ...base, text: '', status: 'dropped', note: `正文 ${text.length} 字，${limit}已被后面的章用完，没附` });
+      tokens.unshift(0);
+      continue;
+    }
+    const shown = tailByChars(text, a.remaining);
+    const kept = shown.replace(/^……（前略）\n\n/u, '').length;
+    a.remaining -= kept;
+    const lost = text.length - kept;
+    out.unshift({
+      ...base,
+      text: shown,
+      status: lost > 0 ? 'degraded' : 'included',
+      ...(lost > 0 ? { note: `正文 ${text.length} 字超出${limit}，只附末尾，前面略了 ${lost} 字` } : {}),
+    });
+    tokens.unshift(kept);
+  }
+  // 按章号正序登记（预算已经在上面扣过了）。
+  out.forEach((item, k) => a.items.push({ ...item, tokens: tokens[k] }));
+}

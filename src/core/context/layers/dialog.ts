@@ -2,8 +2,8 @@ import { notYetFor } from '../../model/manuscriptCheck';
 import type { Plot } from '../../model/plotFile';
 import { isBuiltinAgentTurn } from '../../model/session';
 import { PromptFacts, buildSystemPrompt } from '../prompts';
-import { estimateTokens, takeHead, takeTail } from '../tokenizer';
-import { ContextItem } from '../types';
+import { takeHead, takeTail } from '../tokenizer';
+import { ContextItem, isProseMode } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { PLOT_AHEAD } from './focus';
 import { ATTACHMENT_NOTE, LORE_HIDDEN_DROPPED_NOTE, hiddenTextIn, loreBodyFor, resolveAttachment } from './render';
@@ -76,8 +76,8 @@ export const ask: LayerFn = async (a, spec) => {
 export const attachments: LayerFn = async (a, spec) => {
   const attachmentCap = Math.floor(a.budget * (spec.cap ?? 1));
   // 正文阶段作者 @ 引用一条设定或一张角色卡：同 lore 层、`characters` 层，暗设不带、明细里注一句（完善设定，2026-10-19；
-  // 角色卡的暗设是叙事线重做加的）。要让正文知道，就写进这一章细纲。别的阶段、别的种类照旧整份带。
-  const manuscript = a.request.mode === 'write';
+  // 角色卡的暗设是叙事线重做加的）。要让正文知道，就写进这一章细纲。别的阶段、别的种类照旧整份带。正文阶段看 {@link isProseMode}。
+  const manuscript = isProseMode(a.request.mode);
   for (const att of a.request.attachments ?? []) {
     const id = `attachment:${att.id}`;
     const base = {
@@ -108,7 +108,7 @@ export const attachments: LayerFn = async (a, spec) => {
     }
 
     const raw = `【引用 · ${att.label}】\n${body}`;
-    const rawTokens = estimateTokens(raw);
+    const rawTokens = a.measure(raw);
     const cap = Math.min(attachmentCap, Math.max(0, a.remaining));
     if (rawTokens <= cap) {
       a.accept({ ...base, text: raw, status: 'included', note: `${ATTACHMENT_NOTE[att.kind]}${hiddenNote}` }, rawTokens);
@@ -123,7 +123,7 @@ export const attachments: LayerFn = async (a, spec) => {
       continue;
     }
     const clipped = `【引用 · ${att.label}】\n${takeHead(body, cap - 40)}`;
-    const clippedTokens = estimateTokens(clipped);
+    const clippedTokens = a.measure(clipped);
     a.accept(
       {
         ...base,
@@ -226,7 +226,7 @@ export const history: LayerFn = async (a, spec) => {
     }
 
     const content = takeTail(turn.content, turnCap);
-    const tokens = estimateTokens(content);
+    const tokens = a.measure(content);
     if (tokens > historyRemaining) {
       skipped.push({
         ...base,

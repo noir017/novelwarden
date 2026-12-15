@@ -1,49 +1,62 @@
 /**
  * 上下文装配器：算预算 → 按配方跑层 → 拼成 messages。
  *
- * Wave 3 只有两套配方：`write`（写正文，重写默认隔离旧稿）与 `discuss`（自由讨论）。
+ * 三套配方（`recipes.ts`）：`write`（写正文，重写默认隔离旧稿）与 `discuss`（自由讨论）逐层扣预算、拼消息；
+ * `brief`（外部 agent 的写前简报）按字数公平装箱（`pack.ts`），只产出条目，不拼消息——渲染在 `tools/novel/brief.ts`。
  */
 import { ChatMessage } from '../llm/provider';
 import { contextLimitsOf, normalizeContextDetail } from '../model/contextDetail';
 import { NovelProject } from '../model/project';
-import { NovelConfig } from '../model/types';
 import { STORY_TIME_LABEL } from '../model/timelineFile';
 import { estimateTokens } from './tokenizer';
 import { LAYERS, resolveFocus, type Assembly } from './layers';
 import { promptFactsOf } from './layers/dialog';
+import { defineBlocks, packItems } from './pack';
 import { PromptFacts, askHeading, buildOutputContract } from './prompts';
 import { recipeFor } from './recipes';
-import { BuildRequest, BuiltContext, ContextItem, ItemKind } from './types';
+import { BuildRequest, BuiltContext, ContextConfig, ContextItem, ItemKind } from './types';
 
 export * from './types';
 
 const SAFETY_MARGIN = 512;
 
+const byLength = (text: string): number => text.length;
+
 export async function buildContext(
   project: NovelProject,
   request: BuildRequest,
-  config: NovelConfig
+  config: ContextConfig
 ): Promise<BuiltContext> {
   const excluded = new Set(request.excludedIds ?? []);
   const items: ContextItem[] = [];
 
+  // 按字数计（`brief`）：确定，不随 token 计数器变，也不看模型窗口。
+  const byChars = request.charBudget !== undefined;
+  const measure = byChars ? byLength : estimateTokens;
   const hardLimit = Math.min(
     config.contextWindow,
     request.providerMaxInputTokens ?? Number.POSITIVE_INFINITY
   );
-  const budget = Math.max(1000, hardLimit - config.maxOutputTokens - SAFETY_MARGIN);
+  const budget = byChars
+    ? Math.max(0, Math.floor(request.charBudget!))
+    : Math.max(1000, hardLimit - config.maxOutputTokens - SAFETY_MARGIN);
   const budgetClampedByProvider =
-    request.providerMaxInputTokens !== undefined && request.providerMaxInputTokens < config.contextWindow;
+    !byChars && request.providerMaxInputTokens !== undefined && request.providerMaxInputTokens < config.contextWindow;
 
   const recipe = recipeFor(request.mode);
-  const detail = normalizeContextDetail(config.contextDetail);
-  const limits = contextLimitsOf(config);
-  // 角色卡只读这一遍：characters、evidence 两层与「本章不出场」兜底（dialog.ts）共用；两套配方都有 characters 层。
+  // 配方定了档位（`brief`）就不看作者在界面上选的那一档；配方的固定单项在下，调用方的单项覆盖在上。
+  const detail = normalizeContextDetail(recipe.detail ?? config.contextDetail);
+  const limits = contextLimitsOf({
+    contextDetail: detail,
+    contextOverrides: recipe.limits ? { ...recipe.limits, ...config.contextOverrides } : config.contextOverrides,
+  });
+  // 角色卡只读这一遍：挑人、evidence 层与「本章不出场」名单共用；每套配方都有 characters 层。
   const [focus, book, cards] = await Promise.all([
-    resolveFocus(project, request, recipe, limits),
+    resolveFocus(project, request, recipe.layers, limits),
     project.readBookConfig(),
     project.listCharacters(),
   ]);
+  const shared = new Map<string, Promise<unknown>>();
 
   const assembly: Assembly = {
     project,
@@ -55,9 +68,11 @@ export async function buildContext(
     book,
     cards,
     budget,
+    fair: !!recipe.fair,
     remaining: budget,
     items,
     excluded,
+    measure,
 
     admit(item, opts = {}) {
       if (excluded.has(item.id)) {
@@ -65,7 +80,7 @@ export async function buildContext(
         items.push(rejected);
         return rejected;
       }
-      const tokens = estimateTokens(item.text);
+      const tokens = measure(item.text);
       if (!opts.force && tokens > assembly.remaining) {
         const dropped: ContextItem = {
           ...item,
@@ -92,17 +107,95 @@ export async function buildContext(
       items.push({ ...item, text: '', tokens: 0, status, note });
     },
 
+    offer(item) {
+      const best = item.variants[0];
+      const base: ContextItem = { ...item, text: best?.text ?? '', tokens: 0, status: 'included' };
+      if (excluded.has(item.id)) {
+        const rejected: ContextItem = { ...base, text: '', status: 'excluded', note: '已被手动排除' };
+        items.push(rejected);
+        return rejected;
+      }
+      if (assembly.fair) {
+        // 先登记，装完由 pack.ts 统一挑档。
+        items.push(base);
+        return base;
+      }
+      for (const v of item.variants) {
+        const tokens = measure(v.text);
+        if (tokens <= assembly.remaining) {
+          assembly.remaining -= tokens;
+          const kept: ContextItem = { ...base, text: v.text, tokens, level: v.level, status: v.level === best.level ? 'included' : 'degraded' };
+          items.push(kept);
+          return kept;
+        }
+      }
+      const dropped: ContextItem = { ...base, text: '', status: 'dropped', note: [item.note, '预算不足'].filter(Boolean).join('；') };
+      items.push(dropped);
+      return dropped;
+    },
+
+    share<T>(key: string, make: () => Promise<T>): Promise<T> {
+      if (!shared.has(key)) {
+        shared.set(key, make());
+      }
+      return shared.get(key) as Promise<T>;
+    },
+
     scratch: { evidence: new Map<number, ContextItem>() },
   };
 
-  for (const spec of recipe) {
+  const only = request.onlyLayers ? new Set(request.onlyLayers) : undefined;
+  for (const spec of recipe.layers) {
+    const start = items.length;
+    const saved = assembly.remaining;
+    // 独立预算槽：这一层另给一份，用完不动主预算。
+    if (spec.ownBudget !== undefined) {
+      assembly.remaining = spec.ownBudget;
+    }
     await LAYERS[spec.layer](assembly, spec);
+    const skipped = !!only && !only.has(spec.layer);
+    if (spec.ownBudget !== undefined || skipped) {
+      assembly.remaining = saved;
+    }
+    for (let i = start; i < items.length; i++) {
+      items[i].layer = spec.layer;
+      // 没要的层照常取数（调用方要知道有哪些对象没装），条目记为 excluded、不占预算。
+      if (skipped) {
+        items[i] = { ...items[i], text: '', tokens: 0, status: 'excluded', note: '这一次没要这一层' };
+      }
+    }
   }
 
-  const messages = assembleMessages(items, request, promptFactsOf(assembly));
+  const blocks = recipe.fair ? packItems(items, defineBlocks(recipe.layers), assembly.remaining, measure) : undefined;
+  const messages = request.mode === 'brief' ? [] : assembleMessages(items, request, promptFactsOf(assembly));
   const usedTokens = items.reduce((sum, i) => sum + i.tokens, 0);
 
-  return { messages, items, usedTokens, budget, budgetClampedByProvider, detail };
+  return {
+    messages,
+    items,
+    usedTokens,
+    budget,
+    budgetClampedByProvider,
+    detail,
+    ...(blocks ? { blocks } : {}),
+    ...(byChars ? { measuredBy: 'chars' as const } : {}),
+  };
+}
+
+/**
+ * 公平装箱的结果按另一个预算重排（纯函数、不读盘）：同一份候选，分到的预算不同挑的档不同。`brief` 的「相关对象」与「省略」
+ * 长度取决于丢了什么，要逐轮加大留位重排。不是公平装箱的原样返回。
+ */
+export function repackContext(built: BuiltContext, budget: number): BuiltContext {
+  if (!built.blocks) {
+    return built;
+  }
+  const measure = built.measuredBy === 'chars' ? byLength : estimateTokens;
+  const items = built.items.map((i) => ({ ...i }));
+  const blocks = packItems(items, built.blocks, budget, measure);
+  // 不在块里的（独立预算槽、没交候选的）原样保留它们的账。
+  const usedTokens = items.reduce((sum, i) => sum + i.tokens, 0);
+  return { ...built, items, blocks, budget, usedTokens };
 }
 
 function assembleMessages(

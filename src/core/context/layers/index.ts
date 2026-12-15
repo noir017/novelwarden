@@ -14,9 +14,11 @@ import {
   lore,
   manuscriptFull,
   prevTail,
+  storyTime,
   style,
   threads,
 } from './background';
+import { facts, onstage, threadAlerts } from './brief';
 import { ask, attachments, history, system } from './dialog';
 import type { LayerFn } from './assembly';
 
@@ -34,10 +36,14 @@ export const LAYERS: Record<LayerId, LayerFn> = {
   style,
   globalSummary,
   characters,
+  onstage,
   lore,
   prevTail,
   manuscriptFull,
   evidence,
+  facts,
+  storyTime,
+  threadAlerts,
   threads,
 };
 

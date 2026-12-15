@@ -5,6 +5,7 @@ import { Plot, sectionLine } from '../../model/plotFile';
 import { SETTING_DOC_HEADING, SETTING_FILE_DOCS, SETTING_SECTION_KEYS, SettingFileDoc } from '../../model/settingFile';
 import type { Assembly, LayerFn } from './assembly';
 import { LayerSpec } from '../types';
+import { briefPlotAhead, briefPlotPrev, briefWhole } from './brief';
 import { clipLine, renderPlot, renderPlotBrief } from './render';
 
 const GUIDANCE_KEY = '全局要求';
@@ -44,6 +45,10 @@ export const guidance: LayerFn = async (a, spec) => {
   if (!hasContent(text)) {
     return;
   }
+  if (a.request.mode === 'brief') {
+    briefWhole(a, spec, { id: 'guidance', kind: 'guidance', label: '全局要求', source: parsed.relPath, text });
+    return;
+  }
   a.admit(
     {
       id: 'guidance',
@@ -63,6 +68,10 @@ export const plotSelf: LayerFn = async (a, spec) => {
   if (!plot) {
     return;
   }
+  if (a.request.mode === 'brief') {
+    briefWhole(a, spec, { id: `plot:${plot.relPath}`, kind: 'plot', label: `${plotLabel(plot.no, plot.title)} · 细纲`, source: plot.relPath, text: renderPlot(plot) });
+    return;
+  }
   a.admit(
     {
       id: `plot:${plot.relPath}`,
@@ -78,6 +87,9 @@ export const plotSelf: LayerFn = async (a, spec) => {
 
 /** 前几章的细纲（上文）。 */
 export const plotPrev: LayerFn = async (a, spec) => {
+  if (a.request.mode === 'brief') {
+    return briefPlotPrev(a, spec);
+  }
   for (const { plot, chapter } of a.focus.prevPlots) {
     if (!plot) {
       continue;
@@ -98,7 +110,7 @@ export const plotPrev: LayerFn = async (a, spec) => {
 
 const AHEAD_EVENT_CHARS = 300;
 
-/** 后几章细纲关键事件边界（`plotAhead` 层与 MCP `brief` 共用）。 */
+/** 后几章细纲关键事件边界（`plotAhead` 层，`write` 一条、`brief` 一章一条）。 */
 export function renderPlotAheadLines(ahead: readonly { no: number; plot?: Pick<Plot, 'title' | 'sections'> }[]): string[] {
   return ahead
     .filter((item): item is { no: number; plot: Pick<Plot, 'title' | 'sections'> } => !!item.plot)
@@ -115,6 +127,10 @@ export const plotAhead: LayerFn = async (a, spec) => {
     return;
   }
   const lines = renderPlotAheadLines(ahead);
+  if (a.request.mode === 'brief') {
+    briefPlotAhead(a, spec, lines);
+    return;
+  }
   const first = ahead[0].no;
   const last = ahead[ahead.length - 1].no;
   a.admit(

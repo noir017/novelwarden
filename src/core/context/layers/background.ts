@@ -1,23 +1,21 @@
 import { plotLabel } from '../../model/pipeline';
 import { isSynced } from '../../model/syncFresh';
-import { stateOf } from '../../model/castState';
+import { describeSourcedState } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
 import { ContextThread, ThreadBook, fitThreads, manuscriptThreads } from '../../model/threadFile';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { CharacterCard, LoreEntry } from '../../model/types';
-import { createLoreLookup, rankLore } from '../../model/loreFile';
-import { LoreFact, LoreRecord, buildLoreIndex } from '../../views/lore';
-import { ContextItem } from '../types';
-import { estimateTokens } from '../tokenizer';
+import { LoreFact, LoreRecord } from '../../views/lore';
+import { ContextItem, isProseMode } from '../types';
 import type { LayerFn } from './assembly';
+import { briefCharacters, briefLore, briefStoryTime, briefThreads, briefWhole, slotManuscript } from './brief';
 import { ChapterRef, readChapterText, readPrevManuscript } from './focus';
 import {
   LORE_HIDDEN_DROPPED_NOTE,
   cardHidden,
   continuationTail,
   essentialCardKeys,
-  focusText,
   isPlaceholder,
   loreBodyFor,
   CAST_STATE_HEADING,
@@ -25,13 +23,17 @@ import {
   renderLoreFull,
   renderLoreLine,
   renderPlotSections,
-  selectCharacters,
   tailByChars,
 } from './render';
+import { CastNow, castNowsOf, castOf, loreIndexOf, plotTextOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
 
 export const style: LayerFn = async (a, spec) => {
-  const text = await a.project.readStyleGuide();
+  const text = await a.project.readStyleGuide().catch(() => '');
   if (!text.trim()) {
+    return;
+  }
+  if (a.request.mode === 'brief') {
+    briefWhole(a, spec, { id: 'style', kind: 'style', label: '文风指南', source: a.project.relPath(a.project.stylePath), text });
     return;
   }
   a.admit(
@@ -66,22 +68,30 @@ export const globalSummary: LayerFn = async (a, spec) => {
 };
 
 /**
- * 相关角色的卡（计划出场、提到的、前几章出场的、主角）。整张带不下就只带要点（{@link essentialCardKeys}），
- * 上下文详细度「精简」一律只带要点。
+ * 相关角色的卡（`select.ts` 的 `pickCast`：点名的、本章细纲计划出场、这一轮提到的、前几章出场的、主角）。整张带不下就只带要点
+ * （{@link essentialCardKeys}），上下文详细度「精简」一律只带要点。没有卡的人不凭空造一条空卡。
+ *
+ * 「此刻处境」一节从细纲现算（同步过的优先，之后还没同步的计划另起一行），连同断档（主角或常出场的人隔了几章没出场）与卡片水位
+ * 不早于本章的剧透提醒——与 `brief` 同一个口径（`castNowOf`）。
  *
  * 「暗设」（叙事线重做：原「未收伏笔」，设计稿「六、角色卡」⚑ 定案 B）与设定条目的暗设同一个口径（第 27 条，见下面
- * `lore` 层）：正文阶段（写、接着写、重写、讨论正文，连同审稿与修稿——它们也是正文那一层）与续写不带，这张卡真有暗设
- * 被去掉才在明细里注一句（第 2 条）；架构、大纲、细纲整份带，标题写「暗设（读者还不知道）」（`render.ts` 的
- * `renderCharacter`）。
+ * `lore` 层）：正文阶段（{@link isProseMode}：写、接着写、重写、`brief`，连同审稿与修稿）与续写不带，这张卡真有暗设
+ * 被去掉才在明细里注一句（第 2 条）；讨论整份带，标题写「暗设（读者还不知道）」（`render.ts` 的 `renderCharacter`）。
  */
 export const characters: LayerFn = async (a, spec) => {
-  const plots = await a.project.listPlots();
-  const relevant = selectCharacters(a.cards, a.request.ask, a.focus, a.limits.castSummaries);
-  const writing = a.request.mode === 'write';
+  if (a.request.mode === 'brief') {
+    return briefCharacters(a, spec);
+  }
+  const [people, nows] = await Promise.all([castOf(a), castNowsOf(a)]);
+  const prose = isProseMode(a.request.mode);
   // 处境不是卡上的一节，只带要点时也带（render.ts 的 renderCharacter）：说法里照实写上。
-  const essentialKeys: string[] = essentialCardKeys(!writing);
+  const essentialKeys: string[] = essentialCardKeys(!prose);
   const essentialLabel = [essentialKeys[0], CAST_STATE_HEADING, ...essentialKeys.slice(1)].join('/');
-  for (const { card, reason } of relevant) {
+  for (const p of people) {
+    const card = p.card;
+    if (!card) {
+      continue;
+    }
     const id = `character:${card.slug}`;
     const base = {
       id,
@@ -94,22 +104,22 @@ export const characters: LayerFn = async (a, spec) => {
       a.admit({ ...base, text: '' });
       continue;
     }
-    // 此刻处境不在卡上：从本章之前各章细纲的「状态变更」现算（model/castState.ts）。
-    const state = stateOf([card.name, ...card.aliases], plots, a.focus.no);
-    const why = state ? `${reason}；处境取自第 ${state.chapter} 章细纲` : reason;
+    const now = nows.get(p)!;
+    const reason = p.why.join('；');
+    const why = now.best ? `${reason}；处境取自第 ${now.best.chapter} 章细纲` : reason;
+    const nowText = describeNow(now);
     // 写正文时这张卡真有暗设被去掉：注一句（没有暗设的卡注了只是噪音）。
-    const hidden = writing && cardHidden(card) ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
+    const hidden = prose && cardHidden(card) ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
     // 上下文详细度「精简」：一律只带要点，不先试整张卡。
     if (!a.limits.essentialCards) {
-      const fullText = renderCharacter(card, false, !writing, state);
-      const fullTokens = estimateTokens(fullText);
-      if (fullTokens <= a.remaining) {
+      const fullText = renderCharacter(card, false, !prose, nowText);
+      if (a.measure(fullText) <= a.remaining) {
         a.admit({ ...base, text: fullText, note: `${why}${hidden}` });
         continue;
       }
     }
-    const essential = renderCharacter(card, true, !writing, state);
-    const essentialTokens = estimateTokens(essential);
+    const essential = renderCharacter(card, true, !prose, nowText);
+    const essentialTokens = a.measure(essential);
     if (essentialTokens <= a.remaining) {
       a.accept(
         {
@@ -128,6 +138,18 @@ export const characters: LayerFn = async (a, spec) => {
   }
 };
 
+/** 「此刻处境」一节：处境（标同步过 / 未同步计划）、之后没同步的计划另写的、断档、卡片水位提醒，一样一行。 */
+function describeNow(now: CastNow): string {
+  return [
+    now.best ? describeSourcedState(now.best) : '',
+    now.newerPlan ? `第 ${now.newerPlan.chapter} 章计划（未同步）另写：${now.newerPlan.text}` : '',
+    now.gap ? `上次出场第 ${now.last} 章（断档 ${now.gap} 章）` : '',
+    now.watermark !== undefined ? `⚠ 角色卡已读到第 ${now.watermark} 章（不早于本章），卡上可能写着本章之后的事，别照搬` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
 /**
  * 设定（设定名录，2026-10-18）。几百条的书不能「命中就整条塞」：先排序，再分两种形态装，按上下文
  * 详细度封顶，降级与丢弃都留在明细里（第 2 条）。
@@ -135,9 +157,9 @@ export const characters: LayerFn = async (a, spec) => {
  * 顺位：
  * - 常驻底盘：`alwaysInclude: true` 的条目（不靠点名与命中）——整条，排最前；
  * - R0 本章细纲「设定」一节点名的（没定稿是计划，定稿过是实际）——整条；
- * - R1 关键词命中：作者这次的话 + 本章细纲（接着写时再加本章已写的末尾）——整条；最长匹配，被别人更长的名字包住的不算
- *   （{@link loreMentionsIn}）；
- *   常驻、R0、R1 三档与 `brief` 同一份口径（model/loreFile.ts 的 `rankLore`）；
+ * - R1 关键词命中：作者这次的话 + 本章细纲 + 本章出场的人（计划出场、点名的）角色卡明面 + 上一章正文末尾 1500 字（接着写时再加
+ *   本章已写的末尾）——整条；最长匹配，被别人更长的名字包住的不算（{@link loreMentionsIn}）；
+ *   常驻、R0、R1 三档与扫描源都与 `brief` 同一份口径（`select.ts` 的 `rankedLoreOf`）；
  * - R2 前几章（`castSummaries` 章）定稿细纲「设定」一节出现过的——一行；
  * - R3 只在大纲、细纲阶段：其余条目一行一条，让规划时照抄已有的名字，不另起一个。近几章出现过的在前（{@link catalogOrder}）。
  *
@@ -163,14 +185,15 @@ export const characters: LayerFn = async (a, spec) => {
  * 写进明细。
  */
 export const lore: LayerFn = async (a, spec) => {
-  const entries = await a.project.listLore();
+  if (a.request.mode === 'brief') {
+    return briefLore(a, spec);
+  }
+  const { entries, index } = await loreIndexOf(a);
   if (entries.length === 0) {
     return;
   }
-  const index = await buildLoreIndex(a.project, { entries });
   const records = new Map(index.known.map((r) => [r.entry.slug, r]));
-  const lookup = createLoreLookup(entries);
-  const writing = a.request.mode === 'write';
+  const prose = isProseMode(a.request.mode);
 
   const picked = new Map<string, { entry: LoreEntry; full: boolean; reason: string }>();
   const pick = (entry: LoreEntry, full: boolean, reason: string): void => {
@@ -179,10 +202,7 @@ export const lore: LayerFn = async (a, spec) => {
     }
   };
 
-  const named = a.focus.plot?.lore ?? [];
-  const haystacks = [a.request.ask, focusText(a.focus), await chapterTailText(a)].map((text) => ({ text }));
-  const names = [...index.unknown.map((u) => u.name), ...named.map((l) => l.name)];
-  for (const r of rankLore(entries, { named, haystacks, names })) {
+  for (const r of await rankedLoreOf(a)) {
     const reason =
       r.rank === 'always'
         ? '常驻底盘（alwaysInclude）'
@@ -191,14 +211,8 @@ export const lore: LayerFn = async (a, spec) => {
           : `上下文中出现「${r.hit}」`;
     pick(r.entry, true, reason);
   }
-  const recent = a.focus.previous.filter((r) => r.plot?.sourceHash && r.plot.lore).slice(-a.limits.castSummaries);
-  for (const ref of recent.reverse()) {
-    for (const line of ref.plot?.lore ?? []) {
-      const entry = lookup.find(line.name);
-      if (entry) {
-        pick(entry, false, `第 ${ref.no} 章出现过`);
-      }
-    }
+  for (const { entry, no } of await recentLoreOf(a)) {
+    pick(entry, false, `第 ${no} 章出现过`);
   }
 
   const level = `上下文详细度「${CONTEXT_DETAIL_LABEL[a.detail]}」`;
@@ -225,15 +239,15 @@ export const lore: LayerFn = async (a, spec) => {
 
     let degraded = '';
     if (full) {
-      const text = renderLoreFull(entry, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail), !writing);
+      const text = renderLoreFull(entry, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail), !prose);
       if (fullCount >= fullCap) {
         degraded = `整条的已带满 ${fullCap} 条（${level}）`;
       } else if (chars + text.length > charCap) {
         degraded = `设定已带 ${chars} 字，整条带会超过 ${charCap} 字（${level}）`;
-      } else if (estimateTokens(text) > a.remaining) {
+      } else if (a.measure(text) > a.remaining) {
         degraded = '预算不足';
       } else {
-        const hidden = writing && loreBodyFor(entry.body, false).dropped;
+        const hidden = prose && loreBodyFor(entry.body, false).dropped;
         a.admit({ ...base, text, note: hidden ? `${why}；${LORE_HIDDEN_DROPPED_NOTE}` : why });
         fullCount++;
         chars += text.length;
@@ -242,7 +256,7 @@ export const lore: LayerFn = async (a, spec) => {
     }
 
     const line = renderLoreLine(entry);
-    const tokens = estimateTokens(line);
+    const tokens = a.measure(line);
     const over =
       lineCount >= a.limits.loreLines
         ? `一句话的已带满 ${a.limits.loreLines} 条（${level}）`
@@ -264,14 +278,6 @@ export const lore: LayerFn = async (a, spec) => {
     chars += line.length;
   }
 };
-
-/** 接着写时本章已写的末尾（续写那几轮是 step 里那一截）：关键词命中也看它。 */
-async function chapterTailText(a: Parameters<LayerFn>[0]): Promise<string> {
-  if (a.request.writeMode === 'continue' && a.focus.chapter) {
-    return continuationTail(await a.project.readChapterText(a.focus.chapter));
-  }
-  return '';
-}
 
 /** 水位之后、本章之前定稿的章里关于它的新事实，最近的 `max` 条。 */
 function loreTail(record: LoreRecord | undefined, beforeNo: number, max: number): LoreFact[] {
@@ -326,6 +332,10 @@ export const prevTail: LayerFn = async (a, spec) => {
  * （AGENTS.md 第 2 条：不静默截断）。
  */
 export const manuscriptFull: LayerFn = async (a, spec) => {
+  // 独立预算槽（`brief`）：先保最新一章，超了从最早那章开头略（brief.ts 的 `slotManuscript`）。
+  if (spec.ownBudget !== undefined) {
+    return slotManuscript(a, spec);
+  }
   const previous = a.focus.previous;
   const prev = previous[previous.length - 1];
   // 0 就是一章全文都不带（`takeLast` 不踩 `slice(-0)` 等于 `slice(0)` 的坑）。
@@ -354,7 +364,7 @@ export const manuscriptFull: LayerFn = async (a, spec) => {
       continue;
     }
     const block = `【${label}】\n${manuscript.text}`;
-    const tokens = estimateTokens(block);
+    const tokens = a.measure(block);
     // 这一章的定稿原文片段（`evidence` 层先装的）：整章进来了它就多余了，那份预算可以退回来用。
     const ev = a.scratch.evidence.get(plot.no);
     const evTokens = ev && ev.status !== 'dropped' ? ev.tokens : 0;
@@ -389,7 +399,7 @@ export const manuscriptFull: LayerFn = async (a, spec) => {
     if (outline) {
       const planned = !ref.plot!.sourceHash;
       const outlineBlock = `【${label} · 细纲${planned ? '（计划，没定稿）' : ''}】\n${outline}`;
-      const outlineTokens = estimateTokens(outlineBlock);
+      const outlineTokens = a.measure(outlineBlock);
       if (outlineTokens <= a.remaining) {
         a.accept(
           {
@@ -574,18 +584,19 @@ export const evidence: LayerFn = async (a, spec) => {
  * - 作者在明细里取消勾选的那条不占名额，后面的补上来。
  * - 没有叙事线、或者没有一条有关的：什么都不出（没有东西被截断）。
  * - 写第 N 章一律按「写到第 N 章时」算（`asOf`）：重写前面的章时不带后面的事。
- *
- * 拆细纲（`plot` 配方，叙事线二期）走另一套挑法，见 {@link admitPlotThreads}。
+ * - 故事时间另成一层（{@link storyTime}），断线 / 逾期 / 本章埋收的告警也另成一层（`threadAlerts`，只进 `brief`）。
+ * - `brief` 不按条数、字数封顶（只受字数预算管），一条线一条候选（brief.ts 的 `briefThreads`）。
  */
 export const threads: LayerFn = async (a, spec) => {
   if (!Number.isFinite(a.focus.no)) {
     return;
   }
-  const book = await a.project.readThreads();
-  admitStoryTime(a, spec, book);
-  const plot = a.focus.plot;
-  const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : '';
-  const list = manuscriptThreads(book, a.focus.no, plotText);
+  const book = await threadBookOf(a);
+  const list = manuscriptThreads(book, a.focus.no, plotTextOf(a.focus.plot));
+  if (a.request.mode === 'brief') {
+    briefThreads(a, spec, list);
+    return;
+  }
   if (list.length === 0) {
     return;
   }
@@ -618,12 +629,19 @@ export const threads: LayerFn = async (a, spec) => {
 };
 
 /**
- * 故事时间（2026-10-24，设计稿 docs/design/plans/2026-10-24-story-timeline.md「三」）：写第 N 章时「上一章是哪天」、拆从第 a 章起的
- * 细纲时「已写到的最后一章是哪天」，一条（id `timeline:<时间线文件>`、标签「故事时间」），按「写到这一章时」算（只看之前的行）。
- * 不占叙事线的条数与字数（一行几十个字，不和线抢名额）；消息里单独成一节（builder.ts）。审稿不带。没有时间线、或之前一行都推不出：
- * 什么都不出。
+ * 故事时间（2026-10-24，设计稿 docs/design/plans/2026-10-24-story-timeline.md「三」；brief 二期从 `threads` 层拆出来独立成层）：
+ * 写第 N 章时「上一章是哪天」，一条（id `timeline:<时间线文件>`、标签「故事时间」），按「写到这一章时」算（只看之前的行）。
+ * 不占叙事线的条数与字数（一行几十个字，不和线抢名额）；消息里单独成一节、排在叙事线前（builder.ts）。没有时间线、
+ * 或之前一行都推不出：什么都不出。`brief` 一行一条，第 1 章或之前没记时间时补出历法与起点（brief.ts 的 `briefStoryTime`）。
  */
-function admitStoryTime(a: Parameters<LayerFn>[0], spec: Parameters<LayerFn>[1], book: ThreadBook): void {
+export const storyTime: LayerFn = async (a, spec) => {
+  if (!Number.isFinite(a.focus.no)) {
+    return;
+  }
+  if (a.request.mode === 'brief') {
+    return briefStoryTime(a, spec);
+  }
+  const book: ThreadBook = await threadBookOf(a);
   if (!book.timeline?.exists) {
     return;
   }
@@ -633,7 +651,7 @@ function admitStoryTime(a: Parameters<LayerFn>[0], spec: Parameters<LayerFn>[1],
   }
   const item = { id: `timeline:${book.timeline.relPath}`, kind: 'thread' as const, priority: spec.priority, label: STORY_TIME_LABEL, source: book.timeline.relPath };
   a.admit(a.excluded.has(item.id) ? { ...item, text: '' } : { ...item, text, note: '按时间线现算' });
-}
+};
 
 function renderEvidence(
   no: number,

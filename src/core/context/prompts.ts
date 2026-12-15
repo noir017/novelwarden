@@ -3,11 +3,12 @@
  *
  * 完整保留 v0.4.2 升级后的 `ANTI_AI_RULES`、四项物理白描法、年代用词规则与硬规则。
  */
-import { ChatMode, CreationTarget, WriteMode } from '../model/pipeline';
+import { CreationTarget, WriteMode } from '../model/pipeline';
 import { SIMILE_LIMIT, SIMILE_WORDS } from '../model/manuscriptCheck';
 import { sectionItems } from '../model/plotFile';
 import { BookConfig, NARRATIVE_POV_LABEL } from '../model/settingFile';
 import { NovelConfig } from '../model/types';
+import type { ContextMode } from './types';
 
 export interface PromptFacts {
   target?: CreationTarget;
@@ -44,7 +45,7 @@ function isFirstChapter(facts: PromptFacts): boolean {
   return facts.no === 1;
 }
 
-export function buildSystemPrompt(mode: ChatMode, config: NovelConfig, facts: PromptFacts = {}): string {
+export function buildSystemPrompt(mode: ContextMode, config: Pick<NovelConfig, 'temperature'>, facts: PromptFacts = {}): string {
   if (mode === 'write') {
     return manuscriptSystemPrompt(config, facts);
   }
@@ -58,7 +59,7 @@ export function buildSystemPrompt(mode: ChatMode, config: NovelConfig, facts: Pr
   ].join('\n');
 }
 
-function manuscriptSystemPrompt(config: NovelConfig, facts: PromptFacts): string {
+function manuscriptSystemPrompt(config: Pick<NovelConfig, 'temperature'>, facts: PromptFacts): string {
   const first = isFirstChapter(facts);
   const words = facts.targetWords;
   const pov = facts.book?.pov ? NARRATIVE_POV_LABEL[facts.book.pov] : undefined;
@@ -102,7 +103,7 @@ function manuscriptSystemPrompt(config: NovelConfig, facts: PromptFacts): string
   ].join('\n');
 }
 
-export function buildOutputContract(mode: ChatMode, facts: PromptFacts = {}): string {
+export function buildOutputContract(mode: ContextMode, facts: PromptFacts = {}): string {
   if (mode === 'discuss') {
     return '请直接回复作者的问题或想法。自由讨论不会修改工程里的任何文件。';
   }
@@ -210,7 +211,7 @@ function executionCard(facts: PromptFacts): string | undefined {
   ].join('\n');
 }
 
-export function askHeading(mode: ChatMode, facts: PromptFacts = {}): string {
+export function askHeading(mode: ContextMode, facts: PromptFacts = {}): string {
   if (mode === 'write') {
     return facts.writeMode === 'continue' ? '# 接着写的补充要求' : '# 这一章的补充要求';
   }

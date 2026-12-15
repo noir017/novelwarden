@@ -134,6 +134,14 @@ export interface ContextLimits {
   readonly loreChars: number;
   /** 设定：整条带时，水位之后还没整合进条目的新事实跟几行。 */
   readonly loreTail: number;
+  /**
+   * 近期连续性事实（`facts` 层，`brief` 用；`write` 照旧用定稿原文片段 `evidence`）：近几章的全列。按章号开窗，不跳过没写的章。
+   */
+  readonly factsAll: number;
+  /** 再往前几章只列提到本章角色的。 */
+  readonly factsByCast: number;
+  /** 每条事实附正文原文段落（`brief` 的 `includeEvidence`）。 */
+  readonly factsEvidence: boolean;
 }
 
 /**
@@ -173,6 +181,9 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     loreLines: 10,
     loreChars: 1500,
     loreTail: 1,
+    factsAll: 3,
+    factsByCast: 10,
+    factsEvidence: false,
   }),
   2: Object.freeze({
     fullTextChapters: 1,
@@ -206,6 +217,9 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     loreLines: 20,
     loreChars: 3000,
     loreTail: 2,
+    factsAll: 3,
+    factsByCast: 10,
+    factsEvidence: false,
   }),
   3: Object.freeze({
     fullTextChapters: 2,
@@ -239,6 +253,9 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     loreLines: 40,
     loreChars: 5000,
     loreTail: 3,
+    factsAll: 3,
+    factsByCast: 10,
+    factsEvidence: false,
   }),
   4: Object.freeze({
     fullTextChapters: 3,
@@ -272,6 +289,9 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     loreLines: 80,
     loreChars: 8000,
     loreTail: 5,
+    factsAll: 3,
+    factsByCast: 10,
+    factsEvidence: false,
   }),
 });
 

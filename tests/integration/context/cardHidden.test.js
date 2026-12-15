@@ -100,7 +100,7 @@ describe('正文阶段与续写：角色卡的暗设不带', () => {
     const item = cardOf(b, '林昭');
     assert.equal(item.status, 'included');
     assert.ok(!item.text.includes(SECRET) && !item.text.includes('暗设'), item.text);
-    assert.ok(item.text.includes('## 此刻处境\n\n第 1 章之后：在客栈'), item.text);
+    assert.ok(item.text.includes('## 此刻处境\n\n第 1 章之后（未同步计划）：在客栈'), item.text);
     assert.ok(item.note.endsWith(`；${DROPPED}`), item.note);
     assert.ok(!prompt(b).includes(SECRET), '真相进了写正文的提示词');
   });
@@ -134,7 +134,7 @@ describe('规划阶段：整张带，暗设标明读者还不知道', () => {
   test('自由讨论：暗设放在最后，标题写「暗设（读者还不知道）」', async () => {
     const b = await build(DISCUSS, ON_CHAPTER);
     const item = cardOf(b, '林昭');
-    assert.ok(item.text.endsWith(`第 1 章之后：在客栈\n\n${MARKED}`), item.text);
+    assert.ok(item.text.endsWith(`第 1 章之后（未同步计划）：在客栈\n\n${MARKED}`), item.text);
     assert.ok(!item.note.includes('暗设没带'), item.note);
   });
 

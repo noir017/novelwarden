@@ -1,53 +1,125 @@
 /**
- * 装配配方：只保留两套——`write`（单章正文生成）与 `discuss`（自由讨论）。
+ * 装配配方：三套——`write`（单章正文生成）、`discuss`（自由讨论）与 `brief`（外部 agent 的写前简报）。
  *
  * 关键规则：
  * - `write` 配方不含 `revision` 层：当作者选择「重写」（`rewrite`）时绝不把写僵的旧正文喂进上下文，
  *   让模型按细纲骨架 + 设定 + 上下章衔接全新起草。
  * - `prevTail` 在 `writeMode === 'continue'` 时由层内跳过；`chapterSoFar` 仅在 `continue` 时带。
  * - `plotAhead` 按 `PLOT_AHEAD = 3` 滚动带后 2–3 章细纲边界。
+ * - `write` 不带 `facts`、`threadAlerts`、`onstage`：单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线，「本章不出场」
+ *   照旧由系统提示点名（`dialog.ts`）。
+ * - `brief` 公平装箱、按字数计、固定第 3 档（不随作者界面上的详细度变），顺序即预算优先级（本章细纲与禁止提前登场先扣）；
+ *   输出顺序由 `tools/novel/brief.ts` 的 `renderBrief` 排。
  */
-import { ChatMode } from '../model/pipeline';
-import { LayerSpec } from './types';
+import { ContextLimits } from '../model/contextDetail';
+import { ContextConfig, ContextMode, LayerSpec, Recipe } from './types';
 
 /** 单条附件最多吃掉多少预算——用户 @ 一个大文件不该把前文全挤掉。 */
 const ATTACHMENT_CAP = 0.35;
 
-export const MODE_RECIPES: Record<ChatMode, LayerSpec[]> = {
-  write: [
-    { layer: 'system', priority: 0, force: true },
-    { layer: 'ask', priority: 0, force: true },
-    { layer: 'attachments', priority: 0, cap: ATTACHMENT_CAP },
-    { layer: 'style', priority: 0, force: true },
-    { layer: 'guidance', priority: 0, force: true },
-    { layer: 'plotSelf', priority: 0, force: true },
-    { layer: 'prevTail', priority: 0, force: true },
-    { layer: 'plotAhead', priority: 0, force: true },
-    { layer: 'chapterSoFar', priority: 0, force: true },
-    { layer: 'characters', priority: 1 },
-    { layer: 'settingForProse', priority: 1 },
-    { layer: 'plotPrev', priority: 1 },
-    { layer: 'threads', priority: 1 },
-    { layer: 'history', priority: 1 },
-    { layer: 'evidence', priority: 2 },
-    { layer: 'globalSummary', priority: 2 },
-    { layer: 'lore', priority: 2 },
-    { layer: 'manuscriptFull', priority: 3 },
-  ],
-  discuss: [
-    { layer: 'system', priority: 0, force: true },
-    { layer: 'ask', priority: 0, force: true },
-    { layer: 'attachments', priority: 0, cap: ATTACHMENT_CAP },
-    { layer: 'history', priority: 1 },
-    { layer: 'plotSelf', priority: 1 },
-    { layer: 'settingForProse', priority: 1 },
-    { layer: 'characters', priority: 1 },
-    { layer: 'globalSummary', priority: 2 },
-    { layer: 'lore', priority: 2 },
-    { layer: 'threads', priority: 2 },
-  ],
+/** `brief` 前文正文几章共享的独立预算（字），不占简报的字数预算：先保最新一章，超了从最早那一章开头略。 */
+export const BRIEF_PREV_CHARS = 20000;
+
+/**
+ * `brief` 的连续性事实一块最多占字数预算的几成（只在还要别的块时管；只要事实时给满）。长篇里一章十几条事实，
+ * 不封顶的话这一块把剩下的预算吃光，模型读到的几乎全是事实流水账。
+ */
+export const BRIEF_FACTS_SHARE = 0.4;
+
+/**
+ * `brief` 固定的单项（叠在第 3 档上）：设定与叙事线不按条数、字数封顶（只受字数预算管，放不下的写进「省略」），
+ * 前文正文缺省 1 章，连续性事实近 3 章全列、再往前 10 章按角色筛。
+ */
+const BRIEF_LIMITS: Partial<ContextLimits> = {
+  fullTextChapters: 1,
+  essentialCards: false,
+  castSummaries: 2,
+  prevPlots: 3,
+  loreTail: 3,
+  loreFull: Number.POSITIVE_INFINITY,
+  loreLines: Number.POSITIVE_INFINITY,
+  loreChars: Number.POSITIVE_INFINITY,
+  threadCount: Number.POSITIVE_INFINITY,
+  threadChars: Number.POSITIVE_INFINITY,
+  factsAll: 3,
+  factsByCast: 10,
+  factsEvidence: false,
 };
 
-export function recipeFor(mode: ChatMode): LayerSpec[] {
+export const MODE_RECIPES: Record<ContextMode, Recipe> = {
+  write: {
+    layers: [
+      { layer: 'system', priority: 0, force: true },
+      { layer: 'ask', priority: 0, force: true },
+      { layer: 'attachments', priority: 0, cap: ATTACHMENT_CAP },
+      { layer: 'style', priority: 0, force: true },
+      { layer: 'guidance', priority: 0, force: true },
+      { layer: 'plotSelf', priority: 0, force: true },
+      { layer: 'prevTail', priority: 0, force: true },
+      { layer: 'plotAhead', priority: 0, force: true },
+      { layer: 'chapterSoFar', priority: 0, force: true },
+      { layer: 'characters', priority: 1 },
+      { layer: 'settingForProse', priority: 1 },
+      { layer: 'plotPrev', priority: 1 },
+      { layer: 'storyTime', priority: 1 },
+      { layer: 'threads', priority: 1 },
+      { layer: 'history', priority: 1 },
+      { layer: 'evidence', priority: 2 },
+      { layer: 'globalSummary', priority: 2 },
+      { layer: 'lore', priority: 2 },
+      { layer: 'manuscriptFull', priority: 3 },
+    ],
+  },
+  discuss: {
+    layers: [
+      { layer: 'system', priority: 0, force: true },
+      { layer: 'ask', priority: 0, force: true },
+      { layer: 'attachments', priority: 0, cap: ATTACHMENT_CAP },
+      { layer: 'history', priority: 1 },
+      { layer: 'plotSelf', priority: 1 },
+      { layer: 'settingForProse', priority: 1 },
+      { layer: 'characters', priority: 1 },
+      { layer: 'globalSummary', priority: 2 },
+      { layer: 'lore', priority: 2 },
+      { layer: 'storyTime', priority: 2 },
+      { layer: 'threads', priority: 2 },
+    ],
+  },
+  brief: {
+    fair: true,
+    detail: 3,
+    limits: BRIEF_LIMITS,
+    layers: briefLayers(),
+  },
+};
+
+function briefLayers(): LayerSpec[] {
+  const facts = `近期连续性事实（近 ${BRIEF_LIMITS.factsAll} 章全列，再往前 ${BRIEF_LIMITS.factsByCast} 章只列涉及本章角色的）`;
+  return [
+    { layer: 'plotSelf', priority: 0, block: { title: '本章细纲', whole: true } },
+    { layer: 'onstage', priority: 0, block: { title: '禁止提前登场（后文才首次出场）' } },
+    { layer: 'storyTime', priority: 1, block: { title: '故事时间' } },
+    { layer: 'threadAlerts', priority: 1, block: { title: '叙事线与伏笔' } },
+    { layer: 'threads', priority: 1, block: { title: '叙事线与伏笔' } },
+    { layer: 'plotAhead', priority: 1, block: { title: '后续章节预告（边界，不要在本章提前写掉）' } },
+    { layer: 'style', priority: 1, block: { title: '文风指南', whole: true } },
+    { layer: 'guidance', priority: 1, block: { title: '全局要求', whole: true } },
+    { layer: 'characters', priority: 2, block: { title: '相关人物（已剥暗设，含处境与断档）', sep: '\n\n' } },
+    { layer: 'lore', priority: 2, block: { title: '相关设定（已剥暗设，常驻/点名/命中给整条，近章出现给一句话）', sep: '\n\n' } },
+    { layer: 'plotPrev', priority: 2, block: { title: '前几章细纲', sep: '\n\n' } },
+    { layer: 'facts', priority: 2, cap: BRIEF_FACTS_SHARE, block: { title: facts } },
+    { layer: 'manuscriptFull', priority: 3, ownBudget: BRIEF_PREV_CHARS },
+  ];
+}
+
+export function recipeFor(mode: ContextMode): Recipe {
   return MODE_RECIPES[mode] ?? MODE_RECIPES.discuss;
+}
+
+/**
+ * `brief` 的装配配置：不调模型、按字数计预算，窗口、输出上限与温度都用不上；档位由配方定死，调用方只给这一次的单项覆盖
+ * （前文正文几章 `fullTextChapters`、事实附原文 `factsEvidence`）。作者界面上的详细度进不来。
+ */
+export function briefConfig(overrides: Partial<ContextLimits>): ContextConfig {
+  return { contextWindow: 0, maxOutputTokens: 0, temperature: 0, contextDetail: MODE_RECIPES.brief.detail!, contextOverrides: overrides };
 }
