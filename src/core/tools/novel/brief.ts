@@ -20,13 +20,15 @@
  * | 本章细纲 / 后续章节预告 | `renderPlot(plot)` 与 `renderPlotAheadLines`（后 {@link PLOT_AHEAD} 章关键事件边界） |
  * | 相关对象 | 已完整内联的不再列；只列被降级 / 丢弃 / 未内联的对象、细纲点名但没建条目的设定、叙事线全文、远期伏笔种子所在章 |
  *
- * **不静默截断**（第 2 条）：按字数预算分块（先满足短的，剩下的平分，用不完的再给后面的块），人物卡与设定支持多态降级，
- * 放不下的整条丢、末尾「省略」一节写明哪一块降级或丢了几条、为什么、怎么补查；按设计不列的（更早的事实）也写一句。
+ * **不静默截断**（第 2 条）：按字数预算分块——本章细纲与禁止提前登场先按优先级整块扣，其余块先满足短的、剩下的平分，
+ * 用不完的零头再按优先级补给；人物卡与设定支持多态降级，放不下的整条丢，末尾「省略」一节写明哪一块降级或丢了几条、为什么、
+ * 怎么补查；按设计不列的（更早的事实）也写一句。逐条写的「省略」本身放不下时压成一行（见 {@link renderWithin}）。
  * 状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
  *
- * **「相关对象」不进预算分配**：它是后续一轮并发 `read` 的索引，被裁掉等于让 agent 回去猜对象名；条数有上限、最长几百字，先从
- * 预算里扣掉，总是给（不受 `sections` 影响）。简报里只出对象名、不出路径（设计稿 3.4）：细纲、角色卡这些在元数据目录里，
- * 目录名只有 Novelwarden 知道。
+ * **「相关对象」与「省略」一起占预算的尾巴**：「相关对象」是后续一轮并发 `read` 的索引，被裁掉等于让 agent 回去猜对象名，
+ * 所以总是给（不受 `sections` 影响）、各类条数有上限；两节的长度取决于丢了什么，先按 {@link FOOTER_RESERVE} 留位，超了加大
+ * 留位重排，总长不超 `maxChars`。简报里只出对象名、不出路径（设计稿 3.4）：细纲、角色卡这些在元数据目录里，目录名只有
+ * Novelwarden 知道。
  *
  * **前文正文另算预算**：缺省（没传 `sections`）附前 {@link BRIEF_PREV_CHAPTERS} 章有字的正文（按实际存在的章往前数，跳号也认），
  * 按章号正序放在前情脉络末尾（近期连续性事实之后、故事时间之前）：实际的上一章标「上一章全文」，更早的标「前文正文」。
@@ -47,7 +49,7 @@ import { takeLast } from '../../model/contextDetail';
 import { locateEvidence } from '../../model/continuity';
 import { RankedLore, createLoreLookup, loreBrief, rankLore } from '../../model/loreFile';
 import { hasContent } from '../../model/markdown';
-import { notYetFor } from '../../model/manuscriptCheck';
+import { NotYet, notYetFor } from '../../model/manuscriptCheck';
 import { sanitizeAliases } from '../../model/naming';
 import { freshnessOf } from '../../model/syncFresh';
 import {
@@ -116,7 +118,7 @@ const FREQUENT_CHAPTERS = 3;
 /** 一行里引的处境、原文最多几个字。 */
 const STATE_CHARS = 120;
 const EVIDENCE_CHARS = 160;
-/** 「省略」一节先留出这么多字。 */
+/** 「相关对象」与「省略」第一轮先留出这么多字，之后按实际长度调（{@link settle}）。 */
 const FOOTER_RESERVE = 260;
 /** 「相关对象」里角色卡、设定、叙事线各最多列几个，多了说「等 N 个」。 */
 const RELATED_CARDS = 8;
@@ -299,6 +301,8 @@ export async function buildBrief(
   // 设定分档：块与「相关对象」共用这一份（纯内存，不受 sections 影响）。
   const lore = rankBriefLore(plot, entries, people, prevTailForLore, unknownLoreNames);
   const seedChapters = seedChaptersFor(book, no);
+  // 提前登场名单：块与「相关对象」（后文才登场的人不列卡）共用这一份。
+  const notYet = notYetFor(plot, no, plots, cards);
   const tindex: TargetIndex = { chapters: index.chapters, plots: index.plots };
   const blocks: Block[] = [];
 
@@ -329,7 +333,7 @@ export async function buildBrief(
     blocks.push(threadsBlock(book, no, contextThreads));
   }
   if (opts.keys.has('cast')) {
-    blocks.push(onstageBlock(no, plot, plots, cards));
+    blocks.push(onstageBlock(notYet));
   }
   if (opts.keys.has('plot')) {
     const ps = plotSelfBlock(plot, no);
@@ -345,7 +349,7 @@ export async function buildBrief(
     index,
     tindex,
     people,
-    notYet: notYetFor(plot, no, plots, cards),
+    notYet,
     entries,
     lore,
     book,
@@ -617,6 +621,20 @@ interface SeedChapter {
   chapter: number;
 }
 
+/** 计划事件挂在哪条线上：写了线名找那条线，没写是未归线的那一份。 */
+function threadFileOf(book: ThreadBook, line: string | undefined): ThreadFileBase | undefined {
+  return line ? book.threads.find((t) => threadKey(t.name) === threadKey(line)) : book.unfiled;
+}
+
+/** 伏笔最早埋在第几章（第 `no` 章之前实际发生的「埋」，计划的不算）；没埋过是 undefined。 */
+function plantChapterOf(file: ThreadFileBase, foreshadowing: string, no: number): number | undefined {
+  const key = threadKey(foreshadowing);
+  const chapters = file.events
+    .filter((e) => !e.planned && e.chapter < no && e.type === '埋' && e.foreshadowing && threadKey(e.foreshadowing) === key)
+    .map((e) => e.chapter);
+  return chapters.length > 0 ? Math.min(...chapters) : undefined;
+}
+
 /** 本章计划「收」的伏笔对应的埋下章号（第 N 章之前的实际事件）。 */
 function seedChaptersFor(book: ThreadBook, no: number): SeedChapter[] {
   const out: SeedChapter[] = [];
@@ -624,16 +642,11 @@ function seedChaptersFor(book: ThreadBook, no: number): SeedChapter[] {
     if (!event.foreshadowing || event.type !== '收') {
       continue;
     }
-    const file = line ? book.threads.find((t) => threadKey(t.name) === threadKey(line)) : book.unfiled;
-    if (!file) {
-      continue;
-    }
+    const file = threadFileOf(book, line);
+    const chapter = file ? plantChapterOf(file, event.foreshadowing, no) : undefined;
     const key = threadKey(event.foreshadowing);
-    const plant = file.events
-      .filter((e) => !e.planned && e.chapter < no && e.type === '埋' && e.foreshadowing && threadKey(e.foreshadowing) === key)
-      .sort((a, b) => a.chapter - b.chapter)[0];
-    if (plant && !out.some((s) => s.chapter === plant.chapter && threadKey(s.name) === key)) {
-      out.push({ name: event.foreshadowing, chapter: plant.chapter });
+    if (chapter !== undefined && !out.some((s) => s.chapter === chapter && threadKey(s.name) === key)) {
+      out.push({ name: event.foreshadowing, chapter });
     }
   }
   return out;
@@ -666,19 +679,11 @@ function threadsBlock(book: ThreadBook, no: number, contextThreads: readonly Con
     if (!event.foreshadowing || (event.type !== '埋' && event.type !== '收' && event.type !== '强化')) {
       continue;
     }
-    const file = line ? book.threads.find((t) => threadKey(t.name) === threadKey(line)) : book.unfiled;
+    const file = threadFileOf(book, line);
     const def = file?.foreshadowing.find((f) => threadKey(f.name) === threadKey(event.foreshadowing!));
     const seed = event.type === '收' && file ? seedText({ name: event.foreshadowing, what: def?.what ?? '' }, file.events) : '';
-    let seedNoNote = '';
-    if (event.type === '收' && file) {
-      const key = threadKey(event.foreshadowing);
-      const plant = file.events
-        .filter((e) => !e.planned && e.chapter < no && e.type === '埋' && e.foreshadowing && threadKey(e.foreshadowing) === key)
-        .sort((a, b) => a.chapter - b.chapter)[0];
-      if (plant && !seed.includes(`第 ${plant.chapter} 章`)) {
-        seedNoNote = `（种子在第 ${plant.chapter} 章）`;
-      }
-    }
+    const plant = event.type === '收' && file ? plantChapterOf(file, event.foreshadowing, no) : undefined;
+    const seedNoNote = plant !== undefined && !seed.includes(`第 ${plant} 章`) ? `（种子在第 ${plant} 章）` : '';
     alerts.push(
       `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}${seedNoNote}`
     );
@@ -795,8 +800,7 @@ function castBlock(
   };
 }
 
-function onstageBlock(no: number, plot: Plot | undefined, plots: readonly Plot[], cards: CharacterCard[]): Block {
-  const list = notYetFor(plot, no, plots, cards);
+function onstageBlock(list: readonly NotYet[]): Block {
   return {
     key: 'onstage',
     title: '禁止提前登场（后文才首次出场）',
@@ -887,9 +891,11 @@ function rankBriefLore(
   });
 }
 
-/** 条目整合到的章不早于本章：可能写着本章之后的事（与装配器 lore 层的 `spoilerNote` 同一条线）。 */
-function loreSpoiler(entry: LoreEntry, no: number): number | undefined {
-  return entry.updatedThrough !== undefined && entry.updatedThrough >= no ? entry.updatedThrough : undefined;
+/** 条目整合到的章不早于本章：可能写着本章之后的事（与装配器 lore 层的 `spoilerNote` 同一条线）。不用提醒是空串。 */
+function loreSpoilerNote(entry: LoreEntry, no: number): string {
+  return entry.updatedThrough !== undefined && entry.updatedThrough >= no
+    ? `⚠ 条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事，别照搬`
+    : '';
 }
 
 function loreBlock(
@@ -908,8 +914,7 @@ function loreBlock(
       r.line?.note ? `本章：${r.line.note}` : '',
       r.rank === 'mentioned' ? `${r.where ?? '上下文'}提到「${r.hit}」` : '',
     ].filter(Boolean);
-    const through = loreSpoiler(entry, no);
-    const spoilerLine = through !== undefined ? `⚠ 条目整合到第 ${through} 章，可能含第 ${no} 章之后才发生的事，别照搬` : '';
+    const spoilerLine = loreSpoilerNote(entry, no);
     const rec = records.get(entry.slug);
     const tail = rec ? takeLast(rec.pending.filter((f) => f.no < no), BRIEF_LORE_TAIL_MAX) : [];
     const fullBody = demoteHeadings(renderLoreFull(entry, tail, false));
@@ -949,10 +954,9 @@ function loreBlock(
         continue;
       }
       taken.add(entry.slug);
-      const through = loreSpoiler(entry, no);
-      const spoiler = through !== undefined ? `\n  ⚠ 条目整合到第 ${through} 章，可能含第 ${no} 章之后才发生的事，别照搬` : '';
+      const spoiler = loreSpoilerNote(entry, no);
       items.push({
-        variants: [{ level: 'line', text: `${renderLoreLine(entry)}｜第 ${p.no} 章出现过${spoiler}` }],
+        variants: [{ level: 'line', text: `${renderLoreLine(entry)}｜第 ${p.no} 章出现过${spoiler ? `\n  ${spoiler}` : ''}` }],
         ref: { kind: 'lore', slug: entry.slug },
       });
     }
@@ -1070,9 +1074,7 @@ function relatedLines(project: NovelProject, x: RelatedInput, state: InlineState
 
   const threadRels = [
     ...x.contextThreads.map((c) => c.relPath),
-    ...plannedFor(x.book, x.no).map(({ line }) =>
-      line ? x.book.threads.find((t) => threadKey(t.name) === threadKey(line))?.relPath : x.book.unfiled.relPath
-    ),
+    ...plannedFor(x.book, x.no).map(({ line }) => threadFileOf(x.book, line)?.relPath),
   ].filter((rel): rel is string => !!rel);
   const threads = unique(threadRels.map(name));
   if (threads.length > 0) {
@@ -1105,7 +1107,7 @@ function capped(list: readonly string[], max: number): string {
 
 // ---------------------------------------------------------------- 预算与渲染
 
-/** 预算优先级（零头补给顺序）：本章细纲与硬约束最先保，其次文风、人物、设定、前情。 */
+/** 预算优先级（先扣与零头补给的顺序）：本章细纲与硬约束最先保，其次文风、人物、设定、前情。 */
 const PRIORITY: BlockKey[] = [
   'plotSelf',
   'onstage',
@@ -1120,8 +1122,26 @@ const PRIORITY: BlockKey[] = [
   'facts',
 ];
 
+/** 按 {@link PRIORITY} 先整块扣预算的块（本章任务与硬约束）；其余块再 {@link waterFill} 平分剩下的。 */
+const FIRST_KEYS = new Set<BlockKey>(['plotSelf', 'onstage']);
+
 /** 放在前文正文之前的块（静态底盘 + 前情脉络）；其余块放在前文正文之后（强约束与本章任务置底）。 */
 const BEFORE_PREV_KEYS = new Set<BlockKey>(['style', 'guidance', 'lore', 'cast', 'plotPrev', 'facts']);
+
+/** 每一块归哪个 `sections` 名：「省略」压成一行时按块写补查。 */
+const SECTION_OF: Record<BlockKey, SectionKey> = {
+  style: 'style',
+  guidance: 'style',
+  lore: 'lore',
+  cast: 'cast',
+  onstage: 'cast',
+  plotPrev: 'prev',
+  facts: 'facts',
+  time: 'time',
+  threads: 'threads',
+  plotSelf: 'plot',
+  plotAhead: 'plot',
+};
 
 const RELATED_TITLE = '## 相关对象（按需补查，一轮并发 read）';
 const OMITTED_TITLE = '## 省略';
@@ -1132,6 +1152,16 @@ interface FilledBlock {
   dropped: number;
 }
 
+/** 一块的标题开销：`## ` + 标题 + 换行，加上与前一块之间的空行（各块以 `\n\n` 相接）。 */
+function headCost(b: Block): number {
+  return b.title.length + 6;
+}
+
+/** 块名（标题去掉括号里的说明）。 */
+function blockLabel(b: Block): string {
+  return b.title.replace(/（.*$/u, '');
+}
+
 /**
  * 在 `cap` 字以内填充一块：
  * 1. 全员整条/整张放得下直接全放；
@@ -1139,7 +1169,7 @@ interface FilledBlock {
  * 3. 再按剩余空间分两趟从精简往完整升级（先升到中间档如要点，再升到整张/整条）。
  */
 function fillBlock(b: Block, cap: number): FilledBlock {
-  const titleCost = b.title.length + 5;
+  const titleCost = headCost(b);
   const sepLen = (b.sep ?? '\n').length;
   if (b.entries.length === 0 || cap < titleCost) {
     return { kept: [], used: 0, dropped: b.entries.length };
@@ -1188,8 +1218,12 @@ function fillBlock(b: Block, cap: number): FilledBlock {
 }
 
 /**
- * 按预算渲染，**保证不超 maxChars**：「省略」一节先按 {@link FOOTER_RESERVE} 留位，丢的块多了这一节会更长；超了就把超出的
- * 字数加进留位、重排一次（丢的行只会更多，「省略」照样写明），几轮之内收敛。前文正文在预算之外按输出顺序插入。
+ * 按预算渲染，**保证不超 maxChars**（前文正文与它的省略说明在预算之外，按输出顺序插入）：
+ *
+ * 1. 「相关对象」与「省略」的长度取决于丢了什么：先按 {@link FOOTER_RESERVE} 留位排一轮，超了就加大留位重排（{@link settle}）；
+ * 2. 逐条写的「省略」写不下（块全丢了还超，或者为了它挤掉了本章细纲 / 禁止提前登场）：压成一行（列全没放全的块名，
+ *    补查按块写 `sections=`，越界提示单独一行），按压紧后那一行连同「相关对象」的长度重排，空出来的回填给各块；
+ * 3. 出循环再兜一道必不超的检查（{@link enforceCap}）。
  */
 function renderWithin(
   project: NovelProject,
@@ -1200,24 +1234,18 @@ function renderWithin(
   relatedInput: RelatedInput,
   prevText: PrevChapter | undefined
 ): string {
-  let reserve = FOOTER_RESERVE;
-  let res = render(project, head, blocks, maxChars, clamped, relatedInput, reserve);
-  for (let i = 0; i < 8 && res.budgeted.length > maxChars; i++) {
-    reserve += res.budgeted.length - maxChars;
-    res = render(project, head, blocks, maxChars, clamped, relatedInput, reserve);
+  const pass = (style: OmitStyle, reserve: number) => render(project, head, blocks, maxChars, clamped, relatedInput, reserve, style);
+  const full = settle(pass, 'full', FOOTER_RESERVE, maxChars);
+  let res: Rendered = full;
+  if (full.budgeted.length > maxChars || !full.firstFull) {
+    // 逐条写的「省略」写不下：块全丢了还超，或者为了它挤掉了本章细纲 / 禁止提前登场。留位给满（块全丢）时的尾巴最长，
+    // 按它排；放进块之后尾巴只会变短，settle 再回填一次。压成一行保住的本章任务更多才换（都保不住就留逐条写的）。
+    const compact = settle(pass, 'compact', pass('compact', maxChars).footer, maxChars);
+    if (full.budgeted.length > maxChars || (compact.budgeted.length <= maxChars && compact.firstUsed > full.firstUsed)) {
+      res = compact;
+    }
   }
-  // 极端兜底（极小 maxChars 且省略说明过长）：把多条省略压成一行摘要，守住 maxChars 硬上限。
-  if (res.budgeted.length > maxChars && res.omitted.length > 1) {
-    const names = res.omitted
-      .map((line) => line.replace(/^-\s*/u, '').split(/[：:]/u)[0])
-      .filter(Boolean);
-    const headNames = names.slice(0, 4).join('、');
-    const summary = names.length > 4 ? `${headNames}等 ${names.length} 项` : headNames;
-    const compact = [
-      `- ${summary}未完整放下（超出字数预算 ${maxChars}）；补查：按需 read「相关对象」或调大 maxChars`,
-    ];
-    res = { ...res, omitted: compact };
-  }
+  res = enforceCap(res, maxChars);
   const finalOmitted = [...res.omitted, ...(prevText?.notes ?? [])];
   const parts = [
     res.headText,
@@ -1230,7 +1258,55 @@ function renderWithin(
   return parts.filter(Boolean).join('\n\n');
 }
 
-interface RenderResult {
+/** 「省略」怎么写：`full` 一块一行写明降级 / 丢了几条与补查；`compact` 压成一行（逐条写放不下时）。 */
+type OmitStyle = 'full' | 'compact';
+
+/**
+ * 逐轮加大留位直到不超 maxChars，不设轮数上限：每轮至少多留超出的字数，也至少多留一条留下的条目的长度——条目整条进出，
+ * 只多留两三个字挤不掉任何一条。留位每轮都涨，涨到块一条不留就停（还超就是尾巴本身放不下，交给调用方）。
+ * 不超之后，留位比实际的尾巴多出来的再回填一次（只认不超的结果）。
+ */
+function settle(pass: (style: OmitStyle, reserve: number) => RenderResult, style: OmitStyle, reserve: number, maxChars: number): RenderResult {
+  let res = pass(style, reserve);
+  while (res.budgeted.length > maxChars && res.minKept > 0) {
+    reserve += Math.max(res.budgeted.length - maxChars, res.minKept);
+    res = pass(style, reserve);
+  }
+  if (res.budgeted.length <= maxChars && res.lossy && res.footer < reserve) {
+    const refill = pass(style, res.footer);
+    if (refill.budgeted.length <= maxChars && refill.budgeted.length > res.budgeted.length) {
+      res = refill;
+    }
+  }
+  return res;
+}
+
+/**
+ * 必不超的最后一道：块全丢、「省略」也压成一行了还超（对象名或标题极长），「相关对象」从末尾一行行去掉并在「省略」里说一句；
+ * 还超就按字数截断并标明。正常的工程走不到这里。
+ */
+function enforceCap(res: Rendered, maxChars: number): Rendered {
+  if (res.budgeted.length <= maxChars) {
+    return res;
+  }
+  const rows = res.relatedText ? res.relatedText.split('\n').slice(1) : [];
+  let next = res;
+  for (let cut = 1; cut <= rows.length && next.budgeted.length > maxChars; cut++) {
+    const kept = rows.slice(0, rows.length - cut);
+    next = compose(res.headText, res.beforePrev, res.afterPrev, kept.length > 0 ? `${RELATED_TITLE}\n${kept.join('\n')}` : '', [
+      ...res.omitted,
+      `- 相关对象：末尾 ${cut} 行没列（超出字数预算 ${maxChars}）；补查：catalog 列出对象名再 read`,
+    ]);
+  }
+  if (next.budgeted.length <= maxChars) {
+    return next;
+  }
+  const mark = `\n……（超出字数预算 ${maxChars}，后面截掉了；调大 maxChars 再查）`;
+  return compose(`${next.budgeted.slice(0, Math.max(0, maxChars - mark.length))}${mark}`, [], [], '', []);
+}
+
+/** 预算内的几部分拼好之后的样子。 */
+interface Rendered {
   headText: string;
   beforePrev: string[];
   afterPrev: string[];
@@ -1238,6 +1314,25 @@ interface RenderResult {
   omitted: string[];
   /** 不含前文正文与前文省略说明时的总文本，用于与 maxChars 比较。 */
   budgeted: string;
+  /** 「相关对象」与「省略」连同前面的空行一共几个字：留位刚好等于它时不浪费。 */
+  footer: number;
+}
+
+interface RenderResult extends Rendered {
+  /** 留下的条目里最短的一条（连分隔符）；一条都没留是 0。 */
+  minKept: number;
+  /** 有块降级或丢了条目。 */
+  lossy: boolean;
+  /** {@link FIRST_KEYS} 那几块用了多少字、是不是都放全了（没有这几块也算放全）。 */
+  firstUsed: number;
+  firstFull: boolean;
+}
+
+function compose(headText: string, beforePrev: string[], afterPrev: string[], relatedText: string, omitted: string[]): Rendered {
+  const omittedText = omitted.length > 0 ? `${OMITTED_TITLE}\n${omitted.join('\n')}` : '';
+  const budgeted = [headText, ...beforePrev, ...afterPrev, relatedText, omittedText].filter(Boolean).join('\n\n');
+  const footer = (relatedText ? relatedText.length + 2 : 0) + (omittedText ? omittedText.length + 2 : 0);
+  return { headText, beforePrev, afterPrev, relatedText, omitted, budgeted, footer };
 }
 
 function render(
@@ -1247,22 +1342,22 @@ function render(
   maxChars: number,
   clamped: string | undefined,
   relatedInput: RelatedInput,
-  reserve: number
+  reserve: number,
+  style: OmitStyle
 ): RenderResult {
   const headText = head.join('\n');
   const ordered = [...blocks].sort((a, b) => PRIORITY.indexOf(a.key) - PRIORITY.indexOf(b.key));
-  const titleCost = (b: Block) => b.title.length + 5;
   const fullCost = (b: Block) => {
     if (b.entries.length === 0) return 0;
     const sepLen = (b.sep ?? '\n').length;
-    return titleCost(b) + b.entries.reduce((n, e) => n + e.variants[0].text.length, 0) + sepLen * (b.entries.length - 1);
+    return headCost(b) + b.entries.reduce((n, e) => n + e.variants[0].text.length, 0) + sepLen * (b.entries.length - 1);
   };
   const full = ordered.map(fullCost);
   const total = Math.max(0, maxChars - headText.length - reserve);
   // 单块封顶（`share`）：只在还有别的块时管——单要这一块就是要它占满。
   const cap = ordered.map((b) => (b.share !== undefined && ordered.length > 1 ? Math.floor(total * b.share) : Number.POSITIVE_INFINITY));
   const need = full.map((n, i) => Math.min(n, cap[i]));
-  const allot = waterFill(need, total);
+  const allot = allotBudget(ordered, need, total);
 
   const filled = ordered.map((b, i) => fillBlock(b, allot[i]));
   // 整条放不下剩出来的零头，按优先级补给还没满配的块。
@@ -1289,11 +1384,19 @@ function render(
   const beforePrev: string[] = [];
   const afterPrev: string[] = [];
   const omitted: string[] = [];
+  /** 没放全（降级或丢了条目）的块、有按设计没列的块：压成一行时用。 */
+  const lossy: Block[] = [];
+  const designed: Block[] = [];
+  let minKept = 0;
+  let firstUsed = 0;
+  let firstFull = true;
   const show = blocks.map((b) => ({ b, i: ordered.indexOf(b) }));
   for (const { b, i } of show) {
     const f = filled[i];
     const keptSet = new Set(f.kept.map((k) => k.entry));
     for (const k of f.kept) {
+      const len = k.variant.text.length + (b.sep ?? '\n').length;
+      minKept = minKept === 0 ? len : Math.min(minKept, len);
       if (k.entry.ref?.kind === 'character' && k.variant.level === 'full') {
         fullCards.add(k.entry.ref.slug);
       }
@@ -1325,7 +1428,20 @@ function render(
       droppedWhole.add(b.key);
     }
 
-    const label = b.title.replace(/（.*$/u, '');
+    if (f.dropped > 0 || anyDegraded) {
+      lossy.push(b);
+    }
+    if (b.designNote) {
+      designed.push(b);
+    }
+    if (FIRST_KEYS.has(b.key)) {
+      firstUsed += f.used;
+      firstFull &&= f.dropped === 0 && !anyDegraded;
+    }
+    if (style === 'compact') {
+      continue;
+    }
+    const label = blockLabel(b);
     const why =
       full[i] > cap[i]
         ? `这一块最多占 ${cap[i]} 字（字数预算 ${maxChars} 的 ${Math.round((b.share ?? 1) * 100)}%）`
@@ -1347,6 +1463,9 @@ function render(
       omitted.push(`- ${b.designNote}`);
     }
   }
+  if (style === 'compact') {
+    omitted.push(...compactOmitted(lossy, designed, maxChars));
+  }
   if (clamped) {
     omitted.unshift(`- ${clamped}`);
   }
@@ -1358,16 +1477,44 @@ function render(
     droppedWhole,
   });
   const relatedText = related.length > 0 ? `${RELATED_TITLE}\n${related.join('\n')}` : '';
-  const budgeted = [
-    headText,
-    ...beforePrev,
-    ...afterPrev,
-    ...(relatedText ? [relatedText] : []),
-    ...(omitted.length > 0 ? [`${OMITTED_TITLE}\n${omitted.join('\n')}`] : []),
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-  return { headText, beforePrev, afterPrev, relatedText, omitted, budgeted };
+  return { ...compose(headText, beforePrev, afterPrev, relatedText, omitted), minKept, lossy: lossy.length > 0, firstUsed, firstFull };
+}
+
+/**
+ * 压成一行的「省略」：没放全的块全列名字（十来个块名，不到 80 字），补查按块写 `sections=`（故事时间、叙事线这些在
+ * 「相关对象」里没有条目）；按设计没列的另起一行，不和超预算混在一起。越界提示由调用方单独一行放在最前。
+ */
+function compactOmitted(lossy: readonly Block[], designed: readonly Block[], maxChars: number): string[] {
+  const sectionsOf = (list: readonly Block[]) => BRIEF_SECTIONS.filter((s) => list.some((b) => SECTION_OF[b.key] === s)).join(',');
+  const lines: string[] = [];
+  if (lossy.length > 0) {
+    lines.push(
+      `- 超出字数预算 ${maxChars}，这几块没放全（降级或丢了条目）：${lossy.map(blockLabel).join('、')}；` +
+        `补查：brief sections=${sectionsOf(lossy)} 分块看，或调大 maxChars`
+    );
+  }
+  if (designed.length > 0) {
+    lines.push(`- ${designed.map(blockLabel).join('、')}：有按设计没列的条目；补查：brief sections=${sectionsOf(designed)} 单独看`);
+  }
+  return lines;
+}
+
+/**
+ * 分预算：{@link FIRST_KEYS}（本章细纲、禁止提前登场）按优先级先整块扣，其余块再 {@link waterFill} 平分剩下的——只平分的话
+ * 短块先满足，预算一紧最要紧的本章细纲反而整块丢了。整块的放不下就不扣（扣了也是白占），分给别的块。
+ */
+function allotBudget(ordered: readonly Block[], need: readonly number[], total: number): number[] {
+  const out = need.map(() => 0);
+  let left = total;
+  ordered.forEach((b, i) => {
+    if (FIRST_KEYS.has(b.key) && !(b.wholeBlock && need[i] > left)) {
+      out[i] = Math.min(need[i], left);
+      left -= out[i];
+    }
+  });
+  const rest = ordered.map((_, i) => i).filter((i) => !FIRST_KEYS.has(ordered[i].key));
+  waterFill(rest.map((i) => need[i]), left).forEach((n, k) => (out[rest[k]] = n));
+  return out;
 }
 
 /** 先满足需要少的，剩下的平分（max-min 公平）。 */
@@ -1397,9 +1544,12 @@ function plainEntry(text: string): BlockEntry {
   return { variants: [{ level: 'full', text }] };
 }
 
-/** 内联 Markdown 文本里的一/二级标题降到三级，避免和简报本身的 `##` 分区标题撞级。 */
+/**
+ * 内联 Markdown 文本里的标题整体下移两级（`#` → `###`、`##` → `####`……，最深到六级），保住原有层级，又不和简报本身的
+ * `##` 分区标题撞级。只动行首的 `#` + 空格；调用方在剥暗设之后再调（暗设那一节早已不在文本里）。
+ */
 function demoteHeadings(text: string): string {
-  return text.replace(/^(#{1,2}) /gm, '### ');
+  return text.replace(/^(#{1,6}) /gm, (_, marks: string) => `${'#'.repeat(Math.min(6, marks.length + 2))} `);
 }
 
 function parseSections(raw: unknown): { keys: Set<SectionKey>; bad: string[] } {

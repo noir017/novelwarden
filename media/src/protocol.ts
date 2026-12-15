@@ -337,7 +337,8 @@ export type { ParagraphStyle, PunctEdit } from '../../src/core/model/paragraphFo
 /**
  * 写作体检（独立版内置编辑器，`editor/check.ts`）：比喻词表与上限、找词的位置、拉丁缩写——**与写完一章之后数的是同一个
  * 函数**（生成链的 `countSimiles` / `countBanned` / `latinAcronyms` 都建在这几个找位置的函数上）。禁用词与敏感词表由后端
- * 算好推来（`checkTerms`）。`manuscriptCheck.ts` 是纯函数、零 import，打进浏览器产物是安全的。
+ * 算好推来（`checkTerms`）。`manuscriptCheck.ts` 是纯函数、零 I/O，只依赖同样零 I/O 的 `markdown.ts`（另有只在编译期的类型 import），
+ * 打进浏览器产物是安全的。
  */
 export {
   SIMILE_LIMIT,

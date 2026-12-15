@@ -304,6 +304,9 @@ export function emptyPlotSections(): PlotSections {
  * 判据是**「关键事件」非空**，只有它。「梗概」一句话就能写，拿它当判据的话
  * 只起了个头的空壳会立刻显示「已规划」，紧接着的批量写正文还会照着空壳往下写。
  * 占位文字（`（待补充）`）不算内容。
+ *
+ * `manuscriptCheck.ts` 的 `notYetFor` 照抄了这一行判据（它要打进浏览器产物，不能 import 本文件——这里带着 node 模块），
+ * 改判据两处一起改。
  */
 export function isPlotFilled(sections: PlotSections): boolean {
   return hasContent(sections.关键事件);

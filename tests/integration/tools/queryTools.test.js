@@ -5,12 +5,13 @@
  * |---|---|
  * | brief 严格按「第 N 章之前」切片：后面几章的事实、处境、出场一概不出；暗设一个字不出 | 补写旧章不剧透 |
  * | brief 置顶新鲜度告警（第 N−1 章没同步）、断线 / 逾期 / 本章要收的伏笔带种子 | |
- * | brief 超预算整行丢，末尾写明省略了什么、怎么补查 | 第 2 条 |
+ * | brief 超预算整行丢，末尾写明省略了什么、怎么补查；本章细纲与禁止提前登场先扣预算；逐条写的「省略」写不下时压成一行（列全块名、补查按块写 sections=，越界提示单独一行）并按压紧后的长度重排；任何组合都不超 maxChars | 第 2 条 |
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
- * | brief 末尾「相关对象」：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线；不进预算、总是给 | 一轮并发 read 的索引 |
- * | brief 缺省附前 2 章正文（prevChapters 0–3，跳号认实际存在的章）：按章号正序，上一章标「上一章全文」、更早的标「前文正文」；共享独立预算 20000 字、不占 maxChars，先保最新一章、超了从最早那章开头略并写进「省略」；附了就不在相关对象里再列；传 sections 或 includePrevChapter=false 不附，includePrevChapter=true 附 1 章 | 少几轮 read、不挤简报 |
+ * | brief 末尾「相关对象」只列没完整内联的：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线、伏笔种子章；总是给，与「省略」一起算在 maxChars 之内 | 一轮并发 read 的索引 |
+ * | brief 缺省附前 1 章正文（prevChapters 0–3，跳号认实际存在的章）：按章号正序，上一章标「上一章全文」、更早的标「前文正文」；共享独立预算 20000 字、不占 maxChars，先保最新一章、超了从最早那章开头略并写进「省略」；附了就不在相关对象里再列；传 sections 或 includePrevChapter=false 不附，includePrevChapter=true 附 1 章 | 少几轮 read、不挤简报 |
  * | brief 字数预算缺省 12000、最多 24000 | |
- * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲与出场角色卡明面提到的；其余进全书索引（封顶、裁掉的写进「省略」）；暗设不出也不召回 | 外部 agent 别撞底层设定 |
+ * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲、出场角色卡明面与上一章正文末尾提到的（整条）→ 最近 2 份已同步细纲出现过的（一句话）；不附全书索引；暗设不出也不召回 | 外部 agent 别撞底层设定 |
+ * | brief 内联的 Markdown 标题整体下移两级 | 不和简报的 `##` 撞级，层级照旧 |
  * | impact 只认 chapter / plot / character / lore；输出全用对象名：计划区 plot:N、已写区 chapter:N、档案 character: / lore: | 设计稿 3.4 |
  * | check 全书：已同步细纲点名、还没有条目的设定（出现 1 章即列）与计划细纲要用的另列；同号多份正文查第一份并列出全部路径 | 设计稿 9.2 第 6 条 |
  * | check 单章五项硬伤 + 字数与同步；全书体检只是提示 | 第 4 条：不调模型 |
@@ -20,7 +21,7 @@
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
-const { makeTempProject } = require('../../helpers/tmpProject');
+const { makeTempProject, copyFixture } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
 const { writeQueryNovel } = require('../../helpers/queryNovel');
@@ -521,7 +522,8 @@ describe('brief：相关对象', () => {
     assert.ok(!first.includes('chapter:0'), first);
     // 第 1 章 plot:1 已完整内联，不再重复列；预算紧张未内联时才列。
     assert.ok(!first.includes('- plot:1（本章细纲）'), first);
-    const eight = related(await brief({ chapter: 8, maxChars: 1000, includePrevChapter: false }));
+    // 第 8 章没有细纲；只要了故事时间，后几章计划没内联，列 plot:9。
+    const eight = related(await brief({ chapter: 8, sections: 'time' }));
     assert.ok(eight.includes('- plot:9（后几章计划，别写穿）'), eight);
     assert.ok(!eight.includes('（本章细纲）'), eight);
   });
@@ -530,7 +532,10 @@ describe('brief：相关对象', () => {
     const small = await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false });
     assert.ok(small.length <= 1000, `${small.length} 字`);
     const block = related(small);
-    assert.ok(block.includes('- plot:7（本章细纲）'), block);
+    // 本章细纲先扣预算，内联了就不再列；被裁的设定与角色卡列进来。
+    assert.ok(small.includes('## 本章细纲'), small);
+    assert.ok(!block.includes('plot:7'), block);
+    assert.ok(block.includes('lore:青玉佩') && block.includes('character:沈青'), block);
     assert.ok(block.includes('- chapter:6（上一章正文，接住结尾）'), block);
     assert.ok(block.includes('thread:夺牌'), block);
     assert.ok(small.includes('## 省略'), small);
@@ -672,7 +677,8 @@ describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色�
   test('设定预算紧张时降级为一句话并写进「省略」；常驻与点名的照样留着', async () => {
     const tLong = await makeTempProject(bundle.project, { prefix: 'querytools-lore-deg' });
     try {
-      const detail = '这是一段详细的设定规则与历史渊源，用来测试预算紧张时设定条目从整条降级为一句话。'.repeat(8);
+      // 两条整条合计超出 1000 字的预算（留位按实际尾巴回填之后也放不下两条整条）。
+      const detail = '这是一段详细的设定规则与历史渊源，用来测试预算紧张时设定条目从整条降级为一句话。'.repeat(12);
       tLong.write('.novelwarden/lore/shouming.md', `---\ntitle: 寿命抽取\nsummary: 异能以寿命为代价\nalwaysInclude: true\n---\n\n# 寿命抽取\n\n## 概要\n\n${detail}\n`);
       tLong.write('.novelwarden/lore/houshan.md', `---\ntitle: 后山\ncategory: 地域\nsummary: 后山禁地\n---\n\n# 后山\n\n## 概要\n\n${detail}\n`);
       tLong.write('.novelwarden/summaries/001-测灵.md', `---\nno: 1\ntitle: 测灵\n---\n\n# 第1章 测灵\n\n## 梗概\n\n进后山。\n\n## 设定\n\n- 后山〔地域〕：入口在瀑布后\n`);
@@ -930,6 +936,134 @@ describe('brief 一期基线：内联四项、降级、R2/上一章末尾召回�
       assert.ok(section(r8.text, '相关设定').includes('- 青玉佩：雕着半只鹤的青色玉佩｜第 3 章出现过'), r8.text);
     } finally {
       cleanup(t7.dir);
+    }
+  });
+});
+
+describe('brief 预算：硬上限、省略压成一行、块的优先级、标题层级', () => {
+  const section = (text, title) => {
+    const from = text.indexOf(`## ${title}`);
+    const next = text.indexOf('\n## ', from + 1);
+    return from < 0 ? '' : text.slice(from, next < 0 ? undefined : next);
+  };
+  const omittedLines = (text) =>
+    section(text, '省略')
+      .split('\n')
+      .filter((l) => l.startsWith('- '));
+  /** 各块在简报里的标题（去掉括号里的说明）。 */
+  const LABELS = ['文风指南', '全局要求', '相关设定', '相关人物', '前几章细纲', '近期连续性事实', '故事时间', '叙事线与伏笔', '禁止提前登场', '本章细纲', '后续章节预告'];
+
+  // 拥挤的工程：查询夹具 + 20 条常驻设定 + 12 张主角卡（都带暗设）。条目一多，块内整条进出、挤不掉也放不全。
+  let tc;
+  let ctxc;
+  const briefIn = async (args) => {
+    const r = await tool('brief').run(ctxc, args);
+    assert.equal(r.error, undefined, r.error);
+    return r.text;
+  };
+
+  before(async () => {
+    tc = await makeTempProject(bundle.project, { prefix: 'querytools-crowd' });
+    writeQueryNovel(tc, tc);
+    for (let k = 1; k <= 20; k++) {
+      tc.write(
+        `.novelwarden/lore/常驻${k}.md`,
+        `---\ntitle: 常驻${k}\nkeywords: []\nbrief: 第 ${k} 条常驻底盘设定\nalwaysInclude: true\n---\n\n# 常驻${k}\n\n## 概要\n\n第 ${k} 条常驻设定的明面说明，写得长一点好占地方。\n\n## 暗设\n\n常驻暗设${k}不许出。\n`
+      );
+    }
+    for (let k = 1; k <= 12; k++) {
+      tc.write(
+        `.novelwarden/characters/主角${k}.md`,
+        `---\nname: 主角${k}\naliases: []\ntags: [主角]\n---\n\n# 主角${k}\n\n## 身份\n\n第 ${k} 位主角，身份说明写得长一点。\n\n## 性格\n\n沉稳。\n\n## 暗设\n\n主角暗设${k}不许出。\n`
+      );
+    }
+    tc.project.invalidate();
+    ctxc = { ...ctx, project: tc.project, workspace: new bundle.ws.Workspace(tc.project) };
+  });
+
+  after(() => {
+    if (tc) cleanup(tc.dir);
+  });
+
+  test('拥挤的工程：章号 × 块 × 预算各种组合都不超 maxChars，暗设零字', async () => {
+    const over = [];
+    for (const chapter of [1, 4, 5, 8, 9, 10]) {
+      for (const sections of [undefined, 'lore', 'cast', 'plot,cast']) {
+        for (const maxChars of [1000, 1100, 1200, 1300, 1500, 2000]) {
+          const args = { chapter, maxChars, prevChapters: 0, ...(sections ? { sections } : {}) };
+          const text = await briefIn(args);
+          if (text.length > maxChars) {
+            over.push(`${JSON.stringify(args)} → ${text.length} 字`);
+          }
+          assert.ok(!/常驻暗设|主角暗设/.test(text), `${JSON.stringify(args)}\n${text}`);
+        }
+      }
+    }
+    assert.deepEqual(over, []);
+  });
+
+  test('省略写不下：压成一行并按压紧后的长度重排，空出来的回填给本章细纲与禁止提前登场', async () => {
+    const text = await briefIn({ chapter: 1, maxChars: 1000 });
+    assert.ok(text.length <= 1000, `${text.length} 字`);
+    assert.ok(text.length >= 900, `空着 ${1000 - text.length} 字没回填\n${text}`);
+    assert.ok(text.includes('## 本章细纲'), text);
+    assert.ok(text.includes('## 禁止提前登场'), text);
+    const lines = omittedLines(text);
+    assert.equal(lines.length, 1, lines.join('\n'));
+    // 那一行列全部没放全的块名（不写「等 N 项」），补查按块写 sections=…，不再让 agent 去「相关对象」里找没有的条目。
+    // 第 1 章没有前几章细纲这一块。
+    for (const label of LABELS.filter((l) => l !== '前几章细纲')) {
+      if (!text.includes(`## ${label}`)) {
+        assert.ok(lines[0].includes(label), `${label} 没出，省略也没说\n${lines[0]}`);
+      }
+    }
+    assert.ok(!/等 \d+ 项/.test(lines[0]), lines[0]);
+    assert.ok(/超出字数预算 1000/.test(lines[0]), lines[0]);
+    assert.ok(/brief sections=[a-z,]+/.test(lines[0]), lines[0]);
+    assert.ok(!lines[0].includes('相关对象'), lines[0]);
+  });
+
+  test('压成一行时：越界提示单独一行，按设计没列的事实不当成超预算的块', async () => {
+    const clamped = omittedLines(await briefIn({ chapter: 1, maxChars: 10 }));
+    assert.ok(clamped.includes('- maxChars=10 超出范围，按 1000 算'), clamped.join('\n'));
+    assert.ok(!clamped.some((l) => l.includes('maxChars=10') && l.includes('超出字数预算')), clamped.join('\n'));
+    // 第 15 章：第 1 章的事实落在「更早」之外（按设计没列）。
+    const text = await briefIn({ chapter: 15, maxChars: 1000 });
+    const lines = omittedLines(text);
+    assert.ok(text.length <= 1000, `${text.length} 字`);
+    assert.ok(lines.some((l) => l.includes('按设计没列')), lines.join('\n'));
+    assert.ok(!lines.some((l) => l.includes('按设计没列') && l.includes('超出字数预算')), lines.join('\n'));
+  });
+
+  test('本章细纲与禁止提前登场先扣预算：sample-novel 第 4 章 maxChars=1000 不丢本章细纲', async () => {
+    const tf = copyFixture('querytools-sample');
+    try {
+      const p = bundle.project.NovelProject.open(tf.dir);
+      const r = await tool('brief').run({ ...ctx, project: p, workspace: new bundle.ws.Workspace(p) }, { chapter: 4, maxChars: 1000 });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.includes('## 本章细纲'), r.text);
+      assert.ok(r.text.includes('## 禁止提前登场'), r.text);
+      assert.ok(!section(r.text, '省略').includes('本章细纲'), r.text);
+      assert.ok(!section(r.text, '相关对象').includes('plot:4（本章细纲）'), r.text);
+    } finally {
+      cleanup(tf.dir);
+    }
+  });
+
+  test('内联的 Markdown 标题整体下移两级，保住原有层级', async () => {
+    const th = await makeTempProject(bundle.project, { prefix: 'querytools-headings' });
+    try {
+      th.write('.novelwarden/style.md', '# 文风\n\n## 禁用词表\n\n- 「能量」\n\n### 细则\n\n- 少用比喻\n\n不是#标题\n');
+      th.project.invalidate();
+      const r = await tool('brief').run({ ...ctx, project: th.project, workspace: new bundle.ws.Workspace(th.project) }, { chapter: 1, sections: 'style' });
+      assert.equal(r.error, undefined, r.error);
+      // 文风指南的一级标题读的时候已经去掉了；二级、三级各下移两级，层级照旧分得开。
+      const style = section(r.text, '文风指南');
+      assert.ok(style.includes('\n#### 禁用词表\n'), style);
+      assert.ok(style.includes('\n##### 细则\n'), style);
+      assert.ok(style.includes('\n不是#标题'), style);
+    } finally {
+      cleanup(th.dir);
     }
   });
 });

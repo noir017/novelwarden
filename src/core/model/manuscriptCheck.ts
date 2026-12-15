@@ -377,6 +377,8 @@ export function notYetFor(
     return [];
   }
   const previous = plots.filter((p) => p.no < no).map((p) => ({ no: p.no, characters: p.characters ?? [] }));
+  // 后文「排过」与 `plotFile.ts` 的 `isPlotFilled` 同一个判据（「关键事件」有内容），这里照抄一行而不 import：
+  // 本文件要打进浏览器产物（media/src/protocol.ts），plotFile.ts 带着 node:path 与 node:crypto（经 fs.ts）。改判据两处一起改。
   const later = plots
     .filter((p) => p.no > no && p.no <= no + ahead && hasContent(p.sections.关键事件))
     .map((p) => ({ no: p.no, characters: p.characters ?? [] }));
