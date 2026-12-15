@@ -8,7 +8,7 @@ Novelwarden 首先是**长篇小说编辑器**（编辑器功能优先），其�
 
 - **文档只写断言**：本文件的约束一条一句；模块 README 的文件表一个文件一句话；机制、例外与理由写进代码注释。
 - **`.mcp.json` 不写实例地址与令牌**：地址用 `${NOVELWARDEN_MCP_URL:-本机开发实例}`、令牌用 `${NOVELWARDEN_TOKEN:-}` 引用，由 MCP 客户端从环境变量展开。
-- **单本小说设定与写作约束严禁写入 Hindsight**：单书设定与纠偏一律落盘到该书自己的 `.novelwarden/`（或 `.novelforge/`），禁止写入 `proj-novelwarden` 记忆库，避免跨书串台。
+- **单本小说设定与写作约束严禁写入项目记忆库**：单书设定与纠偏一律落盘到该书自己的 `.novelwarden/`（或 `.novelforge/`），避免跨书串台。
 
 ## 常用命令
 

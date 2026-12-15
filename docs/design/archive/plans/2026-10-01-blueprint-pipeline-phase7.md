@@ -4,7 +4,7 @@
 > 1. 根目录 [AGENTS.md](../../../AGENTS.md)：本期直接关系到第 1、2、3、4、11、12、16、17、19、20 条。
 > 2. [总计划](2026-09-30-blueprint-pipeline-roadmap.md) 的 §1 #22、§2.3（正文那一行）、§5 七期。
 > 3. [四期计划](2026-09-30-blueprint-pipeline-phase4.md) 的 §1（连续性事实）、§3（定稿）、§4（`evidence` 层）：叙事线的事件挂在定稿上，写法照着 `evidence` 层。
-> 4. 上游源码：`~/workspace/AI-Novel-Writer`（GPL-3.0，源自 AI_NovelGenerator），叙事线在 `src/shared/narrative-thread.ts`、`src/services/narrative-thread-candidate-generator.ts`、`electron/repositories/narrative-thread-repository.ts`、`generate-draft.command.ts:1452-1498`。移植处在注释里注明出处。
+> 4. 上游源码：AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator），叙事线在 `src/shared/narrative-thread.ts`、`src/services/narrative-thread-candidate-generator.ts`、`electron/repositories/narrative-thread-repository.ts`、`generate-draft.command.ts:1452-1498`。移植处在注释里注明出处。
 >
 > 六期计划里标 ⚑ 的 4 处，作者 2026-10-01 已全部认可。本计划新标 ⚑ 的照旧是自定、收尾时报给作者确认的。
 >
@@ -193,4 +193,4 @@
 
 ## 给接手 agent 的提示词
 
-> 你在 `~/workspace/novelForge` 的 `refactor/blueprint-pipeline` 分支上做「七期：叙事线」。先读 `docs/design/plans/2026-10-01-blueprint-pipeline-phase7.md` 全文、根目录 AGENTS.md、总计划的 §1 #22 与 §2.3、四期计划的 §1、§3、§4。上游源码在 `~/workspace/AI-Novel-Writer`，移植的提示词在注释里注明出处。按 Task 2→8 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 4、Task 7 结束时跑 `npm run test:node`，Task 8 再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。这一期不调真实模型。遇到计划里没写到、又会改变产品行为的决定，停下来问。
+> 你在本仓库的 `refactor/blueprint-pipeline` 分支上做「七期：叙事线」。先读 `docs/design/plans/2026-10-01-blueprint-pipeline-phase7.md` 全文、根目录 AGENTS.md、总计划的 §1 #22 与 §2.3、四期计划的 §1、§3、§4。上游源码在 AI-Novel-Writer 仓库，移植的提示词在注释里注明出处。按 Task 2→8 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 4、Task 7 结束时跑 `npm run test:node`，Task 8 再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。这一期不调真实模型。遇到计划里没写到、又会改变产品行为的决定，停下来问。

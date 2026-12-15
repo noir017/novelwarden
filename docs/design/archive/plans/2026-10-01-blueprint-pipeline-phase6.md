@@ -193,4 +193,4 @@
 
 ## 给接手 agent 的提示词
 
-> 你在 `~/workspace/novelForge` 的 `refactor/blueprint-pipeline` 分支上做「六期：收尾」。先读 `docs/design/plans/2026-10-01-blueprint-pipeline-phase6.md` 全文、根目录 AGENTS.md、总计划的 §2、§3.3（W12）、§4、§5 六期与 §6。按 Task 2→8 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 3、Task 4 结束时跑 `npm run test:node`，Task 8 再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。写文档时以代码为准，不照总计划抄。这一期不调真实模型。遇到计划里没写到、又会改变产品行为的决定，停下来问。
+> 你在本仓库的 `refactor/blueprint-pipeline` 分支上做「六期：收尾」。先读 `docs/design/plans/2026-10-01-blueprint-pipeline-phase6.md` 全文、根目录 AGENTS.md、总计划的 §2、§3.3（W12）、§4、§5 六期与 §6。按 Task 2→8 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 3、Task 4 结束时跑 `npm run test:node`，Task 8 再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。写文档时以代码为准，不照总计划抄。这一期不调真实模型。遇到计划里没写到、又会改变产品行为的决定，停下来问。

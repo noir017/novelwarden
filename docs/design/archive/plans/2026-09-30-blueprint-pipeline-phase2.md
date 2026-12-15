@@ -4,7 +4,7 @@
 > 1. 根目录 [AGENTS.md](../../../AGENTS.md)：本期直接关系到第 1、2、3、4、11、15、19、20、21、22 条。
 > 2. [总计划](2026-09-30-blueprint-pipeline-roadmap.md) 的 §1（#1–#8、#21）、§2.3、§3.3 的 W2–W5、§4（D16、D19–D21）。
 > 3. [一期计划](2026-09-30-blueprint-pipeline-phase1.md) 的「本期定下的模型」一节：本期在那套状态机与文件格式上长出生成能力，不改格式。
-> 4. 上游源码：`~/workspace/AI-Novel-Writer`（GPL-3.0，源自 AI_NovelGenerator）。移植处在注释里注明出处（AGPL 与 GPLv3 可组合，总计划 §8）。
+> 4. 上游源码：AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）。移植处在注释里注明出处（AGPL 与 GPLv3 可组合，总计划 §8）。
 >
 > 每个 Task 做完立刻 commit，commit 之间 `npm run typecheck` 必须零错误。
 
@@ -218,4 +218,4 @@ completeConfig(first, io, ctx) / completeRoster(first, io) / completeBlueprints(
 
 ## 给接手 agent 的提示词
 
-> 你在 `~/workspace/novelForge` 的 `refactor/blueprint-pipeline` 分支上做「二期：架构 + 大纲 + 细纲批次的生成」。先读 `docs/design/plans/2026-09-30-blueprint-pipeline-phase2.md` 全文、根目录 AGENTS.md、总计划的 §1 与 §4，以及一期计划的「本期定下的模型」。上游源码在 `~/workspace/AI-Novel-Writer`，移植的提示词在注释里注明出处。按 Task 2→9 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 5、Task 8 结束时跑 `npm run test:node`，Task 9 结束时再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。遇到计划里没写到、又会改变产品行为的决定，停下来问。
+> 你在本仓库的 `refactor/blueprint-pipeline` 分支上做「二期：架构 + 大纲 + 细纲批次的生成」。先读 `docs/design/plans/2026-09-30-blueprint-pipeline-phase2.md` 全文、根目录 AGENTS.md、总计划的 §1 与 §4，以及一期计划的「本期定下的模型」。上游源码在 AI-Novel-Writer 仓库，移植的提示词在注释里注明出处。按 Task 2→9 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 5、Task 8 结束时跑 `npm run test:node`，Task 9 结束时再跑 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。遇到计划里没写到、又会改变产品行为的决定，停下来问。

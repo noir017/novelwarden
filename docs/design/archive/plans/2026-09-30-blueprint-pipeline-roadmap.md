@@ -41,7 +41,7 @@
 - GD = `commands/generate-draft.command.ts`
 - FC = `commands/finalize-chapter.command.ts`
 
-均在 `~/workspace/AI-Novel-Writer/src/services/workflows/` 或 `src/services/` 下。
+均在 AI-Novel-Writer 的 `src/services/workflows/` 或 `src/services/` 下。
 
 | # | 环节 | 上游做法 | novelForge 怎么落 | 期 | 结论 |
 |---|---|---|---|---|---|
@@ -370,7 +370,7 @@ spec 一期的全部内容，外加：
   - 最终未写够但已写的不丢；
   - 重演被拒；
   - 预计调用次数的文案。
-- **真实模型验收**：同一句脑洞跑到前 3 章，导出 Markdown 发给你读。**你判断读得下去，才进四期。** 读不下去就在这一期里调提示词和配方，不往后堆功能。预计 15–25 次调用，走 newapi 网关，模型用 `step-5-preview` 或 `gemini-3-flash-lite`（地址和 key 到时实测确认）。
+- **真实模型验收**：同一句脑洞跑到前 3 章，导出 Markdown 发给你读。**你判断读得下去，才进四期。** 读不下去就在这一期里调提示词和配方，不往后堆功能。预计 15–25 次调用，走 OpenAI 兼容网关，模型用 `step-5-preview` 或 `gemini-3-flash-lite`（地址和 key 到时实测确认）。
 
 ### 四期 · 定稿 + 证据 + 串行批量（M）
 
@@ -466,6 +466,6 @@ spec 一期的全部内容，外加：
 | 1 | 证据定位原文（D18）纳入四期？ | 纳入，做轻量版 |
 | 2 | 七期做不做？ | 做叙事线；导入已有小说延后，不排期 |
 | 3 | 单章写完不自动定稿（D17）？ | 按提议：下一步按钮给「定稿（2 次调用）」，只有批量里才自动 |
-| 4 | 三期真实模型验收用什么？ | newapi 网关，模型 `step-5-preview` 或 `gemini-3-flash-lite` |
+| 4 | 三期真实模型验收用什么？ | OpenAI 兼容网关，模型 `step-5-preview` 或 `gemini-3-flash-lite` |
 | 5 | 本机装 Bun？ | 已装（1.4.2），e2e 从此纳入每期验收 |
 | 6 | 蓝图提出的新角色 | **直接建卡**（D19 已按此改写） |

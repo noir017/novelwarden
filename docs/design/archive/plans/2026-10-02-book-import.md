@@ -1,6 +1,6 @@
 # 拆书：导入原稿与参考书学写法
 
-> 2026-10-02。写作技能之后单独做的一期，**在 main 上直接开发**。借鉴 AI-Novel-Writer（GPL-3.0，`~/workspace/AI-Novel-Writer`，master `992b3f5`）的「小说拆解与仿写」：`src/services/workflows/import-workflow.ts`、`commands/import-novel.command.ts`、`commands/analyze-style.command.ts`、`electron/controllers/import-controller.ts`。调研报告见 `~/workspace/project-reports/novelForge-拆书借鉴评估-20261002.md`。
+> 2026-10-02。写作技能之后单独做的一期，**在 main 上直接开发**。借鉴 AI-Novel-Writer（GPL-3.0，master `992b3f5`）的「小说拆解与仿写」：`src/services/workflows/import-workflow.ts`、`commands/import-novel.command.ts`、`commands/analyze-style.command.ts`、`electron/controllers/import-controller.ts`。调研报告在本地报告目录。
 >
 > 总计划 §1 #23「导入已有小说」原先是「延后，不排期」；作者 2026-10-02 要求做，那一行已改。#26「知识库 / 向量检索」仍然不做。
 
@@ -63,5 +63,5 @@
 
 - `npm run typecheck` 零错误；`npm run test:node` 4516 条全过；`npm run test:e2e` 69 条全过。
 - 新增测试：`tests/unit/model/importText.test.js`、`tests/integration/features/importManuscript.test.js`、`tests/integration/features/derive.test.js`、`tests/integration/features/reference.test.js`、`tests/integration/context/derive.test.js`；`pipeline.test.js`（D11 那一条换成补齐、加三条）、`stateBrief.test.js`（老工程的下一步）、`runTool.test.js`（三个动作）、`hashChain.test.js`（`createChapters`）随改动更新。
-- 冒烟（`~/workspace/project-scripts/novelforge-book-import-smoke/`，假宿主、不调模型）：一本 300 章、78 万字、1.9 MB 的 GBK txt，切章 80 ms，认出 300 章、2 行卷标题、300 个目录空标题；导入 0.4 秒，首末文件 `001-标题1.md` / `300-标题300.md`。
+- 冒烟（本地脚本，假宿主、不调模型）：一本 300 章、78 万字、1.9 MB 的 GBK txt，切章 80 ms，认出 300 章、2 行卷标题、300 个目录空标题；导入 0.4 秒，首末文件 `001-标题1.md` / `300-标题300.md`。
 - **没有调真实模型**：补齐与学写法的提示词只在假模型下走通，效果要拿真书跑一遍才知道。

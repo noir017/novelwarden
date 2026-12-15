@@ -132,7 +132,7 @@
 
 ## 实施状态（2026-10-24）
 
-在 worktree `.claude/worktrees/timeline-page` 里做完，提交（本稿之后）：`feat(views)` 数据与协议（叙事线总览的时间线一组同一个提交去掉）、`feat(media)` 时间线总览标签、`feat(media)` 工程页「时间线」组、`fix(media)` 截图之后的类名冲突、`docs`。全量 `npm run typecheck` 零错误、`npm run test:node` 7833 条、`npm run test:e2e` 111 条全绿。截图脚本 `~/workspace/project-scripts/novelforge-timeline-page-shot/shot.mjs`（README 的 `docs/screenshots/timeline.png` 是它截的）。
+在 worktree `.claude/worktrees/timeline-page` 里做完，提交（本稿之后）：`feat(views)` 数据与协议（叙事线总览的时间线一组同一个提交去掉）、`feat(media)` 时间线总览标签、`feat(media)` 工程页「时间线」组、`fix(media)` 截图之后的类名冲突、`docs`。全量 `npm run typecheck` 零错误、`npm run test:node` 7833 条、`npm run test:e2e` 111 条全绿。截图脚本在本地（README 的 `docs/screenshots/timeline.png` 是它截的）。
 
 ### 实施时改的
 

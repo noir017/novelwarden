@@ -22,7 +22,7 @@
 | 6 | `role`（本章在结构里的功能） | **去掉**。它只出现在细纲标题行，别的地方都不读 |
 | 7 | 定稿后又改了细纲 | **要有体现**：正文挂 ⟳，提醒正文可能没跟上 |
 | 8 | 认「这一章」用什么 | **继续按路径认**。作者改了文件名，就算新章节。现有的 `resolvePlot` / `retargetPlot`（占位路径 `003.md` → 采纳后变成 `003-雪夜.md`）保留 |
-| 9 | 真实模型试跑 | 走本机 newapi（`OPENAI_BASE_URL`），模型用 `gemini-3-flash-lite` |
+| 9 | 真实模型试跑 | 走本机 OpenAI 兼容网关（`OPENAI_BASE_URL`），模型用 `gemini-3-flash-lite` |
 
 ## 细纲文件
 
@@ -193,7 +193,7 @@ generatedBy: novelwarden
 - 排叙事线（`planThreads`）仍然读全部细纲，包括还没定稿的计划，因为计划本来就是它的原料。出场统计和角色卡语料只认定稿过的。
 - `skills/novelwarden-autopilot/scripts/nf.py` 原来写死了 `plots/`，还用「`summaries/` 下有没有同名文件」判断定稿，都改了：路径换成 `summaries/`，定稿看 frontmatter 里有没有 `sourceHash`。
 
-**真实模型试跑**（gemini-3-flash-lite，同一句脑洞，从空工程跟着主按钮写 3 章，每章定稿。报告在 `~/workspace/project-reports/novelForge-细纲改用摘要格式-真实模型对照-gemini-3-flash-lite-20261017.md`，脚本在 `~/workspace/project-scripts/novelforge-merge-plots/`）
+**真实模型试跑**（gemini-3-flash-lite，同一句脑洞，从空工程跟着主按钮写 3 章，每章定稿。报告与脚本都在本地，未入库）
 
 | | 改动前 | 改动后 |
 |---|---|---|

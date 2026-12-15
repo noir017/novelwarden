@@ -259,7 +259,7 @@
 
 ### 真实模型试跑
 
-gemini-3-flash-lite，两份素材，旧版（v0.2.6）与新版各推一遍，共 106 次请求。脚本与原始记录在 `~/workspace/project-scripts/novelforge-timeline-rework-trial/`（`trial.js`、`report.js`、`report.txt`）。
+gemini-3-flash-lite，两份素材，旧版（v0.2.6）与新版各推一遍，共 106 次请求。脚本与原始记录在本地脚本目录（`trial.js`、`report.js`、`report.txt`）。
 
 | 素材 | 旧版 | 新版 |
 |---|---|---|

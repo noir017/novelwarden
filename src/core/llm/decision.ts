@@ -44,7 +44,7 @@ export interface DecisionOptions {
 }
 
 export interface DecisionModel {
-  /** 给日志与界面看的，如「gemini-decision-1 @ newapi:3000」。 */
+  /** 给日志与界面看的，如「gemini-decision-1 @ 网关:端口」。 */
   readonly label: string;
   /** 问一次，答案按问题的键返回；少答一题就整个判错（LlmError）。取消抛 CancelledError（provider.ts）。 */
   decide(

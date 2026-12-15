@@ -310,4 +310,4 @@ commit 2–4 之间**允许**测试红，但 typecheck 必须过；commit 4 结�
 
 ## 给接手 agent 的提示词
 
-> 你在 `~/workspace/novelForge` 的 `refactor/blueprint-pipeline` 分支上做「一期：一章一纲的数据层与状态机」。先读 `docs/design/plans/2026-09-30-blueprint-pipeline-phase1.md` 全文、根目录 AGENTS.md、`docs/design/plans/2026-09-30-blueprint-pipeline-roadmap.md` 的 §2 与 §4。按 Task 1→7 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 4 与 Task 7 结束时跑 `npm run test:node` 与 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。老工程的 `volumes/`、`manuscripts/` 目录在磁盘上一个字节都不动。遇到计划里没写到、又会改变产品行为的决定，停下来问。
+> 你在本仓库的 `refactor/blueprint-pipeline` 分支上做「一期：一章一纲的数据层与状态机」。先读 `docs/design/plans/2026-09-30-blueprint-pipeline-phase1.md` 全文、根目录 AGENTS.md、`docs/design/plans/2026-09-30-blueprint-pipeline-roadmap.md` 的 §2 与 §4。按 Task 1→7 顺序做，每个 Task 一个 commit（中文正文，结尾带 Co-Authored-By 行），不要推送。每个 commit 前跑 `npm run typecheck`；Task 4 与 Task 7 结束时跑 `npm run test:node` 与 `npm run test:e2e`（Bun 在 `~/.bun/bin`）。老工程的 `volumes/`、`manuscripts/` 目录在磁盘上一个字节都不动。遇到计划里没写到、又会改变产品行为的决定，停下来问。

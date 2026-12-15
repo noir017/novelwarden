@@ -1,6 +1,6 @@
 # 写作技能（阶段 Skill）
 
-> 2026-10-02。七期之后单独做的一期，**在 main 上直接开发**。移植自 AI-Novel-Writer（GPL-3.0，`~/workspace/AI-Novel-Writer`，master `a2948c1`）的「写作 Skill」：上游 ADR 0015「写作 Skill 是按阶段冻结的补充指导」，代码在 `src/shared/writing-skills.ts`、`src/services/agent/skill-registry.ts`、`src/services/agent/writing-skill-bindings.ts`、`src/services/agent/tools/{inspect,install,bind}-writing-skill.tool.ts`、`electron/controllers/app-data-controller.ts:58-400`、`src/services/workflows/commands/base-command.ts:48-95`、`src/components/settings/SkillSettings.tsx`。
+> 2026-10-02。七期之后单独做的一期，**在 main 上直接开发**。移植自 AI-Novel-Writer（GPL-3.0，master `a2948c1`）的「写作 Skill」：上游 ADR 0015「写作 Skill 是按阶段冻结的补充指导」，代码在 `src/shared/writing-skills.ts`、`src/services/agent/skill-registry.ts`、`src/services/agent/writing-skill-bindings.ts`、`src/services/agent/tools/{inspect,install,bind}-writing-skill.tool.ts`、`electron/controllers/app-data-controller.ts:58-400`、`src/services/workflows/commands/base-command.ts:48-95`、`src/components/settings/SkillSettings.tsx`。
 >
 > 总计划 §1 #27 原先把「阶段 Skill」列为不做；作者 2026-10-02 要求移植，那一行已改。
 
