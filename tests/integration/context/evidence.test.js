@@ -285,3 +285,23 @@ describe('evidence · 一共 6000 字、最多 12 章', () => {
     cleanup(t.dir, bundle.db);
   });
 });
+
+describe('一次装配只读一遍角色卡', () => {
+  test('write：提前登场兜底、characters 层、evidence 层共用装配器读的那一份', async () => {
+    const t = await setup('evidence-cards-once', 4, [1, 2, 3, 4], { text: (no) => chapterText(no, '长'.repeat(3000)) });
+    try {
+      let calls = 0;
+      const listCharacters = t.project.listCharacters.bind(t.project);
+      t.project.listCharacters = async () => {
+        calls++;
+        return listCharacters();
+      };
+      const b = await build(t, 5, { contextOverrides: { fullTextChapters: 0 } });
+      assert.ok(b.items.some((i) => i.kind === 'character' && i.status === 'included'), JSON.stringify(b.items.map((i) => [i.id, i.status])));
+      assert.ok(b.items.some((i) => i.kind === 'evidence' && i.status === 'included'), JSON.stringify(b.items.map((i) => [i.id, i.status])));
+      assert.equal(calls, 1);
+    } finally {
+      cleanup(t.dir, bundle.db);
+    }
+  });
+});

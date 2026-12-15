@@ -291,7 +291,7 @@ export interface CharacterHit {
  * （`castWindow`，上下文详细度，缺省 2）定稿过的出场人物与主角。
  */
 export function selectCharacters(
-  cards: CharacterCard[],
+  cards: readonly CharacterCard[],
   ask: string,
   focus: Focus,
   castWindow: number

@@ -38,10 +38,11 @@ export async function buildContext(
   const recipe = recipeFor(request.mode);
   const detail = normalizeContextDetail(config.contextDetail);
   const limits = contextLimitsOf(config);
+  // 角色卡只读这一遍：characters、evidence 两层与「本章不出场」兜底（dialog.ts）共用；两套配方都有 characters 层。
   const [focus, book, cards] = await Promise.all([
     resolveFocus(project, request, recipe, limits),
     project.readBookConfig(),
-    request.mode === 'write' && !request.notYet ? project.listCharacters() : Promise.resolve(undefined),
+    project.listCharacters(),
   ]);
 
   const assembly: Assembly = {

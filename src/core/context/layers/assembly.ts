@@ -17,8 +17,8 @@ export interface Assembly {
   readonly focus: Focus;
   /** 磁盘上那份 `config.md`：规模、类型、结构。提示词与结构指导都要它，只读一次。 */
   readonly book: BookConfig;
-  /** 角色卡列表（`write` 模式兜底算 `notYetFor` 时带别名用）。 */
-  readonly cards?: readonly CharacterCard[];
+  /** 全部角色卡，装配器只读一遍：characters、evidence 两层与 `write` 兜底算 `notYetFor`（带别名）共用。 */
+  readonly cards: readonly CharacterCard[];
   readonly budget: number;
   /** 剩余预算。**层可以直接改它**——降级路径需要自己算完再扣。 */
   remaining: number;

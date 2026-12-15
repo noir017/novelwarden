@@ -75,8 +75,8 @@ export const globalSummary: LayerFn = async (a, spec) => {
  * `renderCharacter`）。
  */
 export const characters: LayerFn = async (a, spec) => {
-  const [all, plots] = await Promise.all([a.project.listCharacters(), a.project.listPlots()]);
-  const relevant = selectCharacters(all, a.request.ask, a.focus, a.limits.castSummaries);
+  const plots = await a.project.listPlots();
+  const relevant = selectCharacters(a.cards, a.request.ask, a.focus, a.limits.castSummaries);
   const writing = a.request.mode === 'write';
   // 处境不是卡上的一节，只带要点时也带（render.ts 的 renderCharacter）：说法里照实写上。
   const essentialKeys: string[] = essentialCardKeys(!writing);
@@ -500,8 +500,7 @@ export const evidence: LayerFn = async (a, spec) => {
     }
     return;
   }
-  const cards = await a.project.listCharacters();
-  const names = namesOf(cards, a.focus.plot?.characters ?? []);
+  const names = namesOf(a.cards, a.focus.plot?.characters ?? []);
   const recentFrom = previous.length - evidenceRecent;
   const prev = previous[previous.length - 1];
   let budget = evidenceChars;
@@ -653,7 +652,7 @@ function renderEvidence(
 }
 
 /** 本章角色（细纲 `characters[]`）的名字与他们卡上的别名。更早的章按它挑事实。 */
-function namesOf(cards: CharacterCard[], planned: readonly string[]): string[] {
+function namesOf(cards: readonly CharacterCard[], planned: readonly string[]): string[] {
   const out = new Set<string>();
   for (const name of planned) {
     out.add(name);

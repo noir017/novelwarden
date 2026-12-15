@@ -35,7 +35,7 @@ export function promptFactsOf(a: Pick<Assembly, 'request' | 'book' | 'focus' | '
               plot,
               Number.isFinite(a.focus.no) ? a.focus.no : undefined,
               [...a.focus.previous, ...a.focus.aheadPlots].map((c) => c.plot).filter((p): p is Plot => !!p),
-              a.cards ?? [],
+              a.cards,
               PLOT_AHEAD
             ),
         }
