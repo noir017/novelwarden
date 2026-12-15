@@ -21,6 +21,13 @@
  * 现在的样子（`Workspace.markPlotUnchanged`，与工程页右键「标为未改剧情」同一个函数）。细纲改之前存一版，改动账
  * 列在结果末尾、可撤销（第 25 条）。只对同步过的章；没同步过的细纲还是计划，标了等于伪造同步，直接拒。
  *
+ * ## 标为已同步（`markSynced`）
+ *
+ * 外部 agent 不用内置模型同步时：先照正文用 `write` / `edit` 改完 `plot:N` 的同步小节（状态变更、连续性事实、设定、
+ * 叙事线、故事时间），再带 `markSynced: true`——不调模型，只落同步指纹（`Workspace.markSynced`），从没同步过的新章
+ * 也行：细纲已经由 agent 照正文整理过，不再是计划。细纲改之前存一版、可撤销；同步那几步挂着的失败记录照定稿成功
+ * 时一样清掉。与 `plotUnchanged` 互斥，两个都带直接拒（一个说细纲照旧，一个说细纲刚改过）。
+ *
  * ## 第 4 条落在哪
  *
  * 这条路上没有 `askCall` 确认框（只有工程页右键与批量同步才弹），预计次数写在 {@link syncTool.intent} 的 `detail` 里，
@@ -37,9 +44,22 @@ import type { Chapter } from '../../model/types';
 import { Workspace } from '../../workspace';
 import { CancelledError } from '../../llm/provider';
 import { describeError } from '../../runtime/logger';
+import { clearFailures } from '../../runtime/errorLog';
+import { THREADS_OP } from '../../features/threads';
+import { TIME_OP } from '../../features/storyTime';
 import { loadTargetIndex } from './locator';
 
 const CHAPTER_ISSUE = 'chapter 要是 ≥ 1 的整数章号（细纲号 = 章号）。';
+const BOTH_ISSUE =
+  'markSynced 与 plotUnchanged 只能带一个：细纲照正文改过了用 markSynced，只改了文字、细纲照旧用 plotUnchanged。';
+
+/** 拿锁之前就能判的参数问题（零 I/O）。 */
+function argIssue(args: Record<string, unknown>): string | undefined {
+  if (chapterArg(args.chapter) === undefined) {
+    return CHAPTER_ISSUE;
+  }
+  return args.markSynced === true && args.plotUnchanged === true ? BOTH_ISSUE : undefined;
+}
 
 /** 预计调用次数（不带缘由那一长句：工具条上一行放不下，缘由在工程页确认框里）。 */
 const CALLS = describeCalls({ low: FINALIZE_CALLS.low, high: FINALIZE_CALLS.high, max: FINALIZE_CALLS.max });
@@ -52,6 +72,8 @@ const SYNC_DESCRIPTION =
   '正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。' +
   '作者说过这一章同步之后只改了文字、没改剧情（或改动明显只是措辞、错字）时带 plotUnchanged: true：不调模型，' +
   '细纲照旧，只把这一章标回已同步；拿不准就不要带，正常同步。' +
+  '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、连续性事实、设定、叙事线与故事时间，' +
+  '再带 markSynced: true：不调模型，直接把这一章标为已同步（从没同步过的新章也行）；与 plotUnchanged 只能带一个。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
 export const syncTool: ToolDef = {
@@ -61,6 +83,13 @@ export const syncTool: ToolDef = {
 
   intent(args): ToolIntent {
     const no = chapterArg(args.chapter);
+    if (args.markSynced === true) {
+      return {
+        gate: 'mutating',
+        title: no === undefined ? '标为已同步' : `把第 ${no} 章标为已同步`,
+        detail: '标为已同步（不调用模型）：细纲已由 agent 照正文改好，只给这一章落同步指纹。',
+      };
+    }
     if (args.plotUnchanged === true) {
       return {
         gate: 'mutating',
@@ -83,19 +112,24 @@ export const syncTool: ToolDef = {
     {
       chapter: int('要同步的章号（细纲号 = 章号），≥ 1 的整数。'),
       plotUnchanged: bool('true = 作者确认这一章同步之后只改了文字、没改剧情：不调模型，只标回已同步。缺省 false。'),
+      markSynced: bool(
+        'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、连续性事实、设定、叙事线、故事时间），不调模型，' +
+          '直接落同步指纹标为已同步（含从未同步过的新章）。缺省 false。'
+      ),
     },
     ['chapter']
   ),
 
-  // 零 I/O：MCP 执行端拿锁之前就调，章号不对的调用不占生成位、不挂工具条。
+  // 零 I/O：MCP 执行端拿锁之前就调，参数不对的调用不占生成位、不挂工具条。
   check(args) {
-    return chapterArg(args.chapter) === undefined ? CHAPTER_ISSUE : undefined;
+    return argIssue(args);
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    const issue = argIssue(args);
     const no = chapterArg(args.chapter);
-    if (no === undefined) {
-      return { text: '', error: CHAPTER_ISSUE };
+    if (issue !== undefined || no === undefined) {
+      return { text: '', error: issue ?? CHAPTER_ISSUE };
     }
     const index = await loadTargetIndex(ctx.project);
     const same = index.chapters.filter((c) => c.order === no);
@@ -119,6 +153,9 @@ export const syncTool: ToolDef = {
     // 与 summarizeChapter 同一判据（trim 之后为空）；在这里先判，免得与「没配模型」混成一句。
     if (!(await ctx.project.readChapterText(chapter)).trim()) {
       return { text: '', error: `第 ${no} 章正文是空的，没有可同步的东西。先用 write 写 chapter:${no} 再同步。` };
+    }
+    if (args.markSynced === true) {
+      return markSynced(ctx, no, chapter);
     }
     if (args.plotUnchanged === true) {
       return markUnchanged(ctx, no, chapter);
@@ -199,5 +236,40 @@ async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter): Pr
       `第 ${no} 章标为未改剧情：没有调用模型，细纲 ${rel} 的内容照旧，只把同步指纹刷成正文现在的样子，按已同步算。` +
       '如果这一章其实改了剧情，撤销这一步再正常同步。',
     display: { title: `sync 第 ${no} 章`, detail: '标为未改剧情，未调模型' },
+  };
+}
+
+/** `markSynced: true`：agent 已照正文改好细纲，不调模型，落同步指纹（含从没同步过的新章）。 */
+async function markSynced(ctx: ToolContext, no: number, chapter: Chapter): Promise<ToolResult> {
+  const plot = await ctx.project.plotOfChapter(chapter);
+  if (!plot) {
+    return {
+      text: '',
+      error:
+        `第 ${no} 章还没有细纲，没有可标的东西。先用 write target=plot:${no} 照正文写好细纲` +
+        '（状态变更、连续性事实、设定、叙事线、故事时间），再带 markSynced 标为已同步。',
+    };
+  }
+  if (freshnessOf(plot.sourceHash, chapter) === 'fresh') {
+    return {
+      text: `第 ${no} 章已同步，正文之后没改过，不用标。没有调用模型。`,
+      display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
+    };
+  }
+  const rel = await new Workspace(ctx.project).markSynced(chapter);
+  if (!rel) {
+    return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
+  }
+  // 与定稿成功时一样收掉同步那几步挂着的旧 ❗：更新细纲（summarize.ts）、批量写章停下（同上）、叙事线
+  // （finalizeSteps.ts）、故事时间（storyTime.ts）——agent 说这几样都照正文改好了。
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, 'summarize');
+  await clearFailures(ctx.project, 'plot', rel, 'manuscript');
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, THREADS_OP);
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, TIME_OP);
+  return {
+    text:
+      `第 ${no} 章标为已同步：没有调用模型，细纲 ${rel} 按你写的内容算数，同步指纹刷成正文现在的样子。` +
+      '如果细纲其实还没照正文改完，撤销这一步，改完再标，或不带 markSynced 正常同步。',
+    display: { title: `sync 第 ${no} 章`, detail: '标为已同步，未调模型' },
   };
 }

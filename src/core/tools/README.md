@@ -18,7 +18,7 @@
 | [novel/catalog.ts](novel/catalog.ts) | 看全书有什么：按对象（章、细纲、角色卡、设定、叙事线）列，取代按目录列文件的旧 `list` |
 | [novel/writePlan.ts](novel/writePlan.ts) | `write` 的落盘计划（纯函数）：磁盘原文 + 入参 → 要落盘的全文，只换动到的小节与可写字段，机器字段沿用磁盘 |
 | [novel/writeRules.ts](novel/writeRules.ts) | `write` / `edit` 落盘前的当场校验（纯函数）：格式认不出拒写并给标准写法，内容疑似越界只提示 |
-| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步 |
+| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步；`markSynced: true` 不调模型给 agent 照正文改好的细纲落同步指纹（含新章） |
 
 ## 谁绑、谁跑
 
@@ -79,7 +79,7 @@ intent: (args, project) => ({
 | `impact` | 改一章 / 细纲 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `target` `after` `limit` |
 | `write` | 新建、覆盖、追加一个对象或其中一节，当场校验格式、守单源边界与机器字段；新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | `target` `content` `mode` `title` `volume` |
 | `edit` | 精确替换一段文字，可限定在一节内 | `target` `old` `new` `all` |
-| `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具** | `chapter`、`plotUnchanged` |
+| `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具**；agent 自己改好细纲时用 `markSynced` 不调模型标为已同步 | `chapter`、`plotUnchanged`、`markSynced` |
 | `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`done`（处理完删掉一条，`id=all` 清空这一份；先存一版、可随 agent 改动撤销）。改正文仍用 `edit`（混进 old / new 的标记由它去掉） | `action` `target` `id` |
 
 **怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数用法有意义，模型不必记

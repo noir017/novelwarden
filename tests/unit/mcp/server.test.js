@@ -155,14 +155,15 @@ describe('tools/list', () => {
     assert.deepEqual(schema.properties.action.enum, ['list', 'open', 'done']);
   });
 
-  // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」开关。
-  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged', () => {
+  // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」「标为已同步」开关。
+  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged / markSynced', () => {
     assert.equal(tools.sync.annotations.readOnlyHint, false);
     assert.equal(tools.sync.annotations.destructiveHint, true);
     assert.deepEqual(tools.sync.inputSchema.required, ['chapter']);
-    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), ['chapter', 'plotUnchanged']);
+    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), ['chapter', 'plotUnchanged', 'markSynced']);
     assert.equal(tools.sync.inputSchema.properties.chapter.type, 'integer');
     assert.equal(tools.sync.inputSchema.properties.plotUnchanged.type, 'boolean');
+    assert.equal(tools.sync.inputSchema.properties.markSynced.type, 'boolean');
   });
 
   test('没打开工程也列得出来', async () => {

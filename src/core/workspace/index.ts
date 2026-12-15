@@ -41,7 +41,14 @@ import {
   sanitizeFileName,
 } from '../model/fs';
 import { Chapter, SummaryCast } from '../model/types';
-import { parseMarkdown, removeSection, replaceSection, rewriteFrontmatter, stringifyFrontmatter } from '../model/markdown';
+import {
+  parseMarkdown,
+  removeSection,
+  replaceSection,
+  rewriteFrontmatter,
+  setFrontmatterField,
+  stringifyFrontmatter,
+} from '../model/markdown';
 import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
 import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
 import { setConfigBreakOnPeriod, setConfigParagraphStyle, setConfigStoryTime } from '../model/settingFile';
@@ -1008,8 +1015,26 @@ export class Workspace {
    * 一版历史（`force`，不受节流），撤销走历史版本或改动账。返回细纲路径；没同步过、正文不在了返回 undefined。
    */
   async markPlotUnchanged(chapter: Chapter): Promise<string | undefined> {
+    return this.stampSynced(chapter, { firstTime: false, note: '标为未改剧情之前' });
+  }
+
+  /**
+   * 「标为已同步」（MCP `sync` 的 `markSynced`）：外部 agent 已照正文用 `write` / `edit` 改完这一章细纲的同步小节，
+   * **不调模型**，只落同步指纹、存同步基线。与 {@link markPlotUnchanged} 的区别只有一处：不要求事先同步过，
+   * 从没同步过的新章也能首次落指纹（细纲已由 agent 照正文整理过，不再是计划）。改之前细纲先存一版历史，可撤销。
+   * 返回细纲路径；没有细纲、正文读不出返回 undefined。
+   */
+  async markSynced(chapter: Chapter): Promise<string | undefined> {
+    return this.stampSynced(chapter, { firstTime: true, note: '标为已同步之前' });
+  }
+
+  /** {@link markPlotUnchanged} 与 {@link markSynced} 共用：把细纲的 `sourceHash` 刷成正文现在的指纹并存同步基线。 */
+  private async stampSynced(
+    chapter: Chapter,
+    opts: { firstTime: boolean; note: string }
+  ): Promise<string | undefined> {
     const plot = await this.project.plotOfChapter(chapter);
-    if (!plot?.sourceHash) {
+    if (!plot || (!opts.firstTime && !plot.sourceHash)) {
       return undefined;
     }
     let body: string;
@@ -1020,8 +1045,17 @@ export class Workspace {
     }
     const now = hash(body);
     if (plot.sourceHash !== now) {
-      await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: '标为未改剧情之前' });
-      await this.restampPlotChain(plot.relPath, { sourceHash: now });
+      await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: opts.note });
+      if (!(await this.restampPlotChain(plot.relPath, { sourceHash: now }))) {
+        // 只有首次落指纹会走到这里：没有 frontmatter 的手写细纲 restampPlotChain 不补（第 18a 条）。标为已同步是
+        // 明说这份细纲照正文整理过了，与定稿重写细纲一样给它补一段 frontmatter；补不上就如实返回没标成。
+        const abs = this.project.pathOf(plot.relPath);
+        const raw = await readTextIfExists(abs).catch(() => undefined);
+        if (raw === undefined) {
+          return undefined;
+        }
+        await writeOnDisk(this.project, abs, setFrontmatterField(raw, 'sourceHash', now));
+      }
     }
     await storeSyncBase(this.project, body);
     this.project.invalidate();

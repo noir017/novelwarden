@@ -3,7 +3,7 @@
  *
  * | 断言 | 为什么 |
  * |---|---|
- * | 参数是必填的整数 chapter 与可选的 plotUnchanged；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
+ * | 参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
  * | 章号不是 ≥ 1 的整数：check 当场报错，不调模型 | 零 I/O，拿锁之前就回；第 0 章只能读和改 |
  * | 只有细纲没正文 / 什么都没有 / 同号两份正文 / 正文是空的：各报各的，零调用 | 四种情况分开说，agent 才知道下一步做什么（第 4 条：不白烧） |
  * | 有正文没细纲：照常同步，新建一份细纲 | 同步就是照正文整理细纲 |
@@ -13,6 +13,7 @@
  * | 已同步、正文没改：不调模型，说明要重算请作者在工程页点；正文改过就照常同步 | 超时重连后的重复调用不白烧 6–8 次 |
  * | 同步之后只有微改：按已同步算，不调模型 | 第 18 条 (c)：改几个字不该再烧一整章 |
  * | plotUnchanged：同步过的章不调模型标回已同步；没同步过的拒 | 作者说了没改剧情就不用模型再看一遍；计划不能冒充同步 |
+ * | markSynced：不调模型落同步指纹（含没同步过的新章）、存基线、先存一版、清掉同步挂着的 ❗；改过再标刷新指纹；没改过不标；没细纲拒；与 plotUnchanged 同带拒 | agent 自己照正文改好细纲后彻底绕开内置模型同步，brief / check 不再报待同步 |
  * | 没有可用模型：回 error，不回成功 | 从前回普通文本，agent 当成同步成功了 |
  * | 模型回的东西解析不出：error 写着同步第 N 章失败 | 失败挂在章节上、细纲没动 |
  * | 外层 signal 一断：长任务跟着停，任务表清空，回「已取消」 | 断链后任务照跑、锁不放，agent 再调什么都说「另一个任务在跑」 |
@@ -84,6 +85,9 @@ before(async () => {
     tools: './src/core/tools/novel/index.ts',
     db: './src/core/runtime/db.ts',
     progress: './src/core/runtime/progress.ts',
+    history: './src/core/workspace/history.ts',
+    errorLog: './src/core/runtime/errorLog.ts',
+    syncFresh: './src/core/model/syncFresh.ts',
   });
   settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
@@ -124,12 +128,13 @@ after(() => {
 });
 
 describe('工具定义本身', () => {
-  test('参数是必填的整数 chapter 与可选的 plotUnchanged；costly、mutating', () => {
+  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced；costly、mutating', () => {
     assert.equal(tool().costly, true);
     assert.equal(tool().mutating, true);
-    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged']);
+    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced']);
     assert.equal(tool().parameters.properties.chapter.type, 'integer');
     assert.equal(tool().parameters.properties.plotUnchanged.type, 'boolean');
+    assert.equal(tool().parameters.properties.markSynced.type, 'boolean');
     assert.deepEqual(tool().parameters.required, ['chapter']);
   });
 
@@ -154,9 +159,16 @@ describe('工具定义本身', () => {
     assert.ok(i.detail.includes('不调用模型'), i.detail);
   });
 
+  test('intent：带 markSynced 时写明不调用模型', () => {
+    const i = tool().intent({ chapter: 12, markSynced: true });
+    assert.equal(i.gate, 'mutating');
+    assert.equal(i.title, '把第 12 章标为已同步');
+    assert.ok(i.detail.includes('不调用模型'), i.detail);
+  });
+
   test('description 写着唯一调模型、一次一章、要重算去工程页，不提已经拿掉的工具与元数据目录', () => {
     const d = tool().description;
-    for (const want of ['唯一调模型', '一次只同步一章', '工程页', 'check']) {
+    for (const want of ['唯一调模型', '一次只同步一章', '工程页', 'check', 'markSynced: true']) {
       assert.ok(d.includes(want), want);
     }
     assert.doesNotMatch(d, /summary|finalize|rebuildGlobal|characters|extract|\.novelwarden\/|path=/);
@@ -321,6 +333,145 @@ describe('plotUnchanged：不调模型标回已同步', () => {
     const r = await run({ chapter: 8, plotUnchanged: true });
     assert.ok(r.error && r.error.includes('还没同步过'), JSON.stringify(r));
     assert.equal(fake.calls.length, 0);
+  });
+});
+
+describe('markSynced：agent 改好细纲后不调模型标为已同步', () => {
+  const CH10 = 'chapters/010-新章.md';
+  const PLOT10 = '.novelwarden/summaries/010-新章.md';
+  const bodyOf = (text) => text.split('---').slice(2).join('---');
+  const bookCheck = async () => (await bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'check').run(ctx, {})).text;
+  const chapterNo = async (no) => {
+    project.invalidate();
+    return (await project.listChapters()).find((c) => c.order === no);
+  };
+
+  before(async () => {
+    // agent 照正文写好的细纲（write 落盘，有 frontmatter、没有 sourceHash：从没同步过）。
+    await new bundle.ws.Workspace(project).writePlot({
+      no: 10,
+      title: '新章',
+      upstreamHash: '',
+      done: false,
+      sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭在藏经阁过夜。', 状态变更: '- 林昭：在藏经阁住下' },
+    });
+    t.write(CH10, '# 新章\n\n林昭在藏经阁里点了一盏灯，翻到天亮。\n');
+    await refresh();
+    // 上一次内置同步失败挂在章节上的 ❗：标为已同步之后应当收掉。
+    for (const op of ['summarize', 'threads', 'timeline']) {
+      await bundle.errorLog.recordFailure(project, {
+        scope: '同步', targetKind: 'chapter', targetKey: CH10, severity: 'warn', op, message: `${op} 没成`,
+      });
+    }
+  });
+
+  test('从没同步过的新章：落指纹、存基线、按已同步算，零调用', async () => {
+    assert.equal((await bundle.errorLog.listActiveFailures(project))[CH10]?.length, 3, '前提：三条 ❗ 先挂上了');
+    assert.ok((await bookCheck()).includes('- chapter:10《新章》：'), '前提：全书体检把第 10 章列为待同步');
+    const before = t.read(PLOT10);
+    assert.equal(bundle.syncFresh.freshnessOf((await project.readPlot(PLOT10)).sourceHash, await chapterNo(10)), 'none');
+    resetCtx();
+    const r = await run({ chapter: 10, markSynced: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('第 10 章标为已同步：没有调用模型'), r.text);
+    assert.deepEqual(r.display, { title: 'sync 第 10 章', detail: '标为已同步，未调模型' });
+    assert.equal(fake.calls.length, 0);
+    assert.equal(ctx.usage.calls, 0);
+
+    const chapter = await chapterNo(10);
+    const plot = await project.readPlot(PLOT10);
+    assert.equal(plot.sourceHash, chapter.contentHash);
+    assert.equal(bodyOf(t.read(PLOT10)), bodyOf(before), '细纲各节一字不动');
+    assert.equal(bundle.syncFresh.freshnessOf(plot.sourceHash, chapter), 'fresh');
+    assert.ok(await project.finalizedPlotOf(chapter));
+    assert.ok(await project.readSyncBase(chapter.contentHash));
+    assert.ok(!(await project.staleChapters()).some((c) => c.relPath === CH10));
+    assert.ok(!(await bookCheck()).includes('chapter:10《'), '全书体检不再报第 10 章待同步');
+  });
+
+  test('改之前细纲先存一版（可撤销）', async () => {
+    const snaps = await bundle.history.listSnapshots(project, PLOT10);
+    assert.ok(snaps.some((s) => s.note === '标为已同步之前'), JSON.stringify(snaps));
+  });
+
+  test('同步那几步挂着的 ❗ 收掉了', async () => {
+    const failures = await bundle.errorLog.listActiveFailures(project);
+    assert.equal(failures[CH10], undefined, JSON.stringify(failures[CH10]));
+  });
+
+  test('已同步、没改过：不用标，不再存版，零调用', async () => {
+    const snaps = (await bundle.history.listSnapshots(project, PLOT10)).length;
+    resetCtx();
+    const r = await run({ chapter: 10, markSynced: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(r.text, '第 10 章已同步，正文之后没改过，不用标。没有调用模型。');
+    assert.equal(fake.calls.length, 0);
+    assert.equal((await bundle.history.listSnapshots(project, PLOT10)).length, snaps);
+  });
+
+  test('同步之后正文改过：再标就把指纹刷成正文现在的样子', async () => {
+    const old = (await project.readPlot(PLOT10)).sourceHash;
+    t.write(CH10, '# 新章\n\n天快亮时，守阁的老人推门进来，看见林昭伏在案上睡着了，手边压着一卷没合上的剑谱，灯油早就烧干了。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 10, markSynced: true });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal(fake.calls.length, 0);
+    const chapter = await chapterNo(10);
+    const plot = await project.readPlot(PLOT10);
+    assert.notEqual(plot.sourceHash, old);
+    assert.equal(plot.sourceHash, chapter.contentHash);
+    assert.ok(await project.readSyncBase(chapter.contentHash));
+  });
+
+  test('没有细纲：拒，指路先用 write 写 plot:N，不新建细纲', async () => {
+    t.write('chapters/011-无纲.md', '# 无纲\n\n林昭下山去了。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 11, markSynced: true });
+    assert.ok(r.error && r.error.startsWith('第 11 章还没有细纲'), JSON.stringify(r));
+    assert.ok(r.error.includes('write target=plot:11'), r.error);
+    assert.equal(fake.calls.length, 0);
+    assert.equal(await project.plotOfChapter(await chapterNo(11)), undefined);
+  });
+
+  test('没有 frontmatter 的手写细纲：补一段 frontmatter 记上指纹，正文一字不动', async () => {
+    const plotText = '# 第12章 手写\n\n## 梗概\n\n林昭在山道上遇见沈青。\n';
+    t.write('.novelwarden/summaries/012-手写.md', plotText);
+    t.write('chapters/012-手写.md', '# 手写\n\n山道上起了雾，林昭听见有人在前面咳嗽。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 12, markSynced: true });
+    assert.equal(r.error, undefined, r.error);
+    const chapter = await chapterNo(12);
+    const after = t.read('.novelwarden/summaries/012-手写.md');
+    assert.ok(after.endsWith(plotText), after);
+    assert.equal((await project.plotOfChapter(chapter)).sourceHash, chapter.contentHash);
+  });
+
+  test('与 plotUnchanged 同带：拿锁前就拒，跑也拒，零调用', async () => {
+    const issue = tool().check({ chapter: 10, markSynced: true, plotUnchanged: true });
+    assert.ok(issue && issue.includes('只能带一个'), issue);
+    resetCtx();
+    const r = await run({ chapter: 10, markSynced: true, plotUnchanged: true });
+    assert.equal(r.error, issue);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('plotUnchanged 照旧：有细纲但没同步过的章仍然拒，不落指纹', async () => {
+    await new bundle.ws.Workspace(project).writePlot({
+      no: 13,
+      title: '计划',
+      upstreamHash: '',
+      done: false,
+      sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭回到客栈。' },
+    });
+    t.write('chapters/013-计划.md', '# 计划\n\n客栈里只剩一盏灯。\n');
+    await refresh();
+    resetCtx();
+    const r = await run({ chapter: 13, plotUnchanged: true });
+    assert.ok(r.error && r.error.includes('还没同步过'), JSON.stringify(r));
+    assert.equal((await project.plotOfChapter(await chapterNo(13))).sourceHash, '');
   });
 });
 
