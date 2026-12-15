@@ -6,6 +6,7 @@ import {
   ProviderProfile,
   defaultBaseUrl,
   describeModelIssue,
+  isDecisionKind,
   listModelChoices,
   makeModelRef,
   providerLabel,
@@ -13,6 +14,7 @@ import {
 } from '../model/providers';
 import { SecretStore } from '../stores';
 import { AnthropicProvider } from './anthropicProvider';
+import { DecisionModel, HttpDecisionModel } from './decision';
 import { OpenAiProvider } from './openaiProvider';
 import { LlmProvider } from './provider';
 
@@ -80,6 +82,12 @@ export async function buildProvider(
   const { profile, model } = active;
   const quiet = opts.promptForKey === false;
 
+  if (isDecisionKind(profile.kind)) {
+    // 决策接口不在任何写作模型的清单里；手改配置把它填进去了才会走到这里。
+    log.error(`「${active.ref}」是决策接口，只能做判断，不能用来写字`, '到设置页把它从默认模型或档位清单里摘掉');
+    return undefined;
+  }
+
   if (profile.kind === 'vscode-lm') {
     const provider = extraFactory?.(active);
     if (!provider) {
@@ -109,6 +117,47 @@ export async function buildProvider(
   return profile.kind === 'anthropic'
     ? new AnthropicProvider(baseUrl, model.name, key)
     : new OpenAiProvider(baseUrl, model.name, key);
+}
+
+/**
+ * 设置里配的决策模型（`config.decisionModel`）。没配返回 undefined、不出声；配了用不了（引用不对、不是决策接口、
+ * 缺 Key、没填地址）也返回 undefined，但说一声——调用方据此退回用写作模型问。
+ *
+ * **不弹 Key 输入框**：它在批量同步的每一章里被取一次，缺 Key 时逐章弹框比不用它更糟；Key 在设置页录。
+ */
+export async function resolveDecisionModel(): Promise<DecisionModel | undefined> {
+  const config = readConfig();
+  const ref = config.decisionModel;
+  if (!ref) {
+    return undefined;
+  }
+  const active = resolveModelRef(config.providers, ref);
+  if (!active || !isDecisionKind(active.profile.kind)) {
+    log.warn(
+      `决策模型「${ref}」用不了，改用同步那个模型判断`,
+      active ? '它不是决策接口' : describeModelIssue(config.providers, ref)
+    );
+    return undefined;
+  }
+  return buildDecisionModel(active, { promptForKey: false });
+}
+
+/** 已知是哪个决策模型时直接构造（设置页的「测试连接」走这里，缺 Key 照常弹框）。 */
+export async function buildDecisionModel(
+  active: ActiveModel,
+  opts: BuildProviderOptions = {}
+): Promise<DecisionModel | undefined> {
+  const { profile, model } = active;
+  const key = opts.promptForKey === false ? await lookupApiKey(profile) : await ensureApiKey(profile);
+  if (!key) {
+    log.warn(`未取得「${providerLabel(profile)}」的 API Key，决策模型 ${active.ref} 用不了`, '可在设置页录入');
+    return undefined;
+  }
+  if (!profile.baseUrl) {
+    log.warn(`「${providerLabel(profile)}」没填接口地址，决策模型 ${active.ref} 用不了`, '决策接口没有缺省地址');
+    return undefined;
+  }
+  return new HttpDecisionModel(profile.baseUrl, model.name, key);
 }
 
 export interface BuildProviderOptions {

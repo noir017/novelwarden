@@ -14,6 +14,8 @@ export const draft: {
   tierModels: Record<ModelTier, string[]>;
   /** 任务 → 档位或指定模型的覆盖，只存与内置默认不同的项。 */
   taskTiers: Partial<Record<LlmTask, TaskTarget>>;
+  /** 决策模型的引用，空串 = 不用。 */
+  decisionModel: string;
   /** providerId -> 有没有存过 API Key。Key 本身从不回显。 */
   keys: Record<string, boolean>;
   dirty: boolean;
@@ -22,6 +24,7 @@ export const draft: {
   models: [],
   tierModels: { fast: [], balanced: [], quality: [] },
   taskTiers: {},
+  decisionModel: '',
   keys: {},
   dirty: false,
 };
@@ -43,9 +46,18 @@ export function uniqueId(base: string): string {
   }
 }
 
-/** draft 里全部模型的引用，按配置顺序。 */
+/** draft 里全部写作模型的引用，按配置顺序（决策接口不算，见 {@link decisionRefs}）。 */
 export function allRefs(): string[] {
-  return draft.providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.name}`));
+  return refsOf(draft.providers.filter((p) => p.kind !== 'decision'));
+}
+
+/** draft 里全部决策模型的引用。 */
+export function decisionRefs(): string[] {
+  return refsOf(draft.providers.filter((p) => p.kind === 'decision'));
+}
+
+function refsOf(providers: SerializedProvider[]): string[] {
+  return providers.flatMap((p) => p.models.map((m) => `${p.id}/${m.name}`));
 }
 
 /**

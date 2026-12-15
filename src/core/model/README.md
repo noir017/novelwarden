@@ -41,7 +41,7 @@
 | [bookFind.ts](bookFind.ts) | 全书查找替换在一份文件上的口径：哪些字不搜不换（`protectionOf`：frontmatter 的机器账、解析器认的小节标题）。 |
 | [paragraphDiff.ts](paragraphDiff.ts) | 段级 diff（五期 W11）：按空行切段、段序列 LCS、相邻改动并成一处，`joinMerge` 拼合并结果。独立版的合并视图直接打包它。纯函数、零 import。 |
 | [project.ts](project.ts) | ★ `NovelProject`：只读的数据访问层（写盘在 `core/workspace/`）：脚手架、章节索引、架构读取、细纲按路径配对、定稿查询、回收站落点。 |
-| [providers.ts](providers.ts) | ★ 多服务商 / 多模型的数据模型；引用只在第一个斜杠处切分（第 5 条）。 |
+| [providers.ts](providers.ts) | ★ 多服务商 / 多模型的数据模型；引用只在第一个斜杠处切分（第 5 条）；决策接口不进写作模型的清单。 |
 | [tiers.ts](tiers.ts) | ★ **模型分档**：三档与 9 项整理/转写后台任务的归属（已移除 `setting` / `plotOutline` / `manuscript` / `review`）。纯数据 + 纯函数。 |
 | [transcribe.ts](transcribe.ts) | 转写与具体哪一步无关的那一半：两条消息（`transcribeMessages`）与温度 0；整条走法在 features/transcribe.ts。 |
 | [callChoice.ts](callChoice.ts) | 调模型之前那一问的两个下拉框：`CallChoice` / `CallPrompt` / `CallAnswer`。 |

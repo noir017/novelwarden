@@ -19,6 +19,7 @@ export const KIND_LABEL: Record<string, string> = {
   openai: 'OpenAI Responses',
   anthropic: 'Anthropic Messages',
   'vscode-lm': 'VS Code 语言模型',
+  decision: '决策接口',
 };
 
 /** 设置页上的数字输入框：配置项名 -> 页面上的 id。 */

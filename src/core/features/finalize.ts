@@ -54,7 +54,7 @@ import { SummaryOutcome, summarizeChapter } from './summarize';
 import { ModelRunner, ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
 import { describeThreads } from './threads';
 import { describeTimeOutcome } from './storyTime';
-import { EditVerdict, JUDGE_CALLS, judgeBeforeSync, planEditJudge } from './editJudge';
+import { EditVerdict, JUDGE_CALLS, describeJudgeCall, judgeBeforeSync, planEditJudge } from './editJudge';
 
 export type { ModelRunner } from './finalizeSteps';
 
@@ -269,7 +269,7 @@ export async function askFinalizeChapterTask(project: NovelProject, chapter: Cha
   const answer = await askCall({
     message: `${verb}第 ${chapter.order} 章《${chapter.title}》：${first}照正文更新细纲（带人物处境）、认这一章在叙事线上发生了什么、推这一章的故事时间。${describeCalls(estimate)}。`,
     actions: [verb],
-    detail: `${plan ? `判断改动 ${JUDGE_CALLS} 次（不转写）；完整同步时：` : ''}${why}。\n旧版细纲先复制一份进 .novelwarden/.trash/。`,
+    detail: `${plan ? `判断改动 ${JUDGE_CALLS} 次（${describeJudgeCall()}）；完整同步时：` : ''}${why}。\n旧版细纲先复制一份进 .novelwarden/.trash/。`,
     tasks: ['plotSummary', 'characterCard', 'transcribe'],
     // 定稿认叙事线带几条线、几条伏笔随详细度（`recordThreads`）。
     contextDetail: true,

@@ -27,6 +27,15 @@ const DEFAULT_BASE_URL: Record<SerializedProvider['kind'], string | undefined> =
   openai: 'https://api.openai.com/v1',
   anthropic: 'https://api.anthropic.com',
   'vscode-lm': undefined,
+  // 决策接口没有公共地址，只能是作者自己的网关。
+  decision: undefined,
+};
+
+const MODEL_PLACEHOLDER: Record<SerializedProvider['kind'], string> = {
+  openai: 'glm-4-plus',
+  anthropic: 'glm-4-plus',
+  'vscode-lm': 'gpt-4o',
+  decision: 'gemini-decision-1',
 };
 
 type ModalMode = 'edit' | 'add' | null;
@@ -195,6 +204,7 @@ function buildProviderEditor(p: SerializedProvider): HTMLElement {
         ['openai', KIND_LABEL.openai],
         ['anthropic', KIND_LABEL.anthropic],
         ['vscode-lm', KIND_LABEL['vscode-lm']],
+        ['decision', KIND_LABEL.decision],
       ],
       (v) => {
         p.kind = v as SerializedProvider['kind'];
@@ -228,7 +238,7 @@ function buildProviderEditor(p: SerializedProvider): HTMLElement {
 
   if (p.kind !== 'vscode-lm') {
     card.appendChild(
-      textField('接口地址 baseUrl', p.baseUrl || '', 'https://…', (v) => {
+      textField('接口地址 baseUrl', p.baseUrl || '', p.kind === 'decision' ? 'http://网关:端口' : 'https://…', (v) => {
         p.baseUrl = v.trim() || undefined;
         editorTouch();
       })
@@ -250,7 +260,19 @@ function buildProviderEditor(p: SerializedProvider): HTMLElement {
   renderModelRows();
 
   card.appendChild(p.kind === 'vscode-lm' ? buildLmHint() : buildKeyRow(p));
+  if (p.kind === 'decision') {
+    card.appendChild(buildDecisionHint());
+  }
   return card;
+}
+
+function buildDecisionHint(): HTMLElement {
+  return mk(
+    'div',
+    'hint',
+    '只做判断、不写字：不进默认模型与档位清单，在「高级设置 → 任务档位」最后一行的「决策模型」里选它。' +
+      '接口地址填到网关的根，程序自己拼 /v1beta/decisions。'
+  );
 }
 
 function buildLmHint(): HTMLElement {
@@ -291,7 +313,7 @@ function buildModelRow(
   updateRef();
 
   row.appendChild(
-    compactField('模型名', m.name, p.kind === 'vscode-lm' ? 'gpt-4o' : 'glm-4-plus', (v) => {
+    compactField('模型名', m.name, MODEL_PLACEHOLDER[p.kind], (v) => {
       m.name = v.trim();
       editorTouch();
       updateRef();
@@ -303,18 +325,21 @@ function buildModelRow(
       editorTouch();
     })
   );
-  row.appendChild(
-    compactNumber('窗口', m.contextWindow, '默认', (v) => {
-      m.contextWindow = v;
-      editorTouch();
-    })
-  );
-  row.appendChild(
-    compactNumber('输出上限', m.maxOutputTokens, '默认', (v) => {
-      m.maxOutputTokens = v;
-      editorTouch();
-    })
-  );
+  // 决策接口只答概率，窗口与输出上限对它没有意义。
+  if (p.kind !== 'decision') {
+    row.appendChild(
+      compactNumber('窗口', m.contextWindow, '默认', (v) => {
+        m.contextWindow = v;
+        editorTouch();
+      })
+    );
+    row.appendChild(
+      compactNumber('输出上限', m.maxOutputTokens, '默认', (v) => {
+        m.maxOutputTokens = v;
+        editorTouch();
+      })
+    );
+  }
 
   const tail = mk('div', 'model-tail');
   tail.appendChild(ref);

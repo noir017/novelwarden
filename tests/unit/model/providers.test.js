@@ -287,6 +287,36 @@ describe('解析与列举', () => {
   });
 });
 
+describe('决策接口不进写作模型的清单', () => {
+  let providers;
+
+  before(() => {
+    providers = p.normalizeProviders([
+      { id: 'judge', kind: 'decision', baseUrl: 'http://gw:3000/', models: ['gemini-decision-1'] },
+      { id: 'glm', kind: 'openai', models: ['glm-4-plus'] },
+    ]);
+  });
+
+  test('kind 原样保留', () => {
+    assert.equal(providers[0].kind, 'decision');
+    assert.equal(providers[0].baseUrl, 'http://gw:3000');
+  });
+
+  test('写作模型的下拉、缺省都跳过它', () => {
+    assert.deepEqual(p.listModelChoices(providers).map((c) => c.ref), ['glm/glm-4-plus']);
+    assert.equal(p.firstModelRef(providers), 'glm/glm-4-plus');
+    assert.equal(p.firstModelRef(providers.slice(0, 1)), '');
+  });
+
+  test('决策模型单独列', () => {
+    assert.deepEqual(p.listDecisionChoices(providers).map((c) => c.ref), ['judge/gemini-decision-1']);
+  });
+
+  test('引用照常解析（取它的是决策模型那一项）', () => {
+    assert.equal(p.resolveModelRef(providers, 'judge/gemini-decision-1').profile.kind, 'decision');
+  });
+});
+
 describe('引用无效时的说明', () => {
   let providers;
 

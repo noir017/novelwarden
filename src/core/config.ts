@@ -46,6 +46,8 @@ export interface PersistedSettings {
    * 这样日后调整默认值时，没动过的任务会跟着新默认走。
    */
   taskTiers?: Record<string, unknown>;
+  /** 决策模型的引用（`<服务商>/<模型>`，服务商须是决策接口）。缺席或空 = 不用。 */
+  decisionModel?: string;
   /** 工程页批量任务的并发请求数。 */
   concurrency?: number;
   /** 一次调用失败后，换模型重试的次数上限。 */
@@ -138,6 +140,7 @@ export function readConfig(): NovelConfig {
     tierModels: normalizeTierModels(c.tierModels),
     taskTiers: normalizeTaskTiers(c.taskTiers),
     ...(choice?.model ? { pinnedModel: choice.model } : {}),
+    decisionModel: typeof c.decisionModel === 'string' ? c.decisionModel.trim() : '',
     // 模型自带的窗口优先——同一个服务商下 32k 和 200k 的模型常常并存。
     contextWindow: active?.model.contextWindow ?? fallbackBudget.contextWindow,
     maxOutputTokens: active?.model.maxOutputTokens ?? fallbackBudget.maxOutputTokens,

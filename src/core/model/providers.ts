@@ -8,9 +8,17 @@
  * 前缀是服务商的 id，模型名是原样传给 API 的字符串——它自己可以含斜杠
  * （OpenRouter 的模型名本就是 `vendor/model`），所以引用只在**第一个**
  * 斜杠处切分。
+ *
+ * `decision`（决策接口）不是写字的协议：它只答封闭问题（是否 / 几选一 / 打分，见 llm/decision.ts），
+ * 所以不进任何写作模型的清单（{@link listModelChoices}、{@link firstModelRef}），只在「决策模型」那一项里选。
  */
 
-export type ProviderKind = 'openai' | 'anthropic' | 'vscode-lm';
+export type ProviderKind = 'openai' | 'anthropic' | 'vscode-lm' | 'decision';
+
+/** 只答封闭问题、不写字的那种服务商。 */
+export function isDecisionKind(kind: ProviderKind): boolean {
+  return kind === 'decision';
+}
 
 /** 某个服务商下的一个模型。 */
 export interface ModelEntry {
@@ -61,6 +69,8 @@ export function defaultBaseUrl(kind: ProviderKind): string {
     case 'anthropic':
       return 'https://api.anthropic.com';
     case 'vscode-lm':
+    case 'decision':
+      // 决策接口没有公共的官方地址，只能是作者自己的网关。
       return '';
     default:
       return 'https://api.openai.com/v1';
@@ -122,7 +132,7 @@ export function normalizeProviders(raw: unknown): ProviderProfile[] {
       continue;
     }
     const kind: ProviderKind =
-      o.kind === 'anthropic' || o.kind === 'vscode-lm' ? o.kind : 'openai';
+      o.kind === 'anthropic' || o.kind === 'vscode-lm' || o.kind === 'decision' ? o.kind : 'openai';
     const models = normalizeModels(o.models);
     if (models.length === 0) {
       continue;
@@ -205,10 +215,10 @@ export function resolveModelRef(providers: ProviderProfile[], ref: string): Acti
   return { ref: makeModelRef(profile.id, model.name), profile, model };
 }
 
-/** 第一个可用模型的引用，用作未指定时的默认值。 */
+/** 第一个可用的写作模型的引用，用作未指定时的默认值。 */
 export function firstModelRef(providers: ProviderProfile[]): string {
   for (const profile of providers) {
-    const model = profile.models[0];
+    const model = isDecisionKind(profile.kind) ? undefined : profile.models[0];
     if (model) {
       return makeModelRef(profile.id, model.name);
     }
@@ -217,15 +227,21 @@ export function firstModelRef(providers: ProviderProfile[]): string {
 }
 
 /**
- * 全部可选模型，按配置顺序。
+ * 全部可选的写作模型，按配置顺序（决策接口不在其中，见 {@link listDecisionChoices}）。
  * @param includeVscodeLm 独立版没有 Copilot 授权，传 false 过滤掉 vscode-lm 模型。
  */
 export function listModelChoices(providers: ProviderProfile[], includeVscodeLm = true): ModelChoice[] {
+  return choicesOf(providers.filter((p) => !isDecisionKind(p.kind) && (includeVscodeLm || p.kind !== 'vscode-lm')));
+}
+
+/** 全部决策模型，按配置顺序。 */
+export function listDecisionChoices(providers: ProviderProfile[]): ModelChoice[] {
+  return choicesOf(providers.filter((p) => isDecisionKind(p.kind)));
+}
+
+function choicesOf(providers: ProviderProfile[]): ModelChoice[] {
   const out: ModelChoice[] = [];
   for (const profile of providers) {
-    if (!includeVscodeLm && profile.kind === 'vscode-lm') {
-      continue;
-    }
     for (const model of profile.models) {
       out.push({
         ref: makeModelRef(profile.id, model.name),

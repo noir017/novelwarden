@@ -1,7 +1,7 @@
 /**
  * 「哪个任务交给哪一档」的对照表。
  *
- * 八行，每行一个下拉框。默认值来自后端的 `DEFAULT_TASK_TIERS`（同一份定义，
+ * 每个任务一行、最后一行是决策模型，每行一个下拉框。默认值来自后端的 `DEFAULT_TASK_TIERS`（同一份定义，
  * 经 protocol.ts 引入）——设置页上写着「定稿 → 快速档」，跑起来就必须是
  * 快速档，两边各写一份迟早会漂。
  *
@@ -19,7 +19,7 @@ import {
   isModelTier,
 } from '../../protocol';
 import type { LlmTask, TaskTarget } from '../../protocol';
-import { allRefs, draft, touch } from './draft';
+import { allRefs, decisionRefs, draft, touch } from './draft';
 
 export function renderTaskTiers(): void {
   const box = maybeById<HTMLElement>('taskTierTable');
@@ -31,6 +31,45 @@ export function renderTaskTiers(): void {
   for (const task of LLM_TASKS) {
     box.appendChild(buildRow(task, available));
   }
+  box.appendChild(buildDecisionRow());
+}
+
+/**
+ * 最后一行：决策模型（core/llm/decision.ts）。它不是档位里的模型，只能选决策接口下的模型；
+ * 缺省「不用」= 同步前判断改动照旧用同步那个模型问。
+ */
+function buildDecisionRow(): HTMLElement {
+  const row = mk('div', 'task-tier-row');
+  const label = mk('div', 'task-tier-label');
+  label.appendChild(mk('span', 'task-tier-name', '决策模型 · 同步前判断改动'));
+  label.appendChild(
+    mk(
+      'span',
+      'task-tier-hint',
+      '同步过、之后正文改过的章，先判断改动影不影响剧情。选一个决策接口的模型就交给它判（只答概率，便宜、快）；不用就由同步那个模型问一句'
+    )
+  );
+  row.appendChild(label);
+
+  const sel = document.createElement('select');
+  sel.className = 'task-tier-select';
+  const options: [string, string][] = [['', '不用（同步那个模型问）'], ...decisionRefs().map((ref): [string, string] => [ref, ref])];
+  if (draft.decisionModel && !options.some(([v]) => v === draft.decisionModel)) {
+    options.push([draft.decisionModel, `${draft.decisionModel}（未配置）`]);
+  }
+  for (const [value, text] of options) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = text;
+    sel.appendChild(opt);
+  }
+  sel.value = draft.decisionModel;
+  sel.addEventListener('change', () => {
+    draft.decisionModel = sel.value;
+    touch();
+  });
+  row.appendChild(sel);
+  return row;
 }
 
 function buildRow(task: LlmTask, available: string[]): HTMLElement {

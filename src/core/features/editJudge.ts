@@ -9,11 +9,16 @@
  * - 不问的：开关关着（`project.json` 的 `syncJudge: false`，设置页「通用」里切）、没同步过、正文没改或只有微改、
  *   找不到同步基线、改动超过同步那一版的 30%（多半是重写，问了也是「影响」）、改动清单太长。
  *
- * 判断用的是这一次同步要用的那个模型（单章：对话页选的或确认框里挑的；批量：「细纲」那一档）。
+ * 谁来判：设置里配了决策模型（`config.decisionModel`，llm/decision.ts）就交给它，它只答「改了剧情」的概率，
+ * 到 {@link DECISION_AFFECTS_AT} 就算影响；没配或用不了，用这一次同步要用的那个模型问两行（单章：对话页选的或
+ * 确认框里挑的；批量：「细纲」那一档）。决策模型那一次出错照样算影响，不回头再问写作模型。
  */
 import { readConfig } from '../config';
 import { collectText } from '../llm/collect';
+import { DecisionModel } from '../llm/decision';
 import { CancelledError, LlmProvider, StreamOptions } from '../llm/provider';
+import { resolveDecisionModel } from '../llm/registry';
+import { isDecisionKind, resolveModelRef } from '../model/providers';
 import { scoped } from '../runtime/logger';
 import { NovelProject } from '../model/project';
 import { EditMeasure, freshnessOf, measureEdit, tooBigToJudge } from '../model/syncFresh';
@@ -32,18 +37,37 @@ export const JUDGE_DIFF_MAX_CHARS = 6000;
 /** 每处改动前后各带多少字原文。 */
 const CONTEXT_CHARS = 30;
 
-export const JUDGE_SYSTEM = [
-  '你是长篇小说的编辑。作者把一章正文整理成细纲（同步）之后，又改了正文。你要判断这些改动有没有改变这一章的剧情事实。',
-  '',
+const SCENE = '作者把一章正文整理成细纲（同步）之后，又改了正文。';
+
+/** 「影响」与「不影响」的分界，两种问法共用。 */
+const AFFECTS_RULE = [
   '「影响」：改变了细纲、叙事线或故事时间会记下的任何东西——发生了什么事、谁在场、谁说了或做了什么、事情的结果，',
   '人物的处境、状态、关系与所知，时间、地点、物品的去向，新出现或去掉的人物、设定、线索与伏笔。',
   '「不影响」：只改了措辞、描写、语气、节奏、句子顺序、分段、错别字与标点，剧情事实没变。',
+];
+
+export const JUDGE_SYSTEM = [
+  `你是长篇小说的编辑。${SCENE}你要判断这些改动有没有改变这一章的剧情事实。`,
+  '',
+  ...AFFECTS_RULE,
   '拿不准就答「影响」。',
   '',
   '只回答两行，不要别的：',
   '结论：影响 或 不影响',
   '理由：一句话',
 ].join('\n');
+
+/** 问决策模型的那一题（`noul`：答「是」= 影响）。 */
+export const DECISION_QUESTION = [`${SCENE}这些改动有没有改变这一章的剧情事实？`, ...AFFECTS_RULE].join('\n');
+
+/**
+ * 决策模型答「影响」的概率到这个数就算影响。
+ *
+ * 不取 0.5：「拿不准就答影响」落在决策模型上就是把门槛压低。2026-12-15 拿 sample-novel 第 2 章、gemini-decision-1
+ * 试过：只改措辞 0.01、扩写描写 0.01、改错字 0.04，否认改成承认 0.99；而细纲关键事件里记着的细节——「敲桌七下」改成
+ * 「三下」0.45、房间「靠西」改成「靠东」0.47——都不到 0.5，按 0.5 判就会被当成没改剧情。
+ */
+export const DECISION_AFFECTS_AT = 0.2;
 
 /** 判断要用的全部材料（零调用）。 */
 export interface JudgePlan {
@@ -136,27 +160,19 @@ export async function judgeBeforeSync(
   if (!plan) {
     return undefined;
   }
-  const config = readConfig();
-  const options: StreamOptions = {
-    maxOutputTokens: config.maxOutputTokens,
-    temperature: 0,
-    timeoutMs: config.requestTimeoutMs,
-    signal,
-  };
-  const user =
+  const input =
     `【第${chapter.order}章 ${chapter.title} · 现在的细纲】\n\n${plan.plan}\n\n` +
     `【同步之后正文的改动（${plan.measure.hunks.length} 处，约 ${plan.measure.changed} 字）】\n\n${plan.edits}`;
-  let raw: string;
+  const decider = await resolveDecisionModel();
+  let verdict: { affects: boolean; reason: string } | undefined;
+  let raw = '';
   try {
-    raw = await collectText(
-      llm.stream(
-        [
-          { role: 'system', content: JUDGE_SYSTEM },
-          { role: 'user', content: user },
-        ],
-        options
-      )
-    );
+    if (decider) {
+      verdict = await askDecisionModel(decider, input, signal);
+    } else {
+      raw = await askWritingModel(llm, input, signal);
+      verdict = parseVerdict(raw);
+    }
   } catch (err) {
     if (err instanceof CancelledError || (err as Error)?.name === 'CancelledError' || signal?.aborted) {
       throw err;
@@ -164,7 +180,6 @@ export async function judgeBeforeSync(
     log.warn(`第 ${chapter.order} 章判断改动那一次出错，照常完整同步`, err instanceof Error ? err.message : String(err));
     return { affects: true, reason: '判断那一次出错', calls: JUDGE_CALLS };
   }
-  const verdict = parseVerdict(raw);
   if (!verdict) {
     log.warn(`第 ${chapter.order} 章判断改动没给出能用的结论，照常完整同步`, raw.slice(0, 200));
     return { affects: true, reason: '模型没给出能用的结论', calls: JUDGE_CALLS };
@@ -182,4 +197,46 @@ export async function judgeBeforeSync(
     log.info(`第 ${chapter.order} 章判定改动影响剧情，完整同步`, `理由：${verdict.reason || '（没给）'}`);
   }
   return { ...verdict, calls: JUDGE_CALLS };
+}
+
+/** 决策模型：只要一个概率。 */
+async function askDecisionModel(
+  decider: DecisionModel,
+  input: string,
+  signal?: AbortSignal
+): Promise<{ affects: boolean; reason: string }> {
+  const { affects } = await decider.decide(
+    input,
+    { affects: { type: 'noul', instructions: DECISION_QUESTION } },
+    { timeoutMs: readConfig().requestTimeoutMs, signal }
+  );
+  const p = affects.yes ?? 1;
+  return { affects: p >= DECISION_AFFECTS_AT, reason: `决策模型 ${decider.label} 判改了剧情的可能 ${Math.round(p * 100)}%` };
+}
+
+/** 写作模型：问两行，返回原话（{@link parseVerdict} 读）。 */
+async function askWritingModel(llm: LlmProvider, input: string, signal?: AbortSignal): Promise<string> {
+  const config = readConfig();
+  const options: StreamOptions = {
+    maxOutputTokens: config.maxOutputTokens,
+    temperature: 0,
+    timeoutMs: config.requestTimeoutMs,
+    signal,
+  };
+  return collectText(
+    llm.stream(
+      [
+        { role: 'system', content: JUDGE_SYSTEM },
+        { role: 'user', content: input },
+      ],
+      options
+    )
+  );
+}
+
+/** 确认框上「判断改动 1 次（…）」括号里那句：交给谁判。只读配置，不取 Key。 */
+export function describeJudgeCall(): string {
+  const config = readConfig();
+  const active = config.decisionModel ? resolveModelRef(config.providers, config.decisionModel) : undefined;
+  return active && isDecisionKind(active.profile.kind) ? `交给决策模型 ${active.ref}` : '不转写';
 }

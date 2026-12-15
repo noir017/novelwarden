@@ -15,7 +15,7 @@ import {
 import type { LlmTask, SettingsPayload, TaskTarget } from '../../protocol';
 import { vscode } from '../store';
 import { toast } from '../toast';
-import { allRefs, draft, touch, validateProviders } from './draft';
+import { allRefs, decisionRefs, draft, touch, validateProviders } from './draft';
 import { NUMERIC_FIELDS } from './presets';
 import type { NumericField } from './presets';
 import { bindOpenModal, renderProviders } from './providerList';
@@ -64,6 +64,7 @@ export function renderSettings(
     quality: [...(settings.tierModels?.quality || [])],
   };
   draft.taskTiers = { ...(settings.taskTiers || {}) };
+  draft.decisionModel = settings.decisionModel || '';
   draft.keys = nextKeys;
   for (const [key, id] of Object.entries(NUMERIC_FIELDS)) {
     const node = maybeById<HTMLInputElement>(id);
@@ -198,6 +199,12 @@ function save(): void {
   settings.taskTiers = cleanedTaskTiers;
   if (droppedFromTasks > 0) {
     toast(`任务档位里有 ${droppedFromTasks} 个已删除的指定模型，已自动恢复默认档位。`);
+  }
+
+  // 指向已删决策模型的引用不存盘，退回「不用」。
+  settings.decisionModel = decisionRefs().includes(draft.decisionModel) ? draft.decisionModel : '';
+  if (draft.decisionModel && !settings.decisionModel) {
+    toast('决策模型已被删除，改回不用。');
   }
 
   vscode.postMessage({ type: 'saveSettings', settings });

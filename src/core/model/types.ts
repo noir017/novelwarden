@@ -228,6 +228,11 @@ export interface NovelConfig {
    * 有它时分档池只用它、不换人（`refsForTask`）；对话页那个模型（`model` / `active`）不受影响。
    */
   pinnedModel?: string;
+  /**
+   * 决策模型的引用（服务商须是决策接口，llm/decision.ts）；空 = 不用。配了就由它答「同步之后的改动影不影响剧情」
+   * （features/editJudge.ts），不配照旧用同步那个模型问。
+   */
+  decisionModel: string;
   /** 当前模型的上下文窗口（模型配置优先，缺省使用兼容值）。 */
   contextWindow: number;
   maxOutputTokens: number;

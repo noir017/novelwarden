@@ -47,7 +47,7 @@ import { GLOBAL_SYSTEM, REFINE_SYSTEM, STAGE_SYSTEM, SUMMARY_JSON_CONTRACT, SUMM
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
 import { Workspace } from '../workspace';
-import { JUDGE_CALLS, judgeBeforeSync, planEditJudge } from './editJudge';
+import { JUDGE_CALLS, describeJudgeCall, judgeBeforeSync, planEditJudge } from './editJudge';
 import { describeChapterRuns } from '../model/threadFile';
 
 const log = scoped('同步');
@@ -414,7 +414,7 @@ export async function syncSummaries(project: NovelProject, opts: TaskRunOptions 
     actions: ['开始同步'],
     detail:
       `每章 ${each.low}–${each.high} 次（${each.why}）。\n` +
-      (judged > 0 ? `先判断改动的章另加 ${JUDGE_CALLS} 次（不转写）。\n` : '') +
+      (judged > 0 ? `先判断改动的章另加 ${JUDGE_CALLS} 次（${describeJudgeCall()}）。\n` : '') +
       (lanes > 1 ? `照正文更新细纲并发 ${lanes} 路；` : '照正文更新细纲逐章串行（并发数为 1）；') +
       '叙事线与故事时间按章号逐章串行（要一章一章往后推）。\n每章的旧版细纲先复制一份进 .novelwarden/.trash/。',
     tasks: ['plotSummary', 'characterCard', 'transcribe'],

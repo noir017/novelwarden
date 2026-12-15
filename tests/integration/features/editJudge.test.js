@@ -9,6 +9,8 @@
  * | 答不出结论：当影响，完整同步 | 宁可多花，不把改了剧情的章当成没改 |
  * | 开关关掉、改动超过 30%、只有微改：都不问 | 不该问的不白花 |
  * | 批量确认框写明先判断的章数，次数按它算 | 第 4 条：动手前写明预计次数 |
+ * | 配了决策模型：交给它判、写作模型一次不问；概率到 0.2 就算影响；它出错当影响 | 便宜的判断不占写作模型，门槛偏向「影响」 |
+ * | 决策模型缺 Key：退回写作模型问 | 配错了不该让判断整个失灵 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -25,6 +27,11 @@ let t;
 let project;
 let ws;
 let verdict;
+let settings;
+/** 假的决策接口：每次请求记下来，答 `decisionYes`（数字）或抛错（`decisionYes` 是 Error）。 */
+let decisionYes;
+const decisionCalls = [];
+const secrets = new Map();
 
 const CH = 'chapters/001-夜访.txt';
 const PLOT = '.novelwarden/summaries/001-夜访.md';
@@ -98,11 +105,19 @@ before(async () => {
     textHunks: './src/core/model/textHunks.ts',
     db: './src/core/runtime/db.ts',
   });
-  const settings = {
-    providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
+  settings = {
+    providers: [
+      { id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] },
+      { id: 'judge', kind: 'decision', baseUrl: 'http://gw:3000', models: ['gemini-decision-1'] },
+    ],
     models: ['p/m'],
     concurrency: 1,
   };
+  bundle.registry.initSecrets({
+    get: async (k) => secrets.get(k),
+    set: async (k, v) => void secrets.set(k, v),
+    delete: async (k) => void secrets.delete(k),
+  });
   h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
   bundle.host.initHost(h.host);
   fake = installFakeProvider(bundle.registry, {
@@ -119,6 +134,31 @@ before(async () => {
 after(() => {
   if (t) cleanup(t.dir, bundle && bundle.db);
 });
+
+/** 配上决策模型，跑完 fn 再撤掉（其余用例照旧走写作模型）。 */
+async function withDecisionModel(fn, { key = true } = {}) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    decisionCalls.push({ url, body });
+    if (decisionYes instanceof Error) {
+      return new Response(JSON.stringify({ error: { message: decisionYes.message } }), { status: 500 });
+    }
+    return new Response(JSON.stringify({ answers: { affects: { type: 'noul', noul: decisionYes, confidence: 0.9 } } }), {
+      status: 200,
+    });
+  };
+  settings.decisionModel = 'judge/gemini-decision-1';
+  if (key) secrets.set('novel-forge.apiKey.provider.judge', 'k');
+  decisionCalls.length = 0;
+  try {
+    await fn();
+  } finally {
+    globalThis.fetch = realFetch;
+    delete settings.decisionModel;
+    secrets.clear();
+  }
+}
 
 describe('editJudge.ts · 纯函数', () => {
   test('改动清单：【】夹着改动，带前后文，删空的写（无）', () => {
@@ -215,4 +255,68 @@ describe('批量同步', () => {
     assert.equal(fake.calls.length, 1);
     assert.ok(await project.finalizedPlotOf(await chapter()));
   });
+});
+
+describe('配了决策模型', () => {
+  test('判「不影响」（概率 0.03）：只问它 1 次，写作模型一次不问，标回已同步', () =>
+    withDecisionModel(async () => {
+      await resetToEdited();
+      decisionYes = 0.03;
+      const r = await bundle.finalize.finalizeChapter(project, await chapter());
+      assert.equal(r.unchanged, true);
+      assert.equal(r.calls, 1);
+      assert.equal(fake.calls.length, 0);
+      assert.equal(decisionCalls.length, 1);
+      const { url, body } = decisionCalls[0];
+      assert.equal(url, 'http://gw:3000/v1beta/decisions');
+      assert.equal(body.model, 'gemini-decision-1');
+      assert.equal(body.questions.affects.type, 'noul');
+      assert.ok(body.input.includes('【同步之后正文的改动'), body.input);
+      assert.ok(await project.finalizedPlotOf(await chapter()));
+    }));
+
+  test('概率 0.39 也算影响：接着完整同步', () =>
+    withDecisionModel(async () => {
+      await resetToEdited();
+      decisionYes = 0.39;
+      const r = await bundle.finalize.finalizeChapter(project, await chapter());
+      assert.equal(r.judge.affects, true);
+      assert.ok(r.judge.reason.includes('39%'), r.judge.reason);
+      assert.equal(judgeCalls().length, 0);
+      assert.ok(fake.calls.length > 1);
+    }));
+
+  test('它出错：当影响，不回头再问写作模型', () =>
+    withDecisionModel(async () => {
+      await resetToEdited();
+      decisionYes = new Error('上游挂了');
+      const r = await bundle.finalize.finalizeChapter(project, await chapter());
+      assert.equal(r.judge.affects, true);
+      assert.equal(r.judge.reason, '判断那一次出错');
+      assert.equal(judgeCalls().length, 0);
+    }));
+
+  test('缺 Key：退回写作模型问', () =>
+    withDecisionModel(
+      async () => {
+        await resetToEdited();
+        verdict = '结论：不影响\n理由：只改了描写';
+        const r = await bundle.finalize.finalizeChapter(project, await chapter());
+        assert.equal(r.unchanged, true);
+        assert.equal(decisionCalls.length, 0);
+        assert.equal(judgeCalls().length, 1);
+      },
+      { key: false }
+    ));
+
+  test('批量确认框写明交给决策模型', () =>
+    withDecisionModel(async () => {
+      await resetToEdited();
+      decisionYes = 0.03;
+      h.expect('开始同步');
+      assert.equal(await bundle.summarize.syncSummaries(project), 1);
+      const { detail } = h.confirms.at(-1);
+      assert.ok(detail.includes('另加 1 次（交给决策模型 judge/gemini-decision-1）'), detail);
+      assert.equal(fake.calls.length, 0);
+    }));
 });

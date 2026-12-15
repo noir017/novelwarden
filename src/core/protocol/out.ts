@@ -364,7 +364,7 @@ export interface HostDirEntry {
 export interface SerializedProvider {
   id: string;
   label?: string;
-  kind: 'openai' | 'anthropic' | 'vscode-lm';
+  kind: 'openai' | 'anthropic' | 'vscode-lm' | 'decision';
   baseUrl?: string;
   models: SerializedModel[];
 }

@@ -10,7 +10,8 @@
 | [collect.ts](collect.ts) | ★ 把事件流收成一段文本：`collectText` / `collect` / `mergeUsage`。既有调用点只经这里碰事件流。 |
 | [openaiProvider.ts](openaiProvider.ts) | OpenAI 的 **Responses API**（`/responses`，Codex 那一套）。思考深度是 `reasoning.effort`；system 走 `instructions` 顶层字段。**只认 `/chat/completions` 的服务商（DeepSeek / 智谱 / Kimi / 通义 / 本地 Ollama）在这条路上会 404**——见下面「两条协议，两个梯子」。 |
 | [anthropicProvider.ts](anthropicProvider.ts) | Anthropic Messages API。注意 system 要单独提取、相邻同角色消息要合并、首条必须是 user。思考深度有**两代写法**，由 provider 自己问出来（见下）。 |
-| [registry.ts](registry.ts) | ★ 按「前缀/模型名」引用构造 provider；API Key 按服务商 id 存 SecretStorage（含 0.1.x 按 kind 存的迁移）；连接测试。 |
+| [registry.ts](registry.ts) | ★ 按「前缀/模型名」引用构造 provider 与决策模型；API Key 按服务商 id 存 SecretStorage（含 0.1.x 按 kind 存的迁移）；连接测试。 |
+| [decision.ts](decision.ts) | 决策模型（kind `decision`）：`POST /v1beta/decisions` 只答封闭问题（`noul` / `choice` / `score`），回概率不回字；不进任何写作模型的清单，现只给同步前判断改动用。 |
 | [pool.ts](pool.ts) | ★ 模型池：按**任务档位**取模型，并把该档的清单变成**轮转负载均衡**（并发）与**随机 fallback**（串行失败后换模型重试）。另出 `budgetForTask()`——不构造 provider 的预算查询。只给工程页的后台任务用。 |
 
 > `vscode-lm`（Copilot）的实现在 [../../shells/vscode/vscodeLmProvider.ts](../../shells/vscode/vscodeLmProvider.ts)——它依赖 VS Code Language Model API，属于宿主层，但由本层的 registry 统一分发。
@@ -27,7 +28,7 @@
 
 ## 两条协议，两个梯子
 
-**openai 这种 kind 走 Responses（`/responses`），anthropic 走 Messages，没有第三条路。**
+**openai 这种 kind 走 Responses（`/responses`），anthropic 走 Messages，写字的没有第三条路。**（`decision` 不写字，见 [decision.ts](decision.ts)。）
 思考深度的落点只在这两条协议上：老的 `/chat/completions` 里「想多深」不是一个字段（要么
 是模型名的一部分，要么根本没有），界面上那个下拉框就无处可去。两条协议并存的代价是每个
 字段都要先判一次「现在是哪一条」，而设置页也要让作者先答一道他答不上来的题。

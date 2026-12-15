@@ -51,6 +51,7 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
       models: cfg.models,
       tierModels: cfg.tierModels,
       taskTiers: cfg.taskTiers,
+      decisionModel: cfg.decisionModel,
       temperature: cfg.temperature,
       contextDetail: cfg.contextDetail,
       summaryBatchSize: cfg.summaryBatchSize,
@@ -98,6 +99,7 @@ export async function saveSettingsFrom(
     model: models[0] ?? '',
     tierModels,
     taskTiers,
+    ...(typeof s.decisionModel === 'string' ? { decisionModel: s.decisionModel.trim() } : {}),
     temperature: s.temperature,
     contextDetail,
     summaryBatchSize: s.summaryBatchSize,
@@ -115,6 +117,7 @@ export async function saveSettingsFrom(
     '设置已保存',
     `${providers.length} 个服务商｜默认模型 ${models.join('、') || '（未选）'}｜` +
       `${describeTierConfig(tierModels, taskTiers)}｜` +
+      `决策模型 ${readConfig().decisionModel || '（不用）'}｜` +
       `温度 ${s.temperature}｜上下文详细度 ${CONTEXT_DETAIL_LABEL[contextDetail]}｜超时 ${s.requestTimeoutMs}ms｜` +
       `并发 ${s.concurrency}｜换模型重试 ${s.fallbackAttempts} 次`
   );

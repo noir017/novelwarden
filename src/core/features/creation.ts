@@ -15,12 +15,14 @@
  * `cleanOutput` / `suggestTitle` 是纯文本工具（前者还被 `pipelineBatch.ts`
  * 用着）。
  */
-import { buildProvider } from '../llm/registry';
+import { buildDecisionModel, buildProvider } from '../llm/registry';
 import { readConfig } from '../config';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { sanitizeFileName } from '../model/fs';
 import {
+  ActiveModel,
   describeModelIssue,
+  isDecisionKind,
   ProviderProfile,
   providerLabel,
   resolveModelRef,
@@ -51,6 +53,9 @@ export async function testConnection(
   const active = ref ? resolveModelRef(providers, ref) : config.active;
   if (!active) {
     return { ok: false, message: describeModelIssue(providers, ref ?? config.model) };
+  }
+  if (isDecisionKind(active.profile.kind)) {
+    return testDecision(active);
   }
   const provider = await buildProvider(active);
   if (!provider) {
@@ -83,6 +88,30 @@ export async function testConnection(
     }
     log.warn(`${active.ref} 连接成功但没有返回内容`, `用时 ${elapsed(startedAt)}，检查模型名是否正确`);
     return { ok: false, message: `${active.ref} 连接成功但没有返回内容，检查模型名是否正确。` };
+  } catch (err) {
+    log.error(`${active.ref} 连接失败：${describeError(err)}`, err);
+    return { ok: false, message: `${active.ref}：${describeError(err)}` };
+  }
+}
+
+/** 决策接口不会「回复两个字」：问它一道答案显然是「是」的题，答得出来就算通了。 */
+async function testDecision(active: ActiveModel): Promise<{ ok: boolean; message: string }> {
+  const decider = await buildDecisionModel(active);
+  if (!decider) {
+    return {
+      ok: false,
+      message: `「${providerLabel(active.profile)}」缺 API Key 或没填接口地址，已取消测试。`,
+    };
+  }
+  log.info(`测试连接 ${active.ref}`, decider.label);
+  const startedAt = Date.now();
+  try {
+    const { q } = await decider.decide('窗外下着雨。', { q: { type: 'noul', instructions: '这段话写到天气了吗？' } }, {
+      timeoutMs: 30000,
+    });
+    const yes = Math.round((q.yes ?? 0) * 100);
+    log.info(`${active.ref} 连接正常`, `答「是」的概率 ${yes}%，用时 ${elapsed(startedAt)}`);
+    return { ok: true, message: `${active.ref} 连接正常：${decider.label} 答「是」的概率 ${yes}%` };
   } catch (err) {
     log.error(`${active.ref} 连接失败：${describeError(err)}`, err);
     return { ok: false, message: `${active.ref}：${describeError(err)}` };

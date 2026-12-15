@@ -426,6 +426,8 @@ export interface SettingsPayload {
   models: string[];
   tierModels: Record<ModelTier, string[]>;
   taskTiers: Partial<Record<LlmTask, TaskTarget>>;
+  /** 决策模型的引用，空串 = 不用（core/config.ts）。不带就保持原值。 */
+  decisionModel?: string;
   temperature: number;
   /** 上下文详细度 1–4（model/contextDetail.ts）。 */
   contextDetail: ContextDetail;
