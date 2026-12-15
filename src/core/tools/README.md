@@ -14,6 +14,7 @@
 | [novel/](novel/index.ts) | Novelwarden 这套 10 个工具：查三件（`catalog` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`，按对象名或小节写、当场校验）、`sync`（同步一章，唯一调模型）、`annotations`（`actions.ts` 把一张动作表变成一个工具） |
 | [novel/locator.ts](novel/locator.ts) | ★ 对象名 → 路径的唯一换算（`parseTarget` / `resolveForRead` / `resolveForWrite`、小节与字段表）；反方向 `formatTarget` 在 `workspace/target.ts` |
 | [novel/rules.ts](novel/rules.ts) | 「一类信息只写一处」的单源规则，`catalog` 总览开头与 MCP 说明共用这一份 |
+| [novel/brief.ts](novel/brief.ts) | `brief` 的薄适配层：参数校验（旧参数全兼容）、`sections` 一对一映射到装配层、切片头与 `renderBrief`（「省略」「相关对象」由条目状态生成）；装配是 [core/context/](../context/README.md) 的 `brief` 配方 |
 | [novel/catalog.ts](novel/catalog.ts) | 看全书有什么：按对象（章、细纲、角色卡、设定、叙事线）列，取代按目录列文件的旧 `list` |
 | [novel/writePlan.ts](novel/writePlan.ts) | `write` 的落盘计划（纯函数）：磁盘原文 + 入参 → 要落盘的全文，只换动到的小节与可写字段，机器字段沿用磁盘 |
 | [novel/writeRules.ts](novel/writeRules.ts) | `write` / `edit` 落盘前的当场校验（纯函数）：格式认不出拒写并给标准写法，内容疑似越界只提示 |
@@ -73,7 +74,7 @@ intent: (args, project) => ({
 | `catalog` | 看全书有什么：缺省一屏总览（开头附「一类信息只写一处」），按种类列全，`file` 列对象以外的文件 | `scope` `from` `to` `limit` |
 | `read` | 读一个对象或其中一节，带行号；`offset` 可负，从末尾读起 | `target` `offset` `limit` |
 | `search` | 全文搜索，按章号排；按种类与章号区间限定 | `pattern` `kinds` `from` `to` `regex` `limit` |
-| `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、文风指南、全局要求、剥暗设的相关设定整条与近章一句话、剥暗设的角色卡与处境断档、前 3 章细纲、近期连续性事实、故事时间、叙事线与伏笔、提前登场名单、本章细纲与后 3 章边界；「相关对象」只列未完整内联或需补查的），按字数预算逐档降级/裁剪并写明省略（`maxChars` 缺省 12000、最多 24000）；附前 `prevChapters` 章正文（0–3，不传 `sections` 时缺省 1，共享独立预算 20000 字、先保最新一章；`includePrevChapter` 为兼容旧参数）。不建议同一会话连写多章，建议一章一个会话 | `chapter` `characters` `sections` `includeEvidence` `prevChapters` `includePrevChapter` `maxChars` |
+| `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、文风指南、全局要求、剥暗设的相关设定整条与近章一句话、剥暗设的角色卡与处境断档、前 3 章细纲、近期连续性事实、故事时间、叙事线与伏笔、提前登场名单、本章细纲与后 3 章边界；「相关对象」只列未完整内联或需补查的），按字数预算公平装箱、逐档降级/裁剪并写明省略（`maxChars` 缺省 12000、最多 24000；装配走 `core/context/` 的 `brief` 配方，与写正文同一套挑人、设定与暗设口径）；附前 `prevChapters` 章正文（0–3，不传 `sections` 时缺省 1，共享独立预算 20000 字、先保最新一章；`includePrevChapter` 为兼容旧参数）。不建议同一会话连写多章，建议一章一个会话 | `chapter` `characters` `sections` `includeEvidence` `prevChapters` `includePrevChapter` `maxChars` |
 | `check` | 确定性体检：给章号查那一章五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡人物、细纲点名还没有条目的设定、撞名、断档） | `chapter` |
 | `impact` | 改一章 / 细纲 / 角色卡 / 设定前看后文波及面（`views/impact.ts`），分「计划细纲（可调整）」与「已写正文（只读核对）」两区 | `target` `after` `limit` |
 | `write` | 新建、覆盖、追加一个对象或其中一节，当场校验格式、守单源边界与机器字段；新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | `target` `content` `mode` `title` `volume` |

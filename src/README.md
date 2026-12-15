@@ -7,7 +7,7 @@ src/
 ├── core/        核心逻辑：数据、上下文装配、功能编排、LLM 接入（见 core/README.md）
 │   ├── addons/      可选扩展槽契约与构建期探测注册表（零静态依赖 extensions/*）
 │   ├── model/       数据层：NovelProject、Markdown 解析、章节状态、引文定位、服务商配置、会话
-│   ├── context/     ★ 两套装配配方（write / discuss）+ 提示词 + token 粗估
+│   ├── context/     ★ 三套装配配方（write / discuss / brief）+ 提示词 + token 粗估
 │   ├── generation/  ★ 极简单章生成：单次流式出稿、确定性体检、手动接着写与正文落盘
 │   ├── features/    定稿与全文大纲 / 叙事线 / 故事时间 / 角色卡 / 设定 / 文风 / 拆书 / 全书替换 / 批注 / 存档点
 │   ├── llm/         LlmProvider 接口与 OpenAI / Anthropic 实现

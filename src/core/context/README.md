@@ -1,40 +1,46 @@
 # core/context — 上下文装配
 
-在有限 token 预算内，按「模式配方（`write` / `discuss`）× 详细度级别 × 优先级」把文风、架构、细纲、角色卡、设定、叙事线与故事时间、定稿原文片段、近章正文、会话历史与 `@` 引用装配成模型消息，并如实记录每条的装入、降级与丢弃原因（AGENTS 第 2 条）。
+在有限预算内，按「模式配方（`write` / `discuss` / `brief`）× 详细度级别 × 优先级」把文风、架构、细纲、角色卡、设定、叙事线与故事时间、定稿原文片段、近章正文、会话历史与 `@` 引用装配成条目，并如实记录每条的装入、降级与丢弃原因（AGENTS 第 2 条）。`write` / `discuss` 再拼成模型消息；`brief`（MCP 写前简报）只产出条目，由 `tools/novel/brief.ts` 渲染。
 
-**依赖关系**：依赖 `model/` 与 `llm/`，**不依赖 `features/`**。供 `generation/` 单次流式生成与上下文预览调用。
+**依赖关系**：依赖 `model/`、`views/lore` 与 `views/cast`（只读聚合）、`llm/`，**不依赖 `generation/`、`features/`、`tools/`**（`tests/contract/layerBoundary.test.js`）。供 `generation/` 单次流式生成、上下文预览与 MCP `brief` 调用。
 
 ## 文件
 
 | 文件 | 职责 |
 |---|---|
-| [builder.ts](builder.ts) | ★ `buildContext()` 主入口：算预算 → 按配方跑层 → 拼 messages 与明细。 |
-| [recipes.ts](recipes.ts) | ★ 两套装配配方：`write`（单章正文生成，默认隔离旧稿重写、滚动后瞻 `PLOT_AHEAD = 3`）与 `discuss`（自由讨论）。 |
-| [layers/](layers/index.ts) | ★ `LAYERS` 注册表与各层取数（`assembly` / `dialog` / `artifacts` / `background` / `focus` / `render`）及 `resolveFocus`。 |
+| [builder.ts](builder.ts) | ★ `buildContext()` 主入口：算预算 → 按配方跑层 → 拼 messages 与明细；`repackContext()` 按另一个预算重排公平装箱的结果。 |
+| [recipes.ts](recipes.ts) | ★ 三套装配配方：`write`（单章正文生成，默认隔离旧稿重写、滚动后瞻 `PLOT_AHEAD = 3`）、`discuss`（自由讨论）与 `brief`（写前简报，固定第 3 档、按字数公平装箱）。 |
+| [pack.ts](pack.ts) | ★ 公平装箱：0 级块先扣、其余块 max-min 平分、单块上限、块内先全员最精简再两趟升级、零头补给。纯函数。 |
+| [layers/](layers/index.ts) | ★ `LAYERS` 注册表与各层取数（`assembly` / `dialog` / `artifacts` / `background` / `brief` / `focus` / `render`）及 `resolveFocus`。 |
+| [layers/select.ts](layers/select.ts) | ★ 各配方共用的挑选口径：挑人、此刻处境与断档、设定分档与 R1 扫描源、提前登场名单、一次装配共用的取数。 |
+| [layers/brief.ts](layers/brief.ts) | `brief` 那一份的候选（按块渲染的正文）与只进 `brief` 的 `onstage` / `facts` / `threadAlerts` 层、前文正文独立预算槽。 |
 | [prompts.ts](prompts.ts) | ★ `write` 与 `discuss` 两种模式的系统提示与输出契约（含年代用词与暗设隔离规则）。 |
 | [tokenCounter.ts](tokenCounter.ts) | ★ `TokenCounter` 可插拔接口、注册表、`HeuristicTokenCounter` 默认实现与实测校准统计。 |
 | [tokenizer.ts](tokenizer.ts) | `estimateTokens` 与按预算截断的 `takeHead` / `takeTail` 门面。 |
 | [replay.ts](replay.ts) | 重演检测纯函数：8 字 n-gram 比对上一章结尾与新稿开头，连续覆盖 ≥ 80 字判重演。 |
-| [types.ts](types.ts) | `BuildRequest` / `BuiltContext` / `ContextItem` / `LayerId` / `LayerSpec` 类型定义。 |
+| [types.ts](types.ts) | `ContextMode` / `isProseMode` / `BuildRequest` / `BuiltContext` / `ContextItem` / `LayerId` / `LayerSpec` / `Recipe` 类型定义。 |
 
 ## 配方总览（`recipes.ts`）
 
-顺序即填充顺序；加粗项为 P0 `force`（永不被挤掉）：
+`write` / `discuss` 顺序即填充顺序，加粗项为 P0 `force`（永不被挤掉）；`brief` 顺序即预算优先级：
 
 | 模式配方 | 主要装入层 | 明确不带 |
 |---|---|---|
-| **`write`（单章正文）** | **系统提示、作者要求、`@` 引用（封顶 35%）、文风指南、全局要求、本章细纲、上一章结尾（`continue` 跳过）、后 3 章边界（`PLOT_AHEAD = 3`）、已写末尾（仅 `continue`）**；出场角色卡、架构、前 3 章细纲、叙事线与故事时间、对话历史（P1）；定稿原文片段 `evidence`、全文大纲、设定（P2）；近章正文（P3） | 旧正文底稿（`rewrite` 彻底隔离旧稿）、更早细纲 |
-| **`discuss`（自由讨论）** | **系统提示、作者要求、`@` 引用（封顶 35%）**；对话历史、本章细纲、架构、出场角色卡（P1）；全文大纲、设定、叙事线（P2） | 写正文强约束、近章全文 |
+| **`write`（单章正文）** | **系统提示、作者要求、`@` 引用（封顶 35%）、文风指南、全局要求、本章细纲、上一章结尾（`continue` 跳过）、后 3 章边界（`PLOT_AHEAD = 3`）、已写末尾（仅 `continue`）**；出场角色卡、架构、前 3 章细纲、故事时间、叙事线、对话历史（P1）；定稿原文片段 `evidence`、全文大纲、设定（P2）；近章正文（P3） | 旧正文底稿（`rewrite` 彻底隔离旧稿）、更早细纲、`facts` / `threadAlerts` / `onstage` |
+| **`discuss`（自由讨论）** | **系统提示、作者要求、`@` 引用（封顶 35%）**；对话历史、本章细纲、架构、出场角色卡（P1）；全文大纲、设定、故事时间、叙事线（P2） | 写正文强约束、近章全文 |
+| **`brief`（写前简报）** | 本章细纲、禁止提前登场 `onstage`（0 级先扣）；故事时间、叙事线告警 `threadAlerts` 与叙事线、后 3 章边界、文风指南、全局要求、相关人物、相关设定、前 3 章细纲、近期连续性事实 `facts`（与别的块同出时封顶 40%）；前文正文（独立预算 20000 字） | 系统提示与消息、对话历史、`@` 引用、架构、全文大纲、定稿原文片段 |
 
 - **重写隔离旧稿**：`write` 配方刻意不含 `revision` 层——选择「重写（`rewrite`）」时绝不把写僵的旧正文喂进上下文，只按细纲、设定与上下章衔接全新起草。
-- **暗设隔离**：设定条目与角色卡的「暗设（读者还不知道）」在正文生成及正文期 `@` 引用中均剔除并在明细注明（第 2 条），揭开暗设必须写在细纲关键事件里。
-- **设定排序与最长匹配**：按 R0（本章细纲点名）→ R1（关键词最长匹配，整条+新事实尾巴）→ R2（近章出现）→ R3（近 `rosterRecent` 章优先的一句话）装配，超限降级或合并上报。
-- **叙事线与故事时间（`threads` 层）**：按 `asOf` 截止到目标章前现算，故事时间独立成节排在叙事线前、不占叙事线名额。
+- **暗设隔离**：正文阶段（`isProseMode`：`write`、`brief`）设定条目与角色卡的「暗设（读者还不知道）」一律剔除，正文期 `@` 引用同样剔除并在明细注明（第 2 条），揭开暗设必须写在细纲关键事件里；`discuss` 照带并标明。
+- **挑人与设定一套口径**（`layers/select.ts`）：点名的 → 本章细纲计划出场 → 这一轮要求提到的 → 前几份细纲出场（没同步的标计划）→ 主角；此刻处境同步过的优先、未同步计划另写，附断档与卡片水位提醒。设定按常驻 → R0 本章细纲点名 → R1 关键词最长匹配（扫要求、本章细纲、出场角色卡明面、上一章正文末尾 1500 字、续写尾巴）→ R2 近章出现 → R3（规划时）装配，超限降级或合并上报。
+- **故事时间独立成层**（`storyTime`）：按 `asOf` 截止到目标章前现算，消息里单独成节排在叙事线前、不占叙事线名额；`brief` 第 1 章或之前没记时间时补出历法与起点。
+- **`brief` 固定档位**：配方定死第 3 档与固定单项（设定、叙事线不按条数封顶，事实近 3 章全列、更早 10 章按角色筛），不随作者界面上的详细度变；前文正文章数（`fullTextChapters`）与事实附原文（`factsEvidence`）走调用方的单项覆盖，`sections` 一对一映射到 `onlyLayers`（其余层照常取数、条目记 `excluded`、不占预算）。
 
 ## 预算、降级与详细度（`model/contextDetail.ts`）
 
 预算 = `min(contextWindow - maxOutputTokens - 512, maxInputTokens)`。
 
+- **`brief` 按字数计**（请求给 `charBudget`）：确定、不随 token 计数器变；层只交候选（`offer`，几档形态），装完由 `pack.ts` 统一分，`repackContext` 可按别的预算重排；独立预算槽（`LayerSpec.ownBudget`）不占主预算，先保最新一章、超了从最早那章开头略并写进 note。
 - **降级顺序**：P0 `force` 永留；`@` 引用单条封顶 35%（头截不丢）；会话历史按详细度封顶、跳过已落盘 `acceptedTo` 轮与旧内置 agent 轮；角色卡降级为身份；近章正文降级为细纲 → 丢弃。
 - **四级详细度**（全局设置，不改变调用次数，第 4 条；后 3 章边界、已写末尾、`@` 引用及定稿/整理类任务不分级）：
 
@@ -54,5 +60,6 @@
 - **不静默截断（第 2 条）**：每条 `ContextItem` 带 `status` 与人类可读 `note`；上一章未定稿或过期时明细明示（D23）；对话页首轮 `built.messages` 原样存进 `ChatTurn.contextMessages` 供复制。
 - **按配方读盘与去重**：`resolveFocus` 只读配方需要的磁盘文件；整章正文已装入时自动撤掉该章的结尾片段与 `evidence` 去重。
 - **讨论不写盘**：`discuss` 模式只用于构思与问答，系统提示不要求产出可落盘正文，也不触发落盘卡。
+- **`brief` 不拼消息**：`messages` 是空数组，渲染（切片头、各块、「相关对象」与「省略」）在 `tools/novel/brief.ts`。
 
-各层细节与演进背景见对应 `.ts` 注释及 [docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md](../../../docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md)、[2026-10-24-planning-roster-plotlist.md](../../../docs/design/archive/plans/2026-10-24-planning-roster-plotlist.md)、[2026-10-25-context-aging.md](../../../docs/design/archive/plans/2026-10-25-context-aging.md)。
+各层细节与演进背景见对应 `.ts` 注释及 [docs/design/specs/2026-12-15-brief-context-unification-design.md](../../../docs/design/specs/2026-12-15-brief-context-unification-design.md)、 [docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md](../../../docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md)、[2026-10-24-planning-roster-plotlist.md](../../../docs/design/archive/plans/2026-10-24-planning-roster-plotlist.md)、[2026-10-25-context-aging.md](../../../docs/design/archive/plans/2026-10-25-context-aging.md)。

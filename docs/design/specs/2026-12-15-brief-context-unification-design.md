@@ -1,6 +1,6 @@
 # Brief 与 Context 装配器统一设计（两期定案）
 
-> 状态：已定案（一期已完成，二期待实施）
+> 状态：已完成（一期、二期均于 2026-12-15 落地）
 > 涉及模块：`src/core/model/`、`src/core/generation/chapterCheck.ts`、`src/core/context/`、`src/core/tools/novel/brief.ts`、`src/core/mcp/instructions.ts`
 
 ## 1. 背景与痛点
@@ -47,7 +47,7 @@ Novelwarden 原有两套并行的写前上下文装配逻辑：
 11. **文档与 CLI 技能同步**：更新 `src/core/mcp/instructions.ts`、`src/core/tools/README.md`、`docs/guide/project-and-writing.md`，并重新生成 `skills/novelwarden-cli/`；明确写入「不建议同一会话连写多章，建议一章一个会话」。
 12. **测试基线**：更新并扩充 `tests/integration/tools/queryTools.test.js`，覆盖内联四项、暗设隔离、多档降级、上一章末尾 R1 与 R2 召回、瘦身相关对象、输出顺序、`sections` 过滤、防剧透切片与硬预算上限。
 
-## 5. 二期定案：装配核统一（待实施）
+## 5. 二期定案：装配核统一（已完成）
 
 二期目标：将 `brief` 正式收编为 `src/core/context/` 的第三套配方（`ContextMode = ChatMode | 'brief'`），`src/core/tools/novel/brief.ts` 瘦身为参数校验 + 新鲜度头 + `renderBrief()` 薄适配层（约 250–350 行），同时保持一期 `tests/integration/tools/queryTools.test.js` 全部基线断言 100% 通过。
 
@@ -131,6 +131,16 @@ Novelwarden 原有两套并行的写前上下文装配逻辑：
 
 - 断线、逾期、伏笔逾期、本章计划埋/收（收附种子原句与种子章号）是给规划方看的，进 `threadAlerts` 层（`LayerId` 新增 `'threadAlerts'`），**不进 `write`**：单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线。
 - `brief` 配方带 `threadAlerts` + `threads`，`write` 配方不变；`sections` 的 `threads` 映射到这两层。
+
+### 落地说明（与上面写法不一致处）
+
+- **(b) 两趟装箱只在公平装箱里**：块内先全员最精简、再升级是 `pack.ts` 公平装箱的一部分（`brief`）；`write` 仍逐层扣、逐张试整张再降要点，预算宽松时两者结果一样，只有挤的时候不同——按「write 只变 (f) 写明的」没动它。
+- **(b) `LayerSpec.cap`**：公平装箱时由装箱统一管（只在别的块同出时生效）；逐层扣的配方仍由层自己用（`@` 引用单条封顶、对话历史整层封顶），语义不变。
+- **(c) 固定档位**：配方上写 `detail: 3` 与固定单项（`Recipe.limits`），调用方的 `contextOverrides` 叠在上面；`brief.ts` 经 `briefConfig()` 只传 `fullTextChapters` 与 `factsEvidence`。连续性事实的单项叫 `factsAll` / `factsByCast` / `factsEvidence`（已有的 `factsChapters` / `factsChars` 是另一个用途）。
+- **(d) 历法与起点只在 `brief` 补**：`write` 的故事时间语义不变（没有时间线就不出）。
+- **(f) `write` 的角色卡**：仍是卡上「此刻处境」一节，内容换成同一个口径（标「已同步 / 未同步计划」、另写更晚的未同步计划、断档 > 0 时写上次出场、水位不早于本章时提醒），不照搬 `brief` 那一行的格式；没有卡的人仍不造条目。
+- **(h) `brief.ts` 601 行**：比估的 250–350 行多，多在 `renderBrief` 的留位重排、压成一行与必不超兜底（一期审核修复的那套规则，照搬未改）。
+- **(i) 依赖**：`context/` 另依赖 `views/cast`（出场索引、处境原料，`views/lore` 本来就经它）；契约测试守的是不 import `generation/`、`features/`、`tools/`。
 
 ## 6. 验收标准
 
