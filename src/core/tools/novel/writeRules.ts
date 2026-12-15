@@ -20,13 +20,11 @@ import type { LoreEntry } from '../../model/types';
 import type { ObjectKind } from './locator';
 import { hasContent, inspectFrontmatter, asBoolean, asString } from '../../model/markdown';
 import { parseStateLines } from '../../model/castState';
-import { CONTINUITY_FACT_LIMIT, parseContinuityFacts } from '../../model/continuity';
 import { LORE_ENTRY_LIMITS, LORE_LINE_LIMITS, PLOT_LORE_KEY, createLoreLookup, normalizeLoreName } from '../../model/loreFile';
 import { PLOT_THREADS_KEY, parsePlotThreadLine } from '../../model/plotThreads';
 import { PLOT_TIME_KEY } from '../../model/plotFile';
 import { FORESHADOW_WHAT_MAX, THREAD_KINDS, nameProblem, parseForeshadowLine, threadKey, threadKindOf } from '../../model/threadFile';
 import { TIMELINE_CALENDARS, type Timeline, isMachineEntry, parseDate, parseTimelineLine } from '../../model/timelineFile';
-import { indexText, quoteFound } from '../../model/quote';
 import { normalizeGender } from '../../model/gender';
 import {
   NARRATIVE_POVS,
@@ -56,8 +54,6 @@ export interface WriteFacts {
   foreshadowElsewhere?: readonly string[];
   /** 小说配置里的历法与起点：「故事时间」写日期时要有起点。 */
   timeline?: Pick<Timeline, 'calendar' | 'start'>;
-  /** 第 N 章正文：「连续性事实」的证据逐字找。没有正文是缺席。 */
-  chapterText?: string;
 }
 
 /** 一节的校验结果：拒写的那一句，或者「认出了什么」与附带的提示。 */
@@ -65,11 +61,33 @@ export type SectionCheck = { error: string } | { recognized: string };
 
 export const isRuleError = (x: SectionCheck | FieldCheck): x is { error: string } => 'error' in x;
 
-/** 细纲里同步生成、agent 可勘误的事实小节（设计稿第 7 节）。 */
-export const FACT_SECTIONS: readonly string[] = ['状态变更', '连续性事实', PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY];
+/**
+ * 细纲的协作区：同步照正文生成、agent 也可以写计划与勘误的事实小节（设计稿第 7 节）。同步更新机器写的行，「叙事线」不带〔证据〕、
+ * 「故事时间」不带〔依据〕的行算手写、原样保留。
+ */
+export const FACT_SECTIONS: readonly string[] = ['状态变更', PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY];
+
+/**
+ * 细纲的档案区：只由 `sync` 照正文生成（每条带正文证据，写正文时回原文取段落），agent 经 `write` / `edit` 一律不能写、不能改、
+ * 不能删——agent 手改的事实没有证据、也对不上正文，进了上下文就是一份「看起来已同步」的假档案。frontmatter 的 `cast` /
+ * `sourceHash` 同属档案区，由机器字段守卫拦（locator.ts 的 `MACHINE_FIELDS`）。
+ */
+export const ARCHIVE_SECTIONS: readonly string[] = ['连续性事实'];
+
+/** 写到档案区时的拒写文案（{@link ARCHIVE_SECTIONS}）；不是档案区是 undefined。 */
+export function archiveSectionProblem(kind: ObjectKind, key: string, no?: number): string | undefined {
+  if (kind !== 'plot' || !ARCHIVE_SECTIONS.includes(key)) {
+    return undefined;
+  }
+  const n = no ?? 'N';
+  return (
+    `「${key}」是档案区：只由 sync 照正文生成（每条带正文证据），agent 不能写、改或删。` +
+    `要改这里的事实，先改正文（chapter:${n}），再 sync(chapter=${n})。未落盘。`
+  );
+}
 
 /** 要读哪些事实。 */
-export type FactNeed = 'people' | 'lore' | 'threads' | 'foreshadowElsewhere' | 'timeline' | 'chapterText';
+export type FactNeed = 'people' | 'lore' | 'threads' | 'foreshadowElsewhere' | 'timeline';
 
 /** 写这一节要读哪些事实（写入方据此按需读盘，不为一次写小节把全书读一遍）。 */
 export function factsNeeded(kind: ObjectKind, section: string): FactNeed[] {
@@ -77,8 +95,6 @@ export function factsNeeded(kind: ObjectKind, section: string): FactNeed[] {
     switch (section) {
       case '状态变更':
         return ['people'];
-      case '连续性事实':
-        return ['chapterText'];
       case PLOT_LORE_KEY:
         return ['people', 'lore'];
       case PLOT_THREADS_KEY:
@@ -147,7 +163,8 @@ export function validateSection(
       case '状态变更':
         return checkState(text, facts, fresh);
       case '连续性事实':
-        return checkContinuity(text, facts, fresh);
+        // 档案区：写入方先拦（带章号的文案），这里再兜一道，谁绕过来都不收。
+        return rejected(archiveSectionProblem(kind, key, facts.chapter)!);
       case PLOT_LORE_KEY:
         return checkLore(text, facts, fresh);
       case PLOT_THREADS_KEY:
@@ -208,53 +225,6 @@ function checkState(text: string, facts: WriteFacts, fresh: FreshLine): SectionC
   return {
     recognized: `认出 ${names.length} 条状态变更：${names.join('、')}${missing.length > 0 ? `（${missing.join('、')}还没有角色卡）` : ''}`,
   };
-}
-
-/** 一条连续性事实最长多少字：与 model/continuity.ts 的 `STATEMENT_LIMIT` 同一个数（那边没有导出）。 */
-const CONTINUITY_STATEMENT_MAX = 280;
-
-function checkContinuity(text: string, facts: WriteFacts, fresh: FreshLine): SectionCheck {
-  const items = itemsOf(text).filter((it) => !isNothing(it));
-  if (items.length > CONTINUITY_FACT_LIMIT) {
-    return rejected(
-      `「连续性事实」最多 ${CONTINUITY_FACT_LIMIT} 条，写完是 ${items.length} 条。只记后面各章必须保持一致的事。未落盘。`
-    );
-  }
-  let count = 0;
-  const evidences: string[] = [];
-  for (const it of items) {
-    if (!fresh(it.raw)) {
-      continue;
-    }
-    const [fact] = parseContinuityFacts(it.body);
-    if (!fact || it.body.startsWith('#')) {
-      return rejected(`「连续性事实」第 ${it.no} 行认不出：「${clip(it.body)}」。一条一行，写成「- 事实 〔证据：「正文原句」〕」，证据可以不写。未落盘。`);
-    }
-    if (/证据/.test(it.body) && !fact.evidence) {
-      return rejected(
-        `「连续性事实」第 ${it.no} 行的证据认不出：「${clip(it.body)}」。证据写在行尾：「- 事实 〔证据：「正文原句」〕」。未落盘。`
-      );
-    }
-    if ([...fact.statement].length > CONTINUITY_STATEMENT_MAX) {
-      return rejected(`「连续性事实」第 ${it.no} 行超过 ${CONTINUITY_STATEMENT_MAX} 字：一条只写一件事。未落盘。`);
-    }
-    count++;
-    if (fact.evidence) {
-      evidences.push(fact.evidence);
-    }
-  }
-  if (count === 0) {
-    return { recognized: '' };
-  }
-  let tail = '';
-  if (evidences.length > 0 && facts.chapterText !== undefined) {
-    const index = indexText(facts.chapterText);
-    const lost = evidences.filter((q) => !quoteFound(index, q)).length;
-    if (lost > 0) {
-      tail = `（${lost} 条证据在第 ${facts.chapter ?? '?'} 章正文里找不到，写正文时只能用事实原句）`;
-    }
-  }
-  return { recognized: `认出 ${count} 条连续性事实（${evidences.length} 条带证据）${tail}` };
 }
 
 /** 「设定」一行的写法：`名〔分类〕：说明`（与 model/loreFile.ts 的 `parseLoreLines` 同一个认法，那边没有导出）。 */
@@ -550,7 +520,7 @@ export function chapterNoRefs(text: string): { line: number; text: string }[] {
 
 const REF_HOME: Partial<Record<ObjectKind, { what: string; home: string }>> = {
   character: { what: '角色卡', home: '某一章之后人物变成什么样写进那一章的 plot:N#状态变更；卡上只放不随章节变的事' },
-  lore: { what: '设定条目', home: '某一章确立的规则或发生的事写进那一章的 plot:N#设定 或 #连续性事实；条目只放跨章不变的定义' },
+  lore: { what: '设定条目', home: '某一章确立的规则写进那一章的 plot:N#设定（发生的事写进正文，sync 照正文记成连续性事实）；条目只放跨章不变的定义' },
   thread: { what: '线文件', home: '哪章埋、哪章收写进那一章的 plot:N#叙事线（「- 埋〈伏笔名〉：…」）；线文件只放定义' },
 };
 
@@ -573,7 +543,7 @@ export function chapterRefHint(kind: ObjectKind, text: string): string | undefin
 // ---------------------------------------------------------------- 重新同步时这一节的命运（设计稿第 7 节）
 
 /**
- * 已同步的那一章，agent 改了细纲的事实小节：重新同步时这一节会怎样。只对 {@link FACT_SECTIONS} 有话说。
+ * 已同步的那一章，agent 改了细纲协作区的小节：重新同步时这一节会怎样。只对 {@link FACT_SECTIONS} 有话说（档案区根本写不进来）。
  */
 export function syncFateOf(section: string, no: number): string | undefined {
   const head = `第 ${no} 章同步过；正文再改并重新同步时，`;
@@ -581,8 +551,6 @@ export function syncFateOf(section: string, no: number): string | undefined {
     case '状态变更':
     case PLOT_LORE_KEY:
       return `${head}「${section}」照正文重新生成（现在的内容交给模型作参考）。`;
-    case '连续性事实':
-      return `${head}「连续性事实」整节照正文重写，这次的勘误会丢；要长期成立的事实写进正文。`;
     case PLOT_THREADS_KEY:
       return `${head}「叙事线」里不带〔证据〕的行原样保留，带证据的照正文重算。`;
     case PLOT_TIME_KEY:

@@ -142,6 +142,11 @@ export interface ContextLimits {
   readonly factsByCast: number;
   /** 每条事实附正文原文段落（`brief` 的 `includeEvidence`）。 */
   readonly factsEvidence: boolean;
+  /**
+   * 中景「前情梗概带」（`recap` 层）最多列几章：早于前几章细纲窗口、又没被已带上的全文大纲分段覆盖的章，从近到远一章一行梗概
+   * （读细纲现拼，不调模型）。
+   */
+  readonly recapChapters: number;
 }
 
 /**
@@ -184,6 +189,7 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     factsAll: 3,
     factsByCast: 10,
     factsEvidence: false,
+    recapChapters: 10,
   }),
   2: Object.freeze({
     fullTextChapters: 1,
@@ -220,6 +226,7 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     factsAll: 3,
     factsByCast: 10,
     factsEvidence: false,
+    recapChapters: 15,
   }),
   3: Object.freeze({
     fullTextChapters: 2,
@@ -256,6 +263,7 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     factsAll: 3,
     factsByCast: 10,
     factsEvidence: false,
+    recapChapters: 20,
   }),
   4: Object.freeze({
     fullTextChapters: 3,
@@ -292,6 +300,7 @@ export const CONTEXT_DETAIL_LIMITS: Readonly<Record<ContextDetail, ContextLimits
     factsAll: 3,
     factsByCast: 10,
     factsEvidence: false,
+    recapChapters: 40,
   }),
 });
 
@@ -340,6 +349,7 @@ export function describeContextDetail(detail: ContextDetail): string {
     `近章全文 ${n(l.fullTextChapters, '章')}`,
     `上一章结尾 ${n(l.prevTailChars, '字')}`,
     `前几章细纲 ${n(l.prevPlots, '章')}`,
+    `前情梗概 ${n(l.recapChapters, '章')}`,
     `大纲一章一行 ${n(l.outlineBriefMax, '章')}`,
     `细纲一览 ${n(l.plotListMax, '章')}`,
     `角色图谱 ${l.rosterRecent === Infinity ? '全员' : `近 ${l.rosterRecent} 章出场的`}`,

@@ -141,7 +141,7 @@ export async function buildContext(
       return shared.get(key) as Promise<T>;
     },
 
-    scratch: { evidence: new Map<number, ContextItem>() },
+    scratch: { evidence: new Map<number, ContextItem>(), plotPrev: new Map<number, ContextItem>() },
   };
 
   const only = request.onlyLayers ? new Set(request.onlyLayers) : undefined;
@@ -232,7 +232,9 @@ function assembleMessages(
   section('# 文风指南（务必贴合）', pick('style'));
   section('# 全局要求（每一章都要遵守）', pick('guidance'));
   section('# 故事架构', pick('setting'));
-  section('# 全文大纲', pick('globalSummary'));
+  // 全文大纲按段装（近的先占预算），给模型看时按章号从早到晚排；旧版那一段（没有区间头）排最前。
+  section('# 全文大纲（只含本章之前已完结的阶段）', pick('globalSummary').slice().sort(byNoAsc));
+  section('# 前情梗概（更早的章，一章一行，没进全文大纲的部分）', pick('recap'));
   section('# 相关角色设定', pick('character'));
 
   const loreItems = pick('lore');

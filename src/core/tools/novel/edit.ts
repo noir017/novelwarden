@@ -12,7 +12,8 @@
  *    的 `sectionSpan`），否则整份。
  * 2. 在范围里跑网关同一份 `applyTextEdits`：`old` 命中多处且没给 `all` 报错、不猜改哪一处；找不到报错并指路「先 read」，
  *    限定了小节、节外却有的，说出来在哪。
- * 3. 改完先过守卫：程序记的账（`sourceHash` 等机器字段、名字）改不了；细纲、线文件里冒出认不出的小节拒；改到的结构小节
+ * 3. 改完先过守卫：程序记的账（`sourceHash` 等机器字段、名字）与细纲的档案区（连续性事实，只由 sync 生成）改不了；
+ *    细纲、线文件里冒出认不出的小节拒；改到的结构小节
  *    **只校验这次新出现的行**（老文件里原有的不规范行不挡这次修改），条数上限按改后的整节算；白名单字段改了的照
  *    `write #字段` 的规矩校验。角色卡、设定、线文件里新写了「第 N 章」只提示不拦（设计稿 6.4）。
  * 4. 一次 `ws.write`（`review: false`：edit 本来就是「在这份内容上改几个字」，与自己 diff 一遍没有意义；带 `baseHash`，
@@ -47,6 +48,7 @@ import {
 } from './locator';
 import {
   FACT_SECTIONS,
+  archiveSectionProblem,
   chapterRefHint,
   emptySectionProblem,
   factsNeeded,
@@ -100,7 +102,7 @@ export const editTool: ToolDef = {
     'old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，' +
     '这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。' +
     '改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；' +
-    '程序记的账（sourceHash 这类字段）改不了，改可写字段用 write 的 #字段。' +
+    '程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。' +
     '拿不准现在写的是什么就先 read 一遍。',
 
   parameters: objectSchema(
@@ -384,6 +386,11 @@ async function guardEdit(
   const needFacts = touched.some((key) => factsNeeded(kind, key).length > 0);
   const facts = needFacts ? await loadWriteFacts(ctx, r, kind, undefined) : {};
   for (const key of touched) {
+    // 档案区（连续性事实）只由 sync 生成：改一个字、整节删掉都拒。
+    const archive = archiveSectionProblem(kind, key, r.no);
+    if (archive) {
+      return archive;
+    }
     const now = sectionBody(after, key, kind);
     if (now === undefined) {
       continue;

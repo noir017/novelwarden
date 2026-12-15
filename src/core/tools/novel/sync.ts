@@ -23,8 +23,8 @@
  *
  * ## 标为已同步（`markSynced`）
  *
- * 外部 agent 不用内置模型同步时：先照正文用 `write` / `edit` 改完 `plot:N` 的同步小节（状态变更、连续性事实、设定、
- * 叙事线、故事时间），再带 `markSynced: true`——不调模型，只落同步指纹（`Workspace.markSynced`），从没同步过的新章
+ * 外部 agent 不用内置模型同步时：先照正文用 `write` / `edit` 改完 `plot:N` 的同步小节（状态变更、设定、叙事线、故事时间；
+ * 连续性事实是档案区，只由带模型的同步生成，agent 写不进去），再带 `markSynced: true`——不调模型，只落同步指纹（`Workspace.markSynced`），从没同步过的新章
  * 也行：细纲已经由 agent 照正文整理过，不再是计划。细纲改之前存一版、可撤销；同步那几步挂着的失败记录照定稿成功
  * 时一样清掉。与 `plotUnchanged` 互斥，两个都带直接拒（一个说细纲照旧，一个说细纲刚改过）。
  *
@@ -65,14 +65,14 @@ function argIssue(args: Record<string, unknown>): string | undefined {
 const CALLS = describeCalls({ low: FINALIZE_CALLS.low, high: FINALIZE_CALLS.high, max: FINALIZE_CALLS.max });
 
 const SYNC_DESCRIPTION =
-  '同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定），再把这一章在叙事线上发生的事件（带原文证据，' +
+  '同步第 N 章：照正文反向更新这一章细纲（状态变更、连续性事实、设定；计划区的时间地点、关键事件、看点原样保留，梗概没明显偏离不动），再把这一章在叙事线上发生的事件（带原文证据，' +
   '正文里新长出来的线与伏笔也认出来）和故事时间记进细纲。这是唯一调模型的工具：一章约 6–8 次调用、一两分钟，一次只同步一章；' +
   '同步过、之后只改了一部分的章先花 1 次判断改动影不影响剧情，不影响就不再完整同步；' +
   '待同步的章很多时请作者在工程页批量同步。没有正文的章同步不了；已同步、正文之后没改过的章直接跳过、不调模型（要重算请作者在工程页点）。' +
   '正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。' +
   '作者说过这一章同步之后只改了文字、没改剧情（或改动明显只是措辞、错字）时带 plotUnchanged: true：不调模型，' +
   '细纲照旧，只把这一章标回已同步；拿不准就不要带，正常同步。' +
-  '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、连续性事实、设定、叙事线与故事时间，' +
+  '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、设定、叙事线与故事时间（连续性事实只由这里的同步生成），' +
   '再带 markSynced: true：不调模型，直接把这一章标为已同步（从没同步过的新章也行）；与 plotUnchanged 只能带一个。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
@@ -113,7 +113,7 @@ export const syncTool: ToolDef = {
       chapter: int('要同步的章号（细纲号 = 章号），≥ 1 的整数。'),
       plotUnchanged: bool('true = 作者确认这一章同步之后只改了文字、没改剧情：不调模型，只标回已同步。缺省 false。'),
       markSynced: bool(
-        'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、连续性事实、设定、叙事线、故事时间），不调模型，' +
+        'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、设定、叙事线、故事时间；连续性事实不动），不调模型，' +
           '直接落同步指纹标为已同步（含从未同步过的新章）。缺省 false。'
       ),
     },
@@ -247,7 +247,7 @@ async function markSynced(ctx: ToolContext, no: number, chapter: Chapter): Promi
       text: '',
       error:
         `第 ${no} 章还没有细纲，没有可标的东西。先用 write target=plot:${no} 照正文写好细纲` +
-        '（状态变更、连续性事实、设定、叙事线、故事时间），再带 markSynced 标为已同步。',
+        '（状态变更、设定、叙事线、故事时间），再带 markSynced 标为已同步。',
     };
   }
   if (freshnessOf(plot.sourceHash, chapter) === 'fresh') {

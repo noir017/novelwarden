@@ -98,6 +98,22 @@ let byId;
 let inc;
 let upToP2Tokens;
 let p3Full;
+/** 第 3 章正文（或降级成的细纲）带上时，前几章细纲里它那一条收成一行梗概退回的 token。 */
+let p3Refund;
+
+/**
+ * 0–2 级占了多少：前几章细纲按完整那一档算——预算充裕时带了全文的章只留一行梗概，预算紧、全文放不下时它就是完整那一档。
+ */
+function upToP2Full(ctx) {
+  const full = (i) => (i.kind === 'plotSummary' && i.variants ? tokenizerMod.estimateTokens(i.variants[0].text) : i.tokens);
+  return ctx.items.filter((i) => i.priority <= 2).reduce((sum, i) => sum + full(i), 0);
+}
+
+/** 第 no 章那一条前几章细纲完整与一行两档差多少 token。 */
+function plotPrevRefund(ctx, no) {
+  const item = ctx.items.find((i) => i.kind === 'plotSummary' && i.label.startsWith(`第 ${no} 章`));
+  return item?.variants?.length === 2 ? tokenizerMod.estimateTokens(item.variants[0].text) - tokenizerMod.estimateTokens(item.variants[1].text) : 0;
+}
 let p3OutlineTokens;
 
 before(async () => {
@@ -124,11 +140,11 @@ before(async () => {
   byId = ids(built);
   inc = (id) => byId.get(id) && (byId.get(id).status === 'included' || byId.get(id).status === 'degraded');
 
-  const sumTokens = (pred) => built.items.filter(pred).reduce((s, i) => s + i.tokens, 0);
-  upToP2Tokens = sumTokens((i) => i.priority <= 2);
+  upToP2Tokens = upToP2Full(built);
   p3Full = built.items.find((i) => i.id === 'manuscriptFull:3').tokens;
-  // 整章正文放不下时降级成的那一块：第 3 章定稿过的细纲（有内容的那几节）。
-  const p3Outline = bundle.render.renderPlotSections(await project.getPlot(3));
+  p3Refund = plotPrevRefund(built, 3);
+  // 整章正文放不下时降级成的那一块：第 3 章定稿过的细纲（有内容的那几节，不带连续性事实）。
+  const p3Outline = bundle.render.renderPlotSections(await project.getPlot(3), ['连续性事实']);
   p3OutlineTokens = tokenizerMod.estimateTokens(`【第 3 章 · 夜访 · 细纲】\n${p3Outline}`);
 });
 
@@ -377,8 +393,8 @@ describe('装配：预算充裕（128k）', () => {
     assert.ok(built.messages[1].content.includes('# 文风指南'));
   });
 
-  test('user 含全文大纲段（从前叫「全书前情提要」）', () => {
-    assert.ok(built.messages[1].content.includes('# 全文大纲\n'));
+  test('user 含全文大纲段（从前叫「全书前情提要」），标题写明只含本章之前已完结的阶段', () => {
+    assert.ok(built.messages[1].content.includes('# 全文大纲（只含本章之前已完结的阶段）\n'));
   });
 
   test('user 含角色设定段', () => {
@@ -420,7 +436,8 @@ describe('装配：预算刚好放不下整章正文（应降级为细纲）', (
 
   before(async () => {
     // 关掉结尾片段，单独考察 manuscriptFull 的降级链。
-    const mid = p3OutlineTokens + Math.floor((p3Full - p3OutlineTokens) / 2);
+    // 收成一行梗概退回的那份在两条路上都算：全文差一截放不下，细纲放得下。
+    const mid = p3OutlineTokens + Math.floor((p3Full - p3OutlineTokens) / 2) - p3Refund;
     const window = upToP2Tokens + mid + 2000 + 512;
     const cfg = { ...baseConfig, contextOverrides: { prevTailChars: 0 }, maxOutputTokens: 2000, contextWindow: window };
     deg = await builderMod.buildContext(project, req(ASK), cfg);
@@ -447,6 +464,16 @@ describe('装配：预算刚好放不下整章正文（应降级为细纲）', (
 
   test('降级后不含原文句子', () => {
     assert.ok(!item.text.includes('三更，林昭醒了'));
+  });
+
+  test('降级成的细纲不带连续性事实（同步时摘的旧稿原句）', () => {
+    assert.ok(!item.text.includes('## 连续性事实'), item.text);
+  });
+
+  test('前几章细纲里第 3 章那一条同样只留一行梗概（整份细纲已在前文正文那一块）', () => {
+    const prev = deg.items.find((i) => i.kind === 'plotSummary' && i.label.startsWith('第 3 章'));
+    assert.equal(prev.level, 'line', prev.text);
+    assert.ok(prev.note.includes('整份细纲已在前文正文那一块'), prev.note);
   });
 
   test('降级说明写明了原因', () => {
@@ -479,8 +506,8 @@ describe('装配：降级成细纲时，「计划」只标没定稿过的章', (
       const p = projectMod.NovelProject.open(fixture.dir);
       const cfg = { ...baseConfig, contextOverrides: { prevTailChars: 0 }, maxOutputTokens: 2000 };
       const roomy = await builderMod.buildContext(p, req(ASK), cfg);
-      const upToP2 = roomy.items.filter((i) => i.priority <= 2).reduce((sum, i) => sum + i.tokens, 0);
-      const full = roomy.items.find((i) => i.id === 'manuscriptFull:3').tokens;
+      const upToP2 = upToP2Full(roomy);
+      const full = roomy.items.find((i) => i.id === 'manuscriptFull:3').tokens - plotPrevRefund(roomy, 3);
       const tight = await builderMod.buildContext(p, req(ASK), { ...cfg, contextWindow: upToP2 + full - 5 + 2000 + 512 });
       return tight.items.find((i) => i.id === 'manuscriptFull:3');
     } finally {

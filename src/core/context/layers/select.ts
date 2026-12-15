@@ -262,3 +262,37 @@ async function soFarTail(a: Assembly): Promise<string> {
   }
   return '';
 }
+
+// ---------------------------------------------------------------- 跨层便签
+
+/**
+ * 这一章的正文全文（或降级成的整份细纲）已经在前文正文那一块带上：前几章细纲里它那一条只留一行梗概，不重复塞关键事件。
+ * `commit` 为假时只算能退回多少预算（逐层扣的配方判放不放得下时先算上），为真时改条目、退预算；公平装箱的配方（`brief`）
+ * 只换候选，装箱时再挑。
+ */
+export function collapsePlotPrev(a: Assembly, no: number, commit: boolean, why = '这一章正文全文已带上，细纲只留一行梗概'): number {
+  const item = a.scratch.plotPrev.get(no);
+  const line = item?.variants?.find((v) => v.level === 'line');
+  if (!item || !line || item.status === 'excluded' || item.status === 'dropped' || item.level === 'line') {
+    return 0;
+  }
+  if (a.fair) {
+    if (commit) {
+      item.variants = [line];
+      item.text = line.text;
+      item.note = [item.note, why].filter(Boolean).join('；');
+    }
+    return 0;
+  }
+  const tokens = a.measure(line.text);
+  const refund = Math.max(0, item.tokens - tokens);
+  if (commit) {
+    a.remaining += refund;
+    item.text = line.text;
+    item.tokens = tokens;
+    item.level = 'line';
+    item.status = 'degraded';
+    item.note = [item.note, why].filter(Boolean).join('；');
+  }
+  return refund;
+}

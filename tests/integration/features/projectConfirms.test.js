@@ -95,20 +95,23 @@ describe('重建全文大纲：章章都定稿过也先问', () => {
     assert.equal(t.has(GLOBAL) ? t.read(GLOBAL) : undefined, global);
   });
 
-  test('确认框报批数与次数：4 章分 2 批、再合并一次，共 3 次；不带详细度下拉框', () => {
+  test('确认框报批数与次数：4 章分 2 批、每批写成一段，共 2 次（分段之后不再合并）；不带详细度下拉框', () => {
     const [c] = h.confirms;
     assert.deepEqual(c.actions, ['重建']);
-    assert.ok(c.message.includes('4 章同步过的细纲分 2 批归纳，再合并成一份') && c.message.includes('预计 3 次调用'), c.message);
+    assert.ok(c.message.includes('4 章同步过的细纲分 2 批，每批写成一段（带章号区间）') && c.message.includes('预计 2 次调用'), c.message);
     assert.equal(c.call.contextDetail, undefined, JSON.stringify(c.call));
   });
 
-  test('换一个模型点「重建」：3 次都用它，写出全文大纲', async () => {
+  test('换一个模型点「重建」：2 次都用它，写出按章号区间分段的全文大纲', async () => {
     h.expect({ action: '重建', choice: { model: 'fake/strong' } });
     fake.reset();
     await bundle.summarize.rebuildGlobalSummary(project);
-    assert.equal(fake.callCount(), 3);
+    assert.equal(fake.callCount(), 2);
     assert.deepEqual(refsUsed(), ['fake/strong']);
-    assert.notEqual(t.read(GLOBAL), global);
+    const text = t.read(GLOBAL);
+    assert.notEqual(text, global);
+    assert.ok(text.includes('## 第 1–3 章') && text.includes('## 第 4 章'), text);
+    assert.ok(text.indexOf('## 第 1–3 章') < text.indexOf('## 第 4 章'), text);
   });
 });
 

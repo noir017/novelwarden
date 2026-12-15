@@ -5,6 +5,7 @@
  * |---|---|
  * | 覆盖一份已同步的细纲（整份或一节）：sourceHash / cast / writtenFrom 不丢，这一章仍是「已同步」；content 里伪造的不算 | 从前整份覆盖会把这一章打回「待同步」，写个 sourceHash 又能伪造同步 |
  * | 整份覆盖细纲时 content 没写设定 / 叙事线 / 故事时间，沿用磁盘那份 | 这三节在不在表示同步时判过没有 |
+ * | 连续性事实是档案区：按节写、整份覆盖改它或写空、edit 改字或删节都拒（磁盘不动、不挂失败），原样带回照收、没写沿用磁盘 | 只由 sync 照正文生成，agent 手改的是没有证据的假档案 |
  * | 细纲不许自定义小节；叙事线挂在没有的线上拒；设定、叙事线写空拒；同名两节拒 | 同步会抹掉 / 解析器会悄悄丢掉 / 歧义不猜 |
  * | 角色卡里写「第 N 章」只提示、照常落盘 | 设计稿 6.4：启发式只提示（书中书的章回会误伤） |
  * | 每种拒写都没碰磁盘、也不挂失败记录 | 格式错误是 agent 的事，工程页那一行不该亮红 |
@@ -137,14 +138,81 @@ describe('重新同步时这一节的命运（回执按节说）', () => {
     assert.ok(r.text.includes('第 2 章同步过') && r.text.includes('作参考'), r.text);
   });
 
-  test('连续性事实：说勘误会丢', async () => {
-    const r = await ok({ target: 'plot:2#连续性事实', content: '- 令牌只剩半块', mode: 'overwrite' });
-    assert.ok(r.text.includes('勘误会丢'), r.text);
-  });
-
   test('没同步过的那一章：不说', async () => {
     const r = await ok({ target: 'plot:1#状态变更', content: '- 林昭：入了外门', mode: 'overwrite' });
     assert.ok(!r.text.includes('同步过'), r.text);
+  });
+});
+
+describe('连续性事实是档案区：agent 经 write / edit 写不进来', () => {
+  const PLOT6 = '.novelwarden/summaries/006-夜雨.md';
+  const FACTS = '- 林昀左臂被划伤 〔证据：「血顺着左臂往下淌」〕\n- 令牌只剩半块';
+  const edit = (args) => bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'edit').run(ctx, args);
+  let disk;
+
+  before(async () => {
+    t.write('chapters/006-夜雨.md', '# 夜雨\n\n血顺着左臂往下淌，林昀把半块令牌塞进怀里。\n');
+    project.invalidate();
+    const chapter = (await project.listChapters()).find((c) => c.order === 6);
+    t.write(
+      PLOT6,
+      `---\nno: 6\ntitle: 夜雨\nsourceHash: ${chapter.contentHash}\ncast: [林昀]\n---\n\n# 第6章 夜雨\n\n## 梗概\n\n林昀夜里负伤。\n\n## 关键事件\n\n- 负伤\n\n## 连续性事实\n\n${FACTS}\n`
+    );
+    project.invalidate();
+    disk = t.read(PLOT6);
+  });
+
+  /** 拒写：文案指路改正文再 sync，磁盘一个字没动、也不挂失败记录。 */
+  async function rejected(r) {
+    assert.ok(r.error && r.error.includes('档案区') && r.error.includes('sync(chapter=6)') && r.error.includes('chapter:6'), JSON.stringify(r));
+    assert.equal(t.read(PLOT6), disk);
+    const failures = await bundle.errorLog.listActiveFailures(project);
+    assert.ok(!Object.keys(failures).some((k) => k.includes('006-夜雨')), JSON.stringify(failures));
+  }
+
+  test('按节写（overwrite / append / create）一律拒', async () => {
+    await rejected(await run({ target: 'plot:6#连续性事实', content: '- 林昀没受伤', mode: 'overwrite' }));
+    await rejected(await run({ target: 'plot:6#连续性事实', content: '- 又多一条', mode: 'append' }));
+    await rejected(await run({ target: 'plot:6#连续性事实', content: '- 新的一条' }));
+  });
+
+  test('整份覆盖改了这一节、或写成空的：拒', async () => {
+    await rejected(await run({ target: 'plot:6', mode: 'overwrite', content: `## 梗概\n\n新梗概。\n\n## 连续性事实\n\n- 林昀没受伤\n` }));
+    await rejected(await run({ target: 'plot:6', mode: 'overwrite', content: '## 梗概\n\n新梗概。\n\n## 连续性事实\n\n无\n' }));
+  });
+
+  test('edit 改这一节的字、或整节删掉：拒', async () => {
+    await rejected(await edit({ target: 'plot:6#连续性事实', old: '令牌只剩半块', new: '令牌完好' }));
+    await rejected(await edit({ target: 'plot:6', old: `## 连续性事实\n\n${FACTS}\n`, new: '' }));
+  });
+
+  test('整份覆盖时原样带回（read 回来写回去）照收：只改了梗概，事实一字不差', async () => {
+    const r = await ok({ target: 'plot:6', mode: 'overwrite', content: `## 梗概\n\n林昀雨夜负伤，揣着半块令牌。\n\n## 关键事件\n\n- 负伤\n\n## 连续性事实\n\n${FACTS}\n` });
+    const plot = await project.readPlot(PLOT6);
+    assert.equal(plot.sections.梗概, '林昀雨夜负伤，揣着半块令牌。');
+    assert.equal(plot.sections.连续性事实, FACTS);
+    assert.ok(!r.text.includes('沿用磁盘上那一节'), r.text);
+    disk = t.read(PLOT6);
+  });
+
+  test('整份覆盖没写这一节：沿用磁盘那份，回执说一句（agent 删不掉）', async () => {
+    const r = await ok({ target: 'plot:6', mode: 'overwrite', content: '## 梗概\n\n第三版梗概。\n\n## 关键事件\n\n- 负伤\n' });
+    const plot = await project.readPlot(PLOT6);
+    assert.equal(plot.sections.连续性事实, FACTS);
+    assert.ok(r.text.includes('content 没写「连续性事实」，沿用磁盘上那一节（档案区只由 sync 照正文生成'), r.text);
+    disk = t.read(PLOT6);
+  });
+
+  test('改协作区与计划区照常：edit 状态变更之外的计划小节放行', async () => {
+    const r = await edit({ target: 'plot:6#关键事件', old: '- 负伤', new: '- 雨夜负伤' });
+    assert.equal(r.error, undefined, r.error);
+    assert.equal((await project.readPlot(PLOT6)).sections.连续性事实, FACTS);
+  });
+
+  test('新建细纲时写了事实：拒（只能留空占位）', async () => {
+    const r = await run({ target: 'plot:9', content: '## 梗概\n\n计划。\n\n## 连续性事实\n\n- 编出来的事实\n' });
+    assert.ok(r.error && r.error.includes('档案区') && r.error.includes('sync(chapter=9)'), JSON.stringify(r));
+    assert.ok(!t.has('.novelwarden/summaries/009.md'));
   });
 });
 

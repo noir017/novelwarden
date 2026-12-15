@@ -16,16 +16,16 @@ import {
   cardHidden,
   continuationTail,
   essentialCardKeys,
-  isPlaceholder,
   loreBodyFor,
   CAST_STATE_HEADING,
+  PROSE_OMIT_SECTIONS,
   renderCharacter,
   renderLoreFull,
   renderLoreLine,
   renderPlotSections,
   tailByChars,
 } from './render';
-import { CastNow, castNowsOf, castOf, loreIndexOf, plotTextOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
+import { CastNow, castNowsOf, castOf, collapsePlotPrev, loreIndexOf, plotTextOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
 
 export const style: LayerFn = async (a, spec) => {
   const text = await a.project.readStyleGuide().catch(() => '');
@@ -44,24 +44,6 @@ export const style: LayerFn = async (a, spec) => {
       label: '文风指南',
       source: a.project.relPath(a.project.stylePath),
       text,
-    },
-    { force: spec.force }
-  );
-};
-
-export const globalSummary: LayerFn = async (a, spec) => {
-  const summary = await a.project.readGlobalSummary();
-  if (!summary.trim() || isPlaceholder(summary)) {
-    return;
-  }
-  a.admit(
-    {
-      id: 'globalSummary',
-      kind: 'globalSummary',
-      priority: spec.priority,
-      label: '全文大纲',
-      source: a.project.relPath(a.project.globalSummaryPath),
-      text: summary,
     },
     { force: spec.force }
   );
@@ -368,10 +350,13 @@ export const manuscriptFull: LayerFn = async (a, spec) => {
     // 这一章的定稿原文片段（`evidence` 层先装的）：整章进来了它就多余了，那份预算可以退回来用。
     const ev = a.scratch.evidence.get(plot.no);
     const evTokens = ev && ev.status !== 'dropped' ? ev.tokens : 0;
+    // 前几章细纲里这一章那一条（`plotPrev` 先装的）：整章进来了只留一行梗概，退回来的那份也算上。
+    const refund = evTokens + collapsePlotPrev(a, plot.no, false);
     const tail = a.scratch.prevTail;
     if (tail && plot.no === prev?.no && tail.status === 'included') {
-      if (tokens - tail.tokens - evTokens <= a.remaining) {
+      if (tokens - tail.tokens - refund <= a.remaining) {
         releaseEvidence(a, ev);
+        collapsePlotPrev(a, plot.no, true);
         a.remaining += tail.tokens - tokens;
         tail.status = 'dropped';
         tail.note = '整章正文已完整注入，无需重复结尾片段';
@@ -389,18 +374,23 @@ export const manuscriptFull: LayerFn = async (a, spec) => {
       }
     }
 
-    if (tokens <= a.remaining + evTokens) {
+    if (tokens <= a.remaining + refund) {
       releaseEvidence(a, ev);
+      collapsePlotPrev(a, plot.no, true);
       a.accept({ ...base, source: manuscript.relPath, text: block, status: 'included' }, tokens);
       continue;
     }
 
-    const outline = ref.plot ? renderPlotSections(ref.plot) : '';
+    // 退化为细纲：不带连续性事实（旧稿原句，见 render.ts 的 PROSE_OMIT_SECTIONS）。
+    const outline = ref.plot ? renderPlotSections(ref.plot, PROSE_OMIT_SECTIONS) : '';
     if (outline) {
       const planned = !ref.plot!.sourceHash;
       const outlineBlock = `【${label} · 细纲${planned ? '（计划，没定稿）' : ''}】\n${outline}`;
       const outlineTokens = a.measure(outlineBlock);
-      if (outlineTokens <= a.remaining) {
+      // 整份细纲带上了，前几章细纲里这一章那一条同样只留一行梗概。
+      const merged = '这一章的整份细纲已在前文正文那一块（正文放不下降级）带上，这里只留一行梗概';
+      if (outlineTokens <= a.remaining + collapsePlotPrev(a, plot.no, false, merged)) {
+        collapsePlotPrev(a, plot.no, true, merged);
         a.accept(
           {
             ...base,

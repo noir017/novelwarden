@@ -10,7 +10,6 @@ import {
   chapterSoFar,
   characters,
   evidence,
-  globalSummary,
   lore,
   manuscriptFull,
   prevTail,
@@ -19,6 +18,7 @@ import {
   threads,
 } from './background';
 import { facts, onstage, threadAlerts } from './brief';
+import { globalSummary, recap } from './recap';
 import { ask, attachments, history, system } from './dialog';
 import type { LayerFn } from './assembly';
 
@@ -35,6 +35,7 @@ export const LAYERS: Record<LayerId, LayerFn> = {
   chapterSoFar,
   style,
   globalSummary,
+  recap,
   characters,
   onstage,
   lore,

@@ -1,9 +1,10 @@
 import { exists, readText } from '../../model/fs';
 import { hasContent, stringifySections } from '../../model/markdown';
 import { plotLabel } from '../../model/pipeline';
-import { Plot, PLOT_SECTION_KEYS, sectionItems } from '../../model/plotFile';
+import { Plot, PLOT_SECTION_KEYS, PlotSectionKey, sectionItems } from '../../model/plotFile';
 import { NovelProject } from '../../model/project';
 import { Attachment } from '../../model/session';
+import type { ItemVariant } from '../types';
 import {
   CHARACTER_ESSENTIAL_KEYS,
   CHARACTER_HIDDEN_KEY,
@@ -15,37 +16,69 @@ import {
 import { LORE_HIDDEN_MARK, PLOT_LORE_KEY, loreBrief, renderLoreLines, splitLoreHidden } from '../../model/loreFile';
 import { CastState, describeCastState } from '../../model/castState';
 
+/** 正文阶段的细纲不带的小节：连续性事实是同步从旧稿里摘的原句（档案区），重写这一章时会把旧稿漏给模型；前情事实另有层带。 */
+export const PROSE_OMIT_SECTIONS: readonly PlotSectionKey[] = ['连续性事实'];
+
 /**
  * 本章自己的细纲（`plotSelf`）。「设定」一节只在这里带：这一章打算引入什么、用到什么，写的人要知道；
  * 前几章细纲、细纲一览、全文大纲的输入都不带它，免得几十章的细纲一起变长。
+ *
+ * - `omit`：不带的小节（正文阶段不带 {@link PROSE_OMIT_SECTIONS}）。
+ * - `filed`：「设定」一节里这些名字已经有条目、而且设定那一块会连同本章说明整条带上（`brief`）——这里只列名字，不重抄；
+ *   还没有条目的照原样列全（那一块只有名字，写的人要从这里知道本章要确立什么）。
  */
-export function renderPlot(plot: Plot): string {
+export function renderPlot(plot: Plot, opts: { omit?: readonly PlotSectionKey[]; filed?: (name: string) => boolean } = {}): string {
   const head = `【${plotLabel(plot.no, plot.title)} · 细纲】`;
-  const lore = plot.lore?.length ? `\n\n## ${PLOT_LORE_KEY}\n\n${renderLoreLines(plot.lore)}` : '';
-  return `${head}\n${renderPlotSections(plot) || '（尚未填写）'}${lore}`;
+  let lore = '';
+  if (plot.lore?.length) {
+    const filed = opts.filed ? plot.lore.filter((l) => opts.filed!(l.name)) : [];
+    const open = plot.lore.filter((l) => !filed.includes(l));
+    const lines = [
+      open.length > 0 ? renderLoreLines(open) : '',
+      filed.length > 0
+        ? `- 已有条目（条目与本章说明见「相关设定」）：${filed.map((l) => `${l.name}${l.category ? `〔${l.category}〕` : ''}`).join('、')}`
+        : '',
+    ].filter(Boolean);
+    lore = `\n\n## ${PLOT_LORE_KEY}\n\n${lines.join('\n')}`;
+  }
+  return `${head}\n${renderPlotSections(plot, opts.omit) || '（尚未填写）'}${lore}`;
 }
 
-/** 细纲有内容的那几节，`## 小节` 一节一段。一节都没填是空串。 */
-export function renderPlotSections(plot: Plot): string {
-  return stringifySections(plot.sections as unknown as Record<string, string>, PLOT_SECTION_KEYS as readonly string[]);
+/** 细纲有内容的那几节，`## 小节` 一节一段（`omit` 里的不带）。一节都没填是空串。 */
+export function renderPlotSections(plot: Plot, omit: readonly PlotSectionKey[] = []): string {
+  const keys = PLOT_SECTION_KEYS.filter((k) => !omit.includes(k));
+  return stringifySections(plot.sections as unknown as Record<string, string>, keys as readonly string[]);
 }
 
 /**
- * 前后章只注入几节——够让排这一章的人知道上文停在哪个局面、下文要接到哪：
- * 上文给「梗概 / 关键事件 / 状态变更」（发生了什么、人物落在什么处境），下文给
- * 「梗概 / 关键事件」（要去哪、要发生什么）。其余几节是那一章自己的账，
- * 摊在这里只会挤掉本章的预算，还容易被误当成本章要处理的东西。
+ * 前后章只注入几节——够让排这一章的人知道上文停在哪个局面、下文要接到哪：都给「梗概 / 关键事件」（发生了什么、要发生什么）。
+ * 上文从前还给「状态变更」，人物落在什么处境已由角色那一层现算「此刻处境」带上（第 14 条），再列一遍只是重复。其余几节是那一章
+ * 自己的账，摊在这里只会挤掉本章的预算，还容易被误当成本章要处理的东西。
  */
 export function renderPlotBrief(plot: Plot, relation: '上文' | '下文', tag?: string): string {
   const lines = [`【${plotLabel(plot.no, plot.title)} · ${relation}${tag ? ` · ${tag}` : ''}】`];
-  const keys = relation === '上文' ? (['梗概', '关键事件', '状态变更'] as const) : (['梗概', '关键事件'] as const);
-  for (const key of keys) {
+  for (const key of ['梗概', '关键事件'] as const) {
     const value = plot.sections[key]?.trim();
     if (value) {
       lines.push(labeledSection(key, value));
     }
   }
   return lines.join('\n');
+}
+
+/** 前几章细纲一章一行的形态（只有梗概；没写梗概取关键事件的第一行），超过 {@link PLOT_LINE_CHARS} 字截短。 */
+export const PLOT_LINE_CHARS = 150;
+
+export function renderPlotLine(plot: Plot, relation: '上文' | '下文', tag?: string): string {
+  const synopsis = plot.sections.梗概?.trim() || sectionItems(plot.sections.关键事件 ?? '')[0] || '（没写梗概）';
+  return `【${plotLabel(plot.no, plot.title)} · ${relation}${tag ? ` · ${tag}` : ''}】${squeeze(synopsis, PLOT_LINE_CHARS)}`;
+}
+
+/** 前几章细纲的两档：梗概 + 关键事件 → 一行梗概（两档一样时只有一档）。 */
+export function plotPrevVariants(plot: Plot, tag?: string): ItemVariant[] {
+  const full = renderPlotBrief(plot, '上文', tag);
+  const line = renderPlotLine(plot, '上文', tag);
+  return line === full ? [{ level: 'full', text: full }] : [{ level: 'full', text: full }, { level: 'line', text: line }];
 }
 
 /**

@@ -16,7 +16,7 @@
 | [finalize.ts](finalize.ts) / [finalizeSteps.ts](finalizeSteps.ts) | ★ 定稿一章（反向更新细纲 → 叙事线 → 故事时间）及与「立即同步」共用的后置步骤。 |
 | [plotUnchanged.ts](plotUnchanged.ts) | 工程页「标为未改剧情」：单章右键与黄条批量，不调模型，只刷同步指纹（批量先确认、先存存档点）。 |
 | [editJudge.ts](editJudge.ts) | 同步前先问 1 次「改动影不影响剧情」（配了决策模型交给它，否则问同步那个模型）：不影响就标回已同步、不再完整同步；工程级开关在 `project.json` 的 `syncJudge`（缺省开）。 |
-| [summarize.ts](summarize.ts) / [summarizePrompt.ts](summarizePrompt.ts) | 定稿第一步、「立即同步」与全文大纲更新/重建及其提示词与转写合同。 |
+| [summarize.ts](summarize.ts) / [summarizePrompt.ts](summarizePrompt.ts) | 定稿第一步（细纲分区：计划区原样保留、梗概没明显偏离不动且 ≤ 150 字）、「立即同步」与分段全文大纲的追加/重建及其提示词与转写合同。 |
 | [threads.ts](threads.ts) / [threadsBackfill.ts](threadsBackfill.ts) / [threadsPrompt.ts](threadsPrompt.ts) | 从 `premise.md` + 各章细纲梗概排线、定稿认事件归并、正文补记与三段提示词。 |
 | [storyTime.ts](storyTime.ts) / [timelineBackfill.ts](timelineBackfill.ts) / [timelineEdit.ts](timelineEdit.ts) / [timePrompt.ts](timePrompt.ts) | 故事时间推导、批量补推/重推（仅动机器行）、作者手工修改与认时间提示词。 |
 | [chapterGap.ts](chapterGap.ts) | 章节号缺口检查。 |
@@ -37,11 +37,13 @@
 ### 定稿解析与角色双流程
 
 - **定稿两层解析**：先试 JSON（去尾逗号、逐字段容错，且梗概或关键事件非空），再退 Markdown 小节；两层均失败则挂红不写盘，绝不把未解析原文灌进梗概。定稿与全文大纲固定温度 `0.3`。
+- **细纲分区（同步）**：计划区（时间地点 / 关键事件 / 看点）有计划就原样保留，只在空着时照正文写；梗概正文没明显偏离就原样保留，改写的截到 150 字；协作区（出场人物 / 状态变更 / 设定 / 叙事线 / 故事时间）照正文更新、保留手写行；档案区（连续性事实）只由同步照正文生成（`mergePlanSections`）。
+- **全文大纲分段、不自动更新**：重建按批各写一段、增量更新在末尾追加一段（带章号区间），不再合并成一段；单章同步不调它（第 4 条）。
 - **角色分工**：`characters.ts` 面向「刚写完几章批量提取新角色」（手输章号、一次装完）；`characterCard.ts` 面向「单角色按出场索引分批精炼」（确认框必报分批与调用次数，各节硬性控篇幅，「暗设」只做减法）。
 
 ### 调度、池、存档点与可观测性
 
 - **模型分档池（第 12 / 13 条）**：除创作页单次生成与连接测试外，一律经 `llm/pool.ts` 按 `task` 建池（同一流程不同难度阶段各建各池）；切批预算走 `pool.primaryBudget` / `budgetForTask`，确认框模型说明走 `describeTaskModels`（第 4 条）。
-- **并发与进度（第 11 条）**：长任务一律走 `runtime/progress.ts` 的 `runTask`；无先后依赖的批量项走 `runPool` 并发，有依赖的（同卡分批、全文大纲归并、流水线批量）严格串行；覆盖审阅经 `serialize()` 排队。
+- **并发与进度（第 11 条）**：长任务一律走 `runtime/progress.ts` 的 `runTask`；无先后依赖的批量项走 `runPool` 并发，有依赖的（同卡分批、流水线批量）严格串行；覆盖审阅经 `serialize()` 排队。
 - **批量前自动存档点**：7 处大范围写盘动作（导入原稿、从已写正文补齐、立即同步、补记叙事线、补推/重推故事时间、设定按目录整理、全书替换）在 `runTask` 写盘前先调 `checkpointBefore`（相同不重存，失败只记 warn 绝不阻断，第 1 条；详见 [docs/design/archive/plans/2026-10-20-checkpoints.md](../../../docs/design/archive/plans/2026-10-20-checkpoints.md)）。
 - **透明与安全**：超预算 `takeHead` 截断必打 `warn`（第 2 条）；逐项留痕日志不出现 API Key 与 prompt 全文（第 11 条）。

@@ -45,10 +45,10 @@ export interface Assembly {
   /** 层与层之间共用的一份取数（挑人、提前登场名单、叙事线……）：同一个 key 只算一次。 */
   share<T>(key: string, make: () => Promise<T>): Promise<T>;
   /**
-   * 跨层协调的便签，只有三处用得上：上一章结尾与近章全文互斥、早前细纲跳过已经带了全文的章、
+   * 跨层协调的便签，只有三处用得上：上一章结尾与近章全文互斥、前几章细纲在带了全文的章上只留一行梗概（`plotPrev`，按章号）、
    * 定稿原文片段与近章全文互斥（整章进来了，它的片段就多余了）。
    */
-  scratch: { prevTail?: ContextItem; evidence: Map<number, ContextItem> };
+  scratch: { prevTail?: ContextItem; evidence: Map<number, ContextItem>; plotPrev: Map<number, ContextItem> };
 }
 
 export type LayerFn = (a: Assembly, spec: LayerSpec) => Promise<void>;

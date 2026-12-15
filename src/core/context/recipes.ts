@@ -10,12 +10,17 @@
  *   照旧由系统提示点名（`dialog.ts`）。
  * - `brief` 公平装箱、按字数计、固定第 3 档（不随作者界面上的详细度变），顺序即预算优先级（本章细纲与禁止提前登场先扣）；
  *   输出顺序由 `tools/novel/brief.ts` 的 `renderBrief` 排。
+ * - 三套都带「近—中—远」剧情回顾（`layers/recap.ts`）：近景是前几章细纲与前文正文，中景 `recap` 是更早没进全文大纲的章一章一行梗概，
+ *   远景 `globalSummary` 是全文大纲里区间整段在本章之前的段（防剧透）。
  */
 import { ContextLimits } from '../model/contextDetail';
 import { ContextConfig, ContextMode, LayerSpec, Recipe } from './types';
 
 /** 单条附件最多吃掉多少预算——用户 @ 一个大文件不该把前文全挤掉。 */
 const ATTACHMENT_CAP = 0.35;
+
+/** `brief` 的全文大纲（远景）与前情梗概（中景）两块各最多占字数预算的几成（只在还要别的块时管）：几百章的书全文大纲有十几段。 */
+export const BRIEF_RECAP_SHARE = 0.2;
 
 /** `brief` 前文正文几章共享的独立预算（字），不占简报的字数预算：先保最新一章，超了从最早那一章开头略。 */
 export const BRIEF_PREV_CHARS = 20000;
@@ -66,6 +71,7 @@ export const MODE_RECIPES: Record<ContextMode, Recipe> = {
       { layer: 'history', priority: 1 },
       { layer: 'evidence', priority: 2 },
       { layer: 'globalSummary', priority: 2 },
+      { layer: 'recap', priority: 2 },
       { layer: 'lore', priority: 2 },
       { layer: 'manuscriptFull', priority: 3 },
     ],
@@ -80,6 +86,7 @@ export const MODE_RECIPES: Record<ContextMode, Recipe> = {
       { layer: 'settingForProse', priority: 1 },
       { layer: 'characters', priority: 1 },
       { layer: 'globalSummary', priority: 2 },
+      { layer: 'recap', priority: 2 },
       { layer: 'lore', priority: 2 },
       { layer: 'storyTime', priority: 2 },
       { layer: 'threads', priority: 2 },
@@ -108,6 +115,8 @@ function briefLayers(): LayerSpec[] {
     { layer: 'lore', priority: 2, block: { title: '相关设定（已剥暗设，常驻/点名/命中给整条，近章出现给一句话）', sep: '\n\n' } },
     { layer: 'plotPrev', priority: 2, block: { title: '前几章细纲', sep: '\n\n' } },
     { layer: 'facts', priority: 2, cap: BRIEF_FACTS_SHARE, block: { title: facts } },
+    { layer: 'recap', priority: 2, cap: BRIEF_RECAP_SHARE, block: { title: '前情梗概（更早没进全文大纲的章，一章一行，从近到远）' } },
+    { layer: 'globalSummary', priority: 2, cap: BRIEF_RECAP_SHARE, block: { title: '全文大纲（只含本章之前已完结的阶段，从近到远）', sep: '\n\n' } },
     { layer: 'manuscriptFull', priority: 3, ownBudget: BRIEF_PREV_CHARS },
   ];
 }

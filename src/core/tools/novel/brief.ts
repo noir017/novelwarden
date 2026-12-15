@@ -6,7 +6,7 @@
  * 块内先全员最精简再升级；连续性事实与别的块同出时最多占四成；前文正文另给 20000 字独立预算）。这里只剩三样：
  *
  * 1. 参数校验（旧参数全兼容）与 `sections` → 层的一对一映射（{@link SECTION_LAYERS}）；
- * 2. 切片头（{@link headLines}：目标细纲 / 正文状态、上一章、跳号、孤儿细纲、前面没同步的章）；
+ * 2. 切片头（{@link headLines}：目标细纲 / 正文状态、上一章、跳号、孤儿细纲、前面没同步的章、全文大纲落后的温和提示）；
  * 3. {@link renderBrief}：按输出顺序拼各块，「省略」与「相关对象」从条目的状态与对象旁注生成。
  *
  * **不静默截断**（第 2 条）：降级、丢弃、按设计没列、独立预算截断都写进「省略」；逐条写的「省略」写不下时压成一行
@@ -25,6 +25,7 @@ import { threadKey } from '../../model/threadFile';
 import { BuiltContext, ContextItem, LayerId, PackedBlock, buildContext, repackContext } from '../../context/builder';
 import { BRIEF_PREV_CHARS, briefConfig } from '../../context/recipes';
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
+import { GLOBAL_LAG_HINT, globalCoverage, parseGlobalSummary } from '../../model/globalSummary';
 
 /** 字数预算：缺省、上限、下限。 */
 export const BRIEF_MAX_CHARS = 12000;
@@ -44,13 +45,17 @@ const RELATED_CARDS = 8;
 const RELATED_LORE = 8;
 const RELATED_THREADS = 5;
 
-/** 可裁的块（`sections` 参数认的名字）与装配层一对一：`style` 含全局要求，`cast` 含提前登场名单，`plot` 含本章细纲与后 3 章边界。 */
-export const BRIEF_SECTIONS = ['style', 'lore', 'cast', 'prev', 'facts', 'time', 'threads', 'plot'] as const;
+/**
+ * 可裁的块（`sections` 参数认的名字）与装配层一对一：`style` 含全局要求，`cast` 含提前登场名单，`plot` 含本章细纲与后 3 章边界，
+ * `recap` 含全文大纲（远景）与前情梗概（中景）。
+ */
+export const BRIEF_SECTIONS = ['style', 'lore', 'cast', 'recap', 'prev', 'facts', 'time', 'threads', 'plot'] as const;
 type SectionKey = (typeof BRIEF_SECTIONS)[number];
 const SECTION_LAYERS: Record<SectionKey, LayerId[]> = {
   style: ['style', 'guidance'],
   lore: ['lore'],
   cast: ['characters', 'onstage'],
+  recap: ['globalSummary', 'recap'],
   prev: ['plotPrev'],
   facts: ['facts'],
   time: ['storyTime'],
@@ -65,7 +70,7 @@ const SECTION_OF = new Map<LayerId, SectionKey>(
  * 输出顺序（按块的第一层认）：切片头 → 静态底盘与前情脉络 → 前文正文（独立预算）→ 强约束与本章任务置底 → 相关对象 → 省略。
  * 预算优先级是另一回事（配方顺序）。
  */
-const BEFORE_PREV: LayerId[] = ['style', 'guidance', 'lore', 'characters', 'plotPrev', 'facts'];
+const BEFORE_PREV: LayerId[] = ['style', 'guidance', 'lore', 'characters', 'globalSummary', 'recap', 'plotPrev', 'facts'];
 const AFTER_PREV: LayerId[] = ['storyTime', 'threadAlerts', 'onstage', 'plotSelf', 'plotAhead'];
 
 /** 丢行时在「省略」里怎么说补查。 */
@@ -74,6 +79,8 @@ const HOW_TO: Partial<Record<LayerId, string>> = {
   guidance: 'read config#全局要求',
   lore: 'brief sections=lore 单独看，或 read lore:名（写正文时别照搬「暗设」）',
   characters: 'brief characters=… 只看某几个人，或 read character:名（写正文时别照搬「暗设」）',
+  globalSummary: 'brief sections=recap 单独看，或 read global',
+  recap: 'brief sections=recap 单独看，或 read plot:N',
   plotPrev: 'brief sections=prev 单独看，或 read plot:N',
   facts: 'brief sections=facts 单独看，或 read plot:N#连续性事实',
   storyTime: 'brief sections=time 单独看',
@@ -88,12 +95,13 @@ export const briefTool: ToolDef = {
     '写或重写第 N 章正文之前必查的简报（只读、不花钱）：严格只看第 N 章之前的内容，补写旧章也不剧透。' +
     '默认内联：新鲜度告警（前面有没同步或同步后改过的章、跳号）、文风指南、全局要求、相关设定' +
     '（常驻底盘 alwaysInclude 置顶，再是细纲点名、细纲/出场角色卡明面/上一章正文末尾命中的整条含新事实尾巴，放不下降一句话，加前几章定稿出现过的设定一句话；暗设不出）、' +
-    '相关人物（剥暗设的角色卡整张→要点→处境一行，保留处境来源章、未同步计划、断档与水位剧透提醒）、前 3 章细纲梗概、近期连续性事实、' +
+    '相关人物（剥暗设的角色卡整张→要点→处境一行，保留处境来源章、未同步计划、断档与水位剧透提醒）、' +
+    '全文大纲里整段在本章之前的阶段（跨过本章的段不带）、更早没进全文大纲的章一章一行梗概、前 3 章细纲梗概与关键事件、近期连续性事实、' +
     '故事时间、进行中的叙事线与伏笔（断线、逾期、本章计划埋或收的置顶，收伏笔附种子所在章号，没到回收章的标「第 b 章前不要揭开」）、' +
     '后文才登场不能提前露脸的人、本章细纲全文（plot:N）与后 3 章关键事件边界。' +
     '「相关对象」只列未完整内联（被降级/丢弃/未附）的对象、细纲点名但没建条目的设定、叙事线全文与远期伏笔种子所在章，按需一轮并发 read。' +
     'chapter 是章号；characters 补充要看的人（逗号或顿号分隔；留空按本章细纲计划出场 + 前 2 章出场 + 主角）；' +
-    `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给；style 含全局要求，cast 含提前登场名单，plot 含本章细纲与后 3 章边界）；` +
+    `sections 只取其中几块（${BRIEF_SECTIONS.join(',')}，缺省全给；style 含全局要求，cast 含提前登场名单，recap 含全文大纲与前情梗概，plot 含本章细纲与后 3 章边界）；` +
     'includeEvidence=true 时每条连续性事实附正文原文段落；' +
     `prevChapters 附前几章有字的正文（0–${BRIEF_PREV_CHAPTERS_MAX}；不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0；` +
     `几章共享独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，先保最新一章，超了从最早那章开头略）；` +
@@ -176,7 +184,8 @@ export async function buildBrief(
 ): Promise<string> {
   const index = await buildPipelineIndex(project);
   const plot = project.plotFor(no, index.plots, index.chapters);
-  const head = headLines(index, no, plot, index.plots).join('\n');
+  const global = parseGlobalSummary(await project.readGlobalSummary().catch(() => ''));
+  const head = headLines(index, no, plot, index.plots, globalCoverage(global, index.manifest.globalSummaryThrough)).join('\n');
   // 前文正文不归哪个 sections 名管：章数由 prevChapters 定（单项覆盖 `fullTextChapters`），这一层总在。
   const onlyLayers: LayerId[] = [...[...opts.keys].flatMap((k) => SECTION_LAYERS[k]), 'manuscriptFull'];
   const built = await buildContext(
@@ -201,7 +210,7 @@ export async function buildBrief(
 
 // ---------------------------------------------------------------- 切片头
 
-function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, allPlots: readonly Plot[]): string[] {
+function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, allPlots: readonly Plot[], globalThrough: number): string[] {
   const row = index.byNo.get(no);
   const lines = [`# 第 ${no} 章写前简报（只看第 ${no} 章之前，防剧透）`];
   const plotState = !plot
@@ -238,7 +247,34 @@ function headLines(index: PipelineIndex, no: number, plot: Plot | undefined, all
   if (stale.length > 0) {
     lines.push(`⚠ 更早还有 ${describeNos(stale)} 待同步：那几章的事实与处境可能是旧的（用 sync 逐章同步；章多请作者在工程页批量同步）。`);
   }
+  const lag = globalLagLine(before, globalThrough);
+  if (lag) {
+    lines.push(lag);
+  }
   return lines;
+}
+
+/**
+ * 全文大纲落后的温和提示：本章之前从第 1 章起连续同步到的那一章领先全文大纲覆盖到的章超过 {@link GLOBAL_LAG_HINT} 章时说一句。
+ * 只提示、不调模型（第 4 条）：单章同步不更新全文大纲，落后的那几章在简报里由前情梗概一章一行补着。
+ */
+function globalLagLine(before: readonly PipelineIndex['rows'][number][], globalThrough: number): string | undefined {
+  let synced = 0;
+  for (const r of before) {
+    if (!(r.chapter.words > 0 && r.summary.exists && !r.summary.stale)) {
+      break;
+    }
+    synced = r.no;
+  }
+  const lag = synced - globalThrough;
+  if (lag <= GLOBAL_LAG_HINT) {
+    return undefined;
+  }
+  const from = globalThrough + 1;
+  return (
+    `提示：第 ${from}–${synced} 章（${lag} 章）已同步、还没进全文大纲（这次由前情梗概一章一行补着）。` +
+    `方便时请作者在工程页「重建全文大纲」，或用 write target=global mode=append 追加一段「## 第 ${from}–${synced} 章」的阶段大纲。`
+  );
 }
 
 // ---------------------------------------------------------------- 渲染
@@ -501,6 +537,9 @@ function relatedLines(rc: RenderCtx, items: readonly ContextItem[]): string[] {
   }
   if (of('guidance').some((i) => i.status === 'dropped')) {
     lines.push('- config#全局要求（全局要求，超出预算未内联）');
+  }
+  if (of('globalSummary').some((i) => i.variants && i.status !== 'excluded' && !isFull(i) && !i.id.endsWith(':none'))) {
+    lines.push('- global（全文大纲，没完整内联）');
   }
   const self = of('plotSelf')[0];
   if (self?.source && self.status !== 'included') {

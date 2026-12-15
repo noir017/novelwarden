@@ -34,8 +34,8 @@ import { LoreEntry } from '../../model/types';
 import { LayerSpec, isProseMode } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { ChapterText, readChapterText } from './focus';
-import { demoteHeadings, renderCharacter, renderLoreFull, renderLoreLine, renderPlotBrief, squeeze, tailByChars } from './render';
-import { castNowsOf, castOf, loreIndexOf, notYetOf, plotsOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
+import { demoteHeadings, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
+import { castNowsOf, castOf, collapsePlotPrev, loreIndexOf, notYetOf, plotsOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
 
 /** 一行里引的处境、原文最多几个字。 */
 const STATE_CHARS = 120;
@@ -53,24 +53,29 @@ function plain(a: Assembly, spec: Spec, item: { id: string; kind: Parameters<Ass
 
 // ---------------------------------------------------------------- 文风 / 全局要求 / 本章与前后细纲
 
-export function briefWhole(a: Assembly, spec: Spec, item: { id: string; kind: 'style' | 'guidance' | 'plot'; label: string; source?: string; text: string }): void {
+export function briefWhole(a: Assembly, spec: Spec, item: { id: string; kind: 'style' | 'guidance' | 'plot'; label: string; source?: string; text: string; note?: string }): void {
   plain(a, spec, { ...item, text: demoteHeadings(item.text.trim()) });
 }
 
-/** 前几章细纲：梗概 / 关键事件 / 状态变更，标「计划」「已同步」「同步后改过」。 */
+/**
+ * 前几章细纲：梗概 + 关键事件 → 一行梗概两档（公平装箱放不下先降档，不整章丢），标「计划」「已同步」「同步后改过」。人物处境由
+ * 「相关人物」现算，这里不列状态变更。这一章的正文全文也附上了时，前文正文那一层把它收成一行梗概（`collapsePlotPrev`）。
+ */
 export async function briefPlotPrev(a: Assembly, spec: Spec): Promise<void> {
   for (const { plot, chapter } of a.focus.prevPlots) {
     if (!plot) {
       continue;
     }
     const tag = !plot.sourceHash ? '计划' : chapter && freshnessOf(plot.sourceHash, chapter) === 'stale' ? '同步后改过' : '已同步';
-    plain(a, spec, {
+    const item = a.offer({
       id: `plot:${plot.relPath}`,
       kind: 'plotSummary',
+      priority: spec.priority,
       label: `${plotLabel(plot.no, plot.title)} · 细纲（上文）`,
       source: plot.relPath,
-      text: renderPlotBrief(plot, '上文', tag),
+      variants: plotPrevVariants(plot, tag),
     });
+    a.scratch.plotPrev.set(plot.no, item);
   }
 }
 
@@ -420,7 +425,7 @@ export function briefThreads(a: Assembly, spec: Spec, list: readonly { relPath: 
 /**
  * 独立预算槽里的前文正文（`LayerSpec.ownBudget`）：前 `fullTextChapters` 章（按实际存在的章往前数，跳号也认）有字的正文，
  * 几章共享这一份预算，从最新一章往前分、最新一章先拿满；剩下的给更早的，放不下的从开头略，剩得太少就整章不附——
- * 都写进 note（第 2 条）。上一章标「上一章全文」，更早的标「前文正文」。
+ * 都写进 note（第 2 条）。上一章标「上一章全文」，更早的标「前文正文」。整章附上的，前几章细纲里它那一条只留一行梗概。
  */
 export async function slotManuscript(a: Assembly, spec: Spec): Promise<void> {
   const previous = a.focus.previous;
@@ -460,6 +465,10 @@ export async function slotManuscript(a: Assembly, spec: Spec): Promise<void> {
     const kept = shown.replace(/^……（前略）\n\n/u, '').length;
     a.remaining -= kept;
     const lost = text.length - kept;
+    if (lost === 0) {
+      // 整章都附上了：前几章细纲里它那一条只留一行梗概（附了一截的照旧，开头的事还要靠细纲）。
+      collapsePlotPrev(a, ref.no, true);
+    }
     out.unshift({
       ...base,
       text: shown,

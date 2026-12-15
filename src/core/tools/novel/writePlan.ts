@@ -10,18 +10,23 @@
  * | mode | 整个对象 | `#小节` | `#字段` |
  * |---|---|---|---|
  * | create | 新建：模板 + content 的各节（缺的节按模板留占位）；已存在交给网关报「已存在」 | 这一节不存在或为空才写 | 字段不在或为空才写 |
- * | overwrite | 保留磁盘 frontmatter 与标题行，正文换成 content 的；细纲的设定 / 叙事线 / 故事时间 content 没写就沿用磁盘那份 | 换掉这一节 | 设新值，空串删掉 |
+ * | overwrite | 保留磁盘 frontmatter 与标题行，正文换成 content 的；细纲的设定 / 叙事线 / 故事时间 / 连续性事实 content 没写就沿用磁盘那份 | 换掉这一节 | 设新值，空串删掉 |
  * | append | 正文、文风、全文大纲、普通文件接在末尾；**结构化对象拒写**，指路 `#小节` | 接在这一节末尾（故事时间拒） | 只有数组字段：并集去重 |
+ *
+ * 细纲的档案区（连续性事实，writeRules.ts 的 `ARCHIVE_SECTIONS`）只由 sync 生成：按节写一律拒；整份覆盖时 content 里那一节与磁盘
+ * 一字不差（读回来原样写回）照收，改了、删了、新建时写了字都拒，没写就沿用磁盘那份。
  *
  * 格式校验与文案在 writeRules.ts；对象不存在时的起点是 {@link templateOf}。
  */
 import type { ObjectKind, TargetKind } from './locator';
 import { EDITOR_FIELDS, MACHINE_FIELDS, fieldsOf, sectionMatchOf, sectionsOf } from './locator';
 import {
+  ARCHIVE_SECTIONS,
   ARRAY_FIELDS,
   FRONTMATTER_EXAMPLE,
   type FieldValue,
   type WriteFacts,
+  archiveSectionProblem,
   emptySectionProblem,
   isRuleError,
   validateField,
@@ -88,8 +93,22 @@ export const isPlanError = (x: PlanResult): x is { error: string } => 'error' in
 /** 小节以外不许有散文字的种类（设定条目的正文本来就是自由文本，放行）。引用块（`>` 开头，模板里的说明）不算散文字。 */
 const NO_PROSE: ReadonlySet<TargetKind> = new Set<TargetKind>(['plot', 'character', 'thread', 'config', 'premise']);
 
-/** 细纲这三节「在不在」本身是记号（同步时判过没有，plotFile.ts）：整份覆盖时 content 没写就沿用磁盘那份。 */
-const PLOT_JUDGED: readonly string[] = [PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY];
+/**
+ * 整份覆盖时 content 没写就沿用磁盘那份的细纲小节：「设定」「叙事线」「故事时间」三节「在不在」本身是记号（同步时判过没有，
+ * plotFile.ts）；档案区（连续性事实）agent 改不了，content 没写不等于要删。
+ */
+const PLOT_KEEP_ON_OVERWRITE: readonly string[] = [PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY, ...ARCHIVE_SECTIONS];
+
+/** 比较一节有没有改：逐行去首尾空白、去空行（只差空白算没改）。 */
+function sameLines(a: string | undefined, b: string | undefined): boolean {
+  const norm = (t: string | undefined) =>
+    (t ?? '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .join('\n');
+  return norm(a) === norm(b);
+}
 
 // ---------------------------------------------------------------- 模板
 
@@ -316,6 +335,16 @@ function planWhole(input: PlanInput, kind: ObjectKind): PlanResult {
     if (touched.includes(key)) {
       return { error: `content 里「${key}」写了两次：一节只写一次。未落盘。` };
     }
+    const archive = archiveSectionProblem(kind, key, input.facts.chapter);
+    if (archive) {
+      // 档案区：与磁盘一字不差（read 回来原样写回）照收、也不算这次写到的；新建时只能是空的占位。
+      const onDisk = input.exists && input.disk !== undefined ? sectionTextOf(input.disk, key, match) : undefined;
+      const same = typeof onDisk === 'string' ? sameLines(onDisk, b.text) || (isBlank(onDisk) && isBlank(b.text)) : isBlank(b.text);
+      if (!same) {
+        return { error: archive };
+      }
+      continue;
+    }
     touched.push(key);
     const empty = hasContent(b.text) ? undefined : emptySectionProblem(kind, key);
     if (empty) {
@@ -340,13 +369,20 @@ function planWhole(input: PlanInput, kind: ObjectKind): PlanResult {
     const diskH1 = takeH1(disk.rest).h1;
     let newBody = body;
     if (kind === 'plot') {
-      for (const key of PLOT_JUDGED.filter((k) => !touched.includes(k))) {
+      for (const key of PLOT_KEEP_ON_OVERWRITE.filter((k) => !touched.includes(k))) {
         const kept = sectionTextOf(input.disk, key, match);
         if (typeof kept === 'string') {
+          const inContent = blocks.some((b) => match(key, b.heading));
           const spliced = spliceSection(newBody, key, kept, order, match);
           if (spliced !== 'dup') {
             newBody = spliced;
-            notes.push(`content 没写「${key}」，沿用磁盘上那一节（这一节在不在表示同步时判过没有）。`);
+            if (!inContent) {
+              notes.push(
+                ARCHIVE_SECTIONS.includes(key)
+                  ? `content 没写「${key}」，沿用磁盘上那一节（档案区只由 sync 照正文生成，agent 删不掉）。`
+                  : `content 没写「${key}」，沿用磁盘上那一节（这一节在不在表示同步时判过没有）。`
+              );
+            }
           }
         }
       }
@@ -446,6 +482,10 @@ function clipLine(line: string): string {
 // ---------------------------------------------------------------- 一节
 
 function planSection(input: PlanInput, kind: ObjectKind, key: string): PlanResult {
+  const archive = archiveSectionProblem(kind, key, input.facts.chapter);
+  if (archive) {
+    return { error: archive };
+  }
   const order = sectionsOf(kind, input.name);
   const match = sectionMatchOf(kind);
   const base = input.exists && input.disk !== undefined ? input.disk : input.template;

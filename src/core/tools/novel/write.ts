@@ -23,7 +23,7 @@
  * - 认出了什么（「认出 3 条状态变更：林默、阿青、周叔」）；改了已同步那一章细纲的事实小节，按节说重新同步时这一节的命运；
  *   写了已同步那一章的正文，说原来的同步过期了。
  * - 角色卡、设定条目、全文大纲的水位（`updatedThrough` / `globalSummaryThrough`）记到**写入时从第 1 章起连续同步到的
- *   最后一章**（设计稿 6.5，与工程页整合的起点同一个口径），只升不降。
+ *   最后一章**（设计稿 6.5，与工程页整合的起点同一个口径），只升不降；全文大纲写的是分段（`## 第 a–b 章`）时不超过段写到的那一章。
  * - 角色卡、设定、线文件里写了「第 N 章」：只提示，不拦（设计稿 6.4）。
  * - 新建、整份覆盖一章正文之后，当场跑 `generation/chapterCheck.ts` 的五项硬伤（停在半句、禁用词、敏感词、提前登场、
  *   重演上一章结尾，与 `check` 单章同一份）。**全过一个字都不加**；有命中在结果末尾附一行「体检提示：…」——只提示、不拦、
@@ -46,6 +46,7 @@ import { assembleTimeline } from '../../model/timelineFile';
 import { chapterCheckMaterial, describeHardHits, hardHits } from '../../generation/chapterCheck';
 import { integrationWatermark } from '../../views/loreMaterial';
 import { type ObjectKind, type ParsedTarget, type ResolvedTarget, isTargetError, labelOfParsed, parseTarget, resolveForWrite } from './locator';
+import { parseGlobalSummary } from '../../model/globalSummary';
 import { type FactNeed, FACT_SECTIONS, type WriteFacts, chapterRefHint, factsNeeded, syncFateOf, validateFrontmatterShape } from './writeRules';
 import { type WriteMode, isPlanError, planWrite, templateOf } from './writePlan';
 
@@ -119,7 +120,7 @@ export const writeTool: ToolDef = {
     '带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。' +
     'mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。' +
     'content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；' +
-    'sourceHash、cast 这类程序记的账写了也会被忽略。' +
+    'sourceHash、cast 这类程序记的账写了也会被忽略；细纲的「连续性事实」只由 sync 照正文生成，写、改、删都会被拒（整份覆盖时原样带回或不写都行）。' +
     'title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。' +
     '写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。' +
     '写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。' +
@@ -398,12 +399,6 @@ export async function loadWriteFacts(
       const tl = assembleTimeline({ relPath: cfg.relPath, calendar: cfg.calendar, start: cfg.storyStart }, []);
       facts.timeline = { calendar: tl.calendar, ...(tl.start ? { start: tl.start } : {}) };
     }
-    if (needs.has('chapterText') && r.no !== undefined) {
-      const same = (await project.listChapters()).filter((c) => c.order === r.no);
-      if (same.length === 1) {
-        facts.chapterText = (await ctx.workspace.read(same[0].relPath)).text;
-      }
-    }
   } catch (err) {
     log.warn('写入前读校验用的事实失败，跳过这几项检查', describeError(err));
   }
@@ -436,9 +431,21 @@ export async function watermark(project: NovelProject, kind: ObjectKind, planned
     return undefined;
   }
   if (kind === 'global') {
+    // 分段的全文大纲（`## 第 a–b 章`）：水位不超过写进来的段覆盖到的章（追加时 planned 只是接上去的那一段）。
+    const doc = parseGlobalSummary(stripFrontmatterAndH1(planned));
+    const covered = doc.segments.length > 0 ? Math.max(...doc.segments.map((x) => x.to)) : undefined;
+    const mark = covered !== undefined ? Math.min(through, covered) : through;
     const current = (await project.readManifest()).globalSummaryThrough ?? 0;
-    return through > current
-      ? { kind, through, field: 'through', note: `全文大纲的水位记到第 ${through} 章（从第 1 章起连续同步到的最后一章）。` }
+    return mark > current
+      ? {
+          kind,
+          through: mark,
+          field: 'through',
+          note:
+            covered !== undefined && covered < through
+              ? `全文大纲的水位记到第 ${mark} 章（分段写到的最后一章）。`
+              : `全文大纲的水位记到第 ${mark} 章（从第 1 章起连续同步到的最后一章）。`,
+        }
       : undefined;
   }
   const current = asNumber(inspectFrontmatter(planned).frontmatter.updatedThrough) ?? 0;
@@ -447,6 +454,13 @@ export async function watermark(project: NovelProject, kind: ObjectKind, planned
   }
   const what = kind === 'character' ? '角色卡' : '设定条目';
   return { kind, through, field: 'updatedThrough', note: `${what}的水位记到第 ${through} 章（从第 1 章起连续同步到的最后一章）。` };
+}
+
+/** 去掉 frontmatter 与开头的 `# 标题`（全文大纲按正文认分段）。 */
+function stripFrontmatterAndH1(text: string): string {
+  return text
+    .replace(/^---\n[\s\S]*?\n---(?:\n|$)/, '')
+    .replace(/^\s*#[ \t]+\S.*(?:\n|$)/, '');
 }
 
 // ---------------------------------------------------------------- 同步状态

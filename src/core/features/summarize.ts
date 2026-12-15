@@ -1,15 +1,16 @@
 /**
  * 定稿第一步与全文大纲的编排。
  *
- * - `summarizeChapter`：照 `chapters/` 的正文反向更新这一章的细纲（正文镜像的那一份）。手上有细纲就对照着改
- *   （`REFINE_SYSTEM`：以正文为准，一致的保留原措辞），细纲是空的就照正文从头整理（`SUMMARY_SYSTEM`）。
+ * - `summarizeChapter`：照 `chapters/` 的正文反向更新这一章的细纲（正文镜像的那一份）。手上有细纲就分区核对
+ *   （`REFINE_SYSTEM` + `mergePlanSections`：计划区时间地点 / 关键事件 / 看点原样保留，梗概没明显偏离不动、改写也截到 150 字，
+ *   其余照正文），细纲是空的就照正文从头整理（`SUMMARY_SYSTEM`）。
  *   按八个小标题写 1 次、转写成 JSON 再 1–2 次；转写没成按小节读原文，都读不出来才红 ❗、细纲不动
  *   （`SummarizeError` 带着调了几次）。落盘走 `Workspace.finalizePlot`：旧版先进回收站，七节整体替换。
  * - 连续性事实的证据在这里挂：模型只给陈述，证据句用 bigram 在整章正文里找（`model/continuity.ts`），找不到的丢掉。
  * - `syncSummaries`（工程页「立即同步」）：先并发照正文更新细纲（`summarizeChapters`），再按章号串行走叙事线与
  *   故事时间（`finalizeSteps.ts`）；中途取消时后两步没走到的章挂黄 ❗。
- * - `updateGlobalSummary`：旧摘要 + 之后定稿过的各章细纲，1 次出新版；批量写章「写完即定稿」落后
- *   `GLOBAL_SUMMARY_EVERY` 章调一次。`rebuildGlobalSummary` 收所有定稿过的细纲重建。
+ * - 全文大纲是分段的（model/globalSummary.ts）：`updateGlobalSummary` 把之后定稿过的各章写成新的一段追加在末尾（1 次）；
+ *   `rebuildGlobalSummary` 收所有定稿过的细纲按批各写一段重建（批数次，不再合并）。单章同步不调它们（第 4 条）。
  *
  * 系统提示词在 summarizePrompt.ts。
  */
@@ -21,14 +22,15 @@ import { ModelPool, createModelPool } from '../llm/pool';
 import { resolveProvider } from '../llm/registry';
 import { runPool } from '../runtime/concurrency';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
-import { pickSections } from '../model/markdown';
+import { hasContent, pickSections } from '../model/markdown';
 import { readConfig } from '../config';
 import { describeError, elapsed, formatDuration, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
 import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
-import { PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
+import { BLUEPRINT_LIMITS, PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
+import { GlobalSegment, appendGlobalSegment, cleanStageText, globalCoverage, parseGlobalSummary, rangeLabel, renderGlobalSegment } from '../model/globalSummary';
 import { CallChoice } from '../model/callChoice';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
@@ -252,7 +254,9 @@ export async function summarizeChapter(
   if (read.notes.length > 0) {
     log.warn(`第 ${chapter.order} 章细纲的转写不顺`, read.notes.join('\n'));
   }
-  const { sections, cast, lore: rawLore } = read.data;
+  const { sections, lore: rawLore } = read.data;
+  // 模型照提示词在「出场人物」里写了「（保留计划）」时，转写会把它当成一个人名：去掉。
+  const cast = read.data.cast.filter((c) => !isKeepPlanMark(c.name));
   if (!sections.梗概.trim() && !sections.关键事件.trim()) {
     log.error(
       `第 ${chapter.order} 章同步解析失败：模型返回既不是 JSON 也不符合小节格式`,
@@ -273,6 +277,12 @@ export async function summarizeChapter(
         '这一章的连续性事实与出场人物不会进入上下文。换个模型或稍后重试。',
     });
     throw new SummarizeError(`第 ${chapter.order} 章同步失败，模型返回内容无法解析。`, calls);
+  }
+  // 计划区原样保留、梗概没明显偏离就不动、超长截到上限（细纲分区，见 mergePlanSections）。
+  const merged = mergePlanSections(planText ? plan!.sections : undefined, sections);
+  Object.assign(sections, merged.sections);
+  if (merged.notes.length > 0) {
+    log.info(`第 ${chapter.order} 章细纲分区`, merged.notes.join('；'));
   }
   // 连续性事实挂证据：在整章正文里找（截给模型的那一份可能只有前半章）。人名给出场人物的
   // 名字与别名——事实里提到谁，就先在提到他的句子里找。
@@ -318,6 +328,95 @@ export async function summarizeChapter(
       `${usageNote ? `｜${usageNote}` : ''}`
   );
   return { relPath, trashed, sections, cast, lore, facts, dropped, calls, threadsBefore };
+}
+
+/**
+ * 计划区：作者与外部 agent 排的计划，同步时有计划就原样保留（{@link mergePlanSections}），只在这一节空着时照正文写。
+ * 档案区（连续性事实）与协作区（出场人物、状态变更、设定、叙事线、故事时间）照正文更新。
+ */
+export const PLAN_KEPT_KEYS = ['时间地点', '关键事件', '看点'] as const satisfies readonly PlotSectionKey[];
+
+/** 模型写的是「保留计划」（{@link KEEP_PLAN_MARK} 与它的几种写法）。 */
+export function isKeepPlanMark(text: string): boolean {
+  return /^[（(【[]?\s*保留(?:计划|原样|原文|不变|原计划)?\s*[)）】\]]?[。.]?$/u.test((text ?? '').trim());
+}
+
+/** 空着：没字、占位，或只写了「无」。 */
+function isVacant(text: string): boolean {
+  const t = (text ?? '').trim();
+  return !hasContent(t) || /^[（(]?\s*(?:无|暂无|没有)\s*[)）]?$/u.test(t);
+}
+
+/** 比较两段梗概时只看字：去掉空白与标点（只差标点、空格算没改）。 */
+function bareText(text: string): string {
+  return (text ?? '').replace(/[\s\p{P}\p{S}]/gu, '');
+}
+
+/**
+ * 梗概截到上限（{@link BLUEPRINT_LIMITS} 的 `synopsis`，150 字）：超了就在上限之内最后一个句末标点处断开，断点太靠前
+ * （不到一半）就按字数硬截。没超原样返回（去首尾空白）。
+ */
+export function clampSynopsis(text: string, max: number = BLUEPRINT_LIMITS.synopsis): string {
+  const t = (text ?? '').trim();
+  const chars = Array.from(t);
+  if (chars.length <= max) {
+    return t;
+  }
+  const head = chars.slice(0, max);
+  let cut = -1;
+  head.forEach((c, i) => {
+    if ('。！？!?；;…'.includes(c)) {
+      cut = i;
+    }
+  });
+  return (cut + 1 >= max / 2 ? head.slice(0, cut + 1) : head).join('');
+}
+
+/**
+ * 同步时细纲分区合并（纯函数）：`fresh` 是模型照正文写的七节，`plan` 是同步前手上那份细纲的七节（没有计划时不给）。
+ *
+ * - **计划区**（{@link PLAN_KEPT_KEYS}）：计划里这一节有内容就原样留下，模型写了什么都不收（同步不重写、不扩写）；
+ *   计划里这一节空着才收模型照正文写的。
+ * - **梗概**：模型写「保留计划」、写空、或与计划只差标点空格时原样留下计划那一句；改写了才收，并截到 150 字以内
+ *   （{@link clampSynopsis}）。作者自己写的梗概超长不截。
+ * - 其余各节照模型的；模型误在别处写了「保留计划」的，换回计划那一节（没有计划就是空）。
+ *
+ * `notes` 是给日志的说明（留了哪几节、梗概怎么处理的）。
+ */
+export function mergePlanSections(plan: PlotSections | undefined, fresh: PlotSections): { sections: PlotSections; notes: string[] } {
+  const out: PlotSections = { ...fresh };
+  const notes: string[] = [];
+  const kept: string[] = [];
+  if (plan) {
+    for (const key of PLAN_KEPT_KEYS) {
+      if (!isVacant(plan[key]) && !isKeepPlanMark(plan[key])) {
+        out[key] = plan[key].trim();
+        kept.push(key);
+      }
+    }
+    if (kept.length > 0) {
+      notes.push(`计划区原样保留：${kept.join('、')}`);
+    }
+    const was = plan.梗概.trim();
+    const now = out.梗概.trim();
+    if (!isVacant(was) && !isKeepPlanMark(was) && (isVacant(now) || isKeepPlanMark(now) || bareText(now) === bareText(was))) {
+      out.梗概 = was;
+      notes.push('梗概：正文没明显偏离计划，原样保留');
+    }
+  }
+  for (const key of PLOT_SECTION_KEYS) {
+    if (isKeepPlanMark(out[key])) {
+      out[key] = plan && !isKeepPlanMark(plan[key]) ? plan[key].trim() : '';
+    }
+  }
+  if (out.梗概 !== plan?.梗概.trim()) {
+    const clipped = clampSynopsis(out.梗概);
+    if (clipped !== out.梗概.trim()) {
+      notes.push(`梗概超过 ${BLUEPRINT_LIMITS.synopsis} 字，截到 ${Array.from(clipped).length} 字`);
+    }
+    out.梗概 = clipped;
+  }
+  return { sections: out, notes };
 }
 
 /**
@@ -743,10 +842,10 @@ export interface GlobalSummaryUpdate {
 }
 
 /**
- * 增量更新全文大纲：旧的那一份 + 它覆盖到的那一章之后、定稿过的各章的细纲，**1 次调用**出新的一版。
- * 批量写章「写完即定稿」每落后 `GLOBAL_SUMMARY_EVERY` 章调一次（百章实验里全文大纲（那时叫全书摘要）从没生成过——
- * 它只有作者手动点「重建」这一个入口）。还没有旧的那一份时就从第 1 章起汇总；新章太多、一次放不下时
- * 只并入放得下的前面那几章，`through` 停在那里，下一次接着并。不弹框、不开任务；调用失败抛错。
+ * 增量更新全文大纲：它覆盖到的那一章之后、定稿过的各章细纲写成**新的一段**（带区间头 `## 第 a–b 章`）追加在末尾，**1 次调用**；
+ * 已有各段只把最近两段（老文件是旧版那一段）给模型作参考，不改写（全文大纲分段，model/globalSummary.ts）。拆书补齐落后时按轮调
+ * （features/derive.ts）。一次最多并 `summaryBatchSize` 章、也受窗口限制，`through` 停在并到的那一章，下一次接着并成下一段。
+ * 不弹框、不开任务；调用失败抛错。单章同步不调它（第 4 条：不偷偷烧 token），落后多了写前简报的切片头里提示一句。
  */
 export async function updateGlobalSummary(
   project: NovelProject,
@@ -758,12 +857,18 @@ export async function updateGlobalSummary(
 ): Promise<GlobalSummaryUpdate> {
   const manifest = await project.readManifest();
   const old = (await project.readGlobalSummary()).trim();
-  const fresh = old && !/尚未生成/.test(old);
-  const since = fresh ? manifest.globalSummaryThrough ?? 0 : 0;
+  const doc = parseGlobalSummary(old);
+  const since = globalCoverage(doc, manifest.globalSummaryThrough);
+  const reference = doc.segments.length > 0 ? doc.segments.slice(-2).map(renderGlobalSegment).join('\n\n') : doc.legacy;
+  const config = readConfig();
+  const maxUnits = Math.max(3, config.summaryBatchSize);
   const units: { no: number; title: string; content: string }[] = [];
   for (const chapter of (await project.listChapters()).sort((a, b) => a.order - b.order)) {
     if (chapter.order <= since || chapter.wordCount <= 0) {
       continue;
+    }
+    if (units.length >= maxUnits) {
+      break;
     }
     const plot = await project.finalizedPlotOf(chapter);
     const content = plot ? plotDigest(plot) : '';
@@ -778,7 +883,7 @@ export async function updateGlobalSummary(
   }
 
   const budget = runner.primaryBudget;
-  const inputBudget = Math.max(4000, budget.contextWindow - budget.maxOutputTokens - 2000) - estimateTokens(old);
+  const inputBudget = Math.max(4000, budget.contextWindow - budget.maxOutputTokens - 2000) - estimateTokens(reference);
   const blocks: string[] = [];
   let used = 0;
   let through = since;
@@ -793,28 +898,29 @@ export async function updateGlobalSummary(
     used += cost;
     through = u.no;
   }
-  const span = units[0].no === through ? `第 ${through} 章` : `第 ${units[0].no}–${through} 章`;
-  const user = fresh
-    ? `以下是目前的全文大纲（截至第 ${since} 章），以及之后${span}定稿过的逐章细纲。请在旧的全文大纲上并入这几章，输出一份新的全文大纲。\n\n# 目前的全文大纲\n\n${old}\n\n# 新定稿的逐章细纲\n\n${blocks.join('\n\n')}`
-    : `以下是${span}定稿过的逐章细纲，请汇总成一份全文大纲。\n\n${blocks.join('\n\n')}`;
-  const config = readConfig();
+  const segment: GlobalSegment = { from: units[0].no, to: through, text: '' };
+  const span = rangeLabel(segment);
+  const user = reference
+    ? `以下是全文大纲里已有的最近几段（截至第 ${since} 章，只作参考，不要改写），以及之后${span}定稿过的逐章细纲。请把这几章写成全文大纲新的一段。\n\n# 已有的段\n\n${reference}\n\n# 新定稿的逐章细纲\n\n${blocks.join('\n\n')}`
+    : `以下是${span}定稿过的逐章细纲，请写成全文大纲的第一段（阶段大纲）。\n\n${blocks.join('\n\n')}`;
   const startedAt = Date.now();
   const text = await runner.run('更新全文大纲', (llm) =>
     collectText(
       llm.stream(
         [
-          { role: 'system', content: GLOBAL_SYSTEM },
+          { role: 'system', content: reference ? GLOBAL_SYSTEM : STAGE_SYSTEM },
           { role: 'user', content: user },
         ],
         { maxOutputTokens: budget.maxOutputTokens, temperature: 0.3, timeoutMs: config.requestTimeoutMs, signal }
       )
     )
   );
-  if (!text.trim()) {
+  segment.text = cleanStageText(text);
+  if (!segment.text) {
     throw new Error('模型返回的全文大纲是空的');
   }
-  await new Workspace(project).writeGlobalSummary(text.trim(), through);
-  globalLog.info(`全文大纲已更新到第 ${through} 章`, `并入${span}｜${text.trim().length} 字｜用时 ${elapsed(startedAt)}`);
+  await new Workspace(project).writeGlobalSummary(appendGlobalSegment(old, segment), through);
+  globalLog.info(`全文大纲已追加一段（${span}），覆盖到第 ${through} 章`, `${segment.text.length} 字｜用时 ${elapsed(startedAt)}`);
   return { calls: 1, through };
 }
 
@@ -851,10 +957,9 @@ async function collectDigests(
 }
 
 /**
- * map-reduce 重建全文大纲。
- *
- * 定稿过的各章细纲按 summaryBatchSize 分批 reduce 成阶段摘要，再把阶段摘要合并成
- * 一份全文大纲。这样即便有几百章，也不会一次性把所有细纲塞进窗口。
+ * 重建全文大纲：定稿过的各章细纲按 `summaryBatchSize` 分批，每批压成一段阶段大纲（`STAGE_SYSTEM`），按章号拼成**分段的**全文大纲
+ * （区间头 `## 第 a–b 章`，model/globalSummary.ts），覆盖原来那一份。不再把各段合并成一段：书越长合并压得越狠，装配时也没法
+ * 按「第 N 章之前」切片（防剧透）。几百章也不会一次把所有细纲塞进窗口；调用次数 = 批数。
  */
 export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const chapters = await project.listChapters();
@@ -873,7 +978,7 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
       message: `有 ${stale.length} 章的细纲还没照正文更新（没同步，或同步后正文又改过），直接重建会缺这些章的信息。`,
       actions: ['先同步细纲', '仍然重建'],
       detail: '先同步细纲：同步那一步还会再问一次次数，缺省跟着这里的选择。',
-      tasks: ['globalSummaryStage', 'globalSummaryMerge'],
+      tasks: ['globalSummaryStage'],
       contextDetail: false,
     });
     if (!answer) {
@@ -890,11 +995,10 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
     const { units } = await collectDigests(project, chapters);
     if (units.length > 0) {
       const batches = Math.ceil(units.length / Math.max(3, readConfig().summaryBatchSize));
-      const calls = batches + (batches > 1 ? 1 : 0);
       const answer = await askCall({
-        message: `重建全文大纲：${units.length} 章同步过的细纲分 ${batches} 批归纳${batches > 1 ? '，再合并成一份' : ''}，覆盖现在的全文大纲。${describeCalls({ low: calls, high: calls, max: calls })}。`,
+        message: `重建全文大纲：${units.length} 章同步过的细纲分 ${batches} 批，每批写成一段（带章号区间），覆盖现在的全文大纲。${describeCalls({ low: batches, high: batches, max: batches })}。`,
         actions: ['重建'],
-        tasks: ['globalSummaryStage', 'globalSummaryMerge'],
+        tasks: ['globalSummaryStage'],
         contextDetail: false,
       });
       if (answer?.action !== '重建') {
@@ -923,24 +1027,14 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
 
     const batches = chunk(units, Math.max(3, config.summaryBatchSize));
     const lanes = Math.min(config.concurrency, batches.length);
-    // 两个池，两档：分批汇总是几十次「把 15 章细纲压成一段」的体力活，
-    // 最终合并全书只做一次却要跨几十万字取舍主线。这正是分档最大的收益点。
     const stagePool = await createModelPool({ task: 'globalSummaryStage', concurrent: lanes > 1 });
     if (!stagePool) {
       globalLog.error('没有可用的模型，重建中止');
       return;
     }
-    // 只有一批时根本不合并，不必为此构造第二个池（也不必弹它的 Key 输入框）。
-    const mergePool =
-      batches.length > 1 ? await createModelPool({ task: 'globalSummaryMerge', concurrent: false }) : stagePool;
-    if (!mergePool) {
-      globalLog.error('没有可用的模型，重建中止');
-      return;
-    }
     globalLog.info(
       `准备重建：${units.length} 章细纲分 ${batches.length} 批`,
-      `分批汇总 ${stagePool.label}｜最终合并 ${mergePool.label}｜每批 ${Math.max(3, config.summaryBatchSize)} 章｜` +
-        (lanes > 1 ? `汇总阶段并发 ${lanes} 路` : '汇总阶段串行')
+      `分批汇总 ${stagePool.label}｜每批 ${Math.max(3, config.summaryBatchSize)} 章｜` + (lanes > 1 ? `并发 ${lanes} 路` : '串行')
     );
 
     await runTask(
@@ -953,22 +1047,18 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
           timeoutMs: config.requestTimeoutMs,
           signal,
         };
+        const steps = batches.length;
 
-        // 合并那一步也算一格进度，否则最后一批跑完进度条会停在 100% 干等。
-        const steps = batches.length + (batches.length > 1 ? 1 : 0);
-
-        // ---- map：每批 reduce 成阶段摘要 ----
-        // 各批彼此独立（只有最后的合并才要全部到齐），因此按配置并发。
-        // runPool 的结果按 index 对齐，阶段小节的先后不会因完成顺序而乱。
+        // 各批彼此独立，按配置并发；runPool 的结果按 index 对齐，段的先后不会因完成顺序而乱。
         let mapped = 0;
-        const rangeOf = (batch: typeof batches[number]): string =>
-          `第 ${batch[0].no} - ${batch[batch.length - 1].no} 章`;
+        const rangeOf = (batch: typeof batches[number]): GlobalSegment => ({ from: batch[0].no, to: batch[batch.length - 1].no, text: '' });
 
         const results = await runPool(
           batches,
           lanes,
           async (batch) => {
-            const range = rangeOf(batch);
+            const segment = rangeOf(batch);
+            const range = rangeLabel(segment);
             const joined = batch.map((u) => `【第${u.no}章 ${u.title}】\n${u.content}`).join('\n\n');
             const each = Date.now();
             globalLog.debug(`汇总 ${range}`, `${batch.length} 章细纲，约 ${estimateTokens(joined)} token`);
@@ -977,18 +1067,22 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
                 llm.stream(
                   [
                     { role: 'system', content: STAGE_SYSTEM },
-                    { role: 'user', content: `以下是${range}定稿过的逐章细纲，请汇总成阶段大纲（只写主线进展）。\n\n${joined}` },
+                    { role: 'user', content: `以下是${range}定稿过的逐章细纲，请写成这一段的阶段大纲（只写主线进展）。\n\n${joined}` },
                   ],
                   options
                 )
               )
             );
-            globalLog.info(`阶段摘要完成（${range}）`, `产出 ${text.trim().length} 字，用时 ${elapsed(each)}`);
-            return `## ${range}\n\n${text.trim()}`;
+            segment.text = cleanStageText(text);
+            if (!segment.text) {
+              throw new Error('模型返回的是空的');
+            }
+            globalLog.info(`阶段摘要完成（${range}）`, `产出 ${segment.text.length} 字，用时 ${elapsed(each)}`);
+            return segment;
           },
           {
             signal,
-            onStart: (batch) => report({ message: `汇总 ${rangeOf(batch)}`, current: mapped, total: steps }),
+            onStart: (batch) => report({ message: `汇总 ${rangeLabel(rangeOf(batch))}`, current: mapped, total: steps }),
             onSettled: (_result, _batch, _index, finished) => {
               mapped = finished;
               report({ current: mapped, total: steps });
@@ -997,75 +1091,38 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
         );
 
         if (signal.aborted) {
-          globalLog.warn(`重建被取消，已汇总 ${mapped}/${batches.length} 批`);
+          globalLog.warn(`重建被取消，已汇总 ${mapped}/${batches.length} 批，全文大纲未改动`);
           return;
         }
 
-        // 「不静默截断」：某一批失败时全文大纲会凭空缺一块，必须说出来。
-        const stageSummaries: string[] = [];
+        // 「不静默截断」：某一批失败时全文大纲会缺一段，必须说出来（缺的那几章写前简报会用前情梗概带补上）。
+        const segments: GlobalSegment[] = [];
         const lost: string[] = [];
         for (const [i, r] of results.entries()) {
           if (r.status === 'fulfilled') {
-            stageSummaries.push(r.value);
+            segments.push(r.value);
           } else {
-            lost.push(`${rangeOf(batches[i])}：${describeError(r.reason)}`);
+            lost.push(`${rangeLabel(rangeOf(batches[i]))}：${describeError(r.reason)}`);
           }
         }
         if (lost.length > 0) {
-          globalLog.error(`${lost.length} 批汇总失败，这几章不会进入全文大纲`, lost.join('\n'));
-          getHost().toast(`${lost.length} 批汇总失败，全文大纲会缺这几章，详见日志页。`, 'error');
+          globalLog.error(`${lost.length} 批汇总失败，全文大纲缺这几段`, lost.join('\n'));
+          getHost().toast(`${lost.length} 批汇总失败，全文大纲会缺这几段，详见日志页。`, 'error');
         }
-        if (stageSummaries.length === 0) {
+        if (segments.length === 0) {
           globalLog.error('所有批次都汇总失败，全文大纲未改动');
           return;
         }
 
-        // ---- reduce：阶段摘要合并成全文大纲 ----
-        let finalText: string;
-        if (stageSummaries.length === 1) {
-          finalText = stageSummaries[0].replace(/^## .*\n+/, '');
-          globalLog.debug('只有一批，直接用阶段摘要作为全文大纲');
-        } else {
-          report({ message: '合并为全文大纲', current: batches.length, total: steps });
-          const combined = stageSummaries.join('\n\n');
-          // 合并这一步用**精标档**的窗口：它和分批汇总很可能不是同一个模型。
-          const mergeBudget = mergePool.primaryBudget;
-          const inputBudget = Math.max(4000, mergeBudget.contextWindow - mergeBudget.maxOutputTokens - 2000);
-          const clipped = takeHead(combined, inputBudget);
-          if (clipped.length < combined.length) {
-            globalLog.warn(
-              '阶段摘要总量超出输入预算，合并时已截断',
-              `${combined.length} 字 → ${clipped.length} 字（预算 ${inputBudget} token）。` +
-                '可把「全文大纲批大小」调大以减少批数。'
-            );
-          }
-          const mergeStart = Date.now();
-          globalLog.debug(`合并 ${stageSummaries.length} 份阶段摘要`, `约 ${estimateTokens(clipped)} token`);
-          finalText = await mergePool.run('合并全文大纲', (llm) =>
-            collectText(
-              llm.stream(
-                [
-                  { role: 'system', content: GLOBAL_SYSTEM },
-                  {
-                    role: 'user',
-                    content: `以下是各阶段大纲，请合并成一份全文大纲。\n\n${clipped}`,
-                  },
-                ],
-                { ...options, maxOutputTokens: mergeBudget.maxOutputTokens }
-              )
-            )
-          );
-          globalLog.info('阶段摘要已合并', `产出 ${finalText.trim().length} 字，用时 ${elapsed(mergeStart)}`);
-        }
-
-        const through = units[units.length - 1].no;
-        const relPath = await new Workspace(project).writeGlobalSummary(finalText.trim(), through);
+        const finalText = segments.map(renderGlobalSegment).join('\n\n');
+        const through = Math.max(...segments.map((s) => s.to));
+        const relPath = await new Workspace(project).writeGlobalSummary(finalText, through);
         report({ message: '完成', current: steps, total: steps });
         globalLog.info(
-          `全文大纲已重建，覆盖至第 ${through} 章`,
-          `${relPath}｜${finalText.trim().length} 字（约 ${estimateTokens(finalText)} token）｜总耗时 ${elapsed(startedAt)}`
+          `全文大纲已重建：${segments.length} 段，覆盖至第 ${through} 章`,
+          `${relPath}｜${finalText.length} 字（约 ${estimateTokens(finalText)} token）｜总耗时 ${elapsed(startedAt)}`
         );
-        getHost().toast(`全文大纲已重建，覆盖至第 ${through} 章（约 ${estimateTokens(finalText)} token）。`);
+        getHost().toast(`全文大纲已重建：${segments.length} 段，覆盖至第 ${through} 章（约 ${estimateTokens(finalText)} token）。`);
         await getHost().openFile(project.relPath(project.globalSummaryPath));
       },
       { scope: '全文大纲', signal: run.signal }

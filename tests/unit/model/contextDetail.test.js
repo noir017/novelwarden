@@ -69,6 +69,7 @@ describe('model/contextDetail · 级别表', () => {
         factsAll: 3,
         factsByCast: 10,
         factsEvidence: false,
+        recapChapters: 20,
       }
     );
   });

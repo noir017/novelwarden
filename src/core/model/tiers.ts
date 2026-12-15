@@ -47,9 +47,8 @@ export const TIER_HINT: Record<ModelTier, string> = {
 /**
  * 会调模型的后台任务。
  *
- * 粒度按「难度是否不同」切，而不是按功能切——`rebuildGlobalSummary` 一个功能
- * 里的分批汇总与最终合并难度差一个数量级，因此拆成两项；反过来，角色卡的
- * 单卡更新 / 批量更新 / 批量建卡干的是同一件事，合成一项。
+ * 粒度按「难度是否不同」切，而不是按功能切——角色卡的单卡更新 / 批量更新 / 批量建卡干的是同一件事，合成一项。
+ * `globalSummaryMerge`（全文大纲最终合并）在全文大纲改成分段之后不再调用，键名留着兼容作者存过的设置。
  */
 export type LlmTask =
   | 'plotSummary'
@@ -78,7 +77,7 @@ export const LLM_TASKS: LlmTask[] = [
 export const TASK_LABEL: Record<LlmTask, string> = {
   plotSummary: '同步 · 照正文更新细纲',
   globalSummaryStage: '全文大纲 · 分批汇总',
-  globalSummaryMerge: '全文大纲 · 最终合并',
+  globalSummaryMerge: '全文大纲 · 最终合并（已停用）',
   loreScan: '设定 · 记设定',
   loreSynthesis: '设定 · 建条目与整合',
   characterCard: '角色卡 · 更新 / 建卡',
@@ -91,7 +90,7 @@ export const TASK_LABEL: Record<LlmTask, string> = {
 export const TASK_HINT: Record<LlmTask, string> = {
   plotSummary: '一章一次调用，几十上百次；输入只有单章正文与它的细纲，输出是固定结构。批量同步时认叙事线事件、归并也走这一档',
   globalSummaryStage: '每批一次调用，批数多且各批独立',
-  globalSummaryMerge: '全书只调一次，要跨几十万字取舍主线',
+  globalSummaryMerge: '全文大纲改成分段之后重建不再合并，这一项不再调用；保留只为兼容旧设置',
   loreScan: '单独记一章、补记老章节时一章一次：读正文，只记下出现了哪些设定（同步时顺手记的那份不走这一档）',
   loreSynthesis: '建条目、整合、展开每条一次，要合并同步过的章里的记录且不能推翻作者写的内容；按目录整理也走这一档',
   characterCard: '按出场章分批精炼，产物每次续写都注入上下文',

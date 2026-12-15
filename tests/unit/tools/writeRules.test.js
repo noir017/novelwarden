@@ -49,23 +49,24 @@ describe('状态变更', () => {
   });
 });
 
-describe('连续性事实', () => {
-  const check = (text, facts) => R.validateSection('plot', '连续性事实', text, facts);
-
-  test('带证据、不带证据都收；回执分开数，证据在正文里找不到的点出来', () => {
-    const text = '- 林默左臂被划伤，未愈 〔证据：「血顺着左臂往下淌」〕\n- 玉佩是青色的\n- 阿青不会水 〔证据：「我不会水」〕';
-    const got = ok(check(text, { chapter: 3, chapterText: '血顺着左臂往下淌，他把袖子扎紧了。' }));
-    assert.equal(got, '认出 3 条连续性事实（2 条带证据）（1 条证据在第 3 章正文里找不到，写正文时只能用事实原句）');
+describe('连续性事实：档案区，agent 写不进来', () => {
+  test('validateSection 一律拒（写入方先拦，这里再兜一道），文案指路改正文再 sync', () => {
+    const r = R.validateSection('plot', '连续性事实', '- 玉佩是青色的', { chapter: 3 });
+    bad(r, '档案区', 'chapter:3', 'sync(chapter=3)');
   });
 
-  test('证据写坏（不在行尾、少冒号）拒', () => {
-    bad(check('- 林默受伤 〔证据「血」〕'), '第 1 行', '证据');
-    bad(check('- 〔证据：「血」〕林默受伤'), '第 1 行');
+  test('archiveSectionProblem 只认细纲的档案区；协作区与计划区、别的对象放行', () => {
+    assert.ok(R.archiveSectionProblem('plot', '连续性事实', 7).includes('sync(chapter=7)'));
+    assert.ok(R.archiveSectionProblem('plot', '连续性事实').includes('sync(chapter=N)'));
+    for (const key of ['梗概', '关键事件', '状态变更', '设定', '叙事线', '故事时间']) {
+      assert.equal(R.archiveSectionProblem('plot', key, 7), undefined, key);
+    }
+    assert.equal(R.archiveSectionProblem('character', '连续性事实', 7), undefined);
   });
 
-  test('超过 12 条按整节拒；一条超过 280 字拒', () => {
-    bad(check(Array.from({ length: 13 }, (_, i) => `- 事实${i}`).join('\n')), '最多 12 条');
-    bad(check(`- ${'长'.repeat(281)}`), '280');
+  test('协作区（FACT_SECTIONS）不再含连续性事实，档案区（ARCHIVE_SECTIONS）只有它', () => {
+    assert.ok(!R.FACT_SECTIONS.includes('连续性事实'));
+    assert.deepEqual([...R.ARCHIVE_SECTIONS], ['连续性事实']);
   });
 });
 
@@ -247,10 +248,10 @@ describe('「第 N 章」：只提示，不拒写', () => {
 });
 
 describe('重新同步时这一节的命运（设计稿第 7 节）', () => {
-  test('五个事实小节各一句，计划小节没有', () => {
+  test('四个协作小节各一句；计划小节与档案区（写不进来）没有', () => {
     assert.ok(R.syncFateOf('状态变更', 12).includes('作参考'));
     assert.ok(R.syncFateOf('设定', 12).includes('作参考'));
-    assert.ok(R.syncFateOf('连续性事实', 12).includes('勘误会丢'));
+    assert.equal(R.syncFateOf('连续性事实', 12), undefined);
     assert.ok(R.syncFateOf('叙事线', 12).includes('不带〔证据〕的行原样保留'));
     assert.ok(R.syncFateOf('故事时间', 12).includes('不带的算作者写的'));
     assert.equal(R.syncFateOf('梗概', 12), undefined);

@@ -7,6 +7,7 @@
  * |---|---|
  * | 连续性事实每条带一句正文原句，找不到依据的丢掉 | D18：证据确定性地找，不调模型 |
  * | 有细纲时拿它与正文对照着改（`REFINE_SYSTEM`，先给当前细纲再给正文） | 作者定案 3：这是修改，不是重写 |
+ * | 有细纲时分区：计划区（时间地点 / 关键事件 / 看点）原样保留，梗概没明显偏离不动（不挂 ⟳），状态变更照正文 | 计划归作者与 agent，同步不膨胀细纲 |
  * | 当前细纲里的旧连续性事实不给模型 | 证据要回原文逐字校验，旧句子照抄只会抄到对不上的 |
  * | 没有细纲、或七节全空时照正文从头整理（`SUMMARY_SYSTEM`） | 拆书导入、作者手写的正文也能直接定稿 |
  * | 定稿保留 targetWords / upstreamHash / title，记 sourceHash、cast，刷新 writtenFrom | 计划那一侧的账定稿不该动；不刷 writtenFrom 正文会立刻挂 ⟳ |
@@ -309,8 +310,26 @@ describe('定稿：有细纲时照正文反向更新它', () => {
     assert.equal(outcome.summary.relPath, PLAN_REL);
   });
 
-  test('七节整体换成模型那一版：原来的梗概不在了', () => {
+  test('梗概照正文改写了（模型交的是改写的一句）：收新的那一句', () => {
     assert.equal(plot.sections.梗概, '林昭夜里在客栈遇袭，天亮后离开。');
+  });
+
+  test('计划区（时间地点 / 关键事件 / 看点）原样保留：模型照正文改的、扩写的都不收', () => {
+    assert.deepEqual(
+      { 时间地点: plot.sections.时间地点, 关键事件: plot.sections.关键事件, 看点: plot.sections.看点 },
+      { 时间地点: '青崖镇客栈，雨夜。', 关键事件: '林昭投宿；青鳞夜袭，林昭负伤；沈氏收起残令；天亮离镇。', 看点: '- 青鳞从暗处扑出来的那一下。' }
+    );
+  });
+
+  test('协作区照正文：状态变更换成模型照正文写的', () => {
+    assert.equal(plot.sections.状态变更, '- 林昭：左臂带伤，离开青崖镇往北\n- 沈氏：收起了残令');
+  });
+
+  test('REFINE_SYSTEM 写明分区：计划区写「（保留计划）」、梗概没明显偏离不改、状态变更只写变了的人', () => {
+    const { system } = finalizeCall();
+    assert.ok(system.includes('计划区「时间地点」「关键事件」「看点」') && system.includes('（保留计划）'), system.slice(-600));
+    assert.ok(system.includes('正文没有明显偏离当前细纲的计划'), system.slice(-600));
+    assert.ok(system.includes('每行 50 字以内') && system.includes('处境没变的人不要重抄'), system);
   });
 
   // 梗概照正文改了（它就是大纲里这一章那一条）：记过的上游指纹刷成新梗概的，不然一定稿就挂 ⟳。
@@ -378,6 +397,53 @@ describe('定稿：有细纲时照正文反向更新它', () => {
     fake.reset();
     const again = await bundle.finalize.finalizeChapter(project, chapter);
     assert.equal(again.summary.trashed, '.novelwarden/.trash/.novelwarden/summaries/004-夜雨-2.md');
+  });
+});
+
+describe('定稿：正文没明显偏离计划，模型写「（保留计划）」', () => {
+  const REL = '.novelwarden/summaries/007-晨雾.md';
+  const SYNOPSIS = '林昭在晨雾里出镇，沈氏送到渡口。';
+  let plot;
+
+  before(async () => {
+    t.write('chapters/007-晨雾.md', `# 晨雾\n\n${TEXT}\n`);
+    t.write(
+      REL,
+      `---\nno: 7\ntitle: 晨雾\nupstreamHash: ${bundle.plotFile.plotSynopsisHash(SYNOPSIS)}\n---\n\n# 第7章 晨雾\n\n## 梗概\n\n${SYNOPSIS}\n\n## 时间地点\n\n清晨，渡口。\n\n## 关键事件\n\n- 出镇\n- 渡口告别\n`
+    );
+    summaryReply = JSON.stringify({
+      梗概: '（保留计划）',
+      出场人物: [{ name: '林昭', aliases: [] }],
+      时间地点: '（保留计划）',
+      关键事件: '（保留计划）',
+      看点: ['- 沈氏回头那一眼'],
+      状态变更: '- 林昭：出了青崖镇',
+      连续性事实: ['林昭左臂被青鳞划伤，血流不止'],
+    });
+    fake.reset();
+    try {
+      await bundle.finalize.finalizeChapter(project, await chapterNo(7));
+    } finally {
+      summaryReply = undefined;
+    }
+    project.invalidate();
+    plot = await project.getPlot(7);
+  });
+
+  test('梗概一个字不动，上游指纹也就不变（不挂 ⟳）', () => {
+    assert.equal(plot.sections.梗概, SYNOPSIS);
+    assert.equal(plot.upstreamHash, bundle.plotFile.plotSynopsisHash(SYNOPSIS));
+  });
+
+  test('计划区原样；计划里空着的看点收模型照正文写的', () => {
+    assert.equal(plot.sections.时间地点, '清晨，渡口。');
+    assert.equal(plot.sections.关键事件, '- 出镇\n- 渡口告别');
+    assert.equal(plot.sections.看点, '- 沈氏回头那一眼');
+  });
+
+  test('照样算同步过：记上 sourceHash，连续性事实照正文生成', async () => {
+    assert.equal(plot.sourceHash, (await chapterNo(7)).contentHash);
+    assert.ok(plot.sections.连续性事实.includes('林昭左臂被青鳞划伤'), plot.sections.连续性事实);
   });
 });
 
