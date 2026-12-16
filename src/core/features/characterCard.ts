@@ -20,7 +20,9 @@ import {
   emptyCharacterSections,
   renderCharacterCard,
 } from '../model/project';
-import { CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections, SummaryCast } from '../model/types';
+import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections, SummaryCast } from '../model/types';
+import { hasContent } from '../model/markdown';
+import { mergeChanges } from '../model/slice';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { explainDroppedAliases, normalizeName, sanitizeAliases } from '../model/naming';
@@ -787,6 +789,8 @@ async function runCardUpdate(
   // 批数 + 最后写入那一步。
   const steps = batches.length + 1;
   let sections: CharacterSections = { ...card.sections };
+  /** 底稿含到第几章（按章切片，model/slice.ts）：哪一批改了底稿五节，就推到那一批读到的最后一章。 */
+  let baseThrough = card.baseThrough;
   let aliases = [...card.aliases];
   let tags = [...card.tags];
   let gender = card.gender;
@@ -834,7 +838,13 @@ async function runCardUpdate(
       continue;
     }
     const parsed = result.card;
-    sections = parsed.sections;
+    const chapters = batch.plots.map((p) => p.order);
+    // 已有的变化行与暗设原样留着（只追加、一个字不改）；底稿照模型交回的写，变了就记 baseThrough。
+    const changes = mergeChanges(sections.变化, parsed.sections.变化, { chapters });
+    if (baseChanged(sections, parsed.sections)) {
+      baseThrough = Math.max(baseThrough ?? 0, ...chapters);
+    }
+    sections = { ...parsed.sections, 变化: changes.text, 暗设: card.sections.暗设 };
     aliases = unique([...aliases, ...parsed.aliases]);
     tags = unique([...tags, ...parsed.tags]);
     gender = keepGender(gender, parsed.gender);
@@ -922,6 +932,7 @@ async function runCardUpdate(
     lastSeen: appearances[appearances.length - 1] ?? card.lastSeen,
     appearsIn: appearances,
     updatedThrough,
+    ...(baseThrough !== undefined ? { baseThrough } : {}),
     sections,
   };
 
@@ -948,6 +959,12 @@ async function runCardUpdate(
     await clearFailures(project, 'character', card.relPath, 'updateCard');
   }
   return { status: 'updated', updatedThrough: merged.updatedThrough };
+}
+
+/** 底稿五节（不含「变化」「暗设」）变了没有：去掉空白后逐节比。占位与空当同一个。 */
+function baseChanged(before: CharacterSections, after: CharacterSections): boolean {
+  const norm = (t: string | undefined) => (hasContent(t) ? (t ?? '').replace(/\s+/g, '') : '');
+  return CHARACTER_BASE_KEYS.some((k) => norm(before[k]) !== norm(after[k]));
 }
 
 /**

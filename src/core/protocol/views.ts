@@ -431,7 +431,17 @@ export interface CastEntry {
   detail: string;
 }
 
-export interface CastSummary {
+/** 按章切片（model/slice.ts）的两个数：角色、设定行副标题的「变化 n · 暗设已揭开 a/b」。 */
+export interface SliceCounts {
+  /** 「变化」一节认得出的行数。 */
+  changes: number;
+  /** 暗设几条。 */
+  hidden: number;
+  /** 其中挂的伏笔在叙事线里实际收过的（揭开了）几条。 */
+  revealed: number;
+}
+
+export interface CastSummary extends SliceCounts {
   /** 出场章号。 */
   plots: number[];
   detail: string;
@@ -440,7 +450,7 @@ export interface CastSummary {
 }
 
 /** 一条设定在定稿里的出现与落后（工程页设定行的副标题与 `＋N`）。 */
-export interface LoreSummary {
+export interface LoreSummary extends SliceCounts {
   /** 定稿过的细纲「设定」一节点名它的章，升序。 */
   chapters: number[];
   /** `第 3–57 章 · 12 章`；一次都没出现是空串。 */

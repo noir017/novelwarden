@@ -258,7 +258,7 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, rawOld: string,
       }
     }
     lines.push(...r.notes, ...notes);
-    const hint = objectKind ? chapterRefHint(objectKind, newText) : undefined;
+    const hint = objectKind ? chapterRefHint(objectKind, newText, r.section) : undefined;
     if (hint) {
       lines.push(hint);
     }

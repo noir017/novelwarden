@@ -49,6 +49,7 @@ export type {
   CastConflictView,
   CastEntry,
   CastSummary,
+  SliceCounts,
   LoreSummary,
   LoreThinEntry,
   LoreUnfiledEntry,
@@ -101,6 +102,7 @@ export type {
   ThreadsOverviewSpan,
 } from './threadsOverview';
 export type { BriefPreview, BriefPreviewSection } from './briefPreview';
+export type { SlicePreview } from './slicePreview';
 export type {
   TimelineOverview,
   TimelineOverviewCard,

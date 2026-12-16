@@ -16,6 +16,7 @@ import { chapterIndexEntryOf } from './chapterIndex';
 import { volumeOf } from './quickOpen';
 import { buildThreadsView, rhythmOf } from './threads';
 import { markOfJudged } from '../model/threadFile';
+import { RevealIndex, SliceDoc, bodyDoc, cardDoc, parseChanges, parseHiddenItems, revealIndexOf, revealedBefore } from '../model/slice';
 import { judgedThreadChapters } from '../model/plotThreads';
 import {
   ArchitectureRow,
@@ -182,6 +183,8 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
   // 设定名录（views/lore.ts）：已建条目补出现章与待整合，未建条目单列一组；还没写的几章要用、却还是空的
   // 设定（待完善）也单列一组。
   const loreIndex = await buildLoreIndex(project, { plots, entries: lore, cards: characters }, { thin: true });
+  // 按章切片（model/slice.ts）的两个数：「变化」几行、暗设揭开了几条（挂的伏笔在叙事线里实际收过）。
+  const reveals = revealIndexOf([...threadBook.threads.flatMap((t) => t.events), ...threadBook.unfiled.events]);
   const loreByEntry: Record<string, LoreSummary> = {};
   for (const record of loreIndex.known) {
     loreByEntry[record.entry.relPath] = {
@@ -190,6 +193,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       updatedThrough: record.entry.updatedThrough ?? 0,
       pending: pendingChapters(record),
       keywords: record.entry.keywords,
+      ...sliceCounts(bodyDoc(record.entry.body), reveals),
     };
   }
   const loreUnfiled: LoreUnfiledEntry[] = loreIndex.unknown.map((item) => ({
@@ -224,6 +228,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       updatedThrough,
       // 上次更新之后又出场了几章——角色行上的「有新内容可更新」提示吃这个数。
       pending: member.plots.filter((n) => n > updatedThrough).length,
+      ...sliceCounts(cardDoc(member.card), reveals),
     };
   }
   const cast: CastEntry[] = castIndex.unknown.map((member) => ({
@@ -581,4 +586,14 @@ function finalizedThrough(rows: readonly { no: number; summary: { exists: boolea
 /** 定稿过、正文还在的章号（同 {@link finalizedThrough} 的口径）：叙事线「还没判」的那几章从这里面挑（四期）。 */
 function finalizedNos(rows: readonly { no: number; summary: { exists: boolean }; chapter: { exists: boolean } }[]): number[] {
   return rows.filter((r) => r.summary.exists && r.chapter.exists).map((r) => r.no);
+}
+
+/** 工程页角色、设定行的「变化 n · 暗设已揭开 a/b」（全书写到哪算到哪；认不出的变化行不算）。 */
+function sliceCounts(doc: SliceDoc, reveals: RevealIndex): { changes: number; hidden: number; revealed: number } {
+  const items = parseHiddenItems(doc.hidden);
+  return {
+    changes: parseChanges(doc.changes).changes.length,
+    hidden: items.length,
+    revealed: items.filter((i) => i.foreshadowing && revealedBefore(reveals, i.foreshadowing, Infinity) !== undefined).length,
+  };
 }

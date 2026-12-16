@@ -3,7 +3,8 @@ import { isSynced } from '../../model/syncFresh';
 import { describeSourcedState } from '../../model/castState';
 import { CONTEXT_DETAIL_LABEL, takeLast } from '../../model/contextDetail';
 import { ContinuityFact, locateEvidence, parseContinuityFacts } from '../../model/continuity';
-import { ContextThread, ThreadBook, fitThreads, manuscriptThreads } from '../../model/threadFile';
+import { ContextThread, ThreadBook, fitThreads, manuscriptThreads, threadKey } from '../../model/threadFile';
+import { describeBaseThrough, describeSliceCut } from '../../model/slice';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { CharacterCard, LoreEntry } from '../../model/types';
 import { LoreFact, LoreRecord } from '../../views/lore';
@@ -13,10 +14,8 @@ import { briefCharacters, briefLore, briefStoryTime, briefThreads, briefWhole, s
 import { ChapterRef, readChapterText, readPrevManuscript } from './focus';
 import {
   LORE_HIDDEN_DROPPED_NOTE,
-  cardHidden,
   continuationTail,
   essentialCardKeys,
-  loreBodyFor,
   CAST_STATE_HEADING,
   PROSE_OMIT_SECTIONS,
   renderCharacter,
@@ -25,7 +24,20 @@ import {
   renderPlotSections,
   tailByChars,
 } from './render';
-import { CastNow, castNowsOf, castOf, collapsePlotPrev, loreIndexOf, plotTextOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
+import {
+  CastNow,
+  cardSliceOf,
+  castNowsOf,
+  castOf,
+  collapsePlotPrev,
+  hiddenTruthsOf,
+  loreIndexOf,
+  loreSliceOf,
+  plotTextOf,
+  rankedLoreOf,
+  recentLoreOf,
+  threadBookOf,
+} from './select';
 
 export const style: LayerFn = async (a, spec) => {
   const text = await a.project.readStyleGuide().catch(() => '');
@@ -53,8 +65,9 @@ export const style: LayerFn = async (a, spec) => {
  * 相关角色的卡（`select.ts` 的 `pickCast`：点名的、本章细纲计划出场、这一轮提到的、前几章出场的、主角）。整张带不下就只带要点
  * （{@link essentialCardKeys}），上下文详细度「精简」一律只带要点。没有卡的人不凭空造一条空卡。
  *
- * 「此刻处境」一节从细纲现算（同步过的优先，之后还没同步的计划另起一行），连同断档（主角或常出场的人隔了几章没出场）与卡片水位
- * 不早于本章的剧透提醒——与 `brief` 同一个口径（`castNowOf`）。
+ * 「此刻处境」一节从细纲现算（同步过的优先，之后还没同步的计划另起一行），连同断档（主角或常出场的人隔了几章没出场）与底稿含到
+ * 本章或更晚时的提醒（`baseThrough`）——与 `brief` 同一个口径（`castNowOf`、`cardSliceOf`）。卡按章切（model/slice.ts）：正文阶段只带
+ * 第 N 章之前的变化与揭开过的暗设，按切片没带的写进明细（第 2 条）。
  *
  * 「暗设」（叙事线重做：原「未收伏笔」，设计稿「六、角色卡」⚑ 定案 B）与设定条目的暗设同一个口径（第 27 条，见下面
  * `lore` 层）：正文阶段（{@link isProseMode}：写、接着写、重写、`brief`，连同审稿与修稿）与续写不带，这张卡真有暗设
@@ -87,20 +100,22 @@ export const characters: LayerFn = async (a, spec) => {
       continue;
     }
     const now = nows.get(p)!;
+    const slice = await cardSliceOf(a, card);
     const reason = p.why.join('；');
-    const why = now.best ? `${reason}；处境取自第 ${now.best.chapter} 章细纲` : reason;
-    const nowText = describeNow(now);
+    const cut = describeSliceCut(slice, a.focus.no, { hidden: false });
+    const why = [now.best ? `${reason}；处境取自第 ${now.best.chapter} 章细纲` : reason, cut ? `按章切片没带：${cut}` : ''].filter(Boolean).join('；');
+    const nowText = describeNow(now, describeBaseThrough(slice, a.focus.no));
     // 写正文时这张卡真有暗设被去掉：注一句（没有暗设的卡注了只是噪音）。
-    const hidden = prose && cardHidden(card) ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
+    const hidden = prose && slice.hidden.length > 0 ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
     // 上下文详细度「精简」：一律只带要点，不先试整张卡。
     if (!a.limits.essentialCards) {
-      const fullText = renderCharacter(card, false, !prose, nowText);
+      const fullText = renderCharacter(card, false, slice, nowText);
       if (a.measure(fullText) <= a.remaining) {
         a.admit({ ...base, text: fullText, note: `${why}${hidden}` });
         continue;
       }
     }
-    const essential = renderCharacter(card, true, !prose, nowText);
+    const essential = renderCharacter(card, true, slice, nowText);
     const essentialTokens = a.measure(essential);
     if (essentialTokens <= a.remaining) {
       a.accept(
@@ -120,13 +135,13 @@ export const characters: LayerFn = async (a, spec) => {
   }
 };
 
-/** 「此刻处境」一节：处境（标同步过 / 未同步计划）、之后没同步的计划另写的、断档、卡片水位提醒，一样一行。 */
-function describeNow(now: CastNow): string {
+/** 「此刻处境」一节：处境（标同步过 / 未同步计划）、之后没同步的计划另写的、断档、底稿提醒，一样一行。 */
+function describeNow(now: CastNow, baseWarning: string): string {
   return [
     now.best ? describeSourcedState(now.best) : '',
     now.newerPlan ? `第 ${now.newerPlan.chapter} 章计划（未同步）另写：${now.newerPlan.text}` : '',
     now.gap ? `上次出场第 ${now.last} 章（断档 ${now.gap} 章）` : '',
-    now.watermark !== undefined ? `⚠ 角色卡已读到第 ${now.watermark} 章（不早于本章），卡上可能写着本章之后的事，别照搬` : '',
+    baseWarning,
   ]
     .filter(Boolean)
     .join('\n');
@@ -147,12 +162,13 @@ function describeNow(now: CastNow): string {
  *
  * 续写那几轮只要 R0、R1：前文那几章的设定第一次调用已经带过了。
  *
- * 整条 = 一句话 + 正文 + 尾巴（水位之后、本章之前定稿的章里关于它的新事实，`loreTail` 行）：条目落后于
+ * 整条 = 一句话 + 按章切好的正文（model/slice.ts）+ 尾巴（水位之后、本章之前定稿的章里关于它的新事实，`loreTail` 行）：条目落后于
  * 正文时，模型照样拿得到新的那几句，不必每章定稿都调一次模型去改条目。整条超了 `loreFull`、超了
  * `loreChars` 或预算放不下就降成一行；一行也超了上限就丢。
  *
- * 「暗设」（完善设定，2026-10-19）：整条带时，正文阶段与续写只带明面、明细里注一句（第 2 条）；规划时整份带，
- * 暗设那一节换成「暗设（读者还不知道）」的标题（`render.ts` 的 `loreBodyFor`）。一行带的一句话本来就跳过暗设。
+ * 「暗设」与「变化」（按章切片，2026-12-16）：整条带时，正文阶段与续写只带第 N 章之前的变化与挂的伏笔收过的暗设，按切片没带的
+ * 在明细里注一句（第 2 条）；讨论整份带，变化原样列，暗设那一节换成「暗设（读者还不知道）」的标题、逐条标揭开没有。一行带的一句话
+ * 本来就跳过暗设与变化。
  *
  * 架构那一层只有**设定清单**用得上它：当规划看（分类表 + 已有条目一行一条，清单要照用目录、照抄
  * 名字）。其余几件（配置、全书走向、角色图谱）一条都不带——它们在设定之前。
@@ -216,12 +232,13 @@ export const lore: LayerFn = async (a, spec) => {
       a.admit({ ...base, text: '' });
       continue;
     }
-    const spoiler = spoilerNote(entry, a.focus.no);
+    const slice = await loreSliceOf(a, entry);
+    const spoiler = describeBaseThrough(slice, a.focus.no).replace(/^⚠ /u, '');
     const why = spoiler ? `${reason}；${spoiler}` : reason;
 
     let degraded = '';
     if (full) {
-      const text = renderLoreFull(entry, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail), !prose);
+      const text = renderLoreFull(entry, slice, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail));
       if (fullCount >= fullCap) {
         degraded = `整条的已带满 ${fullCap} 条（${level}）`;
       } else if (chars + text.length > charCap) {
@@ -229,8 +246,9 @@ export const lore: LayerFn = async (a, spec) => {
       } else if (a.measure(text) > a.remaining) {
         degraded = '预算不足';
       } else {
-        const hidden = prose && loreBodyFor(entry.body, false).dropped;
-        a.admit({ ...base, text, note: hidden ? `${why}；${LORE_HIDDEN_DROPPED_NOTE}` : why });
+        const cut = describeSliceCut(slice, a.focus.no, { hidden: false });
+        const notes = [why, cut ? `按章切片没带：${cut}` : '', prose && slice.hidden.length > 0 ? LORE_HIDDEN_DROPPED_NOTE : ''];
+        a.admit({ ...base, text, note: notes.filter(Boolean).join('；') });
         fullCount++;
         chars += text.length;
         continue;
@@ -270,16 +288,6 @@ function loreTail(record: LoreRecord | undefined, beforeNo: number, max: number)
     record.pending.filter((f) => f.no < beforeNo),
     max
   );
-}
-
-/**
- * 条目整合到的章不早于本章（回头重写前面的章时）：条目里可能写着之后才发生的事。架构、大纲阶段（`no` 是无穷大）不提。
- */
-function spoilerNote(entry: LoreEntry, no: number): string {
-  if (entry.updatedThrough === undefined || !Number.isFinite(no) || entry.updatedThrough < no) {
-    return '';
-  }
-  return `条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事`;
 }
 
 export const prevTail: LayerFn = async (a, spec) => {
@@ -577,6 +585,26 @@ export const evidence: LayerFn = async (a, spec) => {
  * - 故事时间另成一层（{@link storyTime}），断线 / 逾期 / 本章埋收的告警也另成一层（`threadAlerts`，只进 `brief`）。
  * - `brief` 不按条数、字数封顶（只受字数预算管），一条线一条候选（brief.ts 的 `briefThreads`）。
  */
+/** 本章计划「收」的伏笔挂着的暗设真相，按伏笔所在的线文件分（`write` 的叙事线一行一条线）。没有计划收的不读暗设。 */
+async function plannedTruthsByFile(a: Parameters<LayerFn>[0], book: ThreadBook): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const files = [...book.threads, book.unfiled];
+  const planned = files.flatMap((f) =>
+    f.events.filter((e) => e.planned && e.chapter === a.focus.no && e.type === '收' && e.foreshadowing).map((e) => ({ file: f.relPath, name: e.foreshadowing! }))
+  );
+  if (planned.length === 0) {
+    return out;
+  }
+  const truths = await hiddenTruthsOf(a);
+  for (const { file, name } of planned) {
+    const list = truths.get(threadKey(name)) ?? [];
+    if (list.length > 0) {
+      out.set(file, [...(out.get(file) ?? []), ...list]);
+    }
+  }
+  return out;
+}
+
 export const threads: LayerFn = async (a, spec) => {
   if (!Number.isFinite(a.focus.no)) {
     return;
@@ -605,8 +633,11 @@ export const threads: LayerFn = async (a, spec) => {
     limits,
     '叙事线'
   );
+  // 本章计划收的伏笔挂着暗设：真相接在那条线这一行后面（第 27 条放宽，与 `brief` 的叙事线告警同一个口径）。
+  const truths = await plannedTruthsByFile(a, book);
   for (const c of picked) {
-    a.admit({ ...base(c), text: c.line, note: `${c.status} · ${c.why}` });
+    const truth = truths.get(c.relPath) ?? [];
+    a.admit({ ...base(c), text: truth.length > 0 ? `${c.line}；本章揭开的真相（暗设）：${truth.join('；')}` : c.line, note: `${c.status} · ${c.why}` });
   }
   for (const c of excluded) {
     a.admit({ ...base(c), text: '' });

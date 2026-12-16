@@ -306,7 +306,7 @@ async function writeResolved(ctx: ToolContext, r: ResolvedTarget, mode: WriteMod
       lines.push(`第 ${r.no} 章正文改了，原来的同步过期了；要更新细纲里的事实调 sync(chapter=${r.no})。`);
     }
     lines.push(...planned.notes, ...r.notes, ...notes);
-    const hint = objectKind ? chapterRefHint(objectKind, planned.written) : undefined;
+    const hint = objectKind ? chapterRefHint(objectKind, planned.written, planned.touched.length === 1 ? planned.touched[0] : undefined) : undefined;
     if (hint) {
       lines.push(hint);
     }

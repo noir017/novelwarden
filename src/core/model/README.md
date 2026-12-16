@@ -8,7 +8,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| [types.ts](types.ts) | 全部数据结构（`Chapter` / `SummaryCast` / `CharacterCard` / `LoreEntry` / `ProjectManifest` / `NovelConfig`）与角色卡的固定小节定义。 |
+| [types.ts](types.ts) | 全部数据结构（`Chapter` / `SummaryCast` / `CharacterCard` / `LoreEntry` / `ProjectManifest` / `NovelConfig`）与角色卡的固定小节定义（底稿五节、「变化」、「暗设」）。 |
 | [agentStep.ts](agentStep.ts) | 外部 agent 一步的记录：替作者答了什么、动了哪几份文件（改之前那一版的快照 id、结束时的指纹）、两个进度，随会话落盘、读回来容错。 |
 | [chapterFile.ts](chapterFile.ts) | ★ 「什么文件算章节」的唯一定义（第 9 条）。纯函数，扫描器、编辑器、独立版文件监听共用。 |
 | [naming.ts](naming.ts) | ★ 称呼学（纯函数）：判泛称、过滤别名；只过滤 aliases、不过滤 name，剧作称谓（`主角`、`反派`）例外。 |
@@ -17,7 +17,8 @@
 | [pipeline.ts](pipeline.ts) | ★ **章节状态与共用纯函数**：章节状态推导（`empty` / `unsynced` / `synced` + `upstreamStale`）、`ChatMode` / `WriteMode`、章名格式化、整理类调用估算与叙事线/节奏提醒。零 import，前端直接打包。 |
 | [settingFile.ts](settingFile.ts) | ★ 架构层两份文档（`config.md`、`premise.md`）的格式与读写。 |
 | [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」「叙事线」「故事时间」、梗概的指纹；写之前是计划，定稿后是实际。 |
-| [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与「暗设」、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）与只扩一层的连带（`cascadeLore`）。 |
+| [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与明面 / 「变化」/「暗设」三分、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）与只扩一层的连带（`cascadeLore`）。 |
+| [slice.ts](slice.ts) | ★ 角色卡与设定条目按章切片：「变化」行与暗设条目的格式、伏笔揭开表、写第 N 章时的切片（`sliceDoc`）、整理任务交回变化行的合并。纯函数。 |
 | [markdown.ts](markdown.ts) | 轻量 Markdown 工具：frontmatter 与「## 小节」的解析 / 序列化、取值兜底；解析失败忽略该行、不抛。 |
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、slug 生成与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
@@ -69,6 +70,7 @@
 - **出场人物有两种形态，一份信息**：定稿过的细纲 frontmatter 的 `cast: [林昭, 年轻守卫(那个年轻人)]` 给程序用（角色页聚合、角色卡关联），`## 出场人物` 小节给人看。定稿时从结构化 cast 渲染出小节，保证两者一致；**读的时候以 frontmatter 为准，字段缺席才从小节文本反解**（见 [castParse.ts](castParse.ts) 的 `castFromText`）——老工程的摘要与作者手写的细纲没有这个字段，不该因此在角色页上凭空少一批人。用括号而不是嵌套 YAML 是因为本层的 frontmatter 解析器刻意只支持字符串与字符串数组，为一个字段引入真正的 yaml 依赖不值得，而括号形式作者也能直接手改。
   `castFromText` 的两条判据（名字 ≤ 8 字、不含「的了是在不没」这类虚词）是为了挡住模型把这一节写成句子的情况——按标点切开会得到一串句子碎片，全都会跑进角色页的「未建卡」组里。宁可漏掉一两个长称呼，也不能让那一组塞满垃圾；漏掉的重新定稿就有了（定稿走结构化 cast，根本不经过这个函数）。计划名单（`plannedNames`）不套这两条：那是作者与排细纲的模型写的名单，「沈从文」不该因为带个「从」就漏掉。
 - **角色卡的 `appearsIn` / `updatedThrough` 是缓存**：前者是该角色出场的章号，后者是上次「更新角色卡」读到了第几章（增量更新的依据）。真相永远是各章定稿过的细纲，落在卡里只为两件事——不读全部细纲就能在角色页显示「出场 12 章」，以及日后按人物检索章节。
+- **按章切片**（[slice.ts](slice.ts)）：角色卡与设定条目 = 底稿 + 「变化」（`- 第 K 章 · 节名〔替换〕：内容`，写第 N 章只带 K < N 的）+ 暗设（条首 `〈伏笔名〉` 挂伏笔，那条伏笔实际「收」过才当明面）。`baseThrough` 是底稿可能含到第几章，整理任务改了底稿就记，写到这一章及之前时提醒；`updatedThrough` 不再触发剧透提醒。没有「变化」一节的卡整张当底稿。
 - **会话用 JSON 而不是 Markdown**：会话是机器记录（含 token 明细、附件快照），不期待人工编写，但仍是纯文本、可 Git。
 - **选区引用存快照**：`Attachment.text` 对 selection 存当时的快照，历史对话不因原文修改而变；整文件引用每次读盘取最新。
 

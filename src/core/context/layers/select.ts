@@ -8,17 +8,19 @@
 import { SourcedCastState, sourcedStateOf } from '../../model/castState';
 import { takeLast } from '../../model/contextDetail';
 import { createLexIndex } from '../../model/lexSearch';
-import { LinkedLore, RankedLore, cascadeLore, createLoreLookup, loreVisibleText, rankLore } from '../../model/loreFile';
+import { LinkedLore, RankedLore, cascadeLore, createLoreLookup, rankLore } from '../../model/loreFile';
 import { NotYet, notYetFor } from '../../model/manuscriptCheck';
 import { sanitizeAliases } from '../../model/naming';
 import { Plot } from '../../model/plotFile';
-import { ThreadBook } from '../../model/threadFile';
+import { RevealIndex, Slice, SliceDoc, bodyDoc, cardDoc, parseHiddenItems, renderSliceBody, revealIndexOf, sliceDoc } from '../../model/slice';
+import { ThreadBook, threadKey } from '../../model/threadFile';
 import { Chapter, CharacterCard, LoreEntry } from '../../model/types';
 import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
 import { LoreIndex, buildLoreIndex } from '../../views/lore';
 import type { Assembly } from './assembly';
 import { readPrevManuscript } from './focus';
-import { continuationTail, isLeadCard, matchesKeywords, renderCharacter } from './render';
+import { isProseMode } from '../types';
+import { cardVisibleText, continuationTail, isLeadCard, matchesKeywords } from './render';
 
 /** 挑人时看前几章出场：配方那一档的 `castSummaries`（brief 固定 2）。出场几章以上算高频（给断档）。 */
 const FREQUENT_CHAPTERS = 3;
@@ -121,7 +123,7 @@ export function castWeightOf(p: Pick<CastPick, 'why'>, planned: boolean): CastWe
   return 'background';
 }
 
-/** 一个人在本章开始时的处境、断档与卡片水位（只看第 `no` 章之前）。 */
+/** 一个人在本章开始时的处境与断档（只看第 `no` 章之前）。卡上底稿含不含后文的事看切片（{@link cardSliceOf}）。 */
 export interface CastNow {
   /** 同步过的细纲优先，没有才退到计划。 */
   best?: SourcedCastState;
@@ -131,8 +133,6 @@ export interface CastNow {
   last?: number;
   /** 断档几章（只对主角或出场多的人算）。 */
   gap?: number;
-  /** 角色卡读到的章不早于本章：卡上可能写着本章之后的事。 */
-  watermark?: number;
   /** 前文同步过的章里有没有出过场。 */
   seen: boolean;
 }
@@ -144,13 +144,11 @@ export function castNowOf(p: CastPick, sources: ReturnType<typeof stateSourcesOf
   const { best, newerPlan } = sourcedStateOf(p.names, sources, no);
   const last = member?.plots[member.plots.length - 1];
   const frequent = (!!p.card && isLeadCard(p.card)) || (member?.plots.length ?? 0) >= FREQUENT_CHAPTERS;
-  const watermark = p.card && Number.isFinite(no) && (p.card.updatedThrough ?? 0) >= no ? p.card.updatedThrough : undefined;
   return {
     ...(best ? { best } : {}),
     ...(newerPlan ? { newerPlan } : {}),
     ...(last !== undefined ? { last } : {}),
     ...(frequent && member?.gap !== undefined ? { gap: member.gap } : {}),
-    ...(watermark !== undefined ? { watermark } : {}),
     seen: last !== undefined,
   };
 }
@@ -212,6 +210,77 @@ export function threadBookOf(a: Assembly): Promise<ThreadBook> {
   return a.share('threads', () => a.project.readThreads());
 }
 
+// ---------------------------------------------------------------- 按章切片（model/slice.ts）
+
+/** 揭开表：各章细纲「叙事线」里同步过的「收〈伏笔〉」（`revealIndexOf`）。一次装配算一次。 */
+export function revealsOf(a: Assembly): Promise<RevealIndex> {
+  return a.share('reveals', async () => {
+    const book = await threadBookOf(a);
+    return revealIndexOf([...book.threads.flatMap((t) => t.events), ...book.unfiled.events]);
+  });
+}
+
+/** 条首挂了伏笔的暗设才要揭开表：一条都没挂的不读叙事线。 */
+const LINKED = /(?:^|\n)\s*(?:[-*+·•]\s*)?[〈<]/u;
+
+/**
+ * 按这次装配的场合切一份：正文阶段（{@link isProseMode}）切到第 N 章之前，讨论（`discuss`）不切、原样带并逐条标揭开没有。
+ */
+export async function sliceOf(a: Assembly, doc: SliceDoc): Promise<Slice> {
+  const reveals: RevealIndex = LINKED.test(doc.hidden) ? await revealsOf(a) : new Map();
+  return sliceDoc(doc, { mode: isProseMode(a.request.mode) ? 'prose' : 'plan', no: a.focus.no, reveals });
+}
+
+/** 一张角色卡按这次装配切好的样子（{@link sliceOf}）。 */
+export function cardSliceOf(a: Assembly, card: CharacterCard): Promise<Slice> {
+  return sliceOf(a, cardDoc(card));
+}
+
+/** 一条设定按这次装配切好的样子（{@link sliceOf}）。 */
+export function loreSliceOf(a: Assembly, entry: LoreEntry): Promise<Slice> {
+  return sliceOf(a, bodyDoc(entry.body, entry.baseThrough));
+}
+
+/**
+ * 挂着伏笔的暗设真相：伏笔（`threadKey` 归一）→ 「谁的暗设：真相」。本章细纲计划「收」这条伏笔时，写这一章的人要知道真相才揭得开
+ * （第 27 条放宽），`brief` 接在叙事线告警「本章计划收〈X〉」那一行、`write` 接在那条线的「本章计划」后面。
+ */
+export function hiddenTruthsOf(a: Assembly): Promise<Map<string, string[]>> {
+  return a.share('hiddenTruths', async () => {
+    const { entries } = await loreIndexOf(a);
+    const out = new Map<string, string[]>();
+    const add = (owner: string, hidden: string): void => {
+      for (const item of parseHiddenItems(hidden)) {
+        if (item.foreshadowing) {
+          const key = threadKey(item.foreshadowing);
+          const list = out.get(key) ?? out.set(key, []).get(key)!;
+          list.push(`${owner}：${item.text.replace(/\s*\n\s*/g, ' ')}`);
+        }
+      }
+    };
+    for (const card of a.cards) {
+      add(card.name, card.sections.暗设 ?? '');
+    }
+    for (const entry of entries) {
+      add(entry.title, bodyDoc(entry.body).hidden);
+    }
+    return out;
+  });
+}
+
+/** 每条设定切好之后的明面（一句话 + 切片正文）：连带扫描与词法检索只看它，不看第 N 章及之后的变化与没揭开的暗设。 */
+function loreVisibleOf(a: Assembly): Promise<Map<string, string>> {
+  return a.share('loreVisible', async () => {
+    const { entries } = await loreIndexOf(a);
+    const out = new Map<string, string>();
+    for (const e of entries) {
+      const slice = await loreSliceOf(a, e);
+      out.set(e.slug, [e.brief.trim(), renderSliceBody(slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice)].filter(Boolean).join('\n'));
+    }
+    return out;
+  });
+}
+
 /** 上一章（实际存在的那一章）有字的正文，去掉首尾空白；没有是空串。 */
 export function prevBodyOf(a: Assembly): Promise<string> {
   return a.share('prevBody', async () => ((await readPrevManuscript(a.project, a.focus).catch(() => undefined))?.text ?? '').trim());
@@ -241,12 +310,19 @@ export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
     const onStage = people.filter(
       (p): p is CastPick & { card: CharacterCard } => !!p.card && p.why.some((w) => w === WHY_PLANNED || w === WHY_EXTRA)
     );
+    // 正文阶段按章切过的明面：第 N 章及之后的变化、没揭开的暗设里的词不会把条目牵进来（讨论时同样只扫明面，不扫暗设）。
+    const cardTexts = await Promise.all(
+      onStage.map(async (p) => {
+        const slice = await cardSliceOf(a, p.card);
+        return cardVisibleText(p.card, slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice);
+      })
+    );
     return rankLore(entries, {
       named: a.focus.plot?.lore ?? [],
       haystacks: [
         ...(a.request.ask.trim() ? [{ text: a.request.ask, where: '这一轮的要求' }] : []),
         { text: plotTextOf(a.focus.plot), where: '本章细纲' },
-        ...onStage.map((p) => ({ text: renderCharacter(p.card, false, false), where: `${p.card.name}的角色卡` })),
+        ...onStage.map((p, i) => ({ text: cardTexts[i], where: `${p.card.name}的角色卡` })),
         ...(prev ? [{ text: prev, where: '上一章正文末尾' }] : []),
         ...(soFar ? [{ text: soFar, where: '本章已写的末尾' }] : []),
       ],
@@ -266,11 +342,11 @@ function loreNamesOf(a: Assembly, index: LoreIndex): string[] {
  */
 export function linkedLoreOf(a: Assembly): Promise<LinkedLore[]> {
   return a.share('linkedLore', async () => {
-    const [{ entries, index }, ranked] = await Promise.all([loreIndexOf(a), rankedLoreOf(a)]);
+    const [{ entries, index }, ranked, visible] = await Promise.all([loreIndexOf(a), rankedLoreOf(a), loreVisibleOf(a)]);
     return cascadeLore(
       entries,
       ranked.filter((r) => r.rank !== 'always').map((r) => r.entry),
-      { taken: new Set(ranked.map((r) => r.entry.slug)), names: loreNamesOf(a, index) }
+      { taken: new Set(ranked.map((r) => r.entry.slug)), names: loreNamesOf(a, index), visible: (e) => visible.get(e.slug) ?? '' }
     );
   });
 }
@@ -285,7 +361,7 @@ export function plotQueryOf(plot: Pick<Plot, 'title' | 'sections'> | undefined):
 }
 
 /**
- * 字面没认出、但跟本章细纲讲的是同一件事的设定：拿本章细纲（{@link plotQueryOf}）对全部条目的明面（{@link loreVisibleText}）
+ * 字面没认出、但跟本章细纲讲的是同一件事的设定：拿本章细纲（{@link plotQueryOf}）对全部条目按章切过的明面（{@link loreVisibleOf}）
  * 做 BM25（`model/lexSearch.ts`），`exclude` 里的（已经带上的）不参与，取前 `limit` 条。没有本章细纲就不查。
  */
 export async function relatedLoreOf(a: Assembly, exclude: ReadonlySet<string>, limit: number): Promise<{ entry: LoreEntry; phrases: string[] }[]> {
@@ -293,8 +369,8 @@ export async function relatedLoreOf(a: Assembly, exclude: ReadonlySet<string>, l
   if (!query.trim() || limit <= 0) {
     return [];
   }
-  const { entries } = await loreIndexOf(a);
-  const index = createLexIndex(entries.map((e) => ({ id: e.slug, text: [e.title, ...e.keywords, loreVisibleText(e)].join('\n') })));
+  const [{ entries }, visible] = await Promise.all([loreIndexOf(a), loreVisibleOf(a)]);
+  const index = createLexIndex(entries.map((e) => ({ id: e.slug, text: [e.title, ...e.keywords, visible.get(e.slug) ?? ''].join('\n') })));
   const bySlug = new Map(entries.map((e) => [e.slug, e]));
   return index
     .search(query, { limit, minTerms: LEX_MIN_TERMS, exclude })

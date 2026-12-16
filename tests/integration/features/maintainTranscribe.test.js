@@ -166,11 +166,12 @@ describe('更新角色卡 · 按小标题写，转写照抄收下', () => {
     assert.deepEqual([refOf(0), refOf(1)], ['p/big', 'p/small']);
   });
 
-  test('写角色卡的提示词不要 JSON，十个小标题；字数上限与暗设只做减法照旧', () => {
+  test('写角色卡的提示词不要 JSON，十个小标题；字数上限照旧；长期改变写「变化」带章号，暗设照抄（按章切片）', () => {
     const s = systemOf(0);
-    assert.ok(s.includes('不写 JSON') && s.includes('## 别名') && s.includes('## 暗设'), s.slice(0, 600));
+    assert.ok(s.includes('不写 JSON') && s.includes('十个小标题') && s.includes('## 别名') && s.includes('## 变化') && s.includes('## 暗设'), s.slice(0, 600));
     assert.ok(s.includes('80 字以内') && s.includes('可以写到 200 字') && s.includes('150 字以内') && s.includes('每条不超过 25 字'), s);
-    assert.match(s, /「暗设」是作者定下的、读者还不知道的真相，只做减法/);
+    assert.match(s, /「- 第 K 章 · 节名：改变之后的样子」/);
+    assert.match(s, /「暗设」是作者定下的、读者还不知道的真相，照抄、一个字不改/);
     assert.ok(userOf(0).includes('按格式写出完整的档案'), userOf(0).slice(-200));
   });
 

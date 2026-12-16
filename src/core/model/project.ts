@@ -1398,6 +1398,7 @@ export class NovelProject {
         lastSeen: asNumber(frontmatter.lastSeen),
         appearsIn: asNumberArray(frontmatter.appearsIn),
         updatedThrough: asNumber(frontmatter.updatedThrough),
+        ...throughField(frontmatter.baseThrough),
         body: stripH1(body),
         sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
       });
@@ -1423,6 +1424,7 @@ export class NovelProject {
         brief: asString(frontmatter.brief),
         category: loreCategoryOfSlug(slug),
         ...(updatedThrough !== undefined && updatedThrough >= 0 ? { updatedThrough } : {}),
+        ...throughField(frontmatter.baseThrough),
         ...(asBoolean(frontmatter.alwaysInclude) ? { alwaysInclude: true } : {}),
         ...(bodyHash ? { bodyHash } : {}),
         body: stripH1(body),
@@ -1574,6 +1576,7 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
     // 也方便作者/日后的检索功能按人物找章节。
     appearsIn: card.appearsIn?.length ? card.appearsIn.map(String) : undefined,
     updatedThrough: card.updatedThrough,
+    baseThrough: card.baseThrough,
   });
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
@@ -1589,6 +1592,7 @@ export function renderLoreEntry(entry: WritableLoreEntry): string {
     brief: entry.brief?.trim() || undefined,
     alwaysInclude: entry.alwaysInclude ? true : undefined,
     updatedThrough: entry.updatedThrough,
+    baseThrough: entry.baseThrough,
     bodyHash: entry.bodyHash || undefined,
   });
   return `${fm}\n\n# ${entry.title}\n\n${entry.body.trim()}\n`;
@@ -1601,8 +1605,15 @@ export function emptyCharacterSections(): CharacterSections {
     性格: '',
     语言习惯: '',
     人物关系: '',
+    变化: '',
     暗设: '',
   };
+}
+
+/** frontmatter 里的 `baseThrough`（底稿含到第几章，model/slice.ts）：认不出、负数当没写（第 1 条）。 */
+function throughField(value: string | string[] | undefined): { baseThrough?: number } {
+  const n = asNumber(value);
+  return n !== undefined && n > 0 ? { baseThrough: Math.floor(n) } : {};
 }
 
 // ---------------------------------------------------------------- 工具函数

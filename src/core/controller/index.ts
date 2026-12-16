@@ -57,6 +57,7 @@ import { buildQuickOpenIndex } from '../views/quickOpen';
 import { buildNameIndex, nameIndexSig } from '../views/nameIndex';
 import { buildThreadsOverview, buildTimelineOverview } from '../views/threads';
 import { buildBriefPreview } from '../views/briefPreview';
+import { buildSlicePreview } from '../views/slicePreview';
 import { chapterIndexOf } from '../views/chapterIndex';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import {
@@ -733,6 +734,11 @@ export class ChatController {
         await pushBriefPreview(this, msg.requestId, msg.chapter);
         return;
 
+      case 'requestSlicePreview':
+        // 工程页角色、设定行「按章看…」：写第 N 章时按章切好的样子（与 brief / write 同一个切片）。纯读盘、不调模型、不写盘。
+        await pushSlicePreview(this, msg.requestId, msg.relPath, msg.chapter);
+        return;
+
       case 'requestTimelineOverview':
         // 编辑区「时间线总览」标签（2026-10-24）要数据：纯读盘、不调模型。回复是广播，前端认 requestId。
         this.post({ type: 'timelineOverview', requestId: msg.requestId, overview: await buildTimelineOverview(this.project) });
@@ -1173,5 +1179,19 @@ async function pushBriefPreview(c: ChatController, requestId: string, chapter: n
   } catch (err) {
     log.warn(`拼第 ${chapter} 章写前简报预览失败`, describeError(err));
     c.post({ type: 'briefPreview', requestId, chapter, error: `没拼出第 ${chapter} 章的写前简报：${describeError(err)}` });
+  }
+}
+
+/** 回一份「按章看」（`requestSlicePreview`）。章号不对、不是卡也不是设定、读不出来都回一条带 `error` 的 `slicePreview`，不抛。 */
+async function pushSlicePreview(c: ChatController, requestId: string, relPath: string, chapter: number): Promise<void> {
+  if (!Number.isInteger(chapter) || chapter < 1) {
+    c.post({ type: 'slicePreview', requestId, relPath, chapter, error: '章号要是 ≥ 1 的整数。' });
+    return;
+  }
+  try {
+    c.post({ type: 'slicePreview', requestId, relPath, chapter, preview: await buildSlicePreview(c.project, relPath, chapter) });
+  } catch (err) {
+    log.warn(`拼「${relPath}」第 ${chapter} 章的切片失败`, describeError(err));
+    c.post({ type: 'slicePreview', requestId, relPath, chapter, error: `没拼出来：${describeError(err)}` });
   }
 }

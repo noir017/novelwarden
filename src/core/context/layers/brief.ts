@@ -3,7 +3,7 @@
  * **只交候选**（{@link Assembly.offer}：一条几档形态，正文就是最终渲染的那一段，字数才算得准），不自己扣预算。
  *
  * 挑什么与 `write` 同一套（`select.ts`）：挑人、处境与断档、设定分档与扫描源、提前登场名单、叙事线。这里只管 `brief` 的样子：
- * 内联的 Markdown 标题下移两级（{@link demoteHeadings}）、人物一行写明理由 / 处境 / 断档 / 水位、设定带本章说明与剧透提醒、
+ * 内联的 Markdown 标题下移两级（{@link demoteHeadings}）、人物一行写明理由 / 处境 / 断档 / 底稿提醒、设定带本章说明与底稿提醒、
  * 没内容的块说一句「没有」（块总要占个位，读的人才知道查过了）。
  *
  * `onstage` / `facts` / `threadAlerts` 三层是通用的（逐层扣的配方里交候选当场挑档），只是现在只有 `brief` 配方用：
@@ -31,10 +31,11 @@ import {
 } from '../../model/threadFile';
 import { STORY_TIME_LABEL, timeContextText } from '../../model/timelineFile';
 import { LoreEntry } from '../../model/types';
-import { LayerSpec, isProseMode } from '../types';
+import { LayerSpec } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { ChapterText, readChapterText } from './focus';
 import { demoteHeadings, outlineOf, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
+import { describeBaseThrough, describeSliceCut } from '../../model/slice';
 import { createLexIndex } from '../../model/lexSearch';
 import {
   LEX_MIN_TERMS,
@@ -42,12 +43,15 @@ import {
   WHY_LEAD,
   WHY_PLANNED,
   CAST_WEIGHT_ORDER,
+  cardSliceOf,
   castNowsOf,
   castOf,
   castWeightOf,
   collapsePlotPrev,
+  hiddenTruthsOf,
   linkedLoreOf,
   loreIndexOf,
+  loreSliceOf,
   notYetOf,
   plotQueryOf,
   plotsOf,
@@ -132,8 +136,10 @@ export function briefPlotAhead(a: Assembly, spec: Spec, lines: readonly string[]
 // ---------------------------------------------------------------- 人物
 
 /**
- * 相关人物：剥暗设的角色卡三档（整张 → 要点 → 只剩处境一行），写明为什么带、处境取自哪一章（同步过的优先，之后没同步的计划另列）、
- * 上次出场与断档、卡片水位不早于本章的剧透提醒。没卡的人只有处境一行。
+ * 相关人物：按章切好的角色卡三档（整张 → 要点 → 只剩处境一行；model/slice.ts：第 N 章之前的变化应用进底稿，没揭开的暗设不带），
+ * 写明为什么带、处境取自哪一章（同步过的优先，之后没同步的计划另列）、上次出场与断档、底稿含到本章或更晚时的提醒（`baseThrough`）。
+ * 按切片没带的（第 N 章及之后的变化、底稿里写着后文章号的行）合成一条写进「省略」（第 2 条，`design:`；暗设只带揭开过的写在块标题里）。
+ * 没卡的人只有处境一行。
  *
  * 分主次（{@link castWeightOf}）：你点名的与主角排最前、最先升整卡；本章细纲计划出场的其次，整卡或要点；只因前几章出场带上的
  * 排最后、只交处境一行（卡列进「相关对象」，按设计没给整卡写进「省略」，`supplement:` 条目：卡找得到，压成一行时不占位）。从前块内按挑中顺序均匀降档，十几个人挤的时候主角也只剩要点。
@@ -148,9 +154,11 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
   const weights = new Map(picked.map((p) => [p, castWeightOf(p, planned)]));
   const people = [...picked].sort((x, y) => CAST_WEIGHT_ORDER[weights.get(x)!] - CAST_WEIGHT_ORDER[weights.get(y)!]);
   const capped: string[] = [];
+  const cuts: string[] = [];
   for (const p of people) {
     const now = nows.get(p)!;
     const weight = weights.get(p)!;
+    const slice = p.card ? await cardSliceOf(a, p.card) : undefined;
     const seen = !now.seen
       ? p.card
         ? '前文同步过的章里没出过场'
@@ -159,15 +167,15 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
     const state = now.best ? squeeze(describeSourcedState(now.best), STATE_CHARS) : '处境：前文细纲「状态变更」没写到';
     const extra = [
       now.newerPlan ? `第 ${now.newerPlan.chapter} 章计划（未同步）另写：${squeeze(now.newerPlan.text, STATE_CHARS / 2)}` : '',
-      now.watermark !== undefined ? `⚠ 角色卡已读到第 ${now.watermark} 章（不早于本章），卡上可能写着本章之后的事，别照搬` : '',
+      slice ? describeBaseThrough(slice, a.focus.no) : '',
     ].filter(Boolean);
     const why = `〔${p.why.join('；')}〕${state}。${seen}`;
     const stateLine = `- ${p.label}${why}${extra.length > 0 ? `\n  ${extra.join('；')}` : ''}`;
     const meta = {
       ...(p.names.some((n) => laterNames.has(n)) ? { later: true } : {}),
-      ...(now.watermark !== undefined ? { watermark: now.watermark } : {}),
+      ...(slice?.baseThrough !== undefined ? { baseThrough: slice.baseThrough } : {}),
     };
-    if (!p.card) {
+    if (!p.card || !slice) {
       a.offer({ id: `castName:${p.label}`, kind: 'character', priority: spec.priority, label: `角色 · ${p.label}`, meta, variants: [{ level: 'state', text: stateLine }] });
       continue;
     }
@@ -177,11 +185,14 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
       a.offer({ ...base, variants: [{ level: 'state', text: stateLine }] });
       continue;
     }
-    // 暗设剥不剥只看正文阶段谓词（第 27 条）：brief 交给写正文的 agent，和 write 一样不带。
-    const withHidden = !isProseMode(a.request.mode);
+    // 暗设与变化按章切（第 27 条）：brief 交给写正文的 agent，和 write 同一份切片。
+    const cut = describeSliceCut(slice, a.focus.no, { hidden: false });
+    if (cut) {
+      cuts.push(`${p.card.name}（${cut}）`);
+    }
     const nowText = [why, ...extra].join('\n');
-    const full = demoteHeadings(renderCharacter(p.card, false, withHidden, nowText));
-    const essential = demoteHeadings(renderCharacter(p.card, true, withHidden, nowText));
+    const full = demoteHeadings(renderCharacter(p.card, false, slice, nowText));
+    const essential = demoteHeadings(renderCharacter(p.card, true, slice, nowText));
     a.offer({
       ...base,
       ...(weight === 'core' ? { core: true } : {}),
@@ -198,6 +209,13 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
       'excluded',
       `相关人物按设计只给处境一行：只因前几章出场带上的 ${capped.length} 人（${capped.slice(0, CAPPED_NAMES).join('、')}${capped.length > CAPPED_NAMES ? ' 等' : ''}）；` +
         '要看整卡用 characters 点名，或 read character:名'
+    );
+  }
+  if (cuts.length > 0) {
+    a.reject(
+      { id: 'design:characters', kind: 'character', priority: spec.priority, label: '相关人物', text: '' },
+      'excluded',
+      `相关人物按章切片没带：${cuts.join('；')}；要看全量用 read character:名（写正文以简报为准）`
     );
   }
   if (people.length === 0) {
@@ -226,16 +244,9 @@ export const onstage: LayerFn = async (a, spec) => {
 
 // ---------------------------------------------------------------- 设定
 
-/** 条目整合到的章不早于本章：可能写着本章之后的事（与 lore 层的 `spoilerNote` 同一条线）。不用提醒是空串。 */
-function loreSpoiler(entry: LoreEntry, no: number): string {
-  return entry.updatedThrough !== undefined && entry.updatedThrough >= no
-    ? `⚠ 条目整合到第 ${entry.updatedThrough} 章，可能含第 ${no} 章之后才发生的事，别照搬`
-    : '';
-}
-
 /**
- * 相关设定：常驻置顶；细纲点名的按细纲顺序（还没有条目的也在这里说一句）；再是关键词命中的——这三档整条（明面 + 水位之后的
- * 新事实尾巴）放不下降一句话；再是近几章定稿出现过的，一句话；最后补两档一句话：点名与命中的条目明面里提到的别的条目（一层连带，
+ * 相关设定：常驻置顶；细纲点名的按细纲顺序（还没有条目的也在这里说一句）；再是关键词命中的——这三档整条（按章切好的正文 + 水位之后的
+ * 新事实尾巴，model/slice.ts）放不下降一句话；再是近几章定稿出现过的，一句话；最后补两档一句话：点名与命中的条目明面里提到的别的条目（一层连带，
  * `linkedLoreOf`），与字面没提到、按本章细纲词法检索相关的前 {@link LORE_RELATED} 条（`relatedLoreOf`）。补的这两档写进「省略」
  * 说明是怎么来的（第 2 条；`supplement:` 条目，不是截断，压成一行的「省略」里不出）。暗设不出，也不拿暗设里的词去连带或检索。
  */
@@ -244,17 +255,23 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
   const no = a.focus.no;
   const records = new Map(index.known.map((r) => [r.entry.slug, r]));
   const lookup = createLoreLookup(entries);
-  const offerRanked = (r: (typeof ranked)[number]): void => {
+  const cuts: string[] = [];
+  const offerRanked = async (r: (typeof ranked)[number]): Promise<void> => {
     const { entry } = r;
     const tags = [
       r.rank === 'always' ? '常驻底盘' : '',
       r.line?.note ? `本章：${r.line.note}` : '',
       r.rank === 'mentioned' ? `${r.where ?? '上下文'}提到「${r.hit}」` : '',
     ].filter(Boolean);
-    const spoiler = loreSpoiler(entry, no);
+    const slice = await loreSliceOf(a, entry);
+    const spoiler = describeBaseThrough(slice, no);
+    const cut = describeSliceCut(slice, no, { hidden: false });
+    if (cut) {
+      cuts.push(`${entry.title}（${cut}）`);
+    }
     const rec = records.get(entry.slug);
     const tail = rec ? takeLast(rec.pending.filter((f) => f.no < no), a.limits.loreTail) : [];
-    const full = [demoteHeadings(renderLoreFull(entry, tail, !isProseMode(a.request.mode))), tags.length > 0 ? `（${tags.join('｜')}）` : '', spoiler].filter(Boolean).join('\n');
+    const full = [demoteHeadings(renderLoreFull(entry, slice, tail)), tags.length > 0 ? `（${tags.join('｜')}）` : '', spoiler].filter(Boolean).join('\n');
     const line = `- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${tags.map((t) => `｜${t}`).join('')}${spoiler ? `\n  ${spoiler}` : ''}`;
     a.offer({
       id: `lore:${entry.slug}`,
@@ -271,7 +288,7 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
   };
   let count = 0;
   for (const r of ranked.filter((x) => x.rank === 'always')) {
-    offerRanked(r);
+    await offerRanked(r);
     count++;
   }
   for (const line of a.focus.plot?.lore ?? []) {
@@ -290,17 +307,17 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
     }
     const r = ranked.find((x) => x.entry.slug === entry.slug);
     if (r?.rank === 'named' && r.line === line) {
-      offerRanked(r);
+      await offerRanked(r);
       count++;
     }
   }
   for (const r of ranked.filter((x) => x.rank === 'mentioned')) {
-    offerRanked(r);
+    await offerRanked(r);
     count++;
   }
   const taken = new Set(ranked.map((r) => r.entry.slug));
-  const offerLine = (entry: LoreEntry, why: string): void => {
-    const spoiler = loreSpoiler(entry, no);
+  const offerLine = async (entry: LoreEntry, why: string): Promise<void> => {
+    const spoiler = describeBaseThrough(await loreSliceOf(a, entry), no);
     taken.add(entry.slug);
     plain(a, spec, {
       id: `lore:${entry.slug}`,
@@ -313,21 +330,21 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
   };
   for (const { entry, no: at } of recent) {
     if (!taken.has(entry.slug)) {
-      offerLine(entry, `第 ${at} 章出现过`);
+      await offerLine(entry, `第 ${at} 章出现过`);
     }
   }
   // 连带与词法兜底排在最后：一块里排在前面的先保，预算紧时先丢新补的这两档，原有几档不受影响。
   const linked: string[] = [];
   for (const { entry, via, hit } of await linkedLoreOf(a)) {
     if (!taken.has(entry.slug)) {
-      offerLine(entry, `由「${via.title}」连带（它提到「${hit}」）`);
+      await offerLine(entry, `由「${via.title}」连带（它提到「${hit}」）`);
       linked.push(`${entry.title}（「${via.title}」提到「${hit}」）`);
     }
   }
   const related: string[] = [];
   for (const { entry, phrases } of await relatedLoreOf(a, taken, LORE_RELATED)) {
     const words = phrases.slice(0, 3).map((p) => squeeze(p, 12)).join('、');
-    offerLine(entry, `字面没提到，与本章细纲相关（${words}）`);
+    await offerLine(entry, `字面没提到，与本章细纲相关（${words}）`);
     related.push(entry.title);
   }
   if (linked.length > 0 || related.length > 0) {
@@ -340,6 +357,13 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
       ]
         .filter(Boolean)
         .join('；')}`
+    );
+  }
+  if (cuts.length > 0) {
+    a.reject(
+      { id: 'design:lore', kind: 'lore', priority: spec.priority, label: '相关设定', text: '' },
+      'excluded',
+      `相关设定按章切片没带：${cuts.join('；')}；要看全量用 read lore:名（写正文以简报为准）`
     );
   }
   if (count === 0) {
@@ -520,7 +544,10 @@ export const threadAlerts: LayerFn = async (a, spec) => {
     }
   }
   const files = new Set<string>();
-  plannedFor(book, no).forEach(({ line, event }, k) => {
+  const planned = plannedFor(book, no);
+  // 本章计划收的伏笔挂着暗设：真相接在这一行（第 27 条放宽：写这一章要揭开它，得知道真相是什么）。
+  const truths = planned.some((p) => p.event.type === '收' && p.event.foreshadowing) ? await hiddenTruthsOf(a) : new Map<string, string[]>();
+  planned.forEach(({ line, event }, k) => {
     const file = threadFileOf(book, line);
     if (!event.foreshadowing || (event.type !== '埋' && event.type !== '收' && event.type !== '强化')) {
       if (file && !files.has(file.relPath)) {
@@ -533,12 +560,14 @@ export const threadAlerts: LayerFn = async (a, spec) => {
     const seed = event.type === '收' && file ? seedText({ name: event.foreshadowing, what: def?.what ?? '' }, file.events) : '';
     const plant = event.type === '收' && file ? plantChapterOf(file, event.foreshadowing, no) : undefined;
     const seedNoNote = plant !== undefined && !seed.includes(`第 ${plant} 章`) ? `（种子在第 ${plant} 章）` : '';
+    const truth = event.type === '收' ? (truths.get(threadKey(event.foreshadowing)) ?? []) : [];
     if (file) {
       files.add(file.relPath);
     }
     alert(
       `plan:${k}`,
-      `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}${seedNoNote}`,
+      `本章计划${event.type}〈${event.foreshadowing}〉${line ? `（「${line}」）` : ''}${event.what ? `——${event.what}` : ''}${seed ? `；种子：${seed}` : ''}${seedNoNote}` +
+        (truth.length > 0 ? `；本章揭开的真相（暗设）：${truth.join('；')}` : ''),
       {
         ...(file ? { source: file.relPath } : {}),
         ...(plant !== undefined ? { meta: { seed: { name: event.foreshadowing, chapter: plant } } } : {}),

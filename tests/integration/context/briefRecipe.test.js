@@ -283,11 +283,11 @@ describe('(f) write 统一挑人与设定扫描源', () => {
     assert.equal(lore.note, '上下文中出现「江心」');
   });
 
-  test('角色卡的此刻处境：标同步过、未同步计划另写、卡片水位提醒', () => {
+  test('角色卡的此刻处境：标同步过、未同步计划另写、底稿提醒（baseThrough）', () => {
     const lin = w.items.find((i) => i.id.startsWith('character:') && i.label === '角色 · 林昭');
     assert.ok(lin.text.includes('第 5 章之后（已同步）：与沈青结盟'), lin.text);
     assert.ok(lin.text.includes('第 6 章计划（未同步）另写：上了渡船，伤口发炎'), lin.text);
-    assert.ok(lin.text.includes('⚠ 角色卡已读到第 8 章'), lin.text);
+    assert.ok(lin.text.includes('⚠ 底稿含到第 8 章'), lin.text);
     assert.ok(!lin.text.includes('沈家旧部之子'), lin.text);
   });
 

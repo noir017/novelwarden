@@ -4,7 +4,8 @@
  * - 建条目 `buildLoreEntries`：名录里出现过、还没有条目的名字（「全部」只建出现 ≥ {@link BUILD_MIN_CHAPTERS} 章的，现为 1 章即建）；原料是定稿细纲里
  *   提到它的记录，**不重读正文**；建在分类目录里，记水位与 `bodyHash`。
  * - 整合 `integrateLore`：水位之后的新事实并进条目，水位停在第一处没定稿或定稿后正文又改过的章之前；
- *   机器写的可以直接采纳，作者改过的先对比；关键词只增不减（第 27 条）。
+ *   机器写的可以直接采纳，作者改过的先对比；关键词只增不减（第 27 条）。按章切片（model/slice.ts）：某一章才确立的规则写成「变化」行，
+ *   已有的变化行与暗设原样留着，明面变了记 `baseThrough`。
  * - 按目录整理 `organizeLore`：模型出搬家清单，`checkOrganizePlan` 校验，作者看过才搬、只搬不改，不给外部 agent。
  * - 批量展开 `expandLoreEntries`：只写 `loreBatchExpandable` 的（空的、占位的、机器写的薄条目），作者写过的跳过；
  *   没有卡片、写完直接落盘，落盘前按磁盘再认一遍；子条目只建空条目、不接着展开。
@@ -36,7 +37,8 @@ import {
 import { NovelProject, renderLoreEntry } from '../model/project';
 import { Plot } from '../model/plotFile';
 import { LoreEntry } from '../model/types';
-import { LORE_ENTRY_LIMITS, cleanLoreKeywords, normalizeLoreCategory, normalizeLoreName, splitLoreHidden } from '../model/loreFile';
+import { LORE_ENTRY_LIMITS, cleanLoreKeywords, joinLoreBody, normalizeLoreCategory, normalizeLoreName, splitLoreHidden } from '../model/loreFile';
+import { mergeChanges } from '../model/slice';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { Workspace } from '../workspace';
 import { finalizedPlots } from '../views/cast';
@@ -349,17 +351,23 @@ async function buildOne(
     // 同一批一起建的、名录里另记着的：这一刻还没有文件，但都是别的东西。
     recorded,
   });
+  // 按章切片（model/slice.ts）：明面是模型照记录写的，`baseThrough` 记到记录里最晚的一章；模型写的变化行章号要落在记录的章里；
+  // 建条目不写暗设（记录全是定稿过的正文）。
+  const chapters = [...new Set(records.map((r) => r.no))];
+  const parts = splitLoreHidden(draft.body);
+  const body = joinLoreBody({ visible: parts.visible, changes: mergeChanges('', parts.changes, { chapters }).text });
   const slug = await uniqueSlug(project.loreDir, `${category ? `${category}/` : ''}${slugify(u.name)}`);
   const relPath = await new Workspace(project).writeLore({
     slug,
     title: u.name,
     keywords: [u.name, ...keywords],
     brief: draft.brief,
-    body: draft.body,
+    body,
     updatedThrough: through,
-    bodyHash: hash(draft.body.trim()),
+    ...(chapters.length > 0 ? { baseThrough: Math.max(...chapters) } : {}),
+    bodyHash: hash(body.trim()),
   });
-  log.info(`新建设定「${u.name}」`, `${relPath}｜依据 ${records.length} 条记录｜${draft.body.length} 字`);
+  log.info(`新建设定「${u.name}」`, `${relPath}｜依据 ${records.length} 条记录｜${body.length} 字`);
 }
 
 // ---------------------------------------------------------------- 整合
@@ -504,21 +512,29 @@ async function integrateOne(
     people: cards.flatMap((c) => [c.name, ...c.aliases]),
     recorded,
   });
+  // 按章切片（model/slice.ts）：已有的变化行与暗设原样接回去（只追加、一个字不改），新的变化行章号要落在这次并进的记录的章里；
+  // 明面照模型交回的写，变了就记 baseThrough（底稿含到这次记录最晚的一章）。
+  const before = splitLoreHidden(entry.body);
+  const after = splitLoreHidden(draft.body);
+  const chapters = [...new Set(plan.facts.map((f) => f.no))];
+  const changes = mergeChanges(before.changes, after.changes, { chapters });
+  const body = joinLoreBody({ visible: after.visible, changes: changes.text, hidden: before.hidden });
+  const baseChanged = before.visible.replace(/\s+/g, '') !== after.visible.replace(/\s+/g, '');
+  const baseThrough = baseChanged && chapters.length > 0 ? Math.max(entry.baseThrough ?? 0, ...chapters) : entry.baseThrough;
   const proposed = renderLoreEntry({
     slug: entry.slug,
     title: entry.title,
     keywords: unique([...entry.keywords, ...fresh]),
     brief: draft.brief || entry.brief,
-    body: draft.body,
+    body,
     ...(entry.alwaysInclude ? { alwaysInclude: true } : {}),
     updatedThrough: through,
-    bodyHash: hash(draft.body.trim()),
+    ...(baseThrough !== undefined ? { baseThrough } : {}),
+    bodyHash: hash(body.trim()),
   });
   const abs = project.pathOf(entry.relPath);
   const machine = loreOwnedByMachine(entry);
-  // 原来有暗设、整合完一句都没了：分不清是正文全揭开了还是模型漏了，机器写的也先对比，不直接采纳（第 27 条）。
-  const hiddenGone = splitLoreHidden(entry.body).hidden !== '' && splitLoreHidden(draft.body).hidden === '';
-  if (!(machine && autoApply) || hiddenGone) {
+  if (!(machine && autoApply)) {
     const verdict = await serialize(async () => {
       // 排到队之前文件可能已被别处改过，进队后再读一次才是当下的真相。
       const current = await readText(abs);
@@ -538,9 +554,9 @@ async function integrateOne(
   await clearFailures(project, 'lore', entry.relPath, 'integrateLore');
   log.info(
     `已整合设定「${entry.title}」`,
-    `${entry.relPath}｜并进 ${plan.facts.length} 条新记录｜整合到第 ${through} 章${
-      !machine ? '｜作者改过，对比后采纳' : hiddenGone ? '｜暗设没了，对比后采纳' : ''
-    }`
+    `${entry.relPath}｜并进 ${plan.facts.length} 条新记录｜新的变化 ${changes.added.length} 行｜整合到第 ${through} 章${
+      baseChanged ? `｜明面改了，底稿含到第 ${baseThrough} 章` : ''
+    }${!machine ? '｜作者改过，对比后采纳' : ''}`
   );
   return true;
 }

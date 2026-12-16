@@ -878,3 +878,55 @@ describe('给未建卡的人全部建卡', () => {
     assert.ok(idleToasts.some((x) => x.includes('都已经有角色卡')), idleToasts.join(' | '));
   });
 });
+
+describe('按章切片：变化行只追加、暗设原样、改了底稿记 baseThrough（model/slice.ts）', () => {
+  const SLICED = (extra = '') =>
+    '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\nupdatedThrough: 5\n' +
+    extra +
+    '---\n\n# 林昭\n\n## 身份\n\n幸存者\n\n## 性格\n\n沉默寡言\n\n## 语言习惯\n\n答话极短\n\n## 变化\n\n- 第 1 章 · 外貌：旧刀疤\n\n## 暗设\n\n- 〈名册〉他是名册上的人\n';
+  let card;
+  let prompt;
+
+  before(async () => {
+    t.write(CARD, SLICED());
+    project.invalidate();
+    expect('开始');
+    setReplies([
+      cardJson({
+        身份: '青云宗弟子',
+        变化: '- 第 1 章 · 外貌：旧刀疤\n- 第 6 章 · 身份〔替换〕：青云宗弟子\n- 第 99 章 · 外貌：断臂',
+        暗设: '已经揭开了，删掉',
+      }),
+    ]);
+    await cardMod.updateCharacterCard(project, CARD, 'incremental');
+    card = t.read(CARD);
+    prompt = fake.calls[0]?.[0].content ?? '';
+  });
+
+  test('已有的变化行原样留着，原样重抄的不重复；新行章号落不进这一批的记成批末', () => {
+    // 前面几节又加了第 7、8 章：这一批读的是第 6–8 章，第 99 章落到批末第 8 章。
+    assert.match(card, /## 变化\n\n- 第 1 章 · 外貌：旧刀疤\n- 第 6 章 · 身份〔替换〕：青云宗弟子\n- 第 8 章 · 外貌：断臂\n/);
+  });
+
+  test('暗设一个字不改（模型交回来的不收）', () => {
+    assert.match(card, /## 暗设\n\n- 〈名册〉他是名册上的人\n/);
+    assert.ok(!card.includes('删掉'), card);
+  });
+
+  test('底稿变了：baseThrough 记到这一批最后一章', () => {
+    assert.match(card, /^baseThrough: 8$/m);
+  });
+
+  test('提示词：十个小标题含「变化」，暗设照抄', () => {
+    assert.ok(prompt.includes('## 变化') && prompt.includes('照抄、一个字不改'), prompt.slice(0, 300));
+  });
+
+  test('底稿没变：baseThrough 不动', async () => {
+    t.write(CARD, SLICED('baseThrough: 2\n'));
+    project.invalidate();
+    expect('开始');
+    setReplies([cardJson({ 变化: '无' })]);
+    await cardMod.updateCharacterCard(project, CARD, 'incremental');
+    assert.match(t.read(CARD), /^baseThrough: 2$/m);
+  });
+});

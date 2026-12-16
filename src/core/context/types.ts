@@ -64,8 +64,8 @@ export interface ItemVariant {
  * 条目对应的对象的旁注。没完整内联的对象，调用方据此告诉读的人去哪补查（`brief` 的「相关对象」）。
  */
 export interface ItemMeta {
-  /** 角色卡读到第几章（水位）：不早于本章时卡上可能写着之后的事。 */
-  watermark?: number;
+  /** 角色卡底稿含到第几章（`baseThrough`，model/slice.ts）：不早于本章时底稿可能写着之后的事。 */
+  baseThrough?: number;
   /** 后文才首次登场的人：不该提前露脸，也不引读的人去翻他的卡。 */
   later?: boolean;
   /** 设定是常驻 / 细纲点名 / 关键词命中召回的（不是近几章出现过的那一句话）。 */

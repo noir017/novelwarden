@@ -70,14 +70,20 @@ export interface CharacterCard {
    * （手写的卡也是这个状态），此时增量等于全量。
    */
   updatedThrough?: number;
+  /**
+   * 底稿里可能含到第几章的事（frontmatter `baseThrough`，按章切片，model/slice.ts）：整理任务改了底稿就记成那一批读到的
+   * 最后一章（取大），作者与外部 agent 可改可删。写第 N 章且 N ≤ 它时提醒「底稿可能含第 N 章及之后的事」。
+   */
+  baseThrough?: number;
   /** 除 frontmatter 外的正文全文。 */
   body: string;
   sections: CharacterSections;
 }
 
 /**
- * 角色卡只放**不随章节变的事**（一类信息一个写入处，2026-12-02）。某一章之后她处于什么样子写在那一章细纲的
- * 「状态变更」里，截至某章的处境现算（model/castState.ts），卡上没有这一节。
+ * 角色卡的底稿只放**不随章节变的事**（一类信息一个写入处，2026-12-02；按章切片修订，2026-12-16）。长期改变（身份、关系、
+ * 外貌的永久变化）记在「变化」一节、一行一条带章号，写第 N 章时只带第 N 章之前的（model/slice.ts）。某一章之后她一时处于
+ * 什么样子写在那一章细纲的「状态变更」里，截至某章的处境现算（model/castState.ts），卡上没有这一节。
  */
 export interface CharacterSections {
   身份: string;
@@ -85,23 +91,33 @@ export interface CharacterSections {
   性格: string;
   语言习惯: string;
   人物关系: string;
+  /** 带章号的长期改变：`- 第 K 章 · 节名〔替换〕：内容`，格式与切片在 model/slice.ts。 */
+  变化: string;
   /**
    * 此人读者还不知道的事（身世、秘密、真实目的）——真相是什么。叙事线重做（设计稿「六、角色卡」⚑ 定案 B）之前叫
    * 「未收伏笔」：伏笔并进了叙事线（「什么时候、怎么揭开」归叙事线），这一节只管真相。与设定条目的「暗设」（第 27 条）
-   * 同一个口径：规划时（架构 / 大纲 / 细纲）整份带、标明读者还不知道；写正文、续写、正文阶段的 @ 引用都不带。
-   * 老卡里的「未收伏笔」当认不出的小节，不读。
+   * 同一个口径：规划时（架构 / 大纲 / 细纲）整份带、逐条标揭开没有；写正文、续写、正文阶段的 @ 引用只带条首挂了
+   * `〈伏笔名〉`、那条伏笔在本章之前「收」过的（model/slice.ts）。老卡里的「未收伏笔」当认不出的小节，不读。
    */
   暗设: string;
 }
 
+/** 角色卡文件里各节的标准顺序：底稿五节、「变化」、「暗设」。 */
 export const CHARACTER_SECTION_KEYS: (keyof CharacterSections)[] = [
   '身份',
   '外貌',
   '性格',
   '语言习惯',
   '人物关系',
+  '变化',
   '暗设',
 ];
+
+/** 「变化」一节的标题：角色卡与设定条目共用（model/slice.ts）。 */
+export const CHANGES_KEY = '变化' satisfies keyof CharacterSections;
+
+/** 角色卡的底稿五节（不含「变化」「暗设」）：切片按章应用变化的就是这几节。 */
+export const CHARACTER_BASE_KEYS: (keyof CharacterSections)[] = ['身份', '外貌', '性格', '语言习惯', '人物关系'];
 
 /** 角色卡的「暗设」那一节（{@link CharacterSections.暗设}）。 */
 export const CHARACTER_HIDDEN_KEY = '暗设' satisfies keyof CharacterSections;
@@ -110,7 +126,7 @@ export const CHARACTER_HIDDEN_KEY = '暗设' satisfies keyof CharacterSections;
  * 角色图谱生成详情时各节的字数上限（第 15 条：角色卡不能无限膨胀）。「人物关系」不在里面：
  * 它由身份清单生成，不让模型写。提示词（context/prompts.ts）与解码（features/roster.ts）共用。
  */
-export const CHARACTER_DETAIL_LIMITS: Record<Exclude<keyof CharacterSections, '人物关系'>, number> = {
+export const CHARACTER_DETAIL_LIMITS: Record<Exclude<keyof CharacterSections, '人物关系' | '变化'>, number> = {
   身份: 200,
   外貌: 120,
   性格: 120,
@@ -143,6 +159,8 @@ export interface LoreEntry {
   category: string;
   /** 整合到第几章（水位）。没有 = 从没整合过。 */
   updatedThrough?: number;
+  /** 底稿里可能含到第几章的事（同 {@link CharacterCard.baseThrough}）。 */
+  baseThrough?: number;
   /**
    * 常驻底盘（frontmatter `alwaysInclude: true`）：写前简报与写正文的上下文总带上它、排在最前，不靠点名或关键词命中。
    * 缺省没有（= false）；认不出的写法当没写（第 1 条）。

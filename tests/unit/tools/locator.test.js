@@ -294,7 +294,7 @@ describe('小节与字段表', () => {
       plotFile.PLOT_TIME_KEY,
     ]);
     assert.deepEqual(L.SECTIONS_OF.character, types.CHARACTER_SECTION_KEYS);
-    assert.deepEqual(L.SECTIONS_OF.lore, [...loreFile.LORE_BODY_KEYS, loreFile.LORE_HIDDEN_KEY]);
+    assert.deepEqual(L.SECTIONS_OF.lore, [...loreFile.LORE_BODY_KEYS, types.CHANGES_KEY, loreFile.LORE_HIDDEN_KEY]);
     assert.deepEqual(L.SECTIONS_OF.thread, threadFile.THREAD_SECTION_KEYS);
     assert.deepEqual(L.SECTIONS_OF.config, settingFile.CONFIG_SECTION_KEYS);
     assert.deepEqual(L.SECTIONS_OF.premise, settingFile.PREMISE_SECTION_KEYS);

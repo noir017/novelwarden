@@ -12,6 +12,7 @@ import type { AnnotationOverviewFile } from './annotations';
 import type { Annotation } from '../model/annotation';
 import type { ThreadsOverview } from './threadsOverview';
 import type { BriefPreview } from './briefPreview';
+import type { SlicePreview } from './slicePreview';
 import type { TimelineOverview } from './timelineOverview';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
@@ -210,6 +211,8 @@ export type OutMessage =
    * 拼不出来时只有 `error`。认不出的 `requestId` 前端静默丢弃。
    */
   | { type: 'briefPreview'; requestId: string; chapter: number; preview?: BriefPreview; error?: string }
+  /** 回 `requestSlicePreview`：写第 `chapter` 章时一张卡、一条设定按章切好的样子（`protocol/slicePreview.ts`）；拼不出来时只有 `error`。 */
+  | { type: 'slicePreview'; requestId: string; relPath: string; chapter: number; preview?: SlicePreview; error?: string }
   | {
       type: 'pipeline';
       pipeline?: PlotPipelineView;

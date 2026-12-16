@@ -7,7 +7,8 @@
  * | 「全部建条目」建出现过的全部；建在它的分类目录里，记水位与正文指纹 | 出现过就值得建一条 |
  * | 整合只并水位之后、第一处没定稿的章之前的新事实 | 否则那一章日后定稿，它的事实永远进不了条目 |
  * | 机器写的可以直接采纳；作者改过的一律先对比 | 第 3 条：不静默覆盖 |
- * | 原来有暗设、整合完没了的，机器写的也先对比 | 分不清是正文揭开了还是模型漏了（完善设定，第 27 条） |
+ * | 暗设一个字不改，模型漏了、改了都原样接回去 | 揭开没有由叙事线伏笔的「收」决定（按章切片，第 27 条） |
+ * | 某一章才确立的写成「变化」行，章号落不进这次的记录就记成最晚那一章；明面改了记 baseThrough | 写更早的章不剧透（按章切片） |
  * | 关键词只增不减，水位推到能推的地方 | 作者写的关键词不能被模型拿掉 |
  * | 建条目、整合新收的关键词不收名录里另记着的名字 | 收了那个名字就再也建不出自己的条目（旧的整本重扫把几十个法术并进了「魔法体系」） |
  * | 交回来的解析不了就这一条重来一次，还不行算失败、名字留在未建条目里；次数按上限报 | 旧的整本重扫解析不了的直接丢；第 4 条 |
@@ -215,6 +216,8 @@ describe('整合', () => {
     assert.equal(town.updatedThrough, 3);
     assert.ok(town.body.includes('七年前遭过大火'));
     assert.ok(bundle.lore.loreOwnedByMachine(town));
+    // 按章切片：明面改了，底稿含到这次并进的记录最晚的一章。
+    assert.equal(town.baseThrough, 3);
   });
 
   test('没有新内容可并时说清楚停在哪一章', async () => {
@@ -225,7 +228,7 @@ describe('整合', () => {
     assert.match(h.toasts.map((x) => x.message ?? x).join('\n'), /第 4 章还没同步/);
   });
 
-  // 完善设定（2026-10-19）：分不清是正文全揭开了还是模型漏了，暗设不能悄悄没了。
+  // 按章切片（2026-12-16）：暗设一个字不改，揭开没有由叙事线伏笔的「收」决定。模型漏了也原样接回去，不会悄悄没了。
   describe('原来有暗设的机器写条目', () => {
     const INN = '.novelwarden/lore/地域/青崖/停舟客栈.md';
     const BODY = '## 概要\n\n镇上唯一的客栈。\n\n## 暗设\n\n掌柜是前朝暗卫。';
@@ -237,12 +240,42 @@ describe('整合', () => {
       project.invalidate();
     });
 
-    test('整合完暗设一句都没了：选了直接采纳也先给对比', async () => {
+    test('模型交回来没有暗设：原样接回去，照作者选的直接采纳', async () => {
       entryReply = () => ENTRY('镇上唯一的客栈', '## 概要\n\n镇上唯一的客栈。\n\n## 现状\n\n二楼被烧了。');
       fake.reset();
       h.expect('机器写的直接采纳并开始');
       await bundle.lore.integrateLore(project, [INN]);
-      assert.equal(h.reviewed.length, 1, '暗设没了，先对比');
+      assert.equal(h.reviewed.length, 0);
+      project.invalidate();
+      const inn = (await project.listLore()).find((e) => e.relPath === INN);
+      assert.ok(inn.body.endsWith('## 暗设\n\n掌柜是前朝暗卫。'), inn.body);
+    });
+
+    test('模型改写了暗设：照样留原文（第 27 条：机器不动作者的暗设）', async () => {
+      entryReply = () => ENTRY('镇上唯一的客栈', '## 概要\n\n镇上唯一的客栈。\n\n## 暗设\n\n掌柜已经被揭穿了。');
+      fake.reset();
+      h.expect('机器写的直接采纳并开始');
+      await bundle.lore.integrateLore(project, [INN]);
+      project.invalidate();
+      const inn = (await project.listLore()).find((e) => e.relPath === INN);
+      assert.ok(inn.body.includes('掌柜是前朝暗卫') && !inn.body.includes('被揭穿'), inn.body);
+    });
+
+    test('变化行：接在已有的后面，章号落不进这次的记录就记成最晚那一章；暗设照留', async () => {
+      t.write(
+        INN,
+        `---\ntitle: 停舟客栈\nkeywords: [停舟]\nupdatedThrough: 0\nbodyHash: ${bundle.fs.hash(BODY)}\n---\n\n# 停舟客栈\n\n${BODY}\n`
+      );
+      project.invalidate();
+      entryReply = () =>
+        ENTRY('镇上唯一的客栈', '## 概要\n\n镇上唯一的客栈。\n\n## 变化\n\n- 第 99 章 · 概要：二楼被烧了\n\n## 暗设\n\n（删了）');
+      fake.reset();
+      h.expect('机器写的直接采纳并开始');
+      await bundle.lore.integrateLore(project, [INN]);
+      project.invalidate();
+      const inn = (await project.listLore()).find((e) => e.relPath === INN);
+      assert.match(inn.body, /## 变化\n\n- 第 [1-3] 章 · 概要：二楼被烧了\n\n## 暗设\n\n掌柜是前朝暗卫。$/);
+      assert.ok(!inn.body.includes('第 99 章') && !inn.body.includes('删了'), inn.body);
     });
 
     test('暗设还在：照作者选的直接采纳', async () => {

@@ -8,7 +8,7 @@
  * | 关键词命中按最长匹配：「圣地秘境」里的「秘境」不算 | 上位概念不挤掉具体那几条的整条名额 |
  * | 前几章定稿出现过的只带一句话 | 够提醒有这个东西，不挤预算 |
  * | 整条后面跟水位之后的新事实（只到本章之前） | 条目落后于正文时模型照样拿得到新的那几句 |
- * | 条目整合到本章或更晚时 note 提醒可能剧透 | 回头重写前面的章时，条目里有之后的事 |
+ * | 底稿含到本章或更晚（`baseThrough`）时 note 提醒可能剧透 | 回头重写前面的章时，底稿里有之后的事 |
  * | 整条超了上限降成一句话、一句话超了上限丢，都写原因 | 第 2 条：不静默截断 |
  * | 排细纲时其余条目列一览（近几章出现过的在前），超了的并成一条 | 规划时照抄已有的名字；写到后面开篇的高频词不霸屏；几百条不逐条刷明细 |
  * | 续写那几轮也带（只带点名与命中的） | 从前续写一条设定都不带 |
@@ -68,13 +68,14 @@ function plotText(no, { finalized = true, events = '- 林昭往前走。', lore,
   ].join('\n');
 }
 
-function entry(title, { keywords = [], brief = '', body = '', updatedThrough } = {}) {
+function entry(title, { keywords = [], brief = '', body = '', updatedThrough, baseThrough } = {}) {
   return [
     '---',
     `title: ${title}`,
     `keywords: [${keywords.join(', ')}]`,
     ...(brief ? [`brief: ${brief}`] : []),
     ...(updatedThrough !== undefined ? [`updatedThrough: ${updatedThrough}`] : []),
+    ...(baseThrough !== undefined ? [`baseThrough: ${baseThrough}`] : []),
     '---',
     '',
     `# ${title}`,
@@ -101,7 +102,7 @@ before(async () => {
   }
   t.write(
     '.novelwarden/lore/地域/青崖镇.md',
-    entry('青崖镇', { keywords: ['青崖'], brief: '偏僻小镇', body: '镇口设卡。', updatedThrough: 1 })
+    entry('青崖镇', { keywords: ['青崖'], brief: '偏僻小镇', body: '镇口设卡。', updatedThrough: 1, baseThrough: 1 })
   );
   t.write('.novelwarden/lore/信物/崖字令牌.md', entry('崖字令牌', { keywords: ['令牌'], body: '木牌，残缺的崖字。' }));
   t.write('.novelwarden/lore/宗门/正道/青云宗.md', entry('青云宗', { brief: '正道第一宗', body: '剑修。' }));
@@ -198,11 +199,11 @@ describe('写第 4 章正文', () => {
 });
 
 describe('回头重写第 1 章', () => {
-  test('条目整合到本章或更晚：note 提醒可能含之后的事；尾巴只到本章之前', async () => {
+  test('底稿含到本章或更晚（baseThrough）：note 提醒可能含之后的事；尾巴只到本章之前', async () => {
     const b = await build(1);
     const qing = byLabel(b, '青崖镇');
     assert.equal(qing.status, 'included');
-    assert.ok(qing.note.includes('条目整合到第 1 章，可能含第 1 章之后才发生的事'), qing.note);
+    assert.ok(qing.note.includes('底稿含到第 1 章，可能写着第 1 章及之后的事'), qing.note);
     assert.ok(!qing.text.includes('第 2 章'), qing.text);
   });
 });

@@ -22,7 +22,7 @@ import * as path from 'node:path';
 import { formatTarget, kindOfPath, nameShapeProblem, normalizeRel } from '../../workspace';
 import type { ArtifactKind, NameShapeProblem, PathKind, TargetIndex } from '../../workspace';
 import { NOVEL_DIR, type NovelProject, type VolumeLayout, type VolumeSlot } from '../../model/project';
-import { CHARACTER_SECTION_KEYS } from '../../model/types';
+import { CHANGES_KEY, CHARACTER_SECTION_KEYS } from '../../model/types';
 import type { Chapter, CharacterCard, LoreEntry } from '../../model/types';
 import { BLUEPRINT_LIMITS, PLOT_SECTION_KEYS, PLOT_TIME_KEY, plotFileName } from '../../model/plotFile';
 import type { Plot } from '../../model/plotFile';
@@ -146,7 +146,7 @@ export const SECTIONS_OF: Readonly<Record<ObjectKind, readonly string[]>> = {
   // 七节之后依次是 设定 / 叙事线 / 故事时间，与 renderPlotFile 的顺序一致。
   plot: [...PLOT_SECTION_KEYS, PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY],
   character: CHARACTER_SECTION_KEYS,
-  lore: [...LORE_BODY_KEYS, LORE_HIDDEN_KEY],
+  lore: [...LORE_BODY_KEYS, CHANGES_KEY, LORE_HIDDEN_KEY],
   thread: THREAD_SECTION_KEYS,
 };
 
@@ -164,8 +164,8 @@ export const FIELDS_OF: Readonly<Record<ObjectKind, readonly string[]>> = {
   global: [],
   chapter: [],
   plot: ['targetWords'],
-  character: ['aliases', 'gender', 'tags'],
-  lore: ['keywords', 'brief', 'alwaysInclude'],
+  character: ['aliases', 'gender', 'tags', 'baseThrough'],
+  lore: ['keywords', 'brief', 'alwaysInclude', 'baseThrough'],
   thread: ['kind'],
 };
 

@@ -9,8 +9,8 @@
  * | 8 | 不存在（跳号） | |
  * | 9 | 只有计划细纲 | 林昭的下一次状态变更；陈老爷第一次排进细纲 |
  *
- * 另有：主线「夺牌」（主线，伏笔〈玉佩的来历〉）、支线「旧案」（第 1 章推进后再没动 → 断线）、角色卡林昭（主角、已读到第 8 章 → 剧透警告）、
- * 沈青、沈秋；设定青玉佩（整合到第 7 章 → 剧透警告）；style.md 禁用词「能量」；敏感词表「赌博 => 博戏」；config 的历法与起点。
+ * 另有：主线「夺牌」（主线，伏笔〈玉佩的来历〉）、支线「旧案」（第 1 章推进后再没动 → 断线）、角色卡林昭（主角、底稿含到第 8 章 → 底稿提醒）、
+ * 沈青、沈秋；设定青玉佩（底稿含到第 7 章 → 底稿提醒）；style.md 禁用词「能量」；敏感词表「赌博 => 博戏」；config 的历法与起点。
  *
  * 同步过的细纲 `sourceHash` 与正文的 `contentHash` 用同一个 `hash` 算（`model/fs.ts`），对得上才算已同步。
  */
@@ -83,10 +83,10 @@ function writeQueryNovel(t, p) {
   t.write('.novelwarden/style.md', '# 文风\n\n## 禁用词表\n\n- 「能量」\n');
   t.write('.novelwarden/sensitive.txt', '赌博 => 博戏\n');
 
-  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\nupdatedThrough: 8\n---\n\n# 林昭\n\n## 身份\n\n外来者。\n\n## 暗设\n\n其实是沈家旧部之子。\n');
+  t.write('.novelwarden/characters/林昭.md', '---\nname: 林昭\naliases: [阿昭]\ntags: [主角]\nupdatedThrough: 8\nbaseThrough: 8\n---\n\n# 林昭\n\n## 身份\n\n外来者。\n\n## 暗设\n\n其实是沈家旧部之子。\n');
   t.write('.novelwarden/characters/沈青.md', '---\nname: 沈青\naliases: []\ntags: []\n---\n\n# 沈青\n\n## 身份\n\n剑客。和林昭同路。\n');
   t.write('.novelwarden/characters/沈秋.md', '---\nname: 沈秋\naliases: [秋娘]\ntags: []\n---\n\n# 沈秋\n\n## 身份\n\n沈青的姐姐。\n');
-  t.write('.novelwarden/lore/青玉佩.md', '---\ntitle: 青玉佩\nkeywords: [玉佩]\nbrief: 雕着半只鹤的青色玉佩\nupdatedThrough: 7\n---\n\n# 青玉佩\n\n## 概要\n\n雕着半只鹤。\n\n## 暗设\n\n是沈家的信物。\n');
+  t.write('.novelwarden/lore/青玉佩.md', '---\ntitle: 青玉佩\nkeywords: [玉佩]\nbrief: 雕着半只鹤的青色玉佩\nupdatedThrough: 7\nbaseThrough: 7\n---\n\n# 青玉佩\n\n## 概要\n\n雕着半只鹤。\n\n## 暗设\n\n是沈家的信物。\n');
   t.write('.novelwarden/threads/夺牌.md', '---\nkind: 主线\norigin: 计划\n---\n\n# 夺牌\n\n## 意图\n\n林昭找回名册。\n\n## 伏笔\n\n- 玉佩的来历：青玉佩是沈家旧物\n');
   t.write('.novelwarden/threads/旧案.md', '---\nkind: 支线\norigin: 计划\n---\n\n# 旧案\n\n## 意图\n\n七年前的火。\n');
 

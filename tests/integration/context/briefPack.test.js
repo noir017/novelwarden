@@ -146,7 +146,7 @@ describe('人物分主次的边界（sample-novel 原样）', () => {
 
   test('点名的人照样给整卡，不算龙套', async () => {
     const cast = section(await briefIn(t.dir, { chapter: 4, characters: '沈氏', sections: 'cast' }), '相关人物');
-    assert.ok(cast.startsWith('## 相关人物（已剥暗设，含处境与断档）\n【沈氏'), cast.slice(0, 200));
+    assert.ok(cast.startsWith('## 相关人物（按章切片，暗设只带已揭开的，含处境与断档）\n【沈氏'), cast.slice(0, 200));
     assert.ok(cast.includes('〔你点名；第 2 章出场〕'), cast);
   });
 

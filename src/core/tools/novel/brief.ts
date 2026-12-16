@@ -90,8 +90,8 @@ const AFTER_PREV: LayerId[] = ['storyTime', 'threadAlerts', 'onstage', 'plotSelf
 const HOW_TO: Partial<Record<LayerId, string>> = {
   style: 'read style',
   guidance: 'read config#全局要求',
-  lore: 'brief sections=lore 单独看，或 read lore:名（写正文时别照搬「暗设」）',
-  characters: 'brief characters=… 只看某几个人，或 read character:名（写正文时别照搬「暗设」）',
+  lore: 'brief sections=lore 单独看，或 read lore:名（read 是全量：写正文时别照搬「暗设」与第 N 章及之后的「变化」）',
+  characters: 'brief characters=… 只看某几个人，或 read character:名（read 是全量：写正文时别照搬「暗设」与第 N 章及之后的「变化」）',
   globalSummary: 'brief sections=recap 单独看，或 read global',
   recap: 'brief sections=recap 单独看，或 read plot:N',
   plotPrev: 'brief sections=prev 单独看，或 read plot:N',
@@ -108,9 +108,11 @@ export const briefTool: ToolDef = {
     '写或重写第 N 章正文之前必查的简报（只读、不花钱）：严格只看第 N 章之前的内容，补写旧章也不剧透。' +
     '默认内联：新鲜度告警（前面有没同步或同步后改过的章、跳号）、文风指南、全局要求（放不下整份降为各节标题加首句）、相关设定' +
     '（常驻底盘 alwaysInclude 置顶，再是细纲点名、细纲/出场角色卡明面/上一章正文末尾命中的整条含新事实尾巴，放不下降一句话，' +
-    '加前几章定稿出现过的、点名与命中条目明面里连带提到的、字面没提到但与本章细纲检索相关的设定一句话；暗设不出）、' +
-    '相关人物（剥暗设的角色卡整张→要点→处境一行：点名的与主角最先给整卡，本章细纲计划出场的整卡或要点，只因前 2 章出场带上的只给处境一行；' +
-    '保留处境来源章、未同步计划、断档与水位剧透提醒）、' +
+    '加前几章定稿出现过的、点名与命中条目明面里连带提到的、字面没提到但与本章细纲检索相关的设定一句话）、' +
+    '相关人物（角色卡整张→要点→处境一行：点名的与主角最先给整卡，本章细纲计划出场的整卡或要点，只因前 2 章出场带上的只给处境一行；' +
+    '保留处境来源章、未同步计划、断档与底稿提醒）；' +
+    '角色卡与设定按章切片：只带第 N 章之前的「变化」，暗设只带条首挂了〈伏笔名〉、那条伏笔在第 N 章之前收过的（本章计划收的，真相附在叙事线告警那一行），' +
+    '按切片没带的写进「省略」、' +
     '全文大纲里整段在本章之前的阶段（跨过本章的段不带，和前 3 章细纲重叠的只给一行）、更早没进全文大纲的章一章一行梗概、前 3 章细纲梗概与关键事件、' +
     '近期连续性事实（更早的按本章细纲检索补几条，标〔更早·相关〕）、' +
     '故事时间、进行中的叙事线与伏笔（断线、逾期、本章计划埋或收的置顶，收伏笔附种子所在章号，没到回收章的标「第 b 章前不要揭开」）、' +
@@ -717,11 +719,11 @@ function relatedLines(rc: RenderCtx, items: readonly ContextItem[]): string[] {
     lines.push(`- ${name(prev.chapter.relPath)}（上一章正文，接住结尾）`);
   }
 
-  // 后文才登场的人不列卡（别引读的人去翻）；水位不早于本章的标剧透。有卡却只给了处境一行（降档的，或只因前几章出场、按设计只给
-  // 一行的）都列。
+  // 后文才登场的人不列卡（别引读的人去翻）；底稿含到本章或更晚的标提醒（`baseThrough`）。有卡却只给了处境一行（降档的，或只因
+  // 前几章出场、按设计只给一行的）都列。
   const cards = of('characters')
     .filter((i) => i.source && (!isFull(i) || i.level === 'state') && !i.meta?.later)
-    .map((i) => `${name(i.source!)}${i.meta?.watermark !== undefined ? `（⚠ 卡片水位第 ${i.meta.watermark} 章，可能写着本章之后的事）` : ''}`);
+    .map((i) => `${name(i.source!)}${i.meta?.baseThrough !== undefined ? `（⚠ 底稿含到第 ${i.meta.baseThrough} 章，可能写着本章之后的事）` : ''}`);
   if (cards.length > 0) {
     lines.push(`- ${capped(cards, RELATED_CARDS)}`);
   }

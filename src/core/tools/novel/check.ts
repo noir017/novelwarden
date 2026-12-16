@@ -7,7 +7,8 @@
  *   同号多份正文时查路径排序的第一份（与流水线同一个口径），并列出全部路径——只收整数的工具报歧义就再也查不了（设计稿 9.2 第 6 条）。
  * - **全书**（不给 `chapter`）：待同步与上游改过的章（`buildPipelineIndex`）、细纲节奏（`rhythmOf`）、同步过的细纲里出场却没建卡的人物、
  *   细纲点名却还没有条目的设定（`buildLoreIndex`：已同步的出现 1 章即列，同 `BUILD_MIN_CHAPTERS`；还没写正文的计划细纲另列）、
- *   重名与别名冲突、核心与常驻角色的断档（`buildCastIndex`）。
+ *   重名与别名冲突、核心与常驻角色的断档（`buildCastIndex`）、按章切片的格式问题（`sliceLines`：认不出的变化行、暗设挂了叙事线里没有的伏笔、
+ *   底稿里写着章号的行）。
  *
  * 每组最多 {@link CHECK_LIST_LIMIT} 条，多出来的说「另有 N 条」（第 2 条）。
  */
@@ -28,6 +29,10 @@ import { buildCastIndex, describePlots } from '../../views/cast';
 import { buildLoreIndex } from '../../views/lore';
 import { buildPipelineIndex } from '../../views/pipeline';
 import { rhythmOf } from '../../views/threads';
+import { bodyDoc, cardDoc, chapterNoRefs, parseChanges, parseHiddenItems } from '../../model/slice';
+import { threadKey } from '../../model/threadFile';
+import { CHANGES_KEY } from '../../model/types';
+import { clip } from './naming';
 
 /** 每组最多列几条。 */
 export const CHECK_LIST_LIMIT = 20;
@@ -45,7 +50,7 @@ export const checkTool: ToolDef = {
     '给 chapter（章号）查那一章正文的硬伤：结尾停在半句、全书禁用词、平台敏感词、' +
     '后文才登场的人提前露脸、开头重演上一章结尾，外加字数与目标的偏差、英文缩写、这一章同步了没有。' +
     '不给 chapter 做全书体检：待同步与细纲改过的章、细纲节奏、同步过的细纲里出场却还没建卡的人物、' +
-    '细纲点名却还没有条目的设定、重名与别名冲突、核心角色断档。' +
+    '细纲点名却还没有条目的设定、重名与别名冲突、核心角色断档、按章切片的格式问题（「变化」里认不出的行、暗设挂了找不到的伏笔、底稿里写着章号的行）。' +
     `每组最多列 ${CHECK_LIST_LIMIT} 条，多出来的会说还有几条。`,
   parameters: objectSchema({
     chapter: int('章号（整数 ≥ 1）。留空做全书体检。'),
@@ -202,7 +207,61 @@ async function bookCheck(project: NovelProject): Promise<string> {
   }
 
   lines.push(...(await loreLines(project, index.plots)));
+  lines.push(...(await sliceLines(project)));
   return lines.join('\n\n');
+}
+
+/**
+ * 按章切片（model/slice.ts）的格式问题，三组，都只是提示：
+ *
+ * - 「变化」一节里认不出的行：切片时不带，写了等于白写；
+ * - 暗设条首挂的 `〈伏笔名〉` 在叙事线里找不到（线文件「伏笔」一节没定义、各章细纲也没记过它的事件）：这条暗设永远揭不开；
+ * - 底稿里写着「第 N 章」的行：写第 N 章及之前的章时这一行不带，长期的改变该挪进「变化」一节。
+ */
+async function sliceLines(project: NovelProject): Promise<string[]> {
+  const [cards, entries, book] = await Promise.all([project.listCharacters(), project.listLore(), project.readThreads()]);
+  const docs = [
+    ...cards.map((c) => ({ target: formatTarget(project, c.relPath), doc: cardDoc(c) })),
+    ...entries.map((e) => ({ target: formatTarget(project, e.relPath), doc: bodyDoc(e.body) })),
+  ];
+  const known = new Set<string>();
+  for (const file of [...book.threads, book.unfiled]) {
+    file.foreshadowing.forEach((f) => known.add(threadKey(f.name)));
+    file.events.forEach((e) => e.foreshadowing && known.add(threadKey(e.foreshadowing)));
+  }
+  const bad: string[] = [];
+  const unlinked: string[] = [];
+  const refs: string[] = [];
+  for (const { target, doc } of docs) {
+    for (const issue of parseChanges(doc.changes).issues) {
+      bad.push(`- ${target}#${CHANGES_KEY} 第 ${issue.line} 行：「${clip(issue.text, 40)}」`);
+    }
+    for (const item of parseHiddenItems(doc.hidden)) {
+      if (item.foreshadowing && !known.has(threadKey(item.foreshadowing))) {
+        unlinked.push(`- ${target}：暗设挂的〈${item.foreshadowing}〉叙事线里没有这条伏笔`);
+      }
+    }
+    const lines = doc.base.flatMap((sec) => chapterNoRefs(sec.text).map((r) => `${sec.key ? `「${sec.key}」` : ''}${clip(r.text, 30)}`));
+    if (lines.length > 0) {
+      refs.push(`- ${target}（${lines.length} 行）：${lines[0]}${lines.length > 1 ? ' 等' : ''}`);
+    }
+  }
+  const out: string[] = [];
+  if (bad.length > 0) {
+    out.push(section(`「${CHANGES_KEY}」里认不出的行（切片时不带；写成「- 第 K 章 · 节名：内容」）`, bad));
+  }
+  if (unlinked.length > 0) {
+    out.push(section('暗设挂的伏笔在叙事线里找不到（这条暗设永远揭不开：改成已有的伏笔名，或在线文件「伏笔」一节补上）', unlinked));
+  }
+  if (refs.length > 0) {
+    out.push(
+      section(
+        `底稿里写着「第 N 章」的行（写第 N 章及之前的章时不带；长期的改变挪进「${CHANGES_KEY}」一节，一时的处境写进那一章的 plot:N#状态变更）`,
+        refs
+      )
+    );
+  }
+  return out;
 }
 
 /**

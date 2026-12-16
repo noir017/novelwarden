@@ -26,6 +26,8 @@ import { PLOT_TIME_KEY } from '../../model/plotFile';
 import { FORESHADOW_WHAT_MAX, THREAD_KINDS, nameProblem, parseForeshadowLine, threadKey, threadKindOf } from '../../model/threadFile';
 import { TIMELINE_CALENDARS, type Timeline, isMachineEntry, parseDate, parseTimelineLine } from '../../model/timelineFile';
 import { normalizeGender } from '../../model/gender';
+import { chapterNoRefs, parseChangeLine } from '../../model/slice';
+import { CHANGES_KEY } from '../../model/types';
 import {
   NARRATIVE_POVS,
   NARRATIVE_POV_LABEL,
@@ -177,6 +179,9 @@ export function validateSection(
   }
   if (kind === 'thread' && key === '伏笔') {
     return checkForeshadow(text, facts, fresh);
+  }
+  if ((kind === 'character' || kind === 'lore') && key === CHANGES_KEY) {
+    return checkChanges(text, fresh);
   }
   return { recognized: '' };
 }
@@ -341,6 +346,27 @@ function checkTime(text: string, facts: WriteFacts): SectionCheck {
   return { recognized: `认出故事时间：${body}${whose}` };
 }
 
+/**
+ * 角色卡、设定条目的「变化」一节（按章切片，model/slice.ts）：一行一条「第 K 章 · 节名：内容」，认不出的拒写并给写法——认不出的行切片时
+ * 不带，写进去等于白写。「（无）」照收。
+ */
+function checkChanges(text: string, fresh: FreshLine): SectionCheck {
+  const format =
+    '一行一条写成「- 第 K 章 · 节名：内容」（K 是发生那件事的章，写第 K+1 章起才带），从第 K 章起整节换掉写「- 第 K 章 · 节名〔替换〕：内容」。未落盘。';
+  const lines: string[] = [];
+  for (const it of itemsOf(text)) {
+    if (!fresh(it.raw) || isNothing(it)) {
+      continue;
+    }
+    const c = parseChangeLine(it.body);
+    if (!c) {
+      return rejected(`「${CHANGES_KEY}」第 ${it.no} 行认不出：「${clip(it.body)}」。${format}`);
+    }
+    lines.push(`第 ${c.chapter} 章${c.section ? ` · ${c.section}` : ''}${c.replace ? '（替换）' : ''}`);
+  }
+  return lines.length === 0 ? { recognized: '' } : { recognized: `认出 ${lines.length} 条变化：${lines.join('、')}` };
+}
+
 function checkForeshadow(text: string, facts: WriteFacts, fresh: FreshLine): SectionCheck {
   const elsewhere = new Set((facts.foreshadowElsewhere ?? []).map(threadKey));
   const seen = new Set<string>();
@@ -459,6 +485,12 @@ export function validateField(field: string, raw: string): FieldCheck {
       }
       return { value: line, shown: line };
     }
+    case 'baseThrough': {
+      const n = /^\d+$/.test(s) ? positiveInt(s) : undefined;
+      return n === undefined
+        ? { error: `baseThrough 只写正整数（底稿含到第几章），收到「${clip(s)}」；底稿里没有后文的事就删掉这个字段。未落盘。` }
+        : { value: n, shown: `${n}（写第 ${n} 章及之前时提醒底稿可能含之后的事）` };
+    }
     case 'alwaysInclude': {
       // 与读的那一侧同一把尺子（`listLore` 用 asBoolean）：认不出就拒写，不猜。
       const on = asBoolean(s);
@@ -505,31 +537,46 @@ export function validateField(field: string, raw: string): FieldCheck {
 
 // ---------------------------------------------------------------- 单源边界：只提示
 
-const CHAPTER_REF = /第\s*[0-9０-９〇零一二两三四五六七八九十百千]+\s*章/u;
+export { chapterNoRefs };
 
-/** 文字里写了「第 N 章」的行：`{ line（1 基）, text }`。 */
-export function chapterNoRefs(text: string): { line: number; text: string }[] {
-  const out: { line: number; text: string }[] = [];
-  text.split(/\r?\n/).forEach((l, i) => {
-    if (CHAPTER_REF.test(l)) {
-      out.push({ line: i + 1, text: l.trim() });
-    }
-  });
-  return out;
+/** 整份文字里「变化」一节的行换成空行（行号不变）：那一节本来就该写章号。 */
+function blankChanges(text: string): string {
+  let inside = false;
+  return text
+    .split(/\r?\n/)
+    .map((l) => {
+      const h = /^#{1,2}(?!#)\s*(.+?)\s*$/u.exec(l.trim());
+      if (h) {
+        inside = h[1].replace(/[:：]\s*$/u, '').trim() === CHANGES_KEY;
+        return l;
+      }
+      return inside ? '' : l;
+    })
+    .join('\n');
 }
 
 const REF_HOME: Partial<Record<ObjectKind, { what: string; home: string }>> = {
-  character: { what: '角色卡', home: '某一章之后人物变成什么样写进那一章的 plot:N#状态变更；卡上只放不随章节变的事' },
-  lore: { what: '设定条目', home: '某一章确立的规则写进那一章的 plot:N#设定（发生的事写进正文，sync 照正文记成连续性事实）；条目只放跨章不变的定义' },
+  character: {
+    what: '角色卡',
+    home: '长期的改变写进本卡「变化」一节（「- 第 K 章 · 节名：…」，写第 K+1 章起才带），一时的处境写进那一章的 plot:N#状态变更；底稿只放不随章节变的事（写第 N 章时，底稿里写着第 N 章及之后章号的行不带）',
+  },
+  lore: {
+    what: '设定条目',
+    home: '某一章新确立、改变的规则写进本条「变化」一节（「- 第 K 章 · 节名：…」），或那一章的 plot:N#设定；底稿只放跨章不变的定义（写第 N 章时，底稿里写着第 N 章及之后章号的行不带）',
+  },
   thread: { what: '线文件', home: '哪章埋、哪章收写进那一章的 plot:N#叙事线（「- 埋〈伏笔名〉：…」）；线文件只放定义' },
 };
 
 /**
  * 角色卡、设定、线文件里写了「第 N 章」时附在回执里的那一句（设计稿 6.4：只提示、不拒写）。不是这三种、没写章号是 undefined。
+ * 「变化」一节本来就带章号（`section` 是它、或整份里那一节的行），不提示。
  */
-export function chapterRefHint(kind: ObjectKind, text: string): string | undefined {
+export function chapterRefHint(kind: ObjectKind, text: string, section?: string): string | undefined {
   const home = REF_HOME[kind];
-  const refs = chapterNoRefs(text);
+  if (section === CHANGES_KEY) {
+    return undefined;
+  }
+  const refs = chapterNoRefs(kind === 'character' || kind === 'lore' ? blankChanges(text) : text);
   if (!home || refs.length === 0) {
     return undefined;
   }
@@ -566,7 +613,7 @@ const HEADING_FM_RE = /^#{1,3}\s+(?:name|title)\s*:/i;
 const SQUASHED_NO_FENCE_RE =
   /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief|alwaysInclude)\s*:/i;
 const SQUASHED_FIELD_RE =
-  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|keywords|brief|alwaysInclude|bodyHash)\s*:/;
+  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|baseThrough|keywords|brief|alwaysInclude|bodyHash)\s*:/;
 
 /**
  * content 里 YAML frontmatter 的轻量形状校验（从 write.ts 的 `validateCardFrontmatter` 泛化来，各种类共用）：未闭合的 `---`、

@@ -7,6 +7,16 @@
   max-width: 820px;
 }
 
+/* 「按章看…」（view/slicePreview.ts）借这一套样式，多一个章号输入框与几行说明。 */
+.sp-chapter {
+  width: 6em;
+}
+
+.sp-notes {
+  margin: 0;
+  padding-left: 1.4em;
+}
+
 .bp-panel {
   display: flex;
   flex-direction: column;

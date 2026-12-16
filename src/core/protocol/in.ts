@@ -236,6 +236,11 @@ export type InMessage =
    */
   | { type: 'requestBriefPreview'; requestId: string; chapter: number }
   /**
+   * 工程页角色、设定行右键「按章看…」：写第 `chapter` 章时这张卡（这条设定）按章切好的样子（`views/slicePreview.ts`，只读、不调模型、
+   * 不写盘）。回 `slicePreview`，带同一个 `requestId`。
+   */
+  | { type: 'requestSlicePreview'; requestId: string; relPath: string; chapter: number }
+  /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。
    */

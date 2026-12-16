@@ -7,7 +7,7 @@
  * | brief 置顶新鲜度告警（第 N−1 章没同步）、断线 / 逾期 / 本章要收的伏笔带种子 | |
  * | brief 超预算整行丢，末尾写明省略了什么、怎么补查；本章细纲与禁止提前登场先扣预算；逐条写的「省略」写不下时压成一行（列全块名、补查按块写 sections=，越界提示单独一行）并按压紧后的长度重排；任何组合都不超 maxChars | 第 2 条 |
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
- * | brief 末尾「相关对象」只列没完整内联的：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、水位不早于本章的标剧透）、设定、叙事线、伏笔种子章；总是给，与「省略」一起算在 maxChars 之内 | 一轮并发 read 的索引 |
+ * | brief 末尾「相关对象」只列没完整内联的：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、底稿含到本章或更晚的标提醒）、设定、叙事线、伏笔种子章；总是给，与「省略」一起算在 maxChars 之内 | 一轮并发 read 的索引 |
  * | brief 缺省附前 1 章正文（prevChapters 0–3，跳号认实际存在的章）：按章号正序，上一章标「上一章全文」、更早的标「前文正文」；共享独立预算 20000 字、不占 maxChars，先保最新一章、超了从最早那章开头略并写进「省略」；附了就不在相关对象里再列；传 sections 或 includePrevChapter=false 不附，includePrevChapter=true 附 1 章 | 少几轮 read、不挤简报 |
  * | brief 字数预算缺省 12000、最多 24000 | |
  * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲、出场角色卡明面与上一章正文末尾提到的（整条）→ 最近 2 份已同步细纲出现过的（一句话）；不附全书索引；暗设不出也不召回 | 外部 agent 别撞底层设定 |
@@ -126,11 +126,11 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
     assert.ok(section.includes('第 2 章埋下：「林昭腰间的玉佩露了一角」'));
   });
 
-  test('人物：处境取自同步过的第 5 章，第 6 章的计划另列；断档；角色卡水位剧透警告', () => {
+  test('人物：处境取自同步过的第 5 章，第 6 章的计划另列；断档；底稿含到本章或更晚的提醒（baseThrough）', () => {
     assert.ok(text.includes('第 5 章之后（已同步）：与沈青结盟'), text);
     assert.ok(text.includes('第 6 章计划（未同步）另写：上了渡船，伤口发炎'));
     assert.ok(text.includes('断档 1 章'));
-    assert.ok(text.includes('⚠ 角色卡已读到第 8 章'));
+    assert.ok(text.includes('⚠ 底稿含到第 8 章，可能写着第 7 章及之后的事，别照搬'), text);
   });
 
   test('暗设一个字都不出（角色卡与设定）', () => {
@@ -143,11 +143,11 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
     assert.ok(!text.includes('伤好了'), '第 9 章的计划处境漏进来了');
   });
 
-  test('本章点名的设定：明面整条（剥暗设）+ 本章说明 + 水位剧透警告', () => {
+  test('本章点名的设定：明面整条（剥暗设）+ 本章说明 + 底稿提醒（baseThrough）', () => {
     assert.ok(text.includes('【青玉佩】雕着半只鹤的青色玉佩'), text);
     assert.ok(text.includes('雕着半只鹤。'), text);
     assert.ok(text.includes('（本章：沈秋认得它）'), text);
-    assert.ok(text.includes('条目整合到第 7 章'), text);
+    assert.ok(text.includes('⚠ 底稿含到第 7 章，可能写着第 7 章及之后的事，别照搬'), text);
   });
 });
 
@@ -505,10 +505,10 @@ describe('brief：相关对象', () => {
     assert.ok(text.indexOf('## 相关对象') > text.indexOf('## 相关设定'), text);
   });
 
-  test('brief 相关对象：角色卡未完整内联时，水位不早于本章的标剧透', async () => {
-    // 预算紧张导致角色卡降级或未完整内联时，相关对象列出角色卡并保留水位剧透警告。
+  test('brief 相关对象：角色卡未完整内联时，底稿含到本章或更晚的标提醒', async () => {
+    // 预算紧张导致角色卡降级或未完整内联时，相关对象列出角色卡并保留底稿提醒（baseThrough）。
     const block = related(await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false }));
-    assert.ok(block.includes('character:林昭（⚠ 卡片水位第 8 章，可能写着本章之后的事）'), block);
+    assert.ok(block.includes('character:林昭（⚠ 底稿含到第 8 章，可能写着本章之后的事）'), block);
     assert.ok(!block.includes('character:沈青（⚠'), block);
   });
 

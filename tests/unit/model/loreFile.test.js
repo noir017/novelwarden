@@ -108,11 +108,19 @@ describe('条目的一句话与认名字（含暗设与待完善：完善设定�
   });
 
   test('没有暗设原样返回；别的标题、三级标题「### 暗设」不认（当明面）；空的、undefined 不崩', () => {
-    assert.deepEqual(lf.splitLoreHidden('## 概要\n\n九层木楼。'), { visible: '## 概要\n\n九层木楼。', hidden: '' });
+    assert.deepEqual(lf.splitLoreHidden('## 概要\n\n九层木楼。'), { visible: '## 概要\n\n九层木楼。', hidden: '', changes: '' });
     assert.equal(lf.splitLoreHidden('### 暗设\n秘密').hidden, '');
     assert.equal(lf.splitLoreHidden('## 秘密\n秘密').hidden, '');
-    assert.deepEqual(lf.splitLoreHidden(''), { visible: '', hidden: '' });
-    assert.deepEqual(lf.splitLoreHidden(undefined), { visible: '', hidden: '' });
+    assert.deepEqual(lf.splitLoreHidden(''), { visible: '', hidden: '', changes: '' });
+    assert.deepEqual(lf.splitLoreHidden(undefined), { visible: '', hidden: '', changes: '' });
+  });
+
+  test('「变化」一节单拿出来，不算明面（按章切片才带，model/slice.ts）', () => {
+    const r = lf.splitLoreHidden('## 概要\n\n九层木楼。\n\n## 变化\n\n- 第 30 章：塌了一层\n\n## 暗设\n\n阁主是魔尊转世。');
+    assert.equal(r.visible, '## 概要\n\n九层木楼。');
+    assert.equal(r.changes, '- 第 30 章：塌了一层');
+    assert.equal(r.hidden, '阁主是魔尊转世。');
+    assert.equal(lf.loreVisibleText({ brief: '', body: '## 概要\n\n九层木楼。\n\n## 变化\n\n- 第 30 章：塌了一层' }), '## 概要\n\n九层木楼。');
   });
 
   test('待完善：空的、新建设定的占位、三节全是「（未交代）」；写了一点就不算', () => {

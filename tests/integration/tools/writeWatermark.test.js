@@ -153,10 +153,10 @@ describe('第 1、2 章同步过，第 3 章是空文件', () => {
     assert.ok(!r.text.includes('水位'), r.text);
   });
 
-  // 水位是 brief / impact 判剧透与滞后的依据：记到第 2 章，写第 2 章时要提醒卡上可能有本章之后的事。
-  test('之后 brief(chapter=2) 对这张卡出剧透提醒', async () => {
+  // 水位只是整理从哪接着读（impact 判滞后）；剧透提醒按章切片看底稿的 baseThrough（model/slice.ts），agent 写卡不记它。
+  test('之后 brief(chapter=2) 不按水位出剧透提醒（底稿提醒看 baseThrough）', async () => {
     const r = await ok('brief', { chapter: 2 });
-    assert.ok(r.text.includes('角色卡已读到第 2 章'), r.text);
+    assert.ok(!r.text.includes('角色卡已读到') && !r.text.includes('底稿含到'), r.text);
   });
 
   test('之后 impact 第 1 章列出档案滞后：这张卡读到了第 2 章', async () => {

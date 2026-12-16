@@ -57,6 +57,7 @@ import { installFolderPicker } from './folderPicker';
 import { installForm } from './form';
 import { installCheckpoints, renderCheckpointDiff, renderCheckpoints } from './checkpoints';
 import { installBriefPreview, renderBriefPreview } from './briefPreview';
+import { installSlicePreview, renderSlicePreview } from './slicePreview';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
 import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
@@ -77,6 +78,7 @@ installForm();
 installPrompt();
 installCheckpoints();
 installBriefPreview();
+installSlicePreview();
 installLogs();
 installSettings();
 installGitSync();
@@ -291,6 +293,11 @@ onAnyMessage((rawMsg) => {
     // 工程页章节行「预览写前简报」弹窗（view/briefPreview.ts）：没开着、不是最后发的那一个都不认。
     case 'briefPreview':
       renderBriefPreview(msg);
+      break;
+
+    // 工程页角色、设定行「按章看…」弹窗（view/slicePreview.ts）：没开着、不是最后发的那一个都不认。
+    case 'slicePreview':
+      renderSlicePreview(msg);
       break;
 
     case 'workspaces':

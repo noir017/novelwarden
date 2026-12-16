@@ -25,10 +25,12 @@ import type {
   ProjectFile,
   ProjectNode,
   ProjectTree,
+  SliceCounts,
   VolumeView,
 } from '../../protocol';
 import { linkBtn } from '../buttons';
 import { openBriefPreview } from '../briefPreview';
+import { openSlicePreview } from '../slicePreview';
 import { formatWords } from '../format';
 import { onContextMenu } from '../menu';
 import { openPath, vscode } from '../store';
@@ -546,7 +548,7 @@ export function buildFileRow(f: ProjectFile, icon: string, depth?: number): HTML
  */
 function buildCharacterRow(f: ProjectFile, depth: number, tree?: ProjectTree): HTMLElement {
   const stats = tree?.castByCard[f.relPath] ?? null;
-  const detail = [f.detail, stats && stats.plots.length > 0 ? `出场 ${stats.plots.length} 章` : '']
+  const detail = [f.detail, stats && stats.plots.length > 0 ? `出场 ${stats.plots.length} 章` : '', sliceDetail(stats)]
     .filter(Boolean)
     .join(' · ');
   const row = buildFileRow({ ...f, detail }, SECTIONS.characters.icon, depth);
@@ -575,10 +577,26 @@ function buildCharacterRow(f: ProjectFile, depth: number, tree?: ProjectTree): H
     } else {
       items.push({ label: '未在同步过的章里出现，无法自动更新', disabled: true });
     }
-    items.push({ sep: true }, ...entryItems(f.relPath));
+    items.push({ sep: true }, sliceItem(f, tree), { sep: true }, ...entryItems(f.relPath));
     return items;
   });
   return row;
+}
+
+/**
+ * 按章切片（model/slice.ts）的副标题一段：「变化 3 · 暗设已揭开 1/2」。都没有是空串；数从后端来（`SliceCounts`），老推送里没有就当 0。
+ */
+function sliceDetail(stats: Partial<SliceCounts> | null): string {
+  const changes = stats?.changes ?? 0;
+  const hidden = stats?.hidden ?? 0;
+  return [changes > 0 ? `变化 ${changes}` : '', hidden > 0 ? `暗设已揭开 ${stats?.revealed ?? 0}/${hidden}` : ''].filter(Boolean).join(' · ');
+}
+
+/** 右键「按章看…」：缺省看下一章要写的那一章（最后一章有正文的章号 + 1）。 */
+function sliceItem(f: ProjectFile, tree?: ProjectTree): MenuItem {
+  const written = (tree?.plots ?? []).filter((p) => p.wordCount > 0).map((p) => p.no);
+  const next = written.length > 0 ? Math.max(...written) + 1 : 1;
+  return { label: '按章看…（写某一章时带进上下文的样子）', run: () => openSlicePreview(f.relPath, f.label, next) };
 }
 
 /**
@@ -598,8 +616,9 @@ function buildLoreRow(f: ProjectFile, depth: number, tree?: ProjectTree): HTMLEl
   const row = buildFileRow(f, SECTIONS.lore.icon, depth);
   row.classList.add('row-lore');
 
-  if (stats?.detail) {
-    row.appendChild(mk('span', 'meta lore-span', stats.detail));
+  const span = [stats?.detail ?? '', sliceDetail(stats)].filter(Boolean).join(' · ');
+  if (span) {
+    row.appendChild(mk('span', 'meta lore-span', span));
   }
 
   // 水位之后又有几章写到了它：与角色卡的「＋N」同一个样子——没跟上正文不是错误，是件待办。
@@ -622,6 +641,7 @@ function buildLoreRow(f: ProjectFile, depth: number, tree?: ProjectTree): HTMLEl
           },
         ]
       : []),
+    sliceItem(f, tree),
     { sep: true },
     ...entryItems(f.relPath),
   ]);

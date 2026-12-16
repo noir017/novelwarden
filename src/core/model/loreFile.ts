@@ -22,6 +22,7 @@
  */
 import { attachEvidence } from './continuity';
 import { hasContent } from './markdown';
+import { CHANGES_KEY } from './types';
 import type { LoreEntry } from './types';
 
 /** 「设定」一节的小节名。 */
@@ -79,7 +80,7 @@ export const LORE_HIDDEN_KEY = '暗设';
 
 /**
  * 规划时（设定 / 大纲 / 细纲）暗设进上下文用的标题（不带 `## `）：作者写的是 `## 暗设` 还是 `## 暗设（未揭示）`，
- * 一律换成这一个，让模型知道这一节是读者还不知道的事。装配（context/layers/render.ts 的 `loreBodyFor`）与
+ * 一律换成这一个，让模型知道这一节是读者还不知道的事。装配（context/layers/render.ts 的 `renderLoreFull` / `renderCharacter`）与
  * 细纲、大纲的提示词（context/prompts.ts）共用，提示词指的就是上下文里写着的那个标题。
  */
 export const LORE_HIDDEN_MARK = `${LORE_HIDDEN_KEY}（读者还不知道）`;
@@ -91,29 +92,48 @@ export const LORE_HIDDEN_MARK = `${LORE_HIDDEN_KEY}（读者还不知道）`;
 export const LORE_PLACEHOLDER_PREFIX = '（在这里写这条设定';
 
 const HIDDEN_HEADING = new RegExp(`^##(?!#)\\s*${LORE_HIDDEN_KEY}`, 'u');
+const CHANGES_HEADING = new RegExp(`^##(?!#)\\s*${CHANGES_KEY}\\s*[:：]?\\s*$`, 'u');
 const ANY_HEADING = /^#{1,2}(?!#)\s*\S/u;
 
 /**
- * 把条目正文拆成明面与暗设。暗设 = 以「暗设」开头的二级标题，到下一个一、二级标题或文末为止；
- * 有几节都收（按出现顺序接起来）。`visible` 是去掉这些节之后的正文，`hidden` 是暗设的内容（不含标题）。
- * 作者写成别的标题就当明面（第 1 条：认不出照常读）。**绝不抛。**
+ * 把条目正文拆成明面、暗设与「变化」。暗设 = 以「暗设」开头的二级标题，到下一个一、二级标题或文末为止；有几节都收（按出现顺序
+ * 接起来）。「变化」一节（带章号的长期改变，model/slice.ts）同样单拿出来：它按章切片才能带，不算明面。`visible` 是去掉这些节之后的
+ * 正文，`hidden` / `changes` 是那几节的内容（不含标题）。作者写成别的标题就当明面（第 1 条：认不出照常读）。**绝不抛。**
  */
-export function splitLoreHidden(body: string): { visible: string; hidden: string } {
+export function splitLoreHidden(body: string): { visible: string; hidden: string; changes: string } {
   const visible: string[] = [];
   const hidden: string[] = [];
-  let inHidden = false;
+  const changes: string[] = [];
+  let into: 'visible' | 'hidden' | 'changes' = 'visible';
   for (const line of (body ?? '').split(/\r?\n/)) {
     const trimmed = line.trim();
     if (HIDDEN_HEADING.test(trimmed)) {
-      inHidden = true;
+      into = 'hidden';
       continue;
     }
-    if (inHidden && ANY_HEADING.test(trimmed)) {
-      inHidden = false;
+    if (CHANGES_HEADING.test(trimmed)) {
+      into = 'changes';
+      continue;
     }
-    (inHidden ? hidden : visible).push(line);
+    if (into !== 'visible' && ANY_HEADING.test(trimmed)) {
+      into = 'visible';
+    }
+    (into === 'hidden' ? hidden : into === 'changes' ? changes : visible).push(line);
   }
-  return { visible: tidy(visible), hidden: tidy(hidden) };
+  return { visible: tidy(visible), hidden: tidy(hidden), changes: tidy(changes) };
+}
+
+/**
+ * {@link splitLoreHidden} 的逆：明面、「变化」、「暗设」拼回条目正文（整理任务写回时用：已有的变化行与暗设原样接回去）。空的节不写。
+ */
+export function joinLoreBody(parts: { visible: string; changes?: string; hidden?: string }): string {
+  return [
+    parts.visible.trim(),
+    hasContent(parts.changes) ? `## ${CHANGES_KEY}\n\n${parts.changes!.trim()}` : '',
+    hasContent(parts.hidden) ? `## ${LORE_HIDDEN_KEY}\n\n${parts.hidden!.trim()}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /** 去掉首尾空行、把连着的空行并成一行。 */
@@ -444,7 +464,7 @@ export interface LinkedLore {
 }
 
 /**
- * 一层连带：拿 `sources`（已经带上的条目）的明面（{@link loreVisibleText}）再扫一遍别的条目的标题与关键词，最长匹配
+ * 一层连带：拿 `sources`（已经带上的条目）的明面（`visible`，缺省 {@link loreVisibleText}；装配时给按章切片后的明面）再扫一遍别的条目的标题与关键词，最长匹配
  * （{@link loreMentionsIn}，`names` 同 {@link rankLore}）。参照 NovelAI 的 Cascading Activation 与 SillyTavern 的递归扫描
  * （`world-info.js:5096`），但**只扩一层**：带出来的不再拿去扫——级联几层之后半本设定都会被拖进来（NovelCrafter 官方对
  * Relations 递归的警告）。`taken` 里的（已经带上的）不重复带；一条只记第一个带出它的，先按 `sources`、再按 `entries` 的顺序。
@@ -452,11 +472,12 @@ export interface LinkedLore {
 export function cascadeLore(
   entries: readonly LoreEntry[],
   sources: readonly LoreEntry[],
-  opts: { taken?: ReadonlySet<string>; names?: readonly string[] } = {}
+  opts: { taken?: ReadonlySet<string>; names?: readonly string[]; visible?: (entry: LoreEntry) => string } = {}
 ): LinkedLore[] {
   const out = new Map<string, LinkedLore>();
+  const visibleOf = opts.visible ?? loreVisibleText;
   for (const via of sources) {
-    for (const [entry, hit] of loreMentionsIn(loreVisibleText(via), entries, opts.names ?? [])) {
+    for (const [entry, hit] of loreMentionsIn(visibleOf(via), entries, opts.names ?? [])) {
       if (entry.slug !== via.slug && !opts.taken?.has(entry.slug) && !out.has(entry.slug)) {
         out.set(entry.slug, { entry, via, hit });
       }

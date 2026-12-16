@@ -6,14 +6,27 @@ import { NovelProject } from '../../model/project';
 import { Attachment } from '../../model/session';
 import type { ItemVariant } from '../types';
 import {
+  CHANGES_KEY,
+  CHARACTER_BASE_KEYS,
   CHARACTER_ESSENTIAL_KEYS,
   CHARACTER_HIDDEN_KEY,
-  CHARACTER_SECTION_KEYS,
   CharacterCard,
   CharacterSections,
   LoreEntry,
 } from '../../model/types';
 import { LORE_HIDDEN_MARK, PLOT_LORE_KEY, loreBrief, renderLoreLines, splitLoreHidden } from '../../model/loreFile';
+import {
+  OTHER_CHANGES_TITLE,
+  REVEALED_TITLE,
+  RevealIndex,
+  Slice,
+  SliceDoc,
+  cardDoc,
+  describeHiddenForPlan,
+  describeRevealed,
+  renderSliceBody,
+  sliceDoc,
+} from '../../model/slice';
 import { CastState, describeCastState } from '../../model/castState';
 
 /** 正文阶段的细纲不带的小节：连续性事实是同步从旧稿里摘的原句（档案区），重写这一章时会把旧稿漏给模型；前情事实另有层带。 */
@@ -101,45 +114,32 @@ function loreHead(entry: LoreEntry): string {
 /**
  * 写正文时去掉了一条设定（或一张角色卡）的暗设，明细里注的那一句（第 2 条）。lore 层、`characters` 层与 @ 引用共用。
  */
-export const LORE_HIDDEN_DROPPED_NOTE = '暗设没带：写正文不带读者还不知道的事，要让这一章揭开就写进本章细纲';
+export const LORE_HIDDEN_DROPPED_NOTE =
+  '暗设没带：写正文只带条首挂了〈伏笔名〉、那条伏笔在本章之前收过的；要让这一章揭开，就在本章细纲「叙事线」计划收它挂的伏笔';
 
 /**
- * 条目正文按场合处理「暗设」那一节（完善设定，2026-10-19）：
- *
- * - 写正文（`withHidden: false`）：只带明面（`splitLoreHidden` 的 `visible`）。写正文本来不需要知道真相，
- *   需要的铺垫细纲里已经写了；带上了，正文模型看见就容易说漏。`dropped` 告诉调用方有没有真去掉东西，
- *   去掉了要在明细里注一句（第 2 条）。
- * - 规划时（设定 / 大纲 / 细纲）：整份带，暗设挪到最后、标题换成 {@link LORE_HIDDEN_MARK}。
- *
- * 没有暗设的条目原样带（只是去掉首尾空白）。
+ * 不按章切的整份（没有焦点章的规划、测试）：`withHidden` 为真是讨论 / 规划的样子（变化原样列、暗设逐条标揭开没有），为假是正文阶段
+ * 写到全书最后的样子（变化全带、只带揭开过的暗设——没有揭开表时一条都不带）。
  */
-export function loreBodyFor(body: string, withHidden: boolean): { text: string; dropped: boolean } {
-  const { visible, hidden } = splitLoreHidden(body);
-  if (!hidden) {
-    // 有个空的「## 暗设」标题时写正文也去掉它：一个空标题只会让模型去猜下面藏了什么。
-    return { text: withHidden ? (body ?? '').trim() : visible, dropped: false };
-  }
-  if (!withHidden) {
-    return { text: visible, dropped: true };
-  }
-  return { text: [visible, `## ${LORE_HIDDEN_MARK}\n\n${hidden}`].filter(Boolean).join('\n\n'), dropped: false };
+export function wholeSlice(doc: SliceDoc, withHidden: boolean, reveals: RevealIndex = new Map()): Slice {
+  return sliceDoc(doc, { mode: withHidden ? 'plan' : 'prose', no: Infinity, reveals });
+}
+
+/** 一张角色卡不按章切的整份（{@link wholeSlice}）。 */
+export function wholeCardSlice(card: Pick<CharacterCard, 'sections' | 'baseThrough'>, withHidden: boolean): Slice {
+  return wholeSlice(cardDoc(card), withHidden);
 }
 
 /**
- * 整条带的设定：`【名〔分类〕】一句话`，下面是正文，最后是还没整合进条目的新事实（带章号）。
+ * 整条带的设定：`【名〔分类〕】一句话`，下面是按章切好的正文（model/slice.ts：底稿应用了第 N 章之前的变化、已揭开的暗设当明面；
+ * 讨论时原样带、暗设换成 {@link LORE_HIDDEN_MARK} 一节逐条标揭开没有），最后是还没整合进条目的新事实（带章号）。
  * 尾巴是条目落后于正文时的那几句——没有它，模型拿到的是整合那时候的样子。
- *
- * `withHidden`：带不带「暗设」那一节（{@link loreBodyFor}）。写正文与续写不带，规划时带并标明。
  */
-export function renderLoreFull(
-  entry: LoreEntry,
-  tail: readonly { no: number; text: string }[],
-  withHidden: boolean
-): string {
+export function renderLoreFull(entry: LoreEntry, slice: Slice, tail: readonly { no: number; text: string }[]): string {
   // 没写 brief 时一句话就是正文第一句，下面整份正文还会再带一遍，标题行上不重复。
   const brief = entry.brief.trim() ? loreBrief(entry) : '';
   const lines = [`【${loreHead(entry)}】${brief}`];
-  const body = loreBodyFor(entry.body, withHidden).text;
+  const body = renderSliceBody(slice, { hiddenTitle: LORE_HIDDEN_MARK });
   if (body) {
     lines.push(body);
   }
@@ -281,23 +281,42 @@ export function essentialCardKeys(withHidden: boolean): (keyof CharacterSections
 }
 
 /**
- * 一张角色卡（`characters` 层）。`essentialOnly`：只带要点（{@link essentialCardKeys}，预算不足或上下文详细度「精简」）。
+ * 一张角色卡（`characters` 层），按切片（model/slice.ts 的 `sliceDoc`）渲染：`essentialOnly` 只带要点（{@link essentialCardKeys}，预算不足或
+ * 上下文详细度「精简」）。
  *
- * `withHidden`：带不带「暗设」那一节（叙事线重做，设计稿「六、角色卡」⚑ 定案 B）——与设定条目的暗设同一个口径
- * （第 27 条、{@link loreBodyFor}）：写正文（正文阶段的写、接着写、重写，`brief`，审稿与修稿，续写）不带，揭开靠那一章的
- * 细纲；规划时整份带，放在最后、标题换成 {@link LORE_HIDDEN_MARK}，让模型知道这是读者还不知道的事。
+ * - 正文阶段（`slice.mode === 'prose'`：写、接着写、重写，`brief`，续写）：底稿已应用第 N 章之前的变化，没写节名的变化在「其他变化」
+ *   （只整张带）；暗设只带挂的伏笔在 N 之前收过的，放在「已揭开的暗设」（整张、要点都带）——与设定条目同一个口径（第 27 条）。
+ * - 讨论、规划（`plan`）：底稿原样，「变化」原样列（只整张带），暗设全带，放在最后、标题换成 {@link LORE_HIDDEN_MARK}，逐条标揭开没有。
  *
- * `now`：此刻处境那一节（不在卡上，调用方从细纲现算，连同断档与水位提醒），整张、要点都带；空着就不出这一节。
+ * `now`：此刻处境那一节（不在卡上，调用方从细纲现算，连同断档与底稿提醒），整张、要点都带；空着就不出这一节。
  */
-export function renderCharacter(card: CharacterCard, essentialOnly: boolean, withHidden: boolean, now?: string): string {
-  const keys = (essentialOnly ? essentialCardKeys(withHidden) : CHARACTER_SECTION_KEYS).filter((k) => k !== CHARACTER_HIDDEN_KEY);
+export function renderCharacter(card: CharacterCard, essentialOnly: boolean, slice: Slice, now?: string): string {
+  const keys: readonly string[] = essentialOnly ? CHARACTER_ESSENTIAL_KEYS.filter((k) => k !== CHARACTER_HIDDEN_KEY) : CHARACTER_BASE_KEYS;
   // 性别跟着名字走，预算再紧只带几节时也在。
   const header = `【${card.name}${cardNote(card)}】`;
-  const visible = stringifySections(card.sections as unknown as Record<string, string>, keys as readonly string[]);
+  const visible = slice.base
+    .filter((sec) => keys.includes(sec.key) && hasContent(sec.text))
+    .map((sec) => `## ${sec.key}\n\n${sec.text.trim()}`);
+  const others =
+    !essentialOnly && slice.others.length > 0
+      ? `## ${slice.mode === 'plan' ? CHANGES_KEY : OTHER_CHANGES_TITLE}\n\n${slice.others.map((l) => `- ${l}`).join('\n')}`
+      : '';
   const state = now?.trim() ? `## ${CAST_STATE_HEADING}\n\n${now.trim()}` : '';
-  const hidden = withHidden ? cardHidden(card) : '';
-  const body = [visible, state, hidden ? `## ${LORE_HIDDEN_MARK}\n\n${hidden}` : ''].filter(Boolean).join('\n\n');
+  const truths =
+    slice.mode === 'prose'
+      ? slice.revealed.length > 0
+        ? `## ${REVEALED_TITLE}\n\n${slice.revealed.map((r) => `- ${describeRevealed(r)}`).join('\n')}`
+        : ''
+      : [...slice.revealed, ...slice.hidden].length > 0
+        ? `## ${LORE_HIDDEN_MARK}\n\n${[...slice.revealed, ...slice.hidden].map((r) => `- ${describeHiddenForPlan(r)}`).join('\n')}`
+        : '';
+  const body = [...visible, others, state, truths].filter(Boolean).join('\n\n');
   return `${header}\n${body || '（暂无设定）'}`;
+}
+
+/** 正文阶段这张卡切片后的明面文字（底稿、其他变化、已揭开的暗设）：设定关键词命中扫它（暗设里的词不会把条目牵进来）。 */
+export function cardVisibleText(card: CharacterCard, slice: Slice): string {
+  return renderCharacter(card, false, slice);
 }
 
 /** 角色卡带进上下文时，现算的处境那一节的标题。 */

@@ -20,7 +20,7 @@ import { elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { readText, slugify, uniqueSlug } from '../model/fs';
 import { NovelProject, emptyCharacterSections, renderCharacterCard } from '../model/project';
-import { CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
+import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
 import { LORE_PLACEHOLDER_PREFIX } from '../model/loreFile';
 import { normalizeName, resolveRoleLabelName, sanitizeAliases } from '../model/naming';
 import { keepGender, normalizeGender } from '../model/gender';
@@ -225,6 +225,8 @@ async function mergeCharacters(
       // 这里先落一份，免得新卡在角色页上显示「未在定稿中出现」。
       appearsIn: range.nos,
       updatedThrough: range.lastNo,
+      // 底稿是从这一批章里写的（按章切片，model/slice.ts）：写到这几章及之前时提醒可能含之后的事。
+      baseThrough: range.lastNo,
       sections: item.sections,
     });
     log.info(`新建角色卡「${item.name}」`, relPath);
@@ -270,11 +272,14 @@ async function reviewCharacterUpdate(
   proposed: ParsedCharacter,
   range: { lastNo: number; nos: number[] }
 ): Promise<void> {
-  // 合并策略：模型有内容的小节覆盖，模型留空的保留原文；别名/标签取并集；性别卡上写了的不动。
+  // 合并策略：模型有内容的底稿小节覆盖，模型留空的保留原文；「变化」「暗设」原样留着（按章切片，model/slice.ts）；别名/标签取并集；
+  // 性别卡上写了的不动。底稿变了就记 baseThrough（底稿含到这一批的最后一章）。
   const merged: CharacterSections = { ...existing.sections };
-  for (const key of CHARACTER_SECTION_KEYS) {
+  let baseChanged = false;
+  for (const key of CHARACTER_BASE_KEYS) {
     const next = proposed.sections[key]?.trim();
     if (next && next !== '无' && next !== '（待补充）') {
+      baseChanged ||= next.replace(/\s+/g, '') !== (existing.sections[key] ?? '').replace(/\s+/g, '');
       merged[key] = next;
     }
   }
@@ -292,6 +297,9 @@ async function reviewCharacterUpdate(
     appearsIn,
     // 这次读到了哪一章，下次「更新角色卡」的增量从这里接着走。
     updatedThrough: Math.max(existing.updatedThrough ?? 0, range.lastNo),
+    ...(baseChanged || existing.baseThrough !== undefined
+      ? { baseThrough: baseChanged ? Math.max(existing.baseThrough ?? 0, range.lastNo) : existing.baseThrough }
+      : {}),
     sections: merged,
   };
   const proposedText = renderCharacterCard(baseCard);
