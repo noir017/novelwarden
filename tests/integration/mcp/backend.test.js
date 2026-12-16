@@ -19,6 +19,7 @@
  * | 改动清单 | 回给 agent 的那份写对象名（`plot:1`、`character:沈青`），工具条与改动账仍记真实路径 |
  * | 简报 | 与状态机同一句「下一步」 |
  * | 写前简报的软提醒 | 新建一章正文、这一会话没查过那一章的 brief：照常落盘，末尾附一行；查过、覆盖、没有会话小本子都不提醒 |
+ * | 写前简报：同一会话不重发文风指南 | 小本子经执行端交给工具：第二次换成一行；没有小本子每次整份 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -560,5 +561,22 @@ describe('写前简报的软提醒', () => {
     assert.equal(r.isError, false, r.text);
     assert.ok(t.has('chapters/008-雾.txt'), r.text);
     assert.ok(r.text.trim().split('\n').pop().includes('brief(chapter=8)'), r.text);
+  });
+});
+
+describe('写前简报：同一会话不重发文风指南', () => {
+  const callWith = (name, args, memo) => backend.call(name, args, signal(), undefined, undefined, memo);
+
+  // 小本子经执行端交给工具（`ToolEnv.memo`）：同一会话第二次只给一行；没有小本子的请求（REST、CLI）每次整份。
+  test('同一本小本子：第二次换成一行；不给小本子：每次整份', async () => {
+    t.write('.novelwarden/style.md', '# 文风指南\n\n## 句式\n\n- 短句为主。\n');
+    const memo = new Map();
+    const first = await callWith('brief', { chapter: 2 }, memo);
+    assert.equal(first.isError, false, first.text);
+    assert.ok(first.text.includes('## 文风指南') && !first.text.includes('同本会话第'), first.text);
+    const second = await callWith('brief', { chapter: 3 }, memo);
+    assert.ok(!second.text.includes('## 文风指南') && second.text.includes('同本会话第 2 章简报'), second.text);
+    const bare = await call('brief', { chapter: 3 });
+    assert.ok(bare.text.includes('## 文风指南') && !bare.text.includes('同本会话第'), bare.text);
   });
 });

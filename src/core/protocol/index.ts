@@ -100,6 +100,7 @@ export type {
   ThreadsOverviewLine,
   ThreadsOverviewSpan,
 } from './threadsOverview';
+export type { BriefPreview, BriefPreviewSection } from './briefPreview';
 export type {
   TimelineOverview,
   TimelineOverviewCard,

@@ -56,6 +56,7 @@ import { buildPipelineIndex } from '../views/pipeline';
 import { buildQuickOpenIndex } from '../views/quickOpen';
 import { buildNameIndex, nameIndexSig } from '../views/nameIndex';
 import { buildThreadsOverview, buildTimelineOverview } from '../views/threads';
+import { buildBriefPreview } from '../views/briefPreview';
 import { chapterIndexOf } from '../views/chapterIndex';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import {
@@ -727,6 +728,11 @@ export class ChatController {
         this.post({ type: 'threadsOverview', requestId: msg.requestId, overview: await buildThreadsOverview(this.project) });
         return;
 
+      case 'requestBriefPreview':
+        // 工程页章节行「预览写前简报」：外部 agent 拿到的原样。纯读盘、不调模型、不写盘，不进 MCP 会话的去重账。回复是广播，前端认 requestId。
+        await pushBriefPreview(this, msg.requestId, msg.chapter);
+        return;
+
       case 'requestTimelineOverview':
         // 编辑区「时间线总览」标签（2026-10-24）要数据：纯读盘、不调模型。回复是广播，前端认 requestId。
         this.post({ type: 'timelineOverview', requestId: msg.requestId, overview: await buildTimelineOverview(this.project) });
@@ -1151,5 +1157,21 @@ export class ChatController {
   /** 完成一次「同步章节」后通知 Git 自动同步。 */
   notifyChapterFinalized(relPath?: string): void {
     this.gitSync.notifyChange('finalize', relPath);
+  }
+}
+
+/**
+ * 回一份写前简报预览（`requestBriefPreview`）。章号不对、拼不出来都回一条带 `error` 的 `briefPreview`，不抛——前端开着的弹窗要有个交代。
+ */
+async function pushBriefPreview(c: ChatController, requestId: string, chapter: number): Promise<void> {
+  if (!Number.isInteger(chapter) || chapter < 1) {
+    c.post({ type: 'briefPreview', requestId, chapter, error: '章号要是 ≥ 1 的整数。' });
+    return;
+  }
+  try {
+    c.post({ type: 'briefPreview', requestId, chapter, preview: await buildBriefPreview(c.project, chapter) });
+  } catch (err) {
+    log.warn(`拼第 ${chapter} 章写前简报预览失败`, describeError(err));
+    c.post({ type: 'briefPreview', requestId, chapter, error: `没拼出第 ${chapter} 章的写前简报：${describeError(err)}` });
   }
 }

@@ -231,6 +231,11 @@ export type InMessage =
    */
   | { type: 'requestThreadsOverview'; requestId: string }
   /**
+   * 工程页章节行右键「预览写前简报」：外部 agent 只传章号调 `brief` 拿到的原样（`views/briefPreview.ts`，只读、不调模型、不写盘，
+   * 不进 MCP 会话的去重账）。回 `briefPreview`，带同一个 `requestId`。
+   */
+  | { type: 'requestBriefPreview'; requestId: string; chapter: number }
+  /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。
    */

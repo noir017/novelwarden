@@ -35,6 +35,9 @@
  * 这一条 MCP 会话查过哪几章的 `brief` 记在会话的小本子上（`McpSessionMemo`，会话没了就没了）。新建一章正文（`write`
  * mode=create、target 是 `chapter:N`）而这一会话没查过那一章的 `brief`：照常落盘，结果末尾附一行提醒（{@link briefReminder}）。
  * 不拦、不重试；没有会话 id 的请求（REST、CLI）没有小本子，不提醒。
+ *
+ * 同一本小本子也经 `ToolEnv.memo` 交给工具：`brief` 在上面记文风指南与全局要求整份发过的指纹，同一会话再调、内容没变时换成一行
+ * （`tools/novel/brief.ts`）。键各记各的，这里不认识工具记了什么。
  */
 import type { ChatController } from './index';
 import type { AddonMcpTurnBinding } from '../addons/types';
@@ -136,6 +139,8 @@ async function callTool(
     sessionId: session.id,
     // 回复批注时署的名：托管 agent 用它的名字，外面连进来的用 MCP 客户端报的名字。
     agentName: (managed?.agentName ?? client) || 'agent',
+    // 会话的小本子（`brief` 同一会话不重发文风指南与全局要求）；没有会话 id 的请求没有。
+    ...(memo ? { memo } : {}),
   });
   const intent = tools.intent(name, args);
 

@@ -11,6 +11,7 @@ import type { NameIndex } from './nameIndex';
 import type { AnnotationOverviewFile } from './annotations';
 import type { Annotation } from '../model/annotation';
 import type { ThreadsOverview } from './threadsOverview';
+import type { BriefPreview } from './briefPreview';
 import type { TimelineOverview } from './timelineOverview';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
@@ -204,6 +205,11 @@ export type OutMessage =
   | { type: 'threadsOverview'; requestId: string; overview: ThreadsOverview }
   /** 回 `requestTimelineOverview`：编辑区「时间线总览」标签要的数据（`protocol/timelineOverview.ts`）。认不出的 `requestId` 前端静默丢弃。 */
   | { type: 'timelineOverview'; requestId: string; overview: TimelineOverview }
+  /**
+   * 回 `requestBriefPreview`：外部 agent 写第 `chapter` 章前拿到的写前简报原样与按块的字数（`protocol/briefPreview.ts`）；
+   * 拼不出来时只有 `error`。认不出的 `requestId` 前端静默丢弃。
+   */
+  | { type: 'briefPreview'; requestId: string; chapter: number; preview?: BriefPreview; error?: string }
   | {
       type: 'pipeline';
       pipeline?: PlotPipelineView;

@@ -28,6 +28,7 @@ import type {
   VolumeView,
 } from '../../protocol';
 import { linkBtn } from '../buttons';
+import { openBriefPreview } from '../briefPreview';
 import { formatWords } from '../format';
 import { onContextMenu } from '../menu';
 import { openPath, vscode } from '../store';
@@ -282,6 +283,8 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
       { sep: true },
       // 这一行唯一「会切页」的动作，单独一段。
       { label: '进入这一章', run: () => vscode.postMessage({ type: 'selectPlot', plotRelPath: p.relPath }) },
+      // 外部 agent 写这一章前调 brief 拿到的原样（只读、不调模型）：作者看它带了什么、省略了什么。
+      { label: '预览写前简报', run: () => openBriefPreview(p.no, p.label) },
       { sep: true },
     );
 

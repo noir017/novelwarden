@@ -13,6 +13,8 @@ export type {
   ArchitectureRow,
   ArtifactKind,
   BookInspection,
+  BriefPreview,
+  BriefPreviewSection,
   ThreadLineView,
   ThreadsView,
   ThreadUnfiledView,

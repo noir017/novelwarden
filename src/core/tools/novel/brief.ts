@@ -13,6 +13,10 @@
  * （列全没放全的块名、补查按块写 `sections=`），按压紧后的长度重排。**「相关对象」与「省略」一起占预算的尾巴**：长度取决于丢了
  * 什么，先按 {@link FOOTER_RESERVE} 留位，超了逐轮加大留位重排（装箱是纯函数，重排不读盘），总长不超 `maxChars`。
  * 简报里只出对象名、不出路径（设计稿 3.4）。状态简报（`# 当前工程`）由 MCP 层另贴，这里不重复。
+ *
+ * **同一会话不重发文风指南与全局要求**（{@link reusableStyle}）：只为省篇幅，没有质量证据，所以做得保守——只有调用方给了会话小本子
+ * （`ToolEnv.memo`，MCP 一条会话一份）、没传 `sections`、这两块上次在本会话整份发出去之后内容没变、而且之后连着省的还不到
+ * {@link BRIEF_STYLE_REUSE} 次，才换成切片头里的一行；其余一律整份发。作者端预览（{@link previewBrief}）不给小本子，永远整份、不记账。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str } from '../schema';
@@ -26,6 +30,7 @@ import { BuiltContext, ContextItem, LayerId, PackedBlock, buildContext, repackCo
 import { BRIEF_PREV_CHARS, briefConfig } from '../../context/recipes';
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
 import { GLOBAL_LAG_HINT, globalCoverage, parseGlobalSummary } from '../../model/globalSummary';
+import { hash } from '../../model/fs';
 
 /** 字数预算：缺省、上限、下限。 */
 export const BRIEF_MAX_CHARS = 12000;
@@ -40,6 +45,13 @@ export const BRIEF_PREV_CHAPTERS_MAX = 3;
 const PREV_CAST_CHAPTERS = 2;
 /** 「相关对象」与「省略」第一轮先留出这么多字，之后按实际长度调（{@link settle}）。 */
 const FOOTER_RESERVE = 260;
+/**
+ * 同一会话里文风指南与全局要求整份发过、内容没变时，接下来最多连着几次只给一行；再下一次照旧整份发——agent 压缩过上下文、
+ * 清过对话或换了共用这条连接的子代理，手上那份可能已经没了，隔几次补一份兜底（一行里也写着怎么补看）。
+ */
+export const BRIEF_STYLE_REUSE = 2;
+/** 会话小本子上记「文风指南与全局要求整份发过」的键（值是 {@link StyleSent}）。 */
+const STYLE_SENT_KEY = 'briefStyleSent';
 /** 「相关对象」里角色卡、设定、叙事线各最多列几个，多了说「等 N 个」。 */
 const RELATED_CARDS = 8;
 const RELATED_LORE = 8;
@@ -107,7 +119,9 @@ export const briefTool: ToolDef = {
     `prevChapters 附前几章有字的正文（0–${BRIEF_PREV_CHAPTERS_MAX}；不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0；` +
     `几章共享独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，先保最新一章，超了从最早那章开头略）；` +
     'includePrevChapter 是旧参数（false 等于 prevChapters=0，true 且没传 prevChapters 时附上一章 1 章）；' +
-    `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的自动降级或在末尾写明省略了什么、怎么补查。`,
+    `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的自动降级或在末尾写明省略了什么、怎么补查。` +
+    `同一 MCP 会话里文风指南与全局要求整份给过、之后没改时，接下来最多 ${BRIEF_STYLE_REUSE} 次不传 sections 的调用只给一行说明（再下一次照旧整份）；` +
+    '上下文里找不到那份了就 sections=style 补看。',
   parameters: objectSchema(
     {
       chapter: int('要写的章号（整数，≥ 1）。'),
@@ -131,20 +145,70 @@ export const briefTool: ToolDef = {
     if (no === undefined || invalid) {
       return { text: '', error: invalid ?? CHAPTER_ERROR };
     }
-    const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
-    const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
-    const partial = typeof args.sections === 'string' && args.sections.trim() !== '';
+    const { partial, ...opts } = briefOptions(args);
     const out = await buildBrief(ctx.project, no, {
-      keys: parseSections(args.sections).keys,
-      extra: splitNames(text(args.characters)),
-      evidence: args.includeEvidence === true,
-      prevChapters: resolvePrevChapters(args.prevChapters, args.includePrevChapter, partial),
-      maxChars,
-      ...(maxChars !== asked ? { clamped: `maxChars=${asked} 超出范围，按 ${maxChars} 算` } : {}),
+      ...opts,
+      // 会话去重只管带文风那一块的调用：传了 sections 又没要 style 的不记也不省；显式要了 style 的照旧整份、重新起算。
+      ...(ctx.memo && opts.keys.has('style') ? { session: { memo: ctx.memo, reuse: !partial } } : {}),
     });
     return { text: out, display: { title: `brief 第 ${no} 章`, detail: `${out.length} 字` } };
   },
 };
+
+/** 简报所在会话的小本子（{@link reusableStyle}）。`reuse` 为 false 时只记账、不省（显式传了 `sections=style`）。 */
+export interface BriefSession {
+  memo: Map<string, unknown>;
+  reuse: boolean;
+}
+
+/** 拼一份简报要的选项（参数换算之后）。 */
+export interface BriefOptions {
+  keys: ReadonlySet<SectionKey>;
+  extra: string[];
+  evidence: boolean;
+  maxChars: number;
+  clamped?: string;
+  prevChapters?: number;
+  session?: BriefSession;
+}
+
+/** 工具参数 → 选项（工具体与作者端预览同一套缺省）。`partial`：传了 `sections`。 */
+function briefOptions(args: Record<string, unknown>): BriefOptions & { partial: boolean } {
+  const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
+  const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
+  const partial = typeof args.sections === 'string' && args.sections.trim() !== '';
+  return {
+    partial,
+    keys: parseSections(args.sections).keys,
+    extra: splitNames(text(args.characters)),
+    evidence: args.includeEvidence === true,
+    prevChapters: resolvePrevChapters(args.prevChapters, args.includePrevChapter, partial),
+    maxChars,
+    ...(maxChars !== asked ? { clamped: `maxChars=${asked} 超出范围，按 ${maxChars} 算` } : {}),
+  };
+}
+
+/** 作者端预览拿到的：简报原样、字数预算，与拆块认标题用的那几个前缀（{@link previewBrief}）。 */
+export interface BriefForPreview {
+  text: string;
+  maxChars: number;
+  /** 简报里 `## ` 块标题的前缀：配方里的各块、前文正文各章、「相关对象」「省略」。正文里碰巧有的 `## ` 行不在其中。 */
+  titles: string[];
+  /** 其中前文正文那几块（独立预算、不占 maxChars）的前缀。 */
+  ownTitles: string[];
+}
+
+/**
+ * 作者端「预览写前简报」：外部 agent 只传章号调 `brief` 拿到的原样（缺省预算、附前 1 章正文）。只读、不调模型、不写盘；
+ * 不给会话小本子——作者看的永远是整份，也不进会话去重的账。拆块与字数由 `views/briefPreview.ts` 做。
+ */
+export async function previewBrief(project: NovelProject, no: number): Promise<BriefForPreview> {
+  const opts = briefOptions({ chapter: no });
+  const { text: out, built } = await composeBrief(project, no, opts);
+  const ownTitles = unique(built.items.filter((i) => i.layer === 'manuscriptFull').map((i) => `${i.label}（`));
+  const titles = [...(built.blocks ?? []).map((b) => b.title), ...ownTitles, RELATED_TITLE.slice(3), OMITTED_TITLE.slice(3)];
+  return { text: out, maxChars: opts.maxChars, titles, ownTitles };
+}
 
 const CHAPTER_ERROR = 'chapter 要是 ≥ 1 的整数章号。';
 const PREV_CHAPTERS_ERROR = `prevChapters 要是 0–${BRIEF_PREV_CHAPTERS_MAX} 的整数。`;
@@ -178,11 +242,12 @@ export function resolvePrevChapters(prevChapters: unknown, includePrevChapter: u
 }
 
 /** 拼一份简报（工具体与测试共用）。 */
-export async function buildBrief(
-  project: NovelProject,
-  no: number,
-  opts: { keys: ReadonlySet<SectionKey>; extra: string[]; evidence: boolean; maxChars: number; clamped?: string; prevChapters?: number }
-): Promise<string> {
+export async function buildBrief(project: NovelProject, no: number, opts: BriefOptions): Promise<string> {
+  return (await composeBrief(project, no, opts)).text;
+}
+
+/** 拼一份简报，连同装配结果（作者端预览要按块标题拆）。 */
+async function composeBrief(project: NovelProject, no: number, opts: BriefOptions): Promise<{ text: string; built: BuiltContext }> {
   const index = await buildPipelineIndex(project);
   const plot = project.plotFor(no, index.plots, index.chapters);
   const global = parseGlobalSummary(await project.readGlobalSummary().catch(() => ''));
@@ -202,10 +267,81 @@ export async function buildBrief(
     },
     briefConfig({ fullTextChapters: opts.prevChapters ?? 0, factsEvidence: opts.evidence })
   );
-  return renderBrief(
-    { project, index, tindex: { chapters: index.chapters, plots: index.plots }, no, maxChars: opts.maxChars, clamped: opts.clamped },
-    head,
-    built
+  const rc: RenderCtx = { project, index, tindex: { chapters: index.chapters, plots: index.plots }, no, maxChars: opts.maxChars, clamped: opts.clamped };
+  // 装配完到记账之间没有 await：同一会话并发的两次调用各自读、写小本子，不会读到一半的账。
+  const style = styleOf(built);
+  const reused = opts.session && style ? reusableStyle(opts.session, style) : undefined;
+  const out = reused
+    ? renderBrief(rc, `${head}\n${styleReusedLine(reused.chapter, no)}`, withoutStyle(built, reused.chapter))
+    : renderBrief(rc, head, built);
+  if (opts.session && style) {
+    recordStyle(opts.session.memo, style, no, out, reused);
+  }
+  return { text: out, built };
+}
+
+// ---------------------------------------------------------------- 同一会话不重发文风指南与全局要求
+
+/** 小本子上的一条：上次整份发出去的内容指纹、那是第几章的简报、之后连着省了几次。定长，一条会话一本书只有一条。 */
+interface StyleSent {
+  fp: string;
+  chapter: number;
+  reused: number;
+}
+
+/** `sections=style` 那两层（文风指南、全局要求）这一次的完整形态与指纹；两层都没有内容时 undefined（没什么可省的，也不记）。 */
+function styleOf(built: BuiltContext): { fp: string; texts: string[] } | undefined {
+  const texts = built.items
+    .filter((i) => !!i.layer && SECTION_LAYERS.style.includes(i.layer) && !!i.variants?.[0]?.text)
+    .map((i) => i.variants![0].text);
+  return texts.length > 0 ? { fp: hash(texts.join('\n\0\n')), texts } : undefined;
+}
+
+function styleSentOf(memo: Map<string, unknown>): StyleSent | undefined {
+  const had = memo.get(STYLE_SENT_KEY) as Partial<StyleSent> | undefined;
+  return had && typeof had.fp === 'string' && typeof had.chapter === 'number' && typeof had.reused === 'number'
+    ? (had as StyleSent)
+    : undefined;
+}
+
+/**
+ * 这一次能不能只给一行：要省（没传 `sections`）、本会话整份发过、指纹没变、之后连着省的还不到 {@link BRIEF_STYLE_REUSE} 次。
+ * 第一次调、内容改过、隔够了次数、显式要 `sections=style`、没有会话（调用方不给小本子）都整份发。
+ */
+function reusableStyle(session: BriefSession, style: { fp: string }): StyleSent | undefined {
+  const sent = styleSentOf(session.memo);
+  return session.reuse && sent && sent.fp === style.fp && sent.reused < BRIEF_STYLE_REUSE ? sent : undefined;
+}
+
+/**
+ * 记账：省了就加一次；整份发了、两块原样都在简报里才记下指纹（降级、整块丢了、被截断都不算发过），否则清掉——下一次照旧整份。
+ */
+function recordStyle(memo: Map<string, unknown>, style: { fp: string; texts: string[] }, no: number, out: string, reused?: StyleSent): void {
+  if (reused) {
+    memo.set(STYLE_SENT_KEY, { ...reused, reused: reused.reused + 1 } satisfies StyleSent);
+  } else if (style.texts.every((t) => out.includes(t))) {
+    memo.set(STYLE_SENT_KEY, { fp: style.fp, chapter: no, reused: 0 } satisfies StyleSent);
+  } else {
+    memo.delete(STYLE_SENT_KEY);
+  }
+}
+
+/** 省掉的那两层记为 excluded（同 `sections` 没要的层：不占预算、不进「相关对象」），重排时空出来的回填给别的块。 */
+function withoutStyle(built: BuiltContext, chapter: number): BuiltContext {
+  const note = `同本会话第 ${chapter} 章简报已整份给过、未变`;
+  return {
+    ...built,
+    items: built.items.map((i) =>
+      i.layer && SECTION_LAYERS.style.includes(i.layer) ? { ...i, text: '', tokens: 0, status: 'excluded' as const, note } : i
+    ),
+  };
+}
+
+/** 省掉时切片头末尾那一行：说清在哪一章给过、怎么补看（第 2 条：不静默）。 */
+function styleReusedLine(chapter: number, no: number): string {
+  return (
+    `文风指南与全局要求：同本会话第 ${chapter} 章简报已整份给过、之后没改，这次不重发；` +
+    `上下文里找不到了（压缩过、清过或换了子代理）就 brief chapter=${no} sections=style 补看。`
   );
 }
 

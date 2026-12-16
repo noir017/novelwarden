@@ -64,6 +64,6 @@
 - **不静默截断（第 2 条）**：每条 `ContextItem` 带 `status` 与人类可读 `note`；上一章未定稿或过期时明细明示（D23）；对话页首轮 `built.messages` 原样存进 `ChatTurn.contextMessages` 供复制。
 - **按配方读盘与去重**：`resolveFocus` 只读配方需要的磁盘文件；整章正文已装入时自动撤掉该章的结尾片段与 `evidence` 去重。
 - **讨论不写盘**：`discuss` 模式只用于构思与问答，系统提示不要求产出可落盘正文，也不触发落盘卡。
-- **`brief` 不拼消息**：`messages` 是空数组，渲染（切片头、各块、「相关对象」与「省略」）在 `tools/novel/brief.ts`。
+- **`brief` 不拼消息**：`messages` 是空数组，渲染（切片头、各块、「相关对象」与「省略」）在 `tools/novel/brief.ts`；同一 MCP 会话不重发文风指南与全局要求也在那里做（装配照旧交全部候选，省掉的两层在重排前记为 `excluded`）。
 
 各层细节与演进背景见对应 `.ts` 注释及 [docs/design/specs/2026-12-15-brief-context-unification-design.md](../../../docs/design/specs/2026-12-15-brief-context-unification-design.md)、 [docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md](../../../docs/design/archive/plans/2026-09-30-blueprint-pipeline-roadmap.md)、[2026-10-24-planning-roster-plotlist.md](../../../docs/design/archive/plans/2026-10-24-planning-roster-plotlist.md)、[2026-10-25-context-aging.md](../../../docs/design/archive/plans/2026-10-25-context-aging.md)。

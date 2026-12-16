@@ -59,6 +59,13 @@ export interface ToolEnv {
   sessionId: string;
   /** 调用方是谁（托管 agent 的名字、MCP 客户端报的名字）。回复批注时署这个名；不知道就是 `agent`。 */
   agentName?: string;
+  /**
+   * 调用方会话跨调用的小本子：MCP 一条会话、一本书一份（`mcp/server.ts` 的 `McpSessionMemo`），会话没了它也没了，不写盘。
+   * 工具想在同一会话里记点什么就记在这里（`brief` 记文风指南与全局要求整份发过的指纹）。**不是 {@link sessionId}**：那是对话页
+   * 的会话，几个外部 agent 连进来共用一个；这一份跟着 agent 自己那条连接走。没有会话的调用方（REST、CLI、作者端预览）不给，
+   * 工具照「这一会话什么都没记过」处理。
+   */
+  memo?: Map<string, unknown>;
 }
 
 /**
