@@ -74,6 +74,10 @@ public class MainActivity extends Activity {
     private LinearLayout panelButtons;
     /** 当前服务端的源（scheme://host:port）：同源的链接留在 WebView 里，别的交给浏览器 */
     private Uri base;
+    /** 远程模式被前置鉴权网关（CF Access / Authelia 等）重定向到的源：认证完成跳回 base 前留在 WebView */
+    private Uri authOrigin;
+    /** 本次 boot 远程自动提交令牌只试一次，避免已存令牌失效时反复提交 */
+    private boolean autoLoginTried;
     private boolean starting;
     private boolean loadFailed;
 
@@ -146,6 +150,12 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 if (sameOrigin(u)) return false;
+                // 服务端 3xx 重定向（CF Access 等前置鉴权网关）留在 WebView 内完成登录，
+                // 并记住目标鉴权源以放行其页内表单提交与跳转，直到跳回 base；其余外部链接仍交系统浏览器
+                if (req.isForMainFrame() && isHttpUri(u) && (req.isRedirect() || isAuthOrigin(u))) {
+                    authOrigin = originOf(u);
+                    return false;
+                }
                 openExternal(u);
                 return true;
             }
@@ -160,9 +170,10 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 if (!loadFailed && !starting) panel.setVisibility(View.GONE);
                 if (!sameOrigin(Uri.parse(url))) return;
+                authOrigin = null;
                 view.evaluateJavascript(THEME_HOOK, null);
                 view.evaluateJavascript(SELECTION_HOOK, null);
-                if ("remote".equals(mode())) rememberWebLogin();
+                if ("remote".equals(mode())) handleRemoteAuth();
             }
 
             @Override
@@ -205,6 +216,8 @@ public class MainActivity extends Activity {
 
     /** 按当前模式启停内置服务端，再打开对应的地址 */
     private void boot() {
+        authOrigin = null;
+        autoLoginTried = false;
         if ("remote".equals(mode())) {
             starting = false;
             bg.execute(server::stop);
@@ -214,13 +227,12 @@ public class MainActivity extends Activity {
                 showServerSettings();
                 return;
             }
-            Uri u = Uri.parse(url);
-            base = new Uri.Builder().scheme(u.getScheme()).encodedAuthority(u.getEncodedAuthority()).build();
-            String token = prefs.getString("remote_token", "");
+            base = originOf(Uri.parse(url));
             // 地址不通时 WebView 要等半分钟才报错，这期间也得能改地址
             showPanel("正在连接 " + base + "…", true);
-            if (token.isEmpty()) web.loadUrl(base + "/");
-            else login(token);
+            // 远程先开首页而非直接 POST /login：经过 CF Access 等前置鉴权网关时 POST 会被 302 拦掉；
+            // 过完网关若服务端返回登录页，再由 onPageFinished 替作者提交已存令牌
+            web.loadUrl(base + "/");
             return;
         }
         if (!publicStorageGranted() && !prefs.getBoolean("storage_asked", false)) {
@@ -254,23 +266,47 @@ public class MainActivity extends Activity {
         web.postUrl(base + "/login", form.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static Uri originOf(Uri u) {
+        if (u == null || u.getScheme() == null || u.getEncodedAuthority() == null) return null;
+        return new Uri.Builder().scheme(u.getScheme()).encodedAuthority(u.getEncodedAuthority()).build();
+    }
+
+    private static boolean isHttpUri(Uri u) {
+        if (u == null) return false;
+        String s = u.getScheme();
+        return "http".equals(s) || "https".equals(s);
+    }
+
+    private static boolean sameOrigin(Uri a, Uri b) {
+        return a != null && b != null
+                && a.getScheme() != null && a.getScheme().equals(b.getScheme())
+                && a.getEncodedAuthority() != null && a.getEncodedAuthority().equals(b.getEncodedAuthority());
+    }
+
     private boolean sameOrigin(Uri u) {
-        return base != null && base.getScheme() != null && base.getScheme().equals(u.getScheme())
-                && base.getEncodedAuthority() != null && base.getEncodedAuthority().equals(u.getEncodedAuthority());
+        return sameOrigin(base, u);
+    }
+
+    private boolean isAuthOrigin(Uri u) {
+        return sameOrigin(authOrigin, u);
     }
 
     /**
-     * 交登录表单时把令牌放进 sessionStorage；下一页不再是登录页（登录成了）就取出来交给壳，
-     * 还是登录页（令牌不对）就扔掉。返回值：取出来的令牌，没有就是 null
+     * 远程模式探测登录页与记住手输令牌：
+     * - 落在登录页时返 "__LOGIN__"（或报错时 "__LOGIN_ERR__"），并挂一次 submit 监听把令牌暂存 sessionStorage；
+     * - 下一页不再是登录页（登录成了）就从 sessionStorage 取出来交给壳，还是登录页（令牌不对）就扔掉。
      */
     private static final String LOGIN_HOOK = "(function () {"
             + "var k = 'nfShellToken', f = document.querySelector('form[action=\"/login\"]');"
             + "if (f) {"
             + "  sessionStorage.removeItem(k);"
-            + "  f.addEventListener('submit', function () {"
-            + "    sessionStorage.setItem(k, f.querySelector('input[name=\"token\"]').value);"
-            + "  });"
-            + "  return null;"
+            + "  if (!f.dataset.nfShell) {"
+            + "    f.dataset.nfShell = '1';"
+            + "    f.addEventListener('submit', function () {"
+            + "      sessionStorage.setItem(k, f.querySelector('input[name=\"token\"]').value);"
+            + "    });"
+            + "  }"
+            + "  return f.querySelector('.error') ? '__LOGIN_ERR__' : '__LOGIN__';"
             + "}"
             + "var t = sessionStorage.getItem(k);"
             + "sessionStorage.removeItem(k);"
@@ -278,16 +314,25 @@ public class MainActivity extends Activity {
             + "})()";
 
     /**
-     * 远程模式下在网页登录页上输的令牌也记下来，之后与设置里填的一样每次替作者登录（cookie 只管 30 天）。
+     * 远程模式下：落在服务端登录页且本地存有令牌时替作者提交一次；手输令牌登录成功后记下来（cookie 只管 30 天）。
      * 不用 addJavascriptInterface：那个对页面里的任何 iframe 都敞着；sessionStorage 只有服务端自己的源读写得到
      */
-    private void rememberWebLogin() {
+    private void handleRemoteAuth() {
         web.evaluateJavascript(LOGIN_HOOK, v -> {
             try {
-                Object t = new JSONTokener(v).nextValue();
-                if (t instanceof String && !((String) t).isEmpty()) {
-                    prefs.edit().putString("remote_token", (String) t).apply();
+                Object r = new JSONTokener(v).nextValue();
+                if (!(r instanceof String) || ((String) r).isEmpty()) return;
+                String s = (String) r;
+                if ("__LOGIN__".equals(s)) {
+                    String token = prefs.getString("remote_token", "");
+                    if (!autoLoginTried && !token.isEmpty()) {
+                        autoLoginTried = true;
+                        login(token);
+                    }
+                    return;
                 }
+                if ("__LOGIN_ERR__".equals(s)) return;
+                prefs.edit().putString("remote_token", s).apply();
             } catch (JSONException ignored) {
                 // 页面没跑完脚本（比如已经跳走了）：这次不记
             }
