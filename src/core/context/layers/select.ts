@@ -1,12 +1,14 @@
 /**
- * 各层共用的挑选口径：挑人、人物此刻处境与断档、设定分档（R0–R2）、提前登场名单，以及几层都要读的那几份数据。
+ * 各层共用的挑选口径：挑人、人物此刻处境与断档、设定分档（R0–R2）与 `brief` 补的一层连带、词法检索兜底、提前登场名单，
+ * 以及几层都要读的那几份数据。
  *
  * `write` / `discuss` 与 `brief` 同一套函数（brief 二期，设计稿 (f)）：从前 `brief` 另写了一遍挑人与设定扫描源，两边各自演进。
  * 一次装配里同一份只算一次（{@link Assembly.share}）。
  */
 import { SourcedCastState, sourcedStateOf } from '../../model/castState';
 import { takeLast } from '../../model/contextDetail';
-import { RankedLore, createLoreLookup, rankLore } from '../../model/loreFile';
+import { createLexIndex } from '../../model/lexSearch';
+import { LinkedLore, RankedLore, cascadeLore, createLoreLookup, loreVisibleText, rankLore } from '../../model/loreFile';
 import { NotYet, notYetFor } from '../../model/manuscriptCheck';
 import { sanitizeAliases } from '../../model/naming';
 import { Plot } from '../../model/plotFile';
@@ -22,6 +24,8 @@ import { continuationTail, isLeadCard, matchesKeywords, renderCharacter } from '
 const FREQUENT_CHAPTERS = 3;
 /** 设定 R1 关键词扫描额外看的上一章正文末尾字数（跨章连续的场景里，上一章末尾提到的设定本章多半还在用）。 */
 export const PREV_LORE_TAIL_CHARS = 1500;
+/** 词法检索兜底至少命中几个有区分度的二元（`LexSearchOptions.minTerms`）。设定与连续性事实同一个口径。 */
+export const LEX_MIN_TERMS = 2;
 
 export const WHY_EXTRA = '你点名';
 export const WHY_PLANNED = '本章细纲计划出场';
@@ -211,9 +215,8 @@ export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
     const onStage = people.filter(
       (p): p is CastPick & { card: CharacterCard } => !!p.card && p.why.some((w) => w === WHY_PLANNED || w === WHY_EXTRA)
     );
-    const named = a.focus.plot?.lore ?? [];
     return rankLore(entries, {
-      named,
+      named: a.focus.plot?.lore ?? [],
       haystacks: [
         ...(a.request.ask.trim() ? [{ text: a.request.ask, where: '这一轮的要求' }] : []),
         { text: plotTextOf(a.focus.plot), where: '本章细纲' },
@@ -221,9 +224,55 @@ export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
         ...(prev ? [{ text: prev, where: '上一章正文末尾' }] : []),
         ...(soFar ? [{ text: soFar, where: '本章已写的末尾' }] : []),
       ],
-      names: [...index.unknown.map((u) => u.name), ...named.map((l) => l.name)],
+      names: loreNamesOf(a, index),
     });
   });
+}
+
+/** 最长匹配时另算进来的名字：名录里记着、还没建条目的，与本章细纲「设定」一节点的。 */
+function loreNamesOf(a: Assembly, index: LoreIndex): string[] {
+  return [...index.unknown.map((u) => u.name), ...(a.focus.plot?.lore ?? []).map((l) => l.name)];
+}
+
+/**
+ * 一层连带（{@link cascadeLore}）：R0 点名与 R1 命中的条目，拿它们的明面再扫一遍别的条目的名字，只扩一层。常驻底盘不当连带源——
+ * 它每章都在，明面里提到的东西与这一章无关，当源的话每章都拖进同一批条目。目前只有 `brief` 用（一句话档、写进「省略」）。
+ */
+export function linkedLoreOf(a: Assembly): Promise<LinkedLore[]> {
+  return a.share('linkedLore', async () => {
+    const [{ entries, index }, ranked] = await Promise.all([loreIndexOf(a), rankedLoreOf(a)]);
+    return cascadeLore(
+      entries,
+      ranked.filter((r) => r.rank !== 'always').map((r) => r.entry),
+      { taken: new Set(ranked.map((r) => r.entry.slug)), names: loreNamesOf(a, index) }
+    );
+  });
+}
+
+/** 词法检索兜底的查询：本章细纲去掉「连续性事实」（重写时那是从旧稿摘的原句，与正文阶段本章细纲不带它同一个道理）。 */
+export function plotQueryOf(plot: Pick<Plot, 'title' | 'sections'> | undefined): string {
+  if (!plot) {
+    return '';
+  }
+  const { 连续性事实: _facts, ...rest } = plot.sections;
+  return [plot.title, ...Object.values(rest)].join('\n');
+}
+
+/**
+ * 字面没认出、但跟本章细纲讲的是同一件事的设定：拿本章细纲（{@link plotQueryOf}）对全部条目的明面（{@link loreVisibleText}）
+ * 做 BM25（`model/lexSearch.ts`），`exclude` 里的（已经带上的）不参与，取前 `limit` 条。没有本章细纲就不查。
+ */
+export async function relatedLoreOf(a: Assembly, exclude: ReadonlySet<string>, limit: number): Promise<{ entry: LoreEntry; phrases: string[] }[]> {
+  const query = plotQueryOf(a.focus.plot);
+  if (!query.trim() || limit <= 0) {
+    return [];
+  }
+  const { entries } = await loreIndexOf(a);
+  const index = createLexIndex(entries.map((e) => ({ id: e.slug, text: [e.title, ...e.keywords, loreVisibleText(e)].join('\n') })));
+  const bySlug = new Map(entries.map((e) => [e.slug, e]));
+  return index
+    .search(query, { limit, minTerms: LEX_MIN_TERMS, exclude })
+    .map((h) => ({ entry: bySlug.get(h.id)!, phrases: h.phrases }));
 }
 
 /**

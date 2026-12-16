@@ -223,9 +223,9 @@ describe('brief 边界', () => {
     assert.ok(text.includes('补查：'), text);
   });
 
-  test('连续性事实：标题写着近 3 章全列', async () => {
+  test('连续性事实：标题写着近 3 章全列、〔更早·相关〕是检索补的', async () => {
     const text = await brief({ chapter: 7, sections: 'facts' });
-    assert.ok(text.includes('## 近期连续性事实（近 3 章全列，再往前 10 章只列涉及本章角色的）'), text);
+    assert.ok(text.includes('## 近期连续性事实（近 3 章全列，再往前 10 章只列涉及本章角色的，〔更早·相关〕是按本章细纲检索补的）'), text);
   });
 
   test('maxChars 超出上限：按上限算并说出来', async () => {

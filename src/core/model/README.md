@@ -17,7 +17,7 @@
 | [pipeline.ts](pipeline.ts) | ★ **章节状态与共用纯函数**：章节状态推导（`empty` / `unsynced` / `synced` + `upstreamStale`）、`ChatMode` / `WriteMode`、章名格式化、整理类调用估算与叙事线/节奏提醒。零 import，前端直接打包。 |
 | [settingFile.ts](settingFile.ts) | ★ 架构层两份文档（`config.md`、`premise.md`）的格式与读写。 |
 | [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」「叙事线」「故事时间」、梗概的指纹；写之前是计划，定稿后是实际。 |
-| [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与「暗设」、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）。 |
+| [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与「暗设」、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）与只扩一层的连带（`cascadeLore`）。 |
 | [markdown.ts](markdown.ts) | 轻量 Markdown 工具：frontmatter 与「## 小节」的解析 / 序列化、取值兜底；解析失败忽略该行、不抛。 |
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、slug 生成与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
@@ -36,6 +36,7 @@
 | [manuscriptCheck.ts](manuscriptCheck.ts) | 写完一章之后的确定性检查（禁用词、停在半句、比喻词计数、后几章人物提前登场校验）。 |
 | [sensitiveWords.ts](sensitiveWords.ts) | 自定义敏感词表 `.novelwarden/sensitive.txt` 的解析（写作体检用），坏行跳过并记原因。 |
 | [paragraphFormat.ts](paragraphFormat.ts) | ★ **正文的分段格式与一键排版**（`paragraphStyle` 三个值，`formatProse` / `layoutProse`）。 |
+| [lexSearch.ts](lexSearch.ts) | 词法检索：汉字二元切分 + BM25，内存建索引、不写盘，`brief` 的设定兜底与「更早·相关」连续性事实用它。纯函数、零 import。 |
 | [textFind.ts](textFind.ts) | 查找替换的匹配口径（编正则、找全部匹配、`$1` 展开、只换选中的几处），编辑器查找条与全书查找替换共用。 |
 | [bookDir.ts](bookDir.ts) | 新建一本书时的文件夹名（`bookDirName`）。纯函数，前端也打包它。 |
 | [bookFindScope.ts](bookFindScope.ts) | 全书查找替换的范围表与上限（`BOOK_FIND_LIMIT`）。纯数据，前端也打包它。 |

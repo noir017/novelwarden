@@ -35,13 +35,36 @@ import { LayerSpec, isProseMode } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { ChapterText, readChapterText } from './focus';
 import { demoteHeadings, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
-import { castNowsOf, castOf, collapsePlotPrev, loreIndexOf, notYetOf, plotsOf, rankedLoreOf, recentLoreOf, threadBookOf } from './select';
+import { createLexIndex } from '../../model/lexSearch';
+import {
+  LEX_MIN_TERMS,
+  WHY_EXTRA,
+  WHY_LEAD,
+  WHY_PLANNED,
+  castNowsOf,
+  castOf,
+  collapsePlotPrev,
+  linkedLoreOf,
+  loreIndexOf,
+  notYetOf,
+  plotQueryOf,
+  plotsOf,
+  rankedLoreOf,
+  recentLoreOf,
+  relatedLoreOf,
+  threadBookOf,
+} from './select';
 
 /** 一行里引的处境、原文最多几个字。 */
 const STATE_CHARS = 120;
 const EVIDENCE_CHARS = 160;
 /** 独立预算只剩这么点时，更早的章整章不附（附几十个字没用）。 */
 const PREV_MIN_CHARS = 200;
+/** 词法检索兜底：相关设定最多补几条、「更早·相关」的连续性事实最多补几条（都受各自那一块的预算管）。 */
+export const LORE_RELATED = 3;
+export const FACTS_RELATED = 5;
+/** 「更早·相关」的标记：按设计窗口之外、按本章细纲与出场人名检索补列的连续性事实。 */
+export const FACTS_RELATED_TAG = '〔更早·相关〕';
 
 type Spec = LayerSpec;
 
@@ -169,7 +192,9 @@ function loreSpoiler(entry: LoreEntry, no: number): string {
 
 /**
  * 相关设定：常驻置顶；细纲点名的按细纲顺序（还没有条目的也在这里说一句）；再是关键词命中的——这三档整条（明面 + 水位之后的
- * 新事实尾巴）放不下降一句话；最后是近几章定稿出现过的，一句话。暗设不出。
+ * 新事实尾巴）放不下降一句话；再是近几章定稿出现过的，一句话；最后补两档一句话：点名与命中的条目明面里提到的别的条目（一层连带，
+ * `linkedLoreOf`），与字面没提到、按本章细纲词法检索相关的前 {@link LORE_RELATED} 条（`relatedLoreOf`）。补的这两档写进「省略」
+ * 说明是怎么来的（第 2 条；`supplement:` 条目，不是截断，压成一行的「省略」里不出）。暗设不出，也不拿暗设里的词去连带或检索。
  */
 export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
   const [{ entries, index }, ranked, recent] = await Promise.all([loreIndexOf(a), rankedLoreOf(a), recentLoreOf(a)]);
@@ -231,19 +256,48 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
     count++;
   }
   const taken = new Set(ranked.map((r) => r.entry.slug));
-  for (const { entry, no: at } of recent) {
-    if (taken.has(entry.slug)) {
-      continue;
-    }
+  const offerLine = (entry: LoreEntry, why: string): void => {
     const spoiler = loreSpoiler(entry, no);
+    taken.add(entry.slug);
     plain(a, spec, {
       id: `lore:${entry.slug}`,
       kind: 'lore',
       label: `设定 · ${entry.title}`,
       source: entry.relPath,
-      text: `${renderLoreLine(entry)}｜第 ${at} 章出现过${spoiler ? `\n  ${spoiler}` : ''}`,
+      text: `${renderLoreLine(entry)}｜${why}${spoiler ? `\n  ${spoiler}` : ''}`,
     });
     count++;
+  };
+  for (const { entry, no: at } of recent) {
+    if (!taken.has(entry.slug)) {
+      offerLine(entry, `第 ${at} 章出现过`);
+    }
+  }
+  // 连带与词法兜底排在最后：一块里排在前面的先保，预算紧时先丢新补的这两档，原有几档不受影响。
+  const linked: string[] = [];
+  for (const { entry, via, hit } of await linkedLoreOf(a)) {
+    if (!taken.has(entry.slug)) {
+      offerLine(entry, `由「${via.title}」连带（它提到「${hit}」）`);
+      linked.push(`${entry.title}（「${via.title}」提到「${hit}」）`);
+    }
+  }
+  const related: string[] = [];
+  for (const { entry, phrases } of await relatedLoreOf(a, taken, LORE_RELATED)) {
+    const words = phrases.slice(0, 3).map((p) => squeeze(p, 12)).join('、');
+    offerLine(entry, `字面没提到，与本章细纲相关（${words}）`);
+    related.push(entry.title);
+  }
+  if (linked.length > 0 || related.length > 0) {
+    a.reject(
+      { id: 'supplement:lore', kind: 'lore', priority: spec.priority, label: '相关设定', text: '' },
+      'excluded',
+      `相关设定按设计补列了一句话档：${[
+        linked.length > 0 ? `连带带出（已带条目的明面里提到，只扩一层）${linked.join('、')}` : '',
+        related.length > 0 ? `检索补列（字面没提到、与本章细纲相关，至多 ${LORE_RELATED} 条）${related.join('、')}` : '',
+      ]
+        .filter(Boolean)
+        .join('；')}`
+    );
   }
   if (count === 0) {
     plain(a, spec, {
@@ -261,9 +315,13 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
 // ---------------------------------------------------------------- 连续性事实
 
 /**
- * 近期连续性事实（`finalizedFacts(N)`）：近 `factsAll` 章全列，再往前 `factsByCast` 章只列提到本章角色的；`factsEvidence` 时每条
- * 回正文取原文段落。按设计没列的（与本章角色无关的、更早的）记一条 excluded 说明，不算截断。与 `evidence` 层口径不同（那边是原文
- * 片段、按有正文的章计数、跳过没同步的章），所以另立一层。
+ * 近期连续性事实（`finalizedFacts(N)`，只有第 N 章之前定稿过的章）：近 `factsAll` 章全列，再往前 `factsByCast` 章只列提到本章角色的；
+ * 其余（窗口里与本章角色无关的、更早的）按本章细纲加出场人名做查询、BM25 排名（`model/lexSearch.ts`），取前 {@link FACTS_RELATED} 条
+ * 排在最后、标「更早·相关」，同受这一块的预算封顶管。`factsEvidence` 时每条回正文取原文段落。还是没列的记一条 excluded 说明，不算截断。
+ *
+ * 为什么补「更早·相关」：按人名筛只看近 13 章，几百章的书里最容易写错的那批事实（ConStory-Bench：多在全书 15–30% 处立下、
+ * 40–60% 处被写错）一条都进不来；按人名子串筛又漏掉写成代词、称呼的事实。与 `evidence` 层口径不同（那边是原文片段、按有正文的章
+ * 计数、跳过没同步的章），所以另立一层。
  */
 export const facts: LayerFn = async (a, spec) => {
   const no = a.focus.no;
@@ -274,46 +332,82 @@ export const facts: LayerFn = async (a, spec) => {
   const names = [...new Set(people.flatMap((p) => p.names))].filter((n) => n.trim().length >= 2);
   const recentFrom = no - a.limits.factsAll;
   const earlierFrom = recentFrom - a.limits.factsByCast;
-  let unrelated = 0;
-  let older = 0;
-  let count = 0;
+  type Fact = { ch: (typeof all)[number]; k: number };
+  const listed: Fact[] = [];
+  const rest: (Fact & { older: boolean })[] = [];
   for (const ch of [...all].reverse()) {
-    if (ch.no < earlierFrom) {
-      older += ch.facts.length;
-      continue;
-    }
-    const list = ch.no >= recentFrom ? ch.facts : ch.facts.filter((f) => names.some((n) => f.statement.includes(n)));
-    unrelated += ch.facts.length - list.length;
-    if (list.length === 0) {
-      continue;
-    }
-    const chapter = a.limits.factsEvidence ? chapters.find((c) => c.order === ch.no && c.wordCount > 0) : undefined;
-    const body = chapter ? await a.project.readChapterText(chapter).catch(() => '') : '';
-    list.forEach((f, k) => {
-      let line = `- 第 ${ch.no} 章：${f.statement}`;
-      if (a.limits.factsEvidence) {
-        const passage = f.evidence && body ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
-        line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : '（正文里找不到这句证据，以事实为准）'}`;
+    ch.facts.forEach((f, k) => {
+      if (ch.no >= recentFrom || (ch.no >= earlierFrom && names.some((n) => f.statement.includes(n)))) {
+        listed.push({ ch, k });
+      } else {
+        rest.push({ ch, k, older: ch.no < earlierFrom });
       }
-      plain(a, spec, { id: `fact:${ch.no}:${k}`, kind: 'fact', label: `${plotLabel(ch.no, ch.title)} · 连续性事实`, source: ch.relPath, text: line });
-      count++;
     });
   }
-  if (count === 0) {
+  const related = relatedFacts(a, people, rest);
+  const bodies = new Map<number, Promise<string>>();
+  const bodyOf = (chNo: number): Promise<string> => {
+    if (!bodies.has(chNo)) {
+      const chapter = chapters.find((c) => c.order === chNo && c.wordCount > 0);
+      bodies.set(chNo, chapter ? a.project.readChapterText(chapter).catch(() => '') : Promise.resolve(''));
+    }
+    return bodies.get(chNo)!;
+  };
+  for (const { ch, k, tag } of [...listed.map((x) => ({ ...x, tag: '' })), ...related.map((x) => ({ ...x, tag: FACTS_RELATED_TAG }))]) {
+    const f = ch.facts[k];
+    let line = `- ${tag}第 ${ch.no} 章：${f.statement}`;
+    if (a.limits.factsEvidence) {
+      const body = f.evidence ? await bodyOf(ch.no) : '';
+      const passage = f.evidence && body ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
+      line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : '（正文里找不到这句证据，以事实为准）'}`;
+    }
+    plain(a, spec, { id: `fact:${ch.no}:${k}`, kind: 'fact', label: `${plotLabel(ch.no, ch.title)} · 连续性事实`, source: ch.relPath, text: line });
+  }
+  if (listed.length + related.length === 0) {
     plain(a, spec, { id: 'fact:none', kind: 'fact', label: '近期连续性事实', text: '（前面没有同步过、带连续性事实的章）' });
   }
+  const picked = new Set(related);
+  const unrelated = rest.filter((x) => !x.older && !picked.has(x)).length;
+  const older = rest.filter((x) => x.older && !picked.has(x)).length;
   const notes = [
     unrelated > 0 ? `第 ${Math.max(1, earlierFrom)}–${recentFrom - 1} 章里与本章角色无关的 ${unrelated} 条` : '',
     older > 0 ? `第 ${earlierFrom - 1} 章及更早的 ${older} 条` : '',
   ].filter(Boolean);
+  const relatedNote = related.length > 0 ? `另按本章细纲与出场人名检索、补列了 ${related.length} 条「更早·相关」` : '';
   if (notes.length > 0) {
     a.reject(
       { id: 'design:facts', kind: 'fact', priority: spec.priority, label: '近期连续性事实', text: '' },
       'excluded',
-      `连续性事实按设计没列：${notes.join('；')}（要查用 search to=${no - 1}，或 read plot:N#连续性事实）`
+      `连续性事实按设计没列：${notes.join('；')}（${relatedNote ? `${relatedNote}；` : ''}要查用 search to=${no - 1}，或 read plot:N#连续性事实）`
     );
+  } else if (relatedNote) {
+    a.reject({ id: 'supplement:facts', kind: 'fact', priority: spec.priority, label: '近期连续性事实', text: '' }, 'excluded', `连续性事实${relatedNote}`);
   }
 };
+
+/**
+ * 「更早·相关」：从按设计没列的事实里，拿本章细纲（去掉连续性事实，`plotQueryOf`）加本章出场的人（计划出场、点名的与主角，
+ * 连同别名）做查询，BM25 排名取前 {@link FACTS_RELATED} 条，索引只建在 `rest` 上（都在第 N 章之前）。没有本章细纲时不查
+ * （光凭人名检索出来的就是那个人的随便几条）。同分按章号从近到远。
+ */
+function relatedFacts<T extends { ch: { no: number; facts: { statement: string }[] }; k: number }>(
+  a: Assembly,
+  people: readonly { names: string[]; why: string[] }[],
+  rest: readonly T[]
+): T[] {
+  const plotQuery = plotQueryOf(a.focus.plot);
+  if (rest.length === 0 || !plotQuery.trim()) {
+    return [];
+  }
+  const onStage = people.filter((p) => p.why.some((w) => w === WHY_PLANNED || w === WHY_EXTRA || w === WHY_LEAD));
+  const query = [plotQuery, ...onStage.flatMap((p) => p.names)].join('\n');
+  const key = (x: { ch: { no: number }; k: number }) => `${x.ch.no}:${x.k}`;
+  const pool = new Map(rest.map((x) => [key(x), x]));
+  const docs = [...pool.values()].map((x) => ({ id: key(x), text: x.ch.facts[x.k].statement }));
+  return createLexIndex(docs)
+    .search(query, { limit: FACTS_RELATED, minTerms: LEX_MIN_TERMS })
+    .map((h) => pool.get(h.id)!);
+}
 
 // ---------------------------------------------------------------- 故事时间
 

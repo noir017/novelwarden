@@ -225,6 +225,50 @@ describe('rankLore：常驻底盘 → 细纲点名 → 关键词命中（brief �
   });
 });
 
+describe('cascadeLore：一层连带（brief 相关设定补一句话档）', () => {
+  const mk = (slug, extra = {}) => ({ slug, relPath: `${slug}.md`, title: slug, keywords: [], brief: '', category: '', body: '', ...extra });
+  const entries = [
+    mk('铁匠铺', { body: '## 概要\n\n后门出去就是渡口。隔壁是圣地秘境的入口。\n\n## 暗设\n\n地窖通着乱葬岗。' }),
+    mk('渡口', { body: '过江先去船行取船牌。' }),
+    mk('船行', { brief: '江边的船行' }),
+    mk('乱葬岗'),
+    mk('秘境'),
+    mk('圣地秘境', { keywords: ['圣地'] }),
+    mk('药铺', { brief: '镇西药铺，常去铁匠铺打刀' }),
+  ];
+  const by = (list) => list.map((x) => [x.entry.slug, x.via.slug, x.hit]);
+
+  test('只扩一层：A 提到 B 带出 B，B 提到的 C 不再带；记下谁带出、命中的词', () => {
+    const linked = lf.cascadeLore(entries, [entries[0]], { taken: new Set(['铁匠铺']) });
+    assert.deepEqual(by(linked), [
+      ['渡口', '铁匠铺', '渡口'],
+      ['圣地秘境', '铁匠铺', '圣地秘境'],
+    ]);
+    assert.ok(!linked.some((x) => x.entry.slug === '船行'), '第二层不带');
+  });
+
+  test('暗设里的词不带人；被更长的名字包住的上位概念不带（最长匹配）', () => {
+    const slugs = lf.cascadeLore(entries, [entries[0]]).map((x) => x.entry.slug);
+    assert.ok(!slugs.includes('乱葬岗'), '暗设提到的不连带');
+    assert.ok(!slugs.includes('秘境'), '「圣地秘境」里的「秘境」不算');
+  });
+
+  test('已带上的、自己不重复带；同一条只记第一个带出它的；一句话也算明面', () => {
+    const linked = lf.cascadeLore(entries, [entries[6], entries[0]], { taken: new Set(['渡口']) });
+    assert.deepEqual(by(linked), [
+      ['铁匠铺', '药铺', '铁匠铺'],
+      ['圣地秘境', '铁匠铺', '圣地秘境'],
+    ]);
+  });
+
+  test('明面文字：一句话 + 剥掉暗设的正文；空入参不崩', () => {
+    assert.equal(lf.loreVisibleText(entries[0]), '## 概要\n\n后门出去就是渡口。隔壁是圣地秘境的入口。');
+    assert.equal(lf.loreVisibleText({ brief: '一句', body: '' }), '一句');
+    assert.deepEqual(lf.cascadeLore([], []), []);
+    assert.deepEqual(lf.cascadeLore(entries, [mk('空')]), []);
+  });
+});
+
 describe('细纲的「设定」一节', () => {
   const FILE = [
     '---',

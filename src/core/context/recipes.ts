@@ -14,6 +14,7 @@
  *   远景 `globalSummary` 是全文大纲里区间整段在本章之前的段（防剧透）。
  */
 import { ContextLimits } from '../model/contextDetail';
+import { FACTS_RELATED_TAG } from './layers/brief';
 import { ContextConfig, ContextMode, LayerSpec, Recipe } from './types';
 
 /** 单条附件最多吃掉多少预算——用户 @ 一个大文件不该把前文全挤掉。 */
@@ -33,7 +34,7 @@ export const BRIEF_FACTS_SHARE = 0.4;
 
 /**
  * `brief` 固定的单项（叠在第 3 档上）：设定与叙事线不按条数、字数封顶（只受字数预算管，放不下的写进「省略」），
- * 前文正文缺省 1 章，连续性事实近 3 章全列、再往前 10 章按角色筛。
+ * 前文正文缺省 1 章，连续性事实近 3 章全列、再往前 10 章按角色筛（其余的按本章细纲检索补几条「更早·相关」，条数在 `layers/brief.ts`）。
  */
 const BRIEF_LIMITS: Partial<ContextLimits> = {
   fullTextChapters: 1,
@@ -101,7 +102,7 @@ export const MODE_RECIPES: Record<ContextMode, Recipe> = {
 };
 
 function briefLayers(): LayerSpec[] {
-  const facts = `近期连续性事实（近 ${BRIEF_LIMITS.factsAll} 章全列，再往前 ${BRIEF_LIMITS.factsByCast} 章只列涉及本章角色的）`;
+  const facts = `近期连续性事实（近 ${BRIEF_LIMITS.factsAll} 章全列，再往前 ${BRIEF_LIMITS.factsByCast} 章只列涉及本章角色的，${FACTS_RELATED_TAG}是按本章细纲检索补的）`;
   return [
     { layer: 'plotSelf', priority: 0, block: { title: '本章细纲', whole: true } },
     { layer: 'onstage', priority: 0, block: { title: '禁止提前登场（后文才首次出场）' } },
@@ -112,7 +113,7 @@ function briefLayers(): LayerSpec[] {
     { layer: 'style', priority: 1, block: { title: '文风指南', whole: true } },
     { layer: 'guidance', priority: 1, block: { title: '全局要求', whole: true } },
     { layer: 'characters', priority: 2, block: { title: '相关人物（已剥暗设，含处境与断档）', sep: '\n\n' } },
-    { layer: 'lore', priority: 2, block: { title: '相关设定（已剥暗设，常驻/点名/命中给整条，近章出现给一句话）', sep: '\n\n' } },
+    { layer: 'lore', priority: 2, block: { title: '相关设定（已剥暗设，常驻/点名/命中给整条，近章出现、连带与检索相关给一句话）', sep: '\n\n' } },
     { layer: 'plotPrev', priority: 2, block: { title: '前几章细纲', sep: '\n\n' } },
     { layer: 'facts', priority: 2, cap: BRIEF_FACTS_SHARE, block: { title: facts } },
     { layer: 'recap', priority: 2, cap: BRIEF_RECAP_SHARE, block: { title: '前情梗概（更早没进全文大纲的章，一章一行，从近到远）' } },

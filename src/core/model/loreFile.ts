@@ -431,6 +431,40 @@ export function rankLore(
   return [...out.values()];
 }
 
+/** 条目的明面文字：一句话 + 剥掉「暗设」的正文。连带扫描与词法检索只看它（写正文不看暗设，暗设里的词也不该牵出别的条目）。 */
+export function loreVisibleText(entry: Pick<LoreEntry, 'brief' | 'body'>): string {
+  return [oneLine(entry.brief ?? ''), splitLoreHidden(entry.body ?? '').visible].filter(Boolean).join('\n');
+}
+
+/** 连带带出的一条：被哪一条（`via`）的明面提到、命中的是哪个词。 */
+export interface LinkedLore {
+  entry: LoreEntry;
+  via: LoreEntry;
+  hit: string;
+}
+
+/**
+ * 一层连带：拿 `sources`（已经带上的条目）的明面（{@link loreVisibleText}）再扫一遍别的条目的标题与关键词，最长匹配
+ * （{@link loreMentionsIn}，`names` 同 {@link rankLore}）。参照 NovelAI 的 Cascading Activation 与 SillyTavern 的递归扫描
+ * （`world-info.js:5096`），但**只扩一层**：带出来的不再拿去扫——级联几层之后半本设定都会被拖进来（NovelCrafter 官方对
+ * Relations 递归的警告）。`taken` 里的（已经带上的）不重复带；一条只记第一个带出它的，先按 `sources`、再按 `entries` 的顺序。
+ */
+export function cascadeLore(
+  entries: readonly LoreEntry[],
+  sources: readonly LoreEntry[],
+  opts: { taken?: ReadonlySet<string>; names?: readonly string[] } = {}
+): LinkedLore[] {
+  const out = new Map<string, LinkedLore>();
+  for (const via of sources) {
+    for (const [entry, hit] of loreMentionsIn(loreVisibleText(via), entries, opts.names ?? [])) {
+      if (entry.slug !== via.slug && !opts.taken?.has(entry.slug) && !out.has(entry.slug)) {
+        out.set(entry.slug, { entry, via, hit });
+      }
+    }
+  }
+  return [...out.values()];
+}
+
 /**
  * 机器写进条目的关键词过一遍（建条目、整合、设定清单）：**人名不要**（角色卡上的名字与别称——
  * 真跑时模型把「沈怀山」写成了「伪人」的关键词，写正文时一提到这个人就把「伪人」整条带进来），
