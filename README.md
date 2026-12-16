@@ -38,6 +38,7 @@ Novelwarden 做三件事：
 | [工程页与 AI 续写](docs/guide/project-and-writing.md) | 工程页五页签操作、极简单章正文生成、外部 MCP 工具与可选 ACP 托管协作 |
 | [配置与目录结构](docs/guide/configuration.md) | 服务商与模型协议、模型分档与转写、上下文详细度、全部设置项与工程目录树 |
 | [旧工程迁移指南](docs/migration/single-source.md) | 旧格式工程手工迁移至单一真相源结构 |
+| [按章切片迁移指南](docs/migration/chapter-sliced-cards.md) | 旧角色卡与设定条目手工迁成「底稿 + 变化 + 暗设挂伏笔」，重写旧章不剧透 |
 | [AGENTS.md](AGENTS.md) · [docs/CONSTRAINTS.md](docs/CONSTRAINTS.md) | 开发者/代理架构地图、常用命令与 1–29 条行为红线 |
 | [docs/design/README.md](docs/design/README.md) | 当前有效设计稿索引与历史施工计划归档说明 |
 
