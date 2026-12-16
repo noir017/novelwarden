@@ -94,6 +94,8 @@ export interface ContextItem {
   variants?: ItemVariant[];
   /** 挑中的是哪一档。 */
   level?: VariantLevel;
+  /** 块里要紧的条目（`brief` 你点名的人与主角）：公平装箱时全员先拿最精简形态之后，它们最先直接升到最完整。 */
+  core?: boolean;
   meta?: ItemMeta;
 }
 
@@ -128,14 +130,14 @@ export interface LayerBlock {
   title: string;
   /** 条目之间的分隔，缺省 `\n`。 */
   sep?: string;
-  /** 整块一个条目（文风指南、全局要求、本章细纲）：放不下就整块不带。 */
+  /** 整块一个条目（文风指南、全局要求、本章细纲）：最精简的那一档也放不下就整块不带。 */
   whole?: boolean;
 }
 
 export interface LayerSpec {
   layer: LayerId;
   /**
-   * 优先级。逐层扣的配方里只是标在条目上；公平装箱时 0 级的层先整块扣，其余各块再平分。
+   * 优先级。逐层扣的配方里只是标在条目上；公平装箱时按级依次分：0 级先整块扣，再 1 级、2 级，同一级的块平分（`pack.ts`）。
    */
   priority: Priority;
   /**
@@ -157,8 +159,8 @@ export interface LayerSpec {
 export interface Recipe {
   layers: LayerSpec[];
   /**
-   * 公平装箱（`pack.ts`）：层只交候选（{@link Assembly.offer}），装完再统一分——0 级的块先整块扣，其余各块
-   * 先满足需要少的、剩下的平分，零头按顺序补给；块内先全员最精简、再逐档升级。缺省按配方顺序逐层扣。
+   * 公平装箱（`pack.ts`）：层只交候选（{@link Assembly.offer}），装完再统一分——按级依次分（0 级先整块扣，再 1 级、2 级，
+   * 给低一级留保底），同一级的块先满足需要少的、剩下的平分，零头按顺序补给；块内先全员最精简、再逐档升级。缺省按配方顺序逐层扣。
    */
   fair?: boolean;
   /** 固定的上下文详细度：不看作者在界面上选的那一档。 */
@@ -216,8 +218,8 @@ export interface PackedBlock {
   layers: LayerId[];
   sep: string;
   whole: boolean;
-  /** 0 级：先整块扣。 */
-  first: boolean;
+  /** 这一块的级别（块里第一层的 `LayerSpec.priority`）：按级依次分，0 级先整块扣。 */
+  priority: Priority;
   share?: number;
   /** 全部最完整形态连标题要多少。 */
   need: number;

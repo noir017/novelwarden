@@ -11,13 +11,14 @@
  * | 前几章细纲不带状态变更；带了全文的章只留一行梗概（write 退回预算、brief 换候选）；brief 预算紧时降成一行而不整章丢 | 处境由角色层现算；与全文去重 |
  * | 远景只带区间整段在 N 之前的段，跨过 N 的段不带并写进明细 / 省略；剧透词一个字不出 | 严格 asOf < N |
  * | 中景：没被带上的段覆盖、又早于前几章细纲窗口的章一章一行梗概（含跨过 N 那一段里 N 之前的章），没同步的标计划；按详细度封顶 | 0 token 衔接远景与近景 |
+ * | 远景给近景让位：和前几章细纲窗口重叠的段只给一行（write、brief 都是），窗口前的章中景补上；中景补不全时照旧整段；discuss 没窗口不受影响；sample-novel 第 4 章第 1–3 章不再三份全文 | 同一段剧情在全文大纲、前几章细纲、上一章全文各出现一次 |
  * | 旧版全文大纲（没有区间）覆盖到的章不早于 N 时整份不带、写明原因，中景补上 | 兼容老文件又防剧透 |
  * | brief 的 recap 块（sections=recap）；连续同步领先全文大纲超过 15 章时切片头提示一句，不调模型 | 第 4 条：不偷偷烧 token |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle, loadModule } = require('../../helpers/load');
-const { makeTempProject } = require('../../helpers/tmpProject');
+const { makeTempProject, copyFixture } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
 
@@ -250,6 +251,47 @@ describe('远景：分段全文大纲只带区间整段在第 N 章之前的段'
   });
 });
 
+describe('远景给近景让位：和前几章细纲窗口重叠的段只给一行', () => {
+  const lineOnly = (i) => i.variants.length === 1 && i.variants[0].level === 'line';
+  const recapNos = (built) => [...ofLayer(built, 'recap').filter(live).map((i) => i.text).join('\n').matchAll(/第 (\d+) 章《/g)].map((m) => Number(m[1]));
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => a + k);
+
+  test('brief 第 32 章：16–30 与窗口 29–31 重叠只交一行，16–28 由前情梗概补上；1–15 照旧整段；说明写进明细', async () => {
+    const built = await build('brief', 32);
+    const g = ofLayer(built, 'globalSummary');
+    assert.ok(lineOnly(g.find((i) => i.id === 'globalSummary:16:30')), JSON.stringify(g.map((i) => [i.id, i.variants?.length])));
+    assert.equal(g.find((i) => i.id === 'globalSummary:1:15').variants.length, 2);
+    assert.deepEqual(recapNos(built).sort((a, b) => a - b), range(16, 28));
+    const note = g.find((i) => i.id === 'supplement:globalSummary').note;
+    assert.ok(note.includes('全文大纲的 第 16–30 章与前几章细纲（第 29–31 章）重叠，只给一行') && note.includes('第 16–28 章由前情梗概一章一行补上'), note);
+  });
+
+  test('write 第 32 章也一样（write 有变化）：16–30 只带一行，16–28 进前情梗概', async () => {
+    const built = await build('write', 32);
+    const seg = ofLayer(built, 'globalSummary').find((i) => i.id === 'globalSummary:16:30');
+    assert.equal(seg.status, 'included');
+    assert.ok(seg.text.startsWith('- 第 16–30 章 · 下山：'), seg.text);
+    assert.deepEqual(recapNos(built), range(16, 28));
+  });
+
+  test('中景补不全（详细度「精简」最多 10 章，窗口前有 13 章）：照旧整段带，不降', async () => {
+    const built = await build('write', 32, {}, { contextDetail: 1 });
+    const seg = ofLayer(built, 'globalSummary').find((i) => i.id === 'globalSummary:16:30');
+    assert.equal(seg.variants.length, 2);
+    assert.ok(!ofLayer(built, 'globalSummary').some((i) => i.id === 'supplement:globalSummary'));
+  });
+
+  test('discuss 没有前几章细纲窗口：不受影响', async () => {
+    const plot = await plotOf(32);
+    const built = await bundle.builder.buildContext(
+      project,
+      { mode: 'discuss', target: { kind: 'manuscript', plotRelPath: plot.relPath }, ask: '聊聊。' },
+      { contextWindow: 200000, maxOutputTokens: 4096, temperature: 0.8, contextDetail: 3 }
+    );
+    assert.equal(ofLayer(built, 'globalSummary').find((i) => i.id === 'globalSummary:16:30').variants.length, 2);
+  });
+});
+
 describe('中景：前情梗概带（0 token）', () => {
   test('brief 第 35 章：只列第 31 章（16–30 已在远景里，32–34 在前几章细纲里），没同步的标计划', async () => {
     const lines = ofLayer(await build('brief', 35), 'recap').filter((i) => i.variants).map((i) => i.variants[0].text);
@@ -342,6 +384,26 @@ describe('brief 工具：recap 块与全文大纲落后提示', () => {
       assert.ok(!early.text.includes('还没进全文大纲'), early.text.split('\n').slice(0, 8).join('\n'));
     } finally {
       await setGlobal(SEGMENTS, 45);
+    }
+  });
+
+  test('sample-novel 第 4 章：第 1–3 章剧情不再三份全文重复（旧版全文大纲整段落在窗口里，只给一行）', async () => {
+    const tf = copyFixture('recap-sample');
+    try {
+      const p = bundle.project.NovelProject.open(tf.dir);
+      const tool = bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'brief');
+      const r = await tool.run({ ...ctx, project: p, workspace: new bundle.ws.Workspace(p) }, { chapter: 4 });
+      assert.equal(r.error, undefined, r.error);
+      const far = section(r.text, '全文大纲（只含本章之前已完结的阶段');
+      assert.equal(far.trim().split('\n').length, 2, far);
+      assert.ok(far.includes('\n- 全文大纲（截至第 3 章）：连日大雨的第三天傍晚') && !far.includes('#### 主线进展'), far);
+      // 第 3 章的事：全文大纲那一段原文不再出现；前几章细纲只留一行梗概（上一章全文已附），正文全文一份。
+      assert.ok(!r.text.includes('灯下认出是镇口那个年轻守卫'), r.text);
+      assert.ok(section(r.text, '前几章细纲').includes('【第 3 章 · 夜访 · 上文 · 已同步】年轻守卫夜里潜入林昭房间摸令牌'), r.text);
+      assert.ok(section(r.text, '上一章全文').includes('是镇口那个年轻守卫。'), r.text);
+      assert.ok(section(r.text, '省略').includes('全文大纲（截至第 3 章）与前几章细纲（第 1–3 章）重叠，只给一行'), r.text);
+    } finally {
+      cleanup(tf.dir);
     }
   });
 

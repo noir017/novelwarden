@@ -193,7 +193,8 @@ describe('brief 边界', () => {
     const text = await brief({ chapter: 8 });
     assert.ok(text.includes('第 8 章还没有细纲'), text);
     assert.ok(text.includes('上一章：第 7 章《沈家》（还没写正文）'));
-    assert.ok(text.includes('林昭〔'), text);
+    // 没细纲：前几章出场的就是对本章出场的最好猜测，照样给整卡（不按「只因前几章出场」压成一行）。
+    assert.ok(text.includes('【林昭（又称 阿昭）】') && text.includes('#### 此刻处境\n\n〔第 7 章计划出场'), text);
   });
 
   test('跳号：第 8 章不存在照实说', async () => {
@@ -210,7 +211,7 @@ describe('brief 边界', () => {
 
   test('characters 点名的人也看；sections 只给要的块', async () => {
     const text = await brief({ chapter: 4, characters: '沈秋、林昭', sections: 'cast' });
-    assert.ok(text.includes('沈秋〔你点名〕'), text);
+    assert.ok(text.includes('【沈秋（又称 秋娘）】') && text.includes('#### 此刻处境\n\n〔你点名〕'), text);
     assert.ok(!text.includes('## 故事时间'));
     assert.ok(text.includes('## 禁止提前登场'));
   });
@@ -513,7 +514,7 @@ describe('brief：相关对象', () => {
 
   test('brief 相关对象不列后文才登场的人', async () => {
     const text = await brief({ chapter: 3, characters: '沈秋' });
-    assert.ok(text.includes('沈秋〔你点名〕'), '人物一块照样看她');
+    assert.ok(text.includes('【沈秋（又称 秋娘）】') && text.includes('〔你点名〕'), '人物一块照样看她');
     assert.ok(!related(text).includes('character:沈秋'), related(text));
   });
 

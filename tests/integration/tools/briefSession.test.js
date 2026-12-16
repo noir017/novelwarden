@@ -187,10 +187,11 @@ describe('brief：同一会话不重发文风指南与全局要求', () => {
     }
   });
 
-  test('没整份发出去（预算太小，文风那一块放不下）不记账，下一次照旧整份', async () => {
+  test('没整份发出去（预算太小，文风那一块只放得下精简版）不记账，下一次照旧整份', async () => {
     await withLongStyle(async () => {
       const tiny = await brief(memo, { chapter: 5, maxChars: 1500 });
-      assert.ok(!tiny.includes(STYLE), tiny);
+      const sentence = '短句为主，动作在前，情绪落在物件上，不写心理解释。';
+      assert.ok(tiny.includes(`${sentence}……`) && !tiny.includes(sentence.repeat(2)), tiny);
       assert.equal(memo.size, 0, JSON.stringify([...memo]));
       assert.ok(full(await brief(memo, { chapter: 5 })));
     });

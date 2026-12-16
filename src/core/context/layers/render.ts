@@ -170,6 +170,58 @@ export function squeeze(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : one;
 }
 
+/** 句末：中英文句号、问号、叹号，连同紧跟的收引号与右括号。 */
+const SENTENCE_END = /[。！？!?][」』”’）)]*/u;
+const LIST_ITEM = /^([-*+]|\d+[.、)])\s/u;
+
+/** 一行的第一句；没有句末标点就是整行。 */
+function firstSentence(line: string): string {
+  const m = SENTENCE_END.exec(line);
+  return m ? line.slice(0, m.index + m[0].length) : line;
+}
+
+/**
+ * 精简档：各节标题加首句（`brief` 的文风指南、全局要求放不下整份时用，确定性、不调模型）。一节的正文以段落开头取这一段的首句；
+ * 以列表开头取这一串列表里每一条的首句——并列的规矩只留第一条等于悄悄丢规矩，每条首句才是「要点」。后面的段、嵌套的列表与续行不带；
+ * 这一节有截掉的，末尾补「……」，读的人知道没给全。
+ */
+export function outlineOf(text: string): string {
+  const out: string[] = [];
+  let mode: 'start' | 'list' | 'done' = 'start';
+  let cut = false;
+  const close = (): void => {
+    if (cut && out.length > 0) {
+      out[out.length - 1] += '……';
+    }
+    cut = false;
+  };
+  for (const raw of text.split('\n')) {
+    const t = raw.trim();
+    if (/^#{1,6}\s/.test(t)) {
+      close();
+      out.push(t);
+      mode = 'start';
+      continue;
+    }
+    if (!t) {
+      continue;
+    }
+    const item = LIST_ITEM.test(t) && !/^\s/.test(raw);
+    if (mode === 'done' || (mode === 'list' && !item)) {
+      // 列表之后的段、嵌套的列表、续行。
+      mode = mode === 'list' && !/^\s/.test(raw) ? 'done' : mode;
+      cut = true;
+      continue;
+    }
+    const s = firstSentence(t);
+    cut ||= s.length < t.length;
+    out.push(s);
+    mode = item ? 'list' : 'done';
+  }
+  close();
+  return out.join('\n');
+}
+
 /**
  * 内联 Markdown 文本里的标题整体下移两级（`#` → `###`、`##` → `####`……，最深到六级），保住原有层级，又不和 `brief` 本身的
  * `##` 分区标题撞级。只动行首的 `#` + 空格；在剥暗设之后调（暗设那一节早已不在文本里）。

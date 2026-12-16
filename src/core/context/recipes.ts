@@ -8,10 +8,10 @@
  * - `plotAhead` 按 `PLOT_AHEAD = 3` 滚动带后 2–3 章细纲边界。
  * - `write` 不带 `facts`、`threadAlerts`、`onstage`：单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线，「本章不出场」
  *   照旧由系统提示点名（`dialog.ts`）。
- * - `brief` 公平装箱、按字数计、固定第 3 档（不随作者界面上的详细度变），顺序即预算优先级（本章细纲与禁止提前登场先扣）；
- *   输出顺序由 `tools/novel/brief.ts` 的 `renderBrief` 排。
+ * - `brief` 公平装箱、按字数计、固定第 3 档（不随作者界面上的详细度变），顺序即预算优先级：按级依次分（0 级本章细纲与禁止提前登场
+ *   先扣，再 1 级文风指南等，最后 2 级人物、设定、前情，给低一级留保底，`pack.ts`）；输出顺序由 `tools/novel/brief.ts` 的 `renderBrief` 排。
  * - 三套都带「近—中—远」剧情回顾（`layers/recap.ts`）：近景是前几章细纲与前文正文，中景 `recap` 是更早没进全文大纲的章一章一行梗概，
- *   远景 `globalSummary` 是全文大纲里区间整段在本章之前的段（防剧透）。
+ *   远景 `globalSummary` 是全文大纲里区间整段在本章之前的段（防剧透），和前几章细纲窗口重叠的段只给一行（`discuss` 没有窗口）。
  */
 import { ContextLimits } from '../model/contextDetail';
 import { FACTS_RELATED_TAG } from './layers/brief';

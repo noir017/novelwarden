@@ -179,11 +179,12 @@ describe('连续性事实：更早·相关', () => {
   });
 
   test('受这一块的预算封顶管：预算紧时先丢补列的', async () => {
-    const b = await brief(31, { charBudget: 1500 });
+    // 1800 字：按级依次分之后文风等 1 级先拿满，事实这一块刚好只放不下末尾补列的那一截（再紧窗口里的也会丢，那是整块预算不够）。
+    const b = await brief(31, { charBudget: 1800 });
     const items = ofLayer(b, 'facts').filter((i) => i.variants);
     const tagged = (i) => i.variants[0].text.includes('〔更早·相关〕');
     const firstDropped = items.findIndex((i) => i.status === 'dropped');
-    assert.ok(firstDropped > 0, '1500 字里放不下全部事实');
+    assert.ok(firstDropped > 0, '1800 字里放不下全部事实');
     assert.ok(items.slice(firstDropped).every((i) => i.status === 'dropped'), '留下的是前缀');
     assert.ok(items.slice(firstDropped).every(tagged), '先丢的是补列的，窗口里的不被挤掉');
   });

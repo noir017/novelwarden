@@ -34,15 +34,17 @@ import { LoreEntry } from '../../model/types';
 import { LayerSpec, isProseMode } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { ChapterText, readChapterText } from './focus';
-import { demoteHeadings, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
+import { demoteHeadings, outlineOf, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
 import { createLexIndex } from '../../model/lexSearch';
 import {
   LEX_MIN_TERMS,
   WHY_EXTRA,
   WHY_LEAD,
   WHY_PLANNED,
+  CAST_WEIGHT_ORDER,
   castNowsOf,
   castOf,
+  castWeightOf,
   collapsePlotPrev,
   linkedLoreOf,
   loreIndexOf,
@@ -58,6 +60,8 @@ import {
 /** 一行里引的处境、原文最多几个字。 */
 const STATE_CHARS = 120;
 const EVIDENCE_CHARS = 160;
+/** 「按设计只给处境一行」那句说明里最多点几个名字，多了说「等」（总数照写）。 */
+const CAPPED_NAMES = 5;
 /** 独立预算只剩这么点时，更早的章整章不附（附几十个字没用）。 */
 const PREV_MIN_CHARS = 200;
 /** 词法检索兜底：相关设定最多补几条、「更早·相关」的连续性事实最多补几条（都受各自那一块的预算管）。 */
@@ -76,8 +80,24 @@ function plain(a: Assembly, spec: Spec, item: { id: string; kind: Parameters<Ass
 
 // ---------------------------------------------------------------- 文风 / 全局要求 / 本章与前后细纲
 
-export function briefWhole(a: Assembly, spec: Spec, item: { id: string; kind: 'style' | 'guidance' | 'plot'; label: string; source?: string; text: string; note?: string }): void {
-  plain(a, spec, { ...item, text: demoteHeadings(item.text.trim()) });
+/**
+ * 整块一条（文风指南、全局要求、本章细纲）。`outline` 时另交一档精简版（{@link outlineOf}：各节标题加首句）：文风指南、全局要求
+ * 放不下整份时降到它，而不是整块丢（「省略」照实写降级）。本章细纲不交：那是任务本身，0 级先扣。
+ */
+export function briefWhole(
+  a: Assembly,
+  spec: Spec,
+  item: { id: string; kind: 'style' | 'guidance' | 'plot'; label: string; source?: string; text: string; note?: string },
+  outline = false
+): void {
+  const { text, ...rest } = item;
+  const full = demoteHeadings(text.trim());
+  const brief = outline ? demoteHeadings(outlineOf(text.trim())) : full;
+  a.offer({
+    ...rest,
+    priority: spec.priority,
+    variants: [{ level: 'full', text: full }, ...(brief.length < full.length ? [{ level: 'essential' as const, text: brief }] : [])],
+  });
 }
 
 /**
@@ -112,14 +132,25 @@ export function briefPlotAhead(a: Assembly, spec: Spec, lines: readonly string[]
 // ---------------------------------------------------------------- 人物
 
 /**
- * 相关人物：剥暗设的角色卡三档（整张 → 要点 → 只剩处境一行），一行写明为什么带、处境取自哪一章（同步过的优先，
- * 之后没同步的计划另列）、上次出场与断档、卡片水位不早于本章的剧透提醒。没卡的人只有处境一行。
+ * 相关人物：剥暗设的角色卡三档（整张 → 要点 → 只剩处境一行），写明为什么带、处境取自哪一章（同步过的优先，之后没同步的计划另列）、
+ * 上次出场与断档、卡片水位不早于本章的剧透提醒。没卡的人只有处境一行。
+ *
+ * 分主次（{@link castWeightOf}）：你点名的与主角排最前、最先升整卡；本章细纲计划出场的其次，整卡或要点；只因前几章出场带上的
+ * 排最后、只交处境一行（卡列进「相关对象」，按设计没给整卡写进「省略」，`supplement:` 条目：卡找得到，压成一行时不占位）。从前块内按挑中顺序均匀降档，十几个人挤的时候主角也只剩要点。
+ *
+ * 整张、要点两档里处境另起「此刻处境」一节（与 `write` 同一个标题），不接在卡的最后一节后面——那常是「人物关系」列表，
+ * 处境一行接上去读起来像关系的最后一条。
  */
 export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
-  const [people, nows, later] = await Promise.all([castOf(a), castNowsOf(a), notYetOf(a)]);
+  const [picked, nows, later] = await Promise.all([castOf(a), castNowsOf(a), notYetOf(a)]);
   const laterNames = new Set(later.map((x) => x.name));
+  const planned = (a.focus.plot?.characters.length ?? 0) > 0;
+  const weights = new Map(picked.map((p) => [p, castWeightOf(p, planned)]));
+  const people = [...picked].sort((x, y) => CAST_WEIGHT_ORDER[weights.get(x)!] - CAST_WEIGHT_ORDER[weights.get(y)!]);
+  const capped: string[] = [];
   for (const p of people) {
     const now = nows.get(p)!;
+    const weight = weights.get(p)!;
     const seen = !now.seen
       ? p.card
         ? '前文同步过的章里没出过场'
@@ -130,7 +161,8 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
       now.newerPlan ? `第 ${now.newerPlan.chapter} 章计划（未同步）另写：${squeeze(now.newerPlan.text, STATE_CHARS / 2)}` : '',
       now.watermark !== undefined ? `⚠ 角色卡已读到第 ${now.watermark} 章（不早于本章），卡上可能写着本章之后的事，别照搬` : '',
     ].filter(Boolean);
-    const stateLine = `- ${p.label}〔${p.why.join('；')}〕${state}。${seen}${extra.length > 0 ? `\n  ${extra.join('；')}` : ''}`;
+    const why = `〔${p.why.join('；')}〕${state}。${seen}`;
+    const stateLine = `- ${p.label}${why}${extra.length > 0 ? `\n  ${extra.join('；')}` : ''}`;
     const meta = {
       ...(p.names.some((n) => laterNames.has(n)) ? { later: true } : {}),
       ...(now.watermark !== undefined ? { watermark: now.watermark } : {}),
@@ -139,23 +171,34 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
       a.offer({ id: `castName:${p.label}`, kind: 'character', priority: spec.priority, label: `角色 · ${p.label}`, meta, variants: [{ level: 'state', text: stateLine }] });
       continue;
     }
+    const base = { id: `character:${p.card.slug}`, kind: 'character' as const, priority: spec.priority, label: `角色 · ${p.card.name}`, source: p.card.relPath, meta };
+    if (weight === 'background') {
+      capped.push(p.card.name);
+      a.offer({ ...base, variants: [{ level: 'state', text: stateLine }] });
+      continue;
+    }
     // 暗设剥不剥只看正文阶段谓词（第 27 条）：brief 交给写正文的 agent，和 write 一样不带。
     const withHidden = !isProseMode(a.request.mode);
-    const full = demoteHeadings(renderCharacter(p.card, false, withHidden));
-    const essential = demoteHeadings(renderCharacter(p.card, true, withHidden));
+    const nowText = [why, ...extra].join('\n');
+    const full = demoteHeadings(renderCharacter(p.card, false, withHidden, nowText));
+    const essential = demoteHeadings(renderCharacter(p.card, true, withHidden, nowText));
     a.offer({
-      id: `character:${p.card.slug}`,
-      kind: 'character',
-      priority: spec.priority,
-      label: `角色 · ${p.card.name}`,
-      source: p.card.relPath,
-      meta,
+      ...base,
+      ...(weight === 'core' ? { core: true } : {}),
       variants: [
-        { level: 'full', text: `${full}\n${stateLine}` },
-        ...(essential !== full ? [{ level: 'essential' as const, text: `${essential}\n${stateLine}` }] : []),
+        { level: 'full', text: full },
+        ...(essential !== full ? [{ level: 'essential' as const, text: essential }] : []),
         { level: 'state', text: stateLine },
       ],
     });
+  }
+  if (capped.length > 0) {
+    a.reject(
+      { id: 'supplement:characters', kind: 'character', priority: spec.priority, label: '相关人物', text: '' },
+      'excluded',
+      `相关人物按设计只给处境一行：只因前几章出场带上的 ${capped.length} 人（${capped.slice(0, CAPPED_NAMES).join('、')}${capped.length > CAPPED_NAMES ? ' 等' : ''}）；` +
+        '要看整卡用 characters 点名，或 read character:名'
+    );
   }
   if (people.length === 0) {
     plain(a, spec, {

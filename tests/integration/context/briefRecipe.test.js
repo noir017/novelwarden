@@ -225,7 +225,7 @@ describe('(b) 公平装箱与独立预算槽', () => {
     layer,
     variants: texts.map((text, k) => ({ level: ['full', 'essential', 'state'][k], text })),
   });
-  const def = (title, layers, extra = {}) => ({ title, layers, sep: '\n', whole: false, first: false, need: 0, cap: Infinity, used: 0, ...extra });
+  const def = (title, layers, extra = {}) => ({ title, layers, sep: '\n', whole: false, priority: 2, need: 0, cap: Infinity, used: 0, ...extra });
 
   test('块内两趟：先全员最精简，再按顺序升级——第一张长卡不会挤掉后面的人', () => {
     const items = [item('长卡', 'characters', 'x'.repeat(400), 'x'.repeat(120), 'x'.repeat(30)), item('短卡', 'characters', 'y'.repeat(80), 'y'.repeat(40), 'y'.repeat(20))];

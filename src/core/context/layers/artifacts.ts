@@ -48,7 +48,7 @@ export const guidance: LayerFn = async (a, spec) => {
     return;
   }
   if (a.request.mode === 'brief') {
-    briefWhole(a, spec, { id: 'guidance', kind: 'guidance', label: '全局要求', source: parsed.relPath, text });
+    briefWhole(a, spec, { id: 'guidance', kind: 'guidance', label: '全局要求', source: parsed.relPath, text }, true);
     return;
   }
   a.admit(

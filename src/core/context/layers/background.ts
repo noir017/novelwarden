@@ -33,7 +33,7 @@ export const style: LayerFn = async (a, spec) => {
     return;
   }
   if (a.request.mode === 'brief') {
-    briefWhole(a, spec, { id: 'style', kind: 'style', label: '文风指南', source: a.project.relPath(a.project.stylePath), text });
+    briefWhole(a, spec, { id: 'style', kind: 'style', label: '文风指南', source: a.project.relPath(a.project.stylePath), text }, true);
     return;
   }
   a.admit(

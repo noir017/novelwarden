@@ -3,15 +3,18 @@
  *
  * - **远景 `globalSummary`**：分段的全文大纲（model/globalSummary.ts 的 `sliceGlobalSummary`），只带区间整段在 N 之前的段；跨过或
  *   晚于 N 的段不带，老文件（没有区间头）覆盖到的章不早于 N 时整份不带——都记一条 excluded 说明原因（第 2 条：按设计没列）。
- *   一段一条，两档（整段 → 一句话），近的先交（预算紧时先保近的；`write` 拼消息时按章号排回去）。
- * - **中景 `recap`**（前情梗概带）：早于前几章细纲窗口、又没被已带上的那几段覆盖的章——包括跨过 N 被跳过的那一段里 N 之前的章——
+ *   一段一条，两档（整段 → 一句话），近的先交（预算紧时先保近的；`write` 拼消息时按章号排回去）。和前几章细纲窗口重叠的段只交
+ *   一句话那一档（远景给近景让位，见 `globalSliceOf`），另记一条说明（`supplement:`，不是截断）。
+ * - **中景 `recap`**（前情梗概带）：早于前几章细纲窗口、又没被整段带上的那几段覆盖的章——包括跨过 N 被跳过的那一段、和窗口重叠
+ *   只给一行的那一段里窗口之前的章——
  *   从近到远读细纲「梗概」现拼一章一行，**不调模型**（第 4 条），最多 `recapChapters` 章；更早没列的、没写梗概的写进说明。
  *
  * 单章同步不自动更新全文大纲（第 4 条）；落后多了由写前简报的切片头提示（tools/novel/brief.ts）。
  */
 import { CONTEXT_DETAIL_LABEL } from '../../model/contextDetail';
 import { hasContent } from '../../model/markdown';
-import { GlobalSlice, parseGlobalSummary, rangeLabel, renderGlobalSegment, sliceGlobalSummary } from '../../model/globalSummary';
+import { GlobalSegment, GlobalSlice, parseGlobalSummary, rangeLabel, renderGlobalSegment, sliceGlobalSummary } from '../../model/globalSummary';
+import { ItemVariant } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { PLOT_LINE_CHARS, demoteHeadings, squeeze } from './render';
 
@@ -21,9 +24,23 @@ const SEGMENT_LINE_CHARS = 120;
 interface GlobalView {
   slice: GlobalSlice;
   source: string;
+  /** 和前几章细纲窗口重叠、只交一行的段（{@link globalSliceOf}）。 */
+  lined: ReadonlySet<GlobalSegment>;
+  /** 旧版那一段和窗口重叠、只交一行。 */
+  legacyLined: boolean;
+  /** 整段带上的那几段覆盖了这一章（只交一行的不算）：中景前情梗概跳过它。 */
+  covers(no: number): boolean;
 }
 
-/** 一次装配共用的全文大纲切片；没有全文大纲（或只是占位）是 undefined。 */
+/**
+ * 一次装配共用的全文大纲切片；没有全文大纲（或只是占位）是 undefined。
+ *
+ * 远景给近景让位：区间末章不早于前几章细纲窗口起点的段（和窗口重叠）只交一行——窗口里那几章前几章细纲与前文正文里都有，
+ * 从前同一段剧情在全文大纲、前几章细纲、上一章全文里各出现一次（Re3 / DOC 近况摘要扣掉原文窗口、AI Dungeon 摘要让位近文，
+ * 竞品调研 A、C）。段里窗口之前的章由中景一章一行补上（与跨过本章的段同一个做法），所以只在中景补得全时才降：段里窗口之前的章
+ * 不超过 `recapChapters`（中景从近到远取，这几章离窗口最近、先进）；补不全的照旧整段带——丢掉远处的事比重复近处几章亏。
+ * 覆盖到第几章未知的旧版不动。没有前几章细纲窗口的配方（`discuss`）窗口起点就是本章，不会重叠。
+ */
 function globalSliceOf(a: Assembly): Promise<GlobalView | undefined> {
   return a.share('globalSlice', async () => {
     const body = await a.project.readGlobalSummary().catch(() => '');
@@ -32,8 +49,34 @@ function globalSliceOf(a: Assembly): Promise<GlobalView | undefined> {
       return undefined;
     }
     const manifest = await a.project.readManifest().catch(() => undefined);
-    return { slice: sliceGlobalSummary(doc, a.focus.no, manifest?.globalSummaryThrough), source: a.project.relPath(a.project.globalSummaryPath) };
+    const slice = sliceGlobalSummary(doc, a.focus.no, manifest?.globalSummaryThrough);
+    const start = windowStartOf(a);
+    const recapFits = (from: number) => a.focus.previous.filter((r) => r.no >= from && r.no < start).length <= a.limits.recapChapters;
+    const lined = new Set(slice.segments.filter((s) => s.to >= start && recapFits(s.from)));
+    const through = slice.legacyThrough;
+    const legacyLined = !!slice.legacy && through !== undefined && through >= start && recapFits(1);
+    const ranges: [number, number][] = slice.segments.filter((s) => !lined.has(s)).map((s) => [s.from, s.to]);
+    if (slice.legacy && through !== undefined && through >= 1 && !legacyLined) {
+      ranges.push([1, through]);
+    }
+    return {
+      slice,
+      source: a.project.relPath(a.project.globalSummaryPath),
+      lined,
+      legacyLined,
+      covers: (n: number) => ranges.some(([x, y]) => n >= x && n <= y),
+    };
   });
+}
+
+/** 前几章细纲窗口「第 a–b 章」；没有窗口是空串。 */
+function windowLabel(a: Assembly): string {
+  const plots = a.focus.prevPlots;
+  if (plots.length === 0) {
+    return '';
+  }
+  const [from, to] = [plots[0].no, plots[plots.length - 1].no];
+  return from === to ? `第 ${from} 章` : `第 ${from}–${to} 章`;
 }
 
 /** 前几章细纲窗口从哪一章起（没有窗口就是本章）：中景只看它之前的章。 */
@@ -70,8 +113,10 @@ export const globalSummary: LayerFn = async (a, spec) => {
     }
     return;
   }
-  const { slice } = view;
+  const { slice, lined, legacyLined } = view;
   const shown = (text: string) => (brief ? demoteHeadings(text) : text);
+  /** 和窗口重叠的只交一行那一档（{@link globalSliceOf}）。 */
+  const pick = (variants: ItemVariant[], near: boolean): ItemVariant[] => (near ? variants.slice(-1) : variants);
   // 近的先交：预算紧时先保住离本章近的段（id 尾巴是区间末章，`write` 拼消息时据此排回章号顺序）。
   for (const seg of [...slice.segments].reverse()) {
     const range = rangeLabel(seg);
@@ -79,24 +124,43 @@ export const globalSummary: LayerFn = async (a, spec) => {
       ...base,
       id: `globalSummary:${seg.from}:${seg.to}`,
       label: `全文大纲 · ${range}${seg.title ? ` · ${seg.title}` : ''}`,
-      variants: [
-        { level: 'full', text: shown(renderGlobalSegment(seg)) },
-        { level: 'line', text: `- ${range}${seg.title ? ` · ${seg.title}` : ''}：${lineOf(seg.text, SEGMENT_LINE_CHARS)}` },
-      ],
+      variants: pick(
+        [
+          { level: 'full', text: shown(renderGlobalSegment(seg)) },
+          { level: 'line', text: `- ${range}${seg.title ? ` · ${seg.title}` : ''}：${lineOf(seg.text, SEGMENT_LINE_CHARS)}` },
+        ],
+        lined.has(seg)
+      ),
     });
   }
+  const legacyLabel = slice.legacyThrough !== undefined ? `全文大纲（截至第 ${slice.legacyThrough} 章）` : '全文大纲';
   if (slice.legacy) {
     const unknown = slice.legacyThrough === undefined && Number.isFinite(no);
     a.offer({
       ...base,
       id: 'globalSummary',
-      label: slice.legacyThrough !== undefined ? `全文大纲（截至第 ${slice.legacyThrough} 章）` : '全文大纲',
+      label: legacyLabel,
       ...(unknown ? { note: '全文大纲没记覆盖到第几章：可能写着本章之后的事，别照搬' } : {}),
-      variants: [
-        { level: 'full', text: shown(slice.legacy) },
-        { level: 'line', text: `- 全文大纲${slice.legacyThrough !== undefined ? `（截至第 ${slice.legacyThrough} 章）` : ''}：${lineOf(slice.legacy, SEGMENT_LINE_CHARS)}` },
-      ],
+      variants: pick(
+        [
+          { level: 'full', text: shown(slice.legacy) },
+          { level: 'line', text: `- ${legacyLabel}：${lineOf(slice.legacy, SEGMENT_LINE_CHARS)}` },
+        ],
+        legacyLined
+      ),
     });
+  }
+  // 和窗口重叠只给一行的说明：那几章别处都有，不是截断（`supplement:`，压成一行的「省略」里不出）。
+  const near = [...[...lined].map((s) => ({ name: `全文大纲的 ${rangeLabel(s)}`, from: s.from })), ...(legacyLined ? [{ name: legacyLabel, from: 1 }] : [])];
+  if (near.length > 0) {
+    const start = windowStartOf(a);
+    const from = Math.min(...near.map((x) => x.from));
+    a.reject(
+      { ...base, id: 'supplement:globalSummary', label: '全文大纲', text: '' },
+      'excluded',
+      `${near.map((x) => x.name).join('、')}与前几章细纲（${windowLabel(a)}）重叠，只给一行（那几章前几章细纲与前文正文里有；要看整段 read global）` +
+        (a.focus.previous.some((r) => r.no >= from && r.no < start) ? `，第 ${from}–${start - 1} 章由前情梗概一章一行补上` : '')
+    );
   }
   const notes: string[] = [];
   if (slice.skipped.length > 0) {
@@ -120,7 +184,7 @@ export const globalSummary: LayerFn = async (a, spec) => {
 
 export const recap: LayerFn = async (a, spec) => {
   const view = await globalSliceOf(a);
-  const covers = view ? view.slice.covers : () => false;
+  const covers = view ? view.covers : () => false;
   const windowStart = windowStartOf(a);
   const candidates = a.focus.previous.filter((r) => r.no < windowStart && !covers(r.no)).reverse();
   const cap = a.limits.recapChapters;

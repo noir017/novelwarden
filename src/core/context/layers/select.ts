@@ -30,6 +30,7 @@ export const LEX_MIN_TERMS = 2;
 export const WHY_EXTRA = '你点名';
 export const WHY_PLANNED = '本章细纲计划出场';
 export const WHY_LEAD = '主角';
+const WHY_ASK = '这一轮的要求里提到';
 
 /** 挑中的一个人：有卡的带卡；没卡的（细纲计划出场、点名的）只有名字。`why` 按挑中的先后。 */
 export interface CastPick {
@@ -79,7 +80,7 @@ export function pickCast(
   for (const card of cards) {
     const hit = o.ask ? matchesKeywords(o.ask, [card.name, ...card.aliases]) : undefined;
     if (hit) {
-      add(card.name, `这一轮的要求里提到「${hit}」`);
+      add(card.name, `${WHY_ASK}「${hit}」`);
     }
   }
   for (const p of takeLast(o.plots.filter((x) => x.no < o.no), o.window).reverse()) {
@@ -93,6 +94,31 @@ export function pickCast(
     add(card.name, WHY_LEAD);
   }
   return [...out.values()];
+}
+
+/**
+ * 挑中的人在 `brief` 人物块里的轻重（块内排序与升档，`write` 不用）：
+ *
+ * - `core`：你点名的；主角（本章细纲排了他，或细纲没排人）——全员先拿最精简形态之后最先直接升整卡。主角本章没排出场就不抢先，
+ *   按 `onstage` 待遇；
+ * - `onstage`：本章细纲计划出场的、这一轮要求提到的——整卡或要点；
+ * - `background`：只因前几章出场带上的——最多处境一行（DOC 每人限额、webnovel-writer 近度优先，竞品调研 B、C；`pickCast` 已按
+ *   近到远挑，近的排前）。本章没细纲、或细纲没排人时，前几章出场的就是对本章出场的最好猜测，算 `onstage`。
+ *
+ * `planned`：本章细纲排了出场人物。
+ */
+export type CastWeight = 'core' | 'onstage' | 'background';
+export const CAST_WEIGHT_ORDER: Record<CastWeight, number> = { core: 0, onstage: 1, background: 2 };
+
+export function castWeightOf(p: Pick<CastPick, 'why'>, planned: boolean): CastWeight {
+  const onPlan = !planned || p.why.includes(WHY_PLANNED);
+  if (p.why.includes(WHY_EXTRA) || (p.why.includes(WHY_LEAD) && onPlan)) {
+    return 'core';
+  }
+  if (onPlan || p.why.includes(WHY_LEAD) || p.why.some((w) => w.startsWith(WHY_ASK))) {
+    return 'onstage';
+  }
+  return 'background';
 }
 
 /** 一个人在本章开始时的处境、断档与卡片水位（只看第 `no` 章之前）。 */

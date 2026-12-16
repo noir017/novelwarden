@@ -2,8 +2,9 @@
  * `brief` —— 写或重写第 N 章正文之前的必查简报。**只读、不花钱、不写盘**（第 4 / 18 条），一律按「第 N 章之前」切片。
  *
  * 装配是 `core/context/` 的第三套配方（`mode: 'brief'`，brief 二期）：挑人、处境与断档、设定分档与扫描源、提前登场名单、
- * 叙事线与写正文同一套口径，暗设同一个谓词剥掉（`isProseMode`），按字数公平装箱（本章细纲与禁止提前登场先扣，其余块平分，
- * 块内先全员最精简再升级；连续性事实与别的块同出时最多占四成；前文正文另给 20000 字独立预算）。这里只剩三样：
+ * 叙事线与写正文同一套口径，暗设同一个谓词剥掉（`isProseMode`），按字数公平装箱（按级依次分：本章细纲与禁止提前登场先扣，
+ * 再文风指南等 1 级，最后人物、设定等 2 级，给低一级留保底；块内先全员最精简再升级；连续性事实与别的块同出时最多占四成；
+ * 前文正文另给 20000 字独立预算）。这里只剩三样：
  *
  * 1. 参数校验（旧参数全兼容）与 `sections` → 层的一对一映射（{@link SECTION_LAYERS}）；
  * 2. 切片头（{@link headLines}：目标细纲 / 正文状态、上一章、跳号、孤儿细纲、前面没同步的章、全文大纲落后的温和提示）；
@@ -105,11 +106,13 @@ export const briefTool: ToolDef = {
   name: 'brief',
   description:
     '写或重写第 N 章正文之前必查的简报（只读、不花钱）：严格只看第 N 章之前的内容，补写旧章也不剧透。' +
-    '默认内联：新鲜度告警（前面有没同步或同步后改过的章、跳号）、文风指南、全局要求、相关设定' +
+    '默认内联：新鲜度告警（前面有没同步或同步后改过的章、跳号）、文风指南、全局要求（放不下整份降为各节标题加首句）、相关设定' +
     '（常驻底盘 alwaysInclude 置顶，再是细纲点名、细纲/出场角色卡明面/上一章正文末尾命中的整条含新事实尾巴，放不下降一句话，' +
     '加前几章定稿出现过的、点名与命中条目明面里连带提到的、字面没提到但与本章细纲检索相关的设定一句话；暗设不出）、' +
-    '相关人物（剥暗设的角色卡整张→要点→处境一行，保留处境来源章、未同步计划、断档与水位剧透提醒）、' +
-    '全文大纲里整段在本章之前的阶段（跨过本章的段不带）、更早没进全文大纲的章一章一行梗概、前 3 章细纲梗概与关键事件、近期连续性事实（更早的按本章细纲检索补几条，标〔更早·相关〕）、' +
+    '相关人物（剥暗设的角色卡整张→要点→处境一行：点名的与主角最先给整卡，本章细纲计划出场的整卡或要点，只因前 2 章出场带上的只给处境一行；' +
+    '保留处境来源章、未同步计划、断档与水位剧透提醒）、' +
+    '全文大纲里整段在本章之前的阶段（跨过本章的段不带，和前 3 章细纲重叠的只给一行）、更早没进全文大纲的章一章一行梗概、前 3 章细纲梗概与关键事件、' +
+    '近期连续性事实（更早的按本章细纲检索补几条，标〔更早·相关〕）、' +
     '故事时间、进行中的叙事线与伏笔（断线、逾期、本章计划埋或收的置顶，收伏笔附种子所在章号，没到回收章的标「第 b 章前不要揭开」）、' +
     '后文才登场不能提前露脸的人、本章细纲全文（plot:N）与后 3 章关键事件边界。' +
     '「相关对象」只列未完整内联（被降级/丢弃/未附）的对象、细纲点名但没建条目的设定、叙事线全文与远期伏笔种子所在章，按需一轮并发 read。' +
@@ -506,7 +509,8 @@ function renderBrief(rc: RenderCtx, headText: string, built: BuiltContext): stri
 /**
  * 逐轮加大留位直到不超 maxChars，不设轮数上限：每轮至少多留超出的字数，也至少多留一条留下的条目的长度——条目整条进出，
  * 只多留两三个字挤不掉任何一条。涨到块一条不留就停（还超就是尾巴本身放不下，交给调用方）。不超之后，留位比实际的尾巴多出来的
- * 再回填一次（只认不超的结果）。
+ * 再回填（只认不超的结果）：按实际的尾巴回填超了，就按回填那一轮自己的尾巴再试——放进的块不同尾巴也不同（本章细纲放进来，
+ * 「省略」与「相关对象」就少一条；按设计没列的说明是固定开销），只差几个字时这一步把本章细纲找回来。最多试 {@link REFILL_TRIES} 次。
  */
 function settle(pass: (style: OmitStyle, reserve: number) => Pass, style: OmitStyle, reserve: number, maxChars: number): Pass {
   let res = pass(style, reserve);
@@ -515,13 +519,23 @@ function settle(pass: (style: OmitStyle, reserve: number) => Pass, style: OmitSt
     res = pass(style, reserve);
   }
   if (res.budgeted.length <= maxChars && res.lossy && res.footer < reserve) {
-    const refill = pass(style, res.footer);
-    if (refill.budgeted.length <= maxChars && refill.budgeted.length > res.budgeted.length) {
-      res = refill;
+    let next = res.footer;
+    for (let k = 0; k < REFILL_TRIES && next < reserve; k++) {
+      const refill = pass(style, next);
+      if (refill.budgeted.length <= maxChars) {
+        if (refill.budgeted.length > res.budgeted.length) {
+          res = refill;
+        }
+        break;
+      }
+      next = Math.max(next + 1, refill.footer);
     }
   }
   return res;
 }
+
+/** 回填最多试几次（{@link settle}）。 */
+const REFILL_TRIES = 3;
 
 /**
  * 必不超的最后一道：块全丢、「省略」也压成一行了还超（对象名或标题极长），「相关对象」从末尾一行行去掉并在「省略」里说一句；
@@ -602,7 +616,7 @@ function renderPass(rc: RenderCtx, headText: string, packed: BuiltContext, style
     if (design) {
       designed.push(b);
     }
-    if (b.first) {
+    if (b.priority === 0) {
       firstUsed += b.used;
       firstFull &&= dropped === 0 && !degraded;
     }
@@ -613,6 +627,8 @@ function renderPass(rc: RenderCtx, headText: string, packed: BuiltContext, style
     const howTo = HOW_TO[key] ?? `read plot:${rc.no}`;
     if (b.whole && dropped > 0) {
       omitted.push(`- ${blockLabel(b)}：整块没放下（${why}）；补查：${howTo}，或调大 maxChars`);
+    } else if (b.whole && degraded) {
+      omitted.push(`- ${blockLabel(b)}：整份放不下，降为精简版（各节标题加首句）（${why}）；补查：${howTo}，或调大 maxChars`);
     } else if (dropped > 0 || degraded) {
       const detail = [
         degEssential > 0 ? `${degEssential} 条降级为要点` : '',
@@ -627,7 +643,8 @@ function renderPass(rc: RenderCtx, headText: string, packed: BuiltContext, style
     if (design) {
       omitted.push(`- ${design.note}`);
     }
-    // 按设计补列的说明（`supplement:`，连带、检索补的条目是怎么来的）：不是截断，只在逐条写时出，压成一行时不占位。
+    // 按设计的说明（`supplement:`：连带、检索补的条目是怎么来的，只因前几章出场的人只给处境一行、全文大纲和窗口重叠只给一行）：
+    // 内容在简报里或在「相关对象」里找得到，不是截断，只在逐条写时出，压成一行时不占位。
     const supplement = inBlock.find((i) => i.id.startsWith('supplement:') && i.note);
     if (supplement) {
       omitted.push(`- ${supplement.note}`);
@@ -674,11 +691,13 @@ function relatedLines(rc: RenderCtx, items: readonly ContextItem[]): string[] {
   const name = (rel: string) => formatTarget(rc.project, rel, rc.tindex);
   const of = (layer: LayerId) => items.filter((i) => i.layer === layer);
   const lines: string[] = [];
-  if (of('style').some((i) => i.status === 'dropped')) {
-    lines.push('- style（文风指南，超出预算未内联）');
+  const wholeState = (layer: LayerId): string =>
+    of(layer).some((i) => i.status === 'dropped') ? '超出预算未内联' : of(layer).some((i) => i.status === 'degraded') ? '只内联了精简版' : '';
+  if (wholeState('style')) {
+    lines.push(`- style（文风指南，${wholeState('style')}）`);
   }
-  if (of('guidance').some((i) => i.status === 'dropped')) {
-    lines.push('- config#全局要求（全局要求，超出预算未内联）');
+  if (wholeState('guidance')) {
+    lines.push(`- config#全局要求（全局要求，${wholeState('guidance')}）`);
   }
   if (of('globalSummary').some((i) => i.variants && i.status !== 'excluded' && !isFull(i) && !i.id.endsWith(':none'))) {
     lines.push('- global（全文大纲，没完整内联）');
@@ -698,9 +717,10 @@ function relatedLines(rc: RenderCtx, items: readonly ContextItem[]): string[] {
     lines.push(`- ${name(prev.chapter.relPath)}（上一章正文，接住结尾）`);
   }
 
-  // 后文才登场的人不列卡（别引读的人去翻）；水位不早于本章的标剧透。
+  // 后文才登场的人不列卡（别引读的人去翻）；水位不早于本章的标剧透。有卡却只给了处境一行（降档的，或只因前几章出场、按设计只给
+  // 一行的）都列。
   const cards = of('characters')
-    .filter((i) => i.source && !isFull(i) && !i.meta?.later)
+    .filter((i) => i.source && (!isFull(i) || i.level === 'state') && !i.meta?.later)
     .map((i) => `${name(i.source!)}${i.meta?.watermark !== undefined ? `（⚠ 卡片水位第 ${i.meta.watermark} 章，可能写着本章之后的事）` : ''}`);
   if (cards.length > 0) {
     lines.push(`- ${capped(cards, RELATED_CARDS)}`);
