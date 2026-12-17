@@ -74,8 +74,11 @@ public class MainActivity extends Activity {
     private LinearLayout panelButtons;
     /** 当前服务端的源（scheme://host:port）：同源的链接留在 WebView 里，别的交给浏览器 */
     private Uri base;
-    /** 远程模式被前置鉴权网关（CF Access / Authelia 等）重定向到的源：认证完成跳回 base 前留在 WebView */
-    private Uri authOrigin;
+    /**
+     * 主框架被服务端 3xx 带离 base（CF Access / Authelia 等前置鉴权网关）后置位，跳回 base 才清：
+     * 期间主框架的 http(s) 跳转一律留在 WebView。不只记一个鉴权源，因为 SSO 常经多个域名（网关 → IdP → 网关）
+     */
+    private boolean inAuthFlow;
     /** 本次 boot 远程自动提交令牌只试一次，避免已存令牌失效时反复提交 */
     private boolean autoLoginTried;
     private boolean starting;
@@ -150,10 +153,10 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                 Uri u = req.getUrl();
                 if (sameOrigin(u)) return false;
-                // 服务端 3xx 重定向（CF Access 等前置鉴权网关）留在 WebView 内完成登录，
-                // 并记住目标鉴权源以放行其页内表单提交与跳转，直到跳回 base；其余外部链接仍交系统浏览器
-                if (req.isForMainFrame() && isHttpUri(u) && (req.isRedirect() || isAuthOrigin(u))) {
-                    authOrigin = originOf(u);
+                // 服务端 3xx 重定向（CF Access 等前置鉴权网关）留在 WebView 内完成登录：鉴权站的 cookie 只种在
+                // WebView 里，交给系统浏览器就再也回不来。认证途中经过的各个域名都放行，直到跳回 base；其余外部链接仍交系统浏览器
+                if (req.isForMainFrame() && isHttpUri(u) && (req.isRedirect() || inAuthFlow)) {
+                    inAuthFlow = true;
                     return false;
                 }
                 openExternal(u);
@@ -170,7 +173,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 if (!loadFailed && !starting) panel.setVisibility(View.GONE);
                 if (!sameOrigin(Uri.parse(url))) return;
-                authOrigin = null;
+                inAuthFlow = false;
                 view.evaluateJavascript(THEME_HOOK, null);
                 view.evaluateJavascript(SELECTION_HOOK, null);
                 if ("remote".equals(mode())) handleRemoteAuth();
@@ -216,7 +219,7 @@ public class MainActivity extends Activity {
 
     /** 按当前模式启停内置服务端，再打开对应的地址 */
     private void boot() {
-        authOrigin = null;
+        inAuthFlow = false;
         autoLoginTried = false;
         if ("remote".equals(mode())) {
             starting = false;
@@ -285,10 +288,6 @@ public class MainActivity extends Activity {
 
     private boolean sameOrigin(Uri u) {
         return sameOrigin(base, u);
-    }
-
-    private boolean isAuthOrigin(Uri u) {
-        return sameOrigin(authOrigin, u);
     }
 
     /**

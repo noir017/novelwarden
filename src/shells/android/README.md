@@ -7,7 +7,7 @@
 
 - **本机**（内置服务）：app 里带着独立版打成的 node 单文件和 Termux 编的 node，起在 `127.0.0.1` 上，带每台设备随机生成的令牌，
   壳替作者走 `/login` 登录（`WebView.postUrl`），再打开首页。
-- **远程**：不起内置服务，打开设置里填的服务器地址（Docker 版，或 `--host` 绑出去的独立版）。支持前置 SSO 网关（如 Cloudflare Access：服务端 3xx 重定向与鉴权页内跳转留在 WebView 完成）；先开首页，落到 `/login` 且有已存令牌时自动提交一次，空着就在网页上登录，输对一次壳就记下（交表单时令牌进 sessionStorage，下一页不是登录页才取出来存），不靠只管 30 天的 cookie。
+- **远程**：不起内置服务，打开设置里填的服务器地址（Docker 版，或 `--host` 绑出去的独立版）。支持前置 SSO 网关（如 Cloudflare Access：服务端 3xx 把主框架带离后，跳回服务端之前的 http(s) 跳转都留在 WebView 完成，鉴权 cookie 才留得住；Google 账号登录拒绝嵌入式 WebView，用不了）；先开首页，落到 `/login` 且有已存令牌时自动提交一次，空着就在网页上登录，输对一次壳就记下（交表单时令牌进 sessionStorage，下一页不是登录页才取出来存），不靠只管 30 天的 cookie。
 
 ## 目录
 
