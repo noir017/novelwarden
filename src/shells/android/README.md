@@ -13,7 +13,8 @@
 
 | 路径 | 内容 |
 |---|---|
-| `app/src/main/java/…/MainActivity.java` | WebView、两种模式的启动、原生的服务端设置对话框、书放在哪（存储权限）、返回键菜单、连不上时的提示页 |
+| `app/src/main/java/…/MainActivity.java` | 一个窗口：WebView、两种模式的启动、原生的服务端设置对话框、书放在哪（存储权限）、返回键菜单、连不上时的提示页 |
+| `app/src/main/java/…/BookActivity.java` | 另开的书窗口：就是 MainActivity，只在清单里换成 `documentLaunchMode="always"`，每本一张最近任务卡片 |
 | `app/src/main/java/…/ShellWebView.java` | WebView 子类：页面说正文区有自己的选字浮条时，选中一段字不弹系统的选字工具条 |
 | `app/src/main/java/…/LocalServer.java` | 起停内置服务：从 assets 拷出 `server.cjs`、挑端口、配环境变量、等 `/login` 回 200、输出进 logcat 与 `files/server.log` |
 | `app/src/main/java/…/ServerService.java` | 前台服务，只为挂一条常驻通知（理由见下） |
@@ -73,7 +74,11 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
   靠 `requestLegacyExternalStorage`）。第一次用本机模式时问一次，不给就放 `Android/data/<包名>/files/books`（卸载时一起删）。
   换了位置（之后才授权）服务会以新的家目录重起，最近打开的书记的是绝对路径，照样打得开。
 - **前台服务**：写一章要几分钟，切到别的 app 时系统会把后台 app 连同它起的子进程一起冻住（Android 11+ 的 cached apps freezer），
-  模型的流断在半路。有前台服务的 app 不算后台。只在本机模式起；从最近任务里划掉 app 时连同 node 一起收掉。
+  模型的流断在半路。有前台服务的 app 不算后台。只在本机模式起；最后一张卡片从最近任务里划掉（或最后一个窗口关掉）时连同 node 一起收掉。
+- **多窗口**：页面开着「新窗口中打开项目」时，开另一本书会 `window.open` 同源网址，壳另起一个 `BookActivity`
+  （最近任务里单独一张卡片，能分屏），外链才交给系统浏览器——同源的交给浏览器只会落在登录页（cookie 在 WebView 里）。
+  几个窗口共用一个服务端与 cookie；每个窗口记着自己开的页面，重起服务端、换端口、进程回收后重建都回到它；
+  回到前台时发现服务端换了（别的窗口重起了它、改了服务端设置）就重连。返回键菜单在开着别的窗口时多一项「关闭这个窗口」，「退出」关掉所有窗口。
 - **令牌只走登录页**：壳不自己算 cookie（那是 `standalone/auth.ts` 的事），用 `postUrl` 交令牌，cookie 由服务端种。
 - **系统栏跟页面主题**：页面换主题时把 `<meta name="theme-color">` 改成标题栏底色（`media/src/editor/shell.ts`），
   壳在页面加载完时注入一段 MutationObserver 盯住它，经 `addJavascriptInterface` 的 `NovelForgeShell.setBarColor` 染状态栏与导航栏、
@@ -94,6 +99,7 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
   `title=` 提示（行上的小圆点、时间线卡片上的完整日期）。「在外部打开」（`xdg-open`）在手机上什么都不做，触屏上不显示这一项。
 - 选字条换成页面的浮条（2026-11-30）：没有在真机上走过。认「选中了一段」靠 Chromium 菜单项的标题（系统的「复制」「剪切」字串，
   `SelectActionMenuHelper` 现在这么取），哪天变了就退回系统那一条；长按选词与手指连点两下在各家 WebView 上的表现要真机看。
+- 多窗口（2026-12-18）：只在 CI 上编过，没在真机上走过；划掉卡片时靠 AOSP「先从最近任务删掉、再通知服务」的顺序判断是不是最后一张，各家 ROM 要真机看。
 - 返回键先收页面里的层（2026-10-31）：只在无头浏览器与 jsdom 里验过 `nfBack()`，壳这一侧（`evaluateJavascript` 回调）没在真机上走过。
 - redroid 里没有触屏设备，WebView 报的是 `(pointer: none)` 而不是 `(pointer: coarse)`；放大点击目标的样式两种都认，
   真手机上的 `coarse` 还没实测。

@@ -3,6 +3,7 @@ package io.github.noir017.novelforge;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
@@ -57,15 +58,24 @@ import java.util.concurrent.Executors;
  *   （设置里填的，或在网页登录页上输对过一次的）。
  * 服务端设置是原生对话框：页面属于服务端，远程那台的版本不一定认识这个壳。入口是返回键弹出的菜单，
  * 连不上时的提示页上也有。
+ *
+ * 一个实例就是一个窗口，各开各的书（服务端一个窗口一条 WebSocket）。页面开新窗口（「新窗口中打开项目」）时
+ * 另起一个 {@link BookActivity}，在最近任务里单独一张卡片。几个窗口共用一个内置服务端，最后一个窗口关掉才收。
  */
 public class MainActivity extends Activity {
     private static final String TAG = "NovelForge";
     private static final int REQ_STORAGE = 1;
     private static final int REQ_NOTIFY = 2;
+    /** 窗口要开的页面：服务端上的路径（带查询串），比如 {@code /?project=…} */
+    static final String EXTRA_TARGET = "target";
+    private static final String STATE_TARGET = "target";
+    private static final String STATE_TARGET_SERVER = "target_server";
 
     /** 进程级：Activity 重建不重启服务端 */
     private static LocalServer server;
     private static final ExecutorService bg = Executors.newSingleThreadExecutor();
+    /** 进程里活着的窗口数（只在 UI 线程改）：最后一个关掉才收服务端 */
+    private static int liveWindows;
 
     private SharedPreferences prefs;
     private ShellWebView web;
@@ -74,6 +84,12 @@ public class MainActivity extends Activity {
     private LinearLayout panelButtons;
     /** 当前服务端的源（scheme://host:port）：同源的链接留在 WebView 里，别的交给浏览器 */
     private Uri base;
+    /**
+     * 这个窗口开着的页面（服务端上的路径）：重起服务端、换了端口、进程被回收后重建都回到它，而不是首页
+     * （首页跳到「最近操作的那本」，可能是别的窗口开着的书）。只对记下它时的那个服务端有效，见 {@link #targetServer}
+     */
+    private String target = "/";
+    private String targetServer;
     /**
      * 主框架被服务端 3xx 带离 base（CF Access / Authelia 等前置鉴权网关）后置位，跳回 base 才清：
      * 期间主框架的 http(s) 跳转一律留在 WebView。不只记一个鉴权源，因为 SSO 常经多个域名（网关 → IdP → 网关）
@@ -89,6 +105,14 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("novelforge", MODE_PRIVATE);
         if (server == null) server = new LocalServer(this, prefs);
+        liveWindows++;
+        if (savedInstanceState != null && savedInstanceState.getString(STATE_TARGET) != null) {
+            target = safeTarget(savedInstanceState.getString(STATE_TARGET));
+            targetServer = savedInstanceState.getString(STATE_TARGET_SERVER);
+        } else {
+            target = safeTarget(getIntent().getStringExtra(EXTRA_TARGET));
+            targetServer = serverKey();
+        }
 
         FrameLayout root = new FrameLayout(this);
         web = new ShellWebView(this);
@@ -187,14 +211,19 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
-            /** window.open（外部链接）：交给系统浏览器 */
+            /**
+             * window.open：服务端自己的页面（「新窗口中打开项目」开的另一本书）另起一个窗口，外部链接交给系统浏览器。
+             * 同源的也交给浏览器的话，那边没有 WebView 里的登录 cookie，只会落在登录页
+             */
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 WebView probe = new WebView(MainActivity.this);
                 probe.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        openExternal(req.getUrl());
+                        Uri u = req.getUrl();
+                        if (sameOrigin(u)) openWindow(pathOf(u));
+                        else openExternal(u);
                         v.destroy();
                         return true;
                     }
@@ -202,6 +231,13 @@ public class MainActivity extends Activity {
                 ((WebView.WebViewTransport) resultMsg.obj).setWebView(probe);
                 resultMsg.sendToTarget();
                 return true;
+            }
+
+            /** 最近任务的卡片上标出这个窗口开的是哪本书（页面标题「文件 - 书名 - Novelwarden」） */
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onReceivedTitle(WebView view, String title) {
+                if (title != null && !title.isEmpty()) setTaskDescription(new ActivityManager.TaskDescription(title));
             }
 
             @Override
@@ -217,10 +253,17 @@ public class MainActivity extends Activity {
         return prefs.getString("mode", "local");
     }
 
-    /** 按当前模式启停内置服务端，再打开对应的地址 */
+    /** 按当前模式启停内置服务端，再打开这个窗口的页面 */
     private void boot() {
         inAuthFlow = false;
         autoLoginTried = false;
+        rememberTarget();
+        // 换了服务端（本机 ↔ 远程、换了远程地址）：原来那台上的工程路径在这台上没有意义，回首页
+        String key = serverKey();
+        if (!key.equals(targetServer)) {
+            target = "/";
+            targetServer = key;
+        }
         if ("remote".equals(mode())) {
             starting = false;
             bg.execute(server::stop);
@@ -235,7 +278,7 @@ public class MainActivity extends Activity {
             showPanel("正在连接 " + base + "…", true);
             // 远程先开首页而非直接 POST /login：经过 CF Access 等前置鉴权网关时 POST 会被 302 拦掉；
             // 过完网关若服务端返回登录页，再由 onPageFinished 替作者提交已存令牌
-            web.loadUrl(base + "/");
+            web.loadUrl(base + target);
             return;
         }
         if (!publicStorageGranted() && !prefs.getBoolean("storage_asked", false)) {
@@ -263,10 +306,48 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** 走服务端自己的登录页：交令牌、种 cookie、跳回首页（首页再跳到最近打开的那本书） */
+    /** 走服务端自己的登录页：交令牌、种 cookie、跳到这个窗口的页面（首页的话再跳到最近打开的那本书） */
     private void login(String token) {
-        String form = "token=" + Uri.encode(token) + "&next=%2F";
+        String form = "token=" + Uri.encode(token) + "&next=" + Uri.encode(target);
         web.postUrl(base + "/login", form.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** {@link #target} 属于哪个服务端：本机的换端口、换书的位置都还是它（最近打开的书记的是绝对路径） */
+    private String serverKey() {
+        return "remote".equals(mode()) ? "remote " + prefs.getString("remote_url", "") : "local";
+    }
+
+    /** 记下这个窗口眼下开着的页面；登录页、前置鉴权网关上的页面不算 */
+    private void rememberTarget() {
+        String url = web.getUrl();
+        if (url == null) return;
+        Uri u = Uri.parse(url);
+        if (sameOrigin(u) && !"/login".equals(u.getPath())) target = pathOf(u);
+    }
+
+    /** 服务端上的路径带查询串（工程在 ?project= 上），不要锚点 */
+    private static String pathOf(Uri u) {
+        String path = u.getEncodedPath();
+        String query = u.getEncodedQuery();
+        return (path == null || path.isEmpty() ? "/" : path) + (query == null ? "" : "?" + query);
+    }
+
+    /**
+     * 只认本源上的路径（与服务端 auth.ts 的 safeNext 同一条规矩）：「@别处」拼在源后面就成了另一台主机，
+     * 「//别处」当登录后的跳转地址也是。MainActivity 是导出的，extra 谁都能塞
+     */
+    private static String safeTarget(String t) {
+        return t != null && t.startsWith("/") && !t.startsWith("//") && !t.startsWith("/\\") ? t : "/";
+    }
+
+    /** 另起一个书窗口：最近任务里单独一张卡片（BookActivity 在清单里是 documentLaunchMode="always"） */
+    private void openWindow(String path) {
+        startActivity(new Intent(this, BookActivity.class).putExtra(EXTRA_TARGET, path));
+    }
+
+    /** 这个 app 在最近任务里的卡片数（进程回收过、Activity 还没重建的也算） */
+    private int appTaskCount() {
+        return getSystemService(ActivityManager.class).getAppTasks().size();
     }
 
     private static Uri originOf(Uri u) {
@@ -585,11 +666,16 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** 开着别的窗口时多一项「关闭这个窗口」；「退出」关掉所有窗口 */
     private void showShellMenu() {
+        CharSequence[] items = appTaskCount() > 1
+                ? new CharSequence[]{"服务端设置…", "关闭这个窗口", "退出 Novelwarden"}
+                : new CharSequence[]{"服务端设置…", "退出 Novelwarden"};
         new AlertDialog.Builder(this)
-                .setItems(new CharSequence[]{"服务端设置…", "退出 Novelwarden"}, (d, which) -> {
+                .setItems(items, (d, which) -> {
                     if (which == 0) showServerSettings();
-                    else quit();
+                    else if (which == items.length - 1) quit();
+                    else finishAndRemoveTask();
                 })
                 .show();
     }
@@ -597,14 +683,36 @@ public class MainActivity extends Activity {
     private void quit() {
         shutdownServer();
         ServerService.stop(this);
+        for (ActivityManager.AppTask t : getSystemService(ActivityManager.class).getAppTasks()) {
+            try {
+                t.finishAndRemoveTask();
+            } catch (IllegalArgumentException ignored) {
+                // 这张卡片刚被划掉了
+            }
+        }
         finishAndRemoveTask();
     }
 
-    /** 本机服务进程意外退出了（或书的位置变了）：回到前台时重新起 */
+    /** 本机服务进程意外退出了（或书的位置变了）、别的窗口重起了服务端或改了服务端设置：回到前台时重新连 */
     @Override
     protected void onResume() {
         super.onResume();
-        if ("local".equals(mode()) && base != null && !starting && !server.isRunning(booksDir())) boot();
+        if (base != null && !starting && !connectedToCurrentServer()) boot();
+    }
+
+    /** 这个窗口连着的就是眼下该连的那个服务端（本机的还得在跑） */
+    private boolean connectedToCurrentServer() {
+        if ("remote".equals(mode())) return sameOrigin(originOf(Uri.parse(prefs.getString("remote_url", ""))), base);
+        String url = server.runningUrl(booksDir());
+        return url != null && sameOrigin(Uri.parse(url), base);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        rememberTarget();
+        out.putString(STATE_TARGET, target);
+        out.putString(STATE_TARGET_SERVER, targetServer);
     }
 
     @Override
@@ -619,7 +727,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing()) {
+        liveWindows--;
+        // 还开着别的窗口就留着服务端；划掉卡片那条路见 ServerService.onTaskRemoved
+        if (isFinishing() && liveWindows == 0) {
             shutdownServer();
             ServerService.stop(this);
         }

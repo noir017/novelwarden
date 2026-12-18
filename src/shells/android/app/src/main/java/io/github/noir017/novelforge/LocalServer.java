@@ -52,9 +52,10 @@ final class LocalServer {
 
     private final Context ctx;
     private final SharedPreferences prefs;
-    private Process proc;
-    private Status status;
-    private File booksDir;
+    // volatile：几个窗口的 UI 线程不加锁读（start 持锁要等几十秒），写都在持锁的 start / stop 里
+    private volatile Process proc;
+    private volatile Status status;
+    private volatile File booksDir;
     /** 最近的输出，启动失败时拿来当原因 */
     private final ArrayDeque<String> tail = new ArrayDeque<>();
 
@@ -64,8 +65,15 @@ final class LocalServer {
     }
 
     /** 在跑、而且书的位置没变 */
-    synchronized boolean isRunning(File books) {
-        return proc != null && proc.isAlive() && status != null && status.ok && books.equals(booksDir);
+    boolean isRunning(File books) {
+        return runningUrl(books) != null;
+    }
+
+    /** 在跑、而且书的位置没变时返回它的地址，否则 null。不加锁：别的窗口正在 start 时 UI 线程也不卡 */
+    String runningUrl(File books) {
+        Process p = proc;
+        Status s = status;
+        return p != null && p.isAlive() && s != null && s.ok && books.equals(booksDir) ? s.url : null;
     }
 
     /**

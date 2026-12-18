@@ -40,6 +40,15 @@
             </intent-filter>
         </activity>
 
+        <!-- 另开的书窗口：每开一个是最近任务里单独一张卡片（documentLaunchMode），关掉就从最近任务里消失 -->
+        <activity
+            android:name=".BookActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".ServerService"
             android:exported="false"
