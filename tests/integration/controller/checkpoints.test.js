@@ -8,7 +8,7 @@
  * | 跟现在比：三类 + `hashNow`；存档点不在了回 `error` | 面板要据此画、退回时原样带回来 |
  * | 退回：toast 汇总、`pushState`、重推列表（多了「退回之前」）与这个存档点的比较（变成一模一样） | 作者看得到退回了什么、还能退回来 |
  * | 有任务在跑：拒绝，什么都不动 | 一边写一边退，谁也说不清 |
- * | 写备注：自动的留住 | 不被自动裁掉 |
+ * | 写备注：自动的留住；手动的改备注 | 不被自动裁掉；存完也能补、能改 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -168,5 +168,13 @@ describe('跟现在比与退回', () => {
     assert.equal(after.auto, false);
     assert.equal(after.note, '改坏之前');
     assert.match(toasts(), /会一直留着/);
+  });
+
+  test('写备注：手动的改备注，toast 说改好了', async () => {
+    await send({ type: 'noteCheckpoint', id, note: '  开头定稿  ' });
+    const after = ofType('checkpoints')[0].entries.find((e) => e.id === id);
+    assert.equal(after.auto, false);
+    assert.equal(after.note, '开头定稿');
+    assert.match(toasts(), /^info: 存档点的备注改好了：.*「开头定稿」。$/);
   });
 });

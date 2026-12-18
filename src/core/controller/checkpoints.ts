@@ -73,11 +73,13 @@ export async function saveCheckpoint(c: ChatController, note: string): Promise<v
   await pushCheckpoints(c);
 }
 
-/** 写备注（自动的就此留住）。之后重推列表。 */
+/** 写备注（手动的改备注，自动的就此留住）。之后重推列表。 */
 export async function setCheckpointNote(c: ChatController, id: string, note: string): Promise<void> {
   try {
     const cp = await noteCheckpoint(c.project, id, typeof note === 'string' ? note : '');
-    c.toast(`存档点 ${describeCheckpoint(cp)} 会一直留着，不会被自动裁掉。`);
+    c.toast(
+      cp.kept ? `存档点 ${describeCheckpoint(cp)} 会一直留着，不会被自动裁掉。` : `存档点的备注改好了：${describeCheckpoint(cp)}。`
+    );
   } catch (err) {
     c.toast(describeError(err), 'error');
   }

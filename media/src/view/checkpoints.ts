@@ -5,7 +5,8 @@
  * 复用 `providerModal` 那一层遮罩（同 `form.ts`：插件与独立版都装配了它），里面两页：
  *
  * - **列表**：打开就发 `listCheckpoints`，收 `checkpoints` 画（新的在前）。顶上一格备注 +「存一个存档点」（发
- *   `createCheckpoint`）；自动存的那几行多一颗「留住…」，摊开一格备注发 `noteCheckpoint`（写了备注就不会被自动裁掉）。
+ *   `createCheckpoint`）；每一行一颗写备注的按钮（手动的「改备注…」，自动的「留住…」：写了备注就不会被自动裁掉），
+ *   摊开一格备注发 `noteCheckpoint`。手动的空着或没改就只收起、不发（后端空着也是留原来那句）。
  * - **跟现在比**：一行的「跟现在比」发 `checkpointDiff`，收同一个 id 的 `checkpointDiff` 画三组（改过的 / 之后删掉的 /
  *   之后新建的）。「对比」关掉弹窗、经 `nf-version-diff-command` 在编辑区开「版本」的对比标签，只在内置编辑器回答了
  *   `nf-version-diff-query` 时给（插件形态没有 editor.js），能力探测、不判断是哪个壳。「退回这一份」「整本退回」点两下才发 `restoreCheckpoint`：乐观锁是这一次
@@ -61,8 +62,8 @@ interface Panel {
   unavailable?: string;
   /** 发了 `createCheckpoint`、列表还没回来。 */
   saving: boolean;
-  /** 哪一个自动存档点的「留住」那一格摊开着，与里面写到一半的字（列表重画时放回去）。 */
-  keeping: { id: string; text: string } | null;
+  /** 哪一个存档点写备注的那一格摊开着，与里面写到一半的字（列表重画时放回去）。 */
+  noting: { id: string; text: string } | null;
   /** 正在看的那一个存档点（跟现在比）；null 是在列表上。 */
   diffId: string | null;
   /** 比较结果；null 且没有 `diffError` 是还在比。 */
@@ -166,8 +167,8 @@ export function renderCheckpoints(msg: CheckpointsMessage): void {
   p.entries = msg.entries;
   p.unavailable = msg.unavailable;
   p.saving = false;
-  if (p.keeping && !msg.entries.some((cp) => cp.id === p.keeping!.id && cp.auto)) {
-    p.keeping = null;
+  if (p.noting && !msg.entries.some((cp) => cp.id === p.noting!.id)) {
+    p.noting = null;
   }
   renderList();
   if (p.diffId) {
@@ -234,7 +235,7 @@ function buildPanel(): Panel {
     list,
     entries: null,
     saving: false,
-    keeping: null,
+    noting: null,
     diffId: null,
     diff: null,
     restoring: false,
@@ -262,9 +263,9 @@ function renderList(): void {
   p.status.textContent = status;
   setHidden(p.status, !status);
 
-  // 推来的列表可能正赶上作者在「留住」那一格里打字：重画之后焦点放回去。
+  // 推来的列表可能正赶上作者在写备注那一格里打字：重画之后焦点放回去。
   const active = document.activeElement;
-  const keepFocused = active instanceof HTMLInputElement && active.classList.contains('cp-keep-input') && p.list.contains(active);
+  const editFocused = active instanceof HTMLInputElement && active.classList.contains('cp-edit-input') && p.list.contains(active);
   clear(p.list);
   if (p.entries === null || p.unavailable) {
     return;
@@ -276,8 +277,8 @@ function renderList(): void {
   for (const cp of p.entries) {
     p.list.appendChild(buildRow(p, cp));
   }
-  if (keepFocused) {
-    const input = p.list.querySelector<HTMLInputElement>('.cp-keep-input');
+  if (editFocused) {
+    const input = p.list.querySelector<HTMLInputElement>('.cp-edit-input');
     input?.focus();
     input?.setSelectionRange(input.value.length, input.value.length);
   }
@@ -309,48 +310,54 @@ function buildRow(p: Panel, cp: CheckpointView): HTMLElement {
   const compare = secondaryBtn('跟现在比', () => openDiff(cp.id));
   compare.title = '看这个存档点之后改了哪几份、字数差多少；可以单份对比、退回';
   actions.appendChild(compare);
-  if (cp.auto) {
-    const keep = secondaryBtn('留住…', () => toggleKeep(cp));
-    keep.title = '写一句备注把它留住：写了备注就不会被自动裁掉（自动存的只留最近 30 个）';
-    actions.appendChild(keep);
-  }
+  const edit = secondaryBtn(cp.auto ? '留住…' : '改备注…', () => toggleNote(cp));
+  edit.classList.add('cp-edit-btn');
+  edit.title = cp.auto
+    ? '写一句备注把它留住：写了备注就不会被自动裁掉（自动存的只留最近 30 个）'
+    : '给这个存档点写备注或改备注';
+  actions.appendChild(edit);
   row.append(main, actions);
-  if (cp.auto && p.keeping?.id === cp.id) {
-    row.appendChild(buildKeep(p, cp.id));
+  if (p.noting?.id === cp.id) {
+    row.appendChild(buildNote(p, cp));
   }
   return row;
 }
 
-/** 「留住…」：摊开 / 收起那一格。缺省填着原来那句备注（自动存的都有一句「批量写章之前（第 12–20 章）」）。 */
-function toggleKeep(cp: CheckpointView): void {
+/** 写备注：摊开 / 收起那一格。缺省填着原来那句备注（自动存的都有一句「批量写章之前（第 12–20 章）」）。 */
+function toggleNote(cp: CheckpointView): void {
   const p = panel;
   if (!p) {
     return;
   }
-  p.keeping = p.keeping?.id === cp.id ? null : { id: cp.id, text: cp.note };
+  p.noting = p.noting?.id === cp.id ? null : { id: cp.id, text: cp.note };
   renderList();
-  const input = p.list.querySelector<HTMLInputElement>('.cp-keep-input');
+  const input = p.list.querySelector<HTMLInputElement>('.cp-edit-input');
   input?.focus();
   input?.select();
 }
 
-function buildKeep(p: Panel, id: string): HTMLElement {
-  const box = mk('div', 'cp-keep');
-  const input = mk('input', 'cp-keep-input');
+function buildNote(p: Panel, cp: CheckpointView): HTMLElement {
+  const { id } = cp;
+  const box = mk('div', 'cp-edit');
+  const input = mk('input', 'cp-edit-input');
   input.type = 'text';
-  input.placeholder = '写一句备注（空着就留原来那句）';
-  input.value = p.keeping?.text ?? '';
+  input.placeholder = cp.auto ? '写一句备注（空着就留原来那句）' : '写一句备注，比如：第一卷写完';
+  input.value = p.noting?.text ?? '';
   input.addEventListener('input', () => {
-    if (p.keeping?.id === id) {
-      p.keeping.text = input.value;
+    if (p.noting?.id === id) {
+      p.noting.text = input.value;
     }
   });
   const submit = () => {
     if (panel !== p || !owns()) {
       return;
     }
-    vscode.postMessage({ type: 'noteCheckpoint', id, note: input.value.trim() });
-    p.keeping = null;
+    const note = input.value.trim();
+    // 自动的空着也发（留住就是要它）；手动的空着或没改，发了也是原样，只收起。
+    if (cp.auto || (note && note !== cp.note)) {
+      vscode.postMessage({ type: 'noteCheckpoint', id, note });
+    }
+    p.noting = null;
     renderList();
   };
   input.addEventListener('keydown', (e) => {
@@ -359,8 +366,8 @@ function buildKeep(p: Panel, id: string): HTMLElement {
       submit();
     }
   });
-  const ok = primaryBtn('留住', submit);
-  ok.title = '写了备注就不会被自动裁掉';
+  const ok = primaryBtn(cp.auto ? '留住' : '保存备注', submit);
+  ok.title = cp.auto ? '写了备注就不会被自动裁掉' : '空着或没改就只收起';
   box.append(input, ok);
   return box;
 }

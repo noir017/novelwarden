@@ -619,10 +619,15 @@ async function create(project: NovelProject, opts: { note: string; auto: boolean
   return { id, created: true, files: Object.keys(files).length, newObjects, skipped, pruned };
 }
 
+/** {@link noteCheckpoint} 改好的那一份；`kept`：原来是自动的，这一下留住了。 */
+export interface NotedCheckpoint extends CheckpointInfo {
+  kept: boolean;
+}
+
 /**
- * 给一个存档点写备注。自动的写了备注就留住（变成手动，不再被裁掉）；备注空着时手动的照样是手动。返回改好的那一份。
+ * 给一个存档点写备注（手动的改备注、自动的写了就留住：变成手动，不再被裁掉）。备注空着留原来那句。返回改好的那一份。
  */
-export function noteCheckpoint(project: NovelProject, id: string, note: string): Promise<CheckpointInfo> {
+export function noteCheckpoint(project: NovelProject, id: string, note: string): Promise<NotedCheckpoint> {
   return withCheckpointLock(project, async () => {
     const cp = await readCheckpoint(project, id);
     const trimmed = note.trim();
@@ -638,8 +643,8 @@ export function noteCheckpoint(project: NovelProject, id: string, note: string):
     const tmp = path.join(pointsDirOf(project), `.${randomBytes(4).toString('hex')}.tmp`);
     await fs.writeFile(tmp, JSON.stringify(next, null, 1), { encoding: 'utf8', flag: 'wx' });
     await fs.rename(tmp, file);
-    log.info(`存档点 ${id} 写了备注、留住了`, trimmed);
-    return { ...next, id };
+    log.info(cp.auto ? `存档点 ${id} 写了备注、留住了` : `存档点 ${id} 改了备注`, trimmed);
+    return { ...next, id, kept: cp.auto };
   });
 }
 

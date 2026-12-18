@@ -420,8 +420,18 @@ describe('保留与清理', () => {
     const { id } = await cp.createCheckpoint(t.project, { note: '批量写章之前', auto: true });
     const info = await cp.noteCheckpoint(t.project, id, '  写完第三章  ');
     assert.equal(info.auto, false);
+    assert.equal(info.kept, true);
     assert.equal(info.note, '写完第三章');
     assert.equal((await cp.readCheckpoint(t.project, id)).auto, false);
+  });
+
+  test('写备注：手动的改备注，空着留原来那句', async () => {
+    const { t } = await fresh('cp-note-manual');
+    const { id } = await cp.createCheckpoint(t.project, { note: '', auto: false });
+    const info = await cp.noteCheckpoint(t.project, id, '第一卷写完');
+    assert.equal(info.kept, false);
+    assert.equal((await cp.readCheckpoint(t.project, id)).note, '第一卷写完');
+    assert.equal((await cp.noteCheckpoint(t.project, id, '  ')).note, '第一卷写完');
   });
 
   test('对象坏了：读这一份报 notFound，退回时跳过它、说出来', async () => {

@@ -164,7 +164,7 @@ export type InMessage =
   | { type: 'listCheckpoints' }
   /** 存一个手动存档点（备注可以空），之后重推 `checkpoints`。 */
   | { type: 'createCheckpoint'; note: string }
-  /** 给一个存档点写备注；自动的写了备注就留住（变成手动，不再被裁掉）。之后重推 `checkpoints`。 */
+  /** 给一个存档点写备注（空着留原来那句）；自动的写了备注就留住（变成手动，不再被裁掉）。之后重推 `checkpoints`。 */
   | { type: 'noteCheckpoint'; id: string; note: string }
   /** 这个存档点跟现在比，回 `checkpointDiff`。 */
   | { type: 'checkpointDiff'; id: string }

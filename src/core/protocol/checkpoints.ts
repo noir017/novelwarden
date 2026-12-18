@@ -1,8 +1,8 @@
 /**
  * 存档点（工程页「存档点…」弹窗）的消息负载。设计见 `docs/design/plans/2026-10-20-checkpoints.md`。
  *
- * - 列表：前端发 `listCheckpoints`，后端回 `checkpoints`（新的在前）。存一个（`createCheckpoint`）、写备注并留住
- *   （`noteCheckpoint`）之后也重推它。
+ * - 列表：前端发 `listCheckpoints`，后端回 `checkpoints`（新的在前）。存一个（`createCheckpoint`）、写备注
+ *   （`noteCheckpoint`：手动的改备注，自动的就此留住）之后也重推它。
  * - 跟现在比：前端发 `checkpointDiff`，后端逐份比 sha，回 `checkpointDiff`。每份带此刻磁盘上那一份的 hash（`hashNow`），
  *   退回时原样带回来当乐观锁。
  * - 退回：前端发 `restoreCheckpoint`（要退回哪几份、要搬进回收站哪几份、乐观锁、编辑器里有未保存修改的那几份），

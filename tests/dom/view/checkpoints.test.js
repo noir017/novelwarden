@@ -7,7 +7,7 @@
  * | 页签条 | 存档点是工程页页签条上刷新左边的一个图标（⚑）；点了开弹窗、发 `listCheckpoints`、说「正在读…」 |
  * | 列表 | 时刻「10-20 22:30」（不是今年的带年份）、手动 / 自动、备注或「（没写备注）」、「正文 N 章 · X 字 · F 份文件」、超过 2 MB 没存的说出来；空列表说什么时候会自动存；`unavailable` 照实说、输入框与按钮置灰 |
  * | 存一个 | 发 `createCheckpoint`（备注去掉首尾空白）、清空输入框、列表回来之前「正在存…」且按钮置灰；回车也存 |
- * | 留住 | 只有自动的有「留住…」；摊开一格（填着原来那句），「留住」发 `noteCheckpoint` |
+ * | 写备注 | 每一行都有：自动的「留住…」、手动的「改备注…」；摊开一格（填着原来那句），发 `noteCheckpoint`；手动的空着或没改只收起不发；列表重推时写到一半的字还在 |
  * | 跟现在比 | 发 `checkpointDiff`、先说「正在比…」、标题「时刻「备注」 ↔ 现在」；三组按 改过的 / 之后删掉的 / 之后新建的 排、带份数；种类、字数（「3,011 → 2,870 字」「当时」「现在」）；一样的只报个数；别的 id 不认；出错、一模一样照实说；「← 返回列表」 |
  * | 对比 | 只有装了内置编辑器（独立版，回答 `nf-version-diff-query`）才有、只给改过的与删掉的；点了关掉弹窗、在编辑区开对比标签（没开着的那份先开成临时标签） |
  * | 退回 | 点两下才发：第一下只换字（`is-armed`），点别处退回第一段；单份的 `expect` 是这一份的 `hashNow`、删掉的是 `null`；整本的 `paths` 是改过的 + 删掉的，勾了才带 `trash`；退回期间按钮置灰，后端重推之后停在这一页重画、勾选框回到不勾 |
@@ -154,24 +154,60 @@ describe('存档点 · 工具栏与列表', { skip: JSDOM_SKIP }, () => {
     assert.equal(h.row(MANUAL_ID).querySelector('.cp-skipped'), null);
   });
 
-  test('只有自动的有「留住…」，提示里说写了备注就不会被裁掉', () => {
-    assert.ok(!h.btn(h.row(MANUAL_ID), '留住…'));
-    assert.ok(!h.btn(h.row(OLD_ID), '留住…'));
-    const keep = h.btn(h.row(AUTO_ID), '留住…');
-    assert.ok(keep);
-    assert.match(keep.title, /写了备注就不会被自动裁掉/);
+  test('每一行都能写备注：自动的叫「留住…」（提示写了备注就不会被裁掉），手动的叫「改备注…」', () => {
+    assert.deepEqual(
+      h.rows().map((r) => r.querySelector('.cp-edit-btn').textContent),
+      ['改备注…', '留住…', '改备注…']
+    );
+    assert.match(h.btn(h.row(AUTO_ID), '留住…').title, /写了备注就不会被自动裁掉/);
   });
 
   test('「留住…」摊开一格（填着原来那句），「留住」发 noteCheckpoint', () => {
     h.ui.clickEl(h.btn(h.row(AUTO_ID), '留住…'));
-    const input = h.row(AUTO_ID).querySelector('.cp-keep-input');
+    const input = h.row(AUTO_ID).querySelector('.cp-edit-input');
     assert.ok(input, '没摊开');
     assert.equal(input.value, '批量写章之前（第 12–20 章）');
     input.value = '  第二卷开写前  ';
     input.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
     h.ui.clickEl(h.btn(h.row(AUTO_ID), '留住'));
     assert.deepEqual(plain(h.ui.last('noteCheckpoint')), { type: 'noteCheckpoint', id: AUTO_ID, note: '第二卷开写前' });
-    assert.equal(h.row(AUTO_ID).querySelector('.cp-keep-input'), null, '发了之后收起');
+    assert.equal(h.row(AUTO_ID).querySelector('.cp-edit-input'), null, '发了之后收起');
+  });
+
+  test('「改备注…」：没写备注的手动存档点摊开一格是空的，回车发 noteCheckpoint', () => {
+    h.ui.clickEl(h.btn(h.row(OLD_ID), '改备注…'));
+    const input = h.row(OLD_ID).querySelector('.cp-edit-input');
+    assert.ok(input, '没摊开');
+    assert.equal(input.value, '');
+    input.value = '  序章定稿  ';
+    input.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
+    input.dispatchEvent(new h.ui.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    assert.deepEqual(plain(h.ui.last('noteCheckpoint')), { type: 'noteCheckpoint', id: OLD_ID, note: '序章定稿' });
+    assert.equal(h.row(OLD_ID).querySelector('.cp-edit-input'), null, '发了之后收起');
+  });
+
+  test('「改备注…」：空着或没改就只收起，不发', () => {
+    const before = h.ui.sent.length;
+    for (const text of ['   ', '第一卷写完']) {
+      h.ui.clickEl(h.btn(h.row(MANUAL_ID), '改备注…'));
+      const input = h.row(MANUAL_ID).querySelector('.cp-edit-input');
+      assert.equal(input.value, '第一卷写完');
+      input.value = text;
+      h.ui.clickEl(h.btn(h.row(MANUAL_ID), '保存备注'));
+      assert.equal(h.row(MANUAL_ID).querySelector('.cp-edit-input'), null);
+    }
+    assert.equal(h.ui.sent.length, before);
+  });
+
+  test('写到一半列表重推：那一格还摊着、字还在', () => {
+    h.ui.clickEl(h.btn(h.row(MANUAL_ID), '改备注…'));
+    const input = h.row(MANUAL_ID).querySelector('.cp-edit-input');
+    input.value = '第一卷写完（修订';
+    input.dispatchEvent(new h.ui.window.Event('input', { bubbles: true }));
+    h.list();
+    assert.equal(h.row(MANUAL_ID).querySelector('.cp-edit-input').value, '第一卷写完（修订');
+    h.ui.clickEl(h.btn(h.row(MANUAL_ID), '改备注…'));
+    assert.equal(h.row(MANUAL_ID).querySelector('.cp-edit-input'), null, '再点一下收起');
   });
 
   test('「存一个存档点」发 createCheckpoint、清空输入框；列表回来之前「正在存…」、按钮置灰', () => {
