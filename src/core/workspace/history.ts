@@ -240,6 +240,9 @@ export async function historyUnavailable(project: NovelProject, rel: string): Pr
   if (kind === 'other') {
     return '这份文件不是工程里的创作产物（章节、草稿、细纲、角色卡、设定、架构、文风、叙事线……），不存历史版本。';
   }
+  if (kind === 'ledger') {
+    return '章节履历只追加、旧行不动，文件本身就是历史，不另存历史版本。';
+  }
   if (!(await isDir(project.novelDir))) {
     return '这个目录还不是小说工程（没有 .novelwarden/），不存历史版本。';
   }
@@ -358,7 +361,9 @@ async function snapshot(
 ): Promise<SnapshotResult> {
   const normalized = normalizeRel(rel);
   const kind = normalized === undefined ? 'other' : kindOfPath(project, normalized).kind;
-  if (normalized === undefined || (kind === 'other' && !opts.anyKind)) {
+  // 章节履历只追加、文件本身就是历史（model/ledgerFile.ts）：平常不存；外部 agent 的改动账（anyKind）照旧存——改名时它跟着
+  // 正文搬家，撤销改名要靠那一版搬回去。
+  if (normalized === undefined || ((kind === 'other' || kind === 'ledger') && !opts.anyKind)) {
     return { skipped: 'notTracked' };
   }
   if (!(await isDir(project.novelDir))) {

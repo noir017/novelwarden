@@ -36,6 +36,7 @@ import { NovelProject } from '../model/project';
 import { CreationTarget, SettingDoc } from '../model/pipeline';
 import { parseChapterFileName } from '../model/chapterFile';
 import { parsePlotFileName } from '../model/plotFile';
+import { LEDGER_EXT } from '../model/ledgerFile';
 
 export type ArtifactKind =
   | 'setting'
@@ -61,6 +62,12 @@ export type ArtifactKind =
    * 不进装配器；单列一种是为了存历史版本、进存档点（作者的字，删错了要找得回来）。
    */
   | 'annotation'
+  /**
+   * 章节履历 `.novelwarden/ledger/**.jsonl`（镜像正文的路径，一章一份，格式在 model/ledgerFile.ts）。链外：没有创作阶段、
+   * 不进装配器、不记指纹；只经 `ledger` 工具追加。单列一种是为了**不**像作者的文件那样存历史版本、进存档点（只追加的
+   * 文件本身就是历史），也挡住通用的 write / edit 改它。`no` 是它镜像的那一章的章号。
+   */
+  | 'ledger'
   | 'plot'
   | 'chapter'
   | 'draft'
@@ -116,6 +123,7 @@ interface Dirs {
   threads: string;
   sensitive: string;
   annotations: string;
+  ledger: string;
 }
 
 function dirsOf(project: NovelProject): Dirs {
@@ -133,6 +141,7 @@ function dirsOf(project: NovelProject): Dirs {
     threads: project.relPath(project.threadsDir),
     sensitive: project.relPath(project.sensitivePath),
     annotations: project.relPath(project.annotationsDir),
+    ledger: project.relPath(project.ledgerDir),
   };
 }
 
@@ -192,6 +201,15 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   const inAnnotations = under(rel, d.annotations);
   if (inAnnotations !== undefined && inAnnotations) {
     return isMd(inAnnotations) ? { kind: 'annotation', rel } : { kind: 'other', rel };
+  }
+  // 章节履历：`ledger/` 下任意深度的 `.jsonl`（镜像正文的路径）；章号照正文的文件名规则认，认不出也是履历。
+  const inLedger = under(rel, d.ledger);
+  if (inLedger !== undefined && inLedger) {
+    if (path.posix.extname(inLedger).toLowerCase() !== LEDGER_EXT) {
+      return { kind: 'other', rel };
+    }
+    const order = parseChapterFileName(path.posix.basename(inLedger, LEDGER_EXT))?.order;
+    return order === undefined ? { kind: 'ledger', rel } : { kind: 'ledger', rel, no: order };
   }
   // 敏感词表：链外的固定文件——没有创作阶段，装配器不读，只有内置编辑器的体检读它。
   if (rel === d.sensitive) {

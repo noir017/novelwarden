@@ -272,16 +272,19 @@ describe('read', () => {
     assert.ok(r.text.includes('1\t# 北行'), JSON.stringify(r.text.slice(0, 80)));
   });
 
-  test('首行是「对象名（路径）」', async () => {
+  // 正文的首行还带正文指纹（与 Chapter.contentHash 同一个口径），外部工具记 ledger 时填 textHash 用。
+  test('首行是「对象名（路径）」，正文带正文指纹', async () => {
     const r = await run(toolOf('read'), { target: 'chapter:9' });
-    assert.ok(r.text.startsWith('chapter:9（chapters/009-北行.md）\n'), r.text.slice(0, 40));
+    assert.match(r.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16}\n/, r.text.slice(0, 60));
+    const ch9 = (await project.listChapters()).find((c) => c.order === 9);
+    assert.ok(r.text.startsWith(`chapter:9（chapters/009-北行.md） · 正文指纹 ${ch9.contentHash}\n`), r.text.slice(0, 60));
   });
 
   test('元数据目录里的对象首行只有对象名；路径点名的对象也换成对象名', async () => {
     const byName = await run(toolOf('read'), { target: 'plot:12' });
     assert.ok(byName.text.startsWith('plot:12\n'), byName.text.slice(0, 40));
     const byPath = await run(toolOf('read'), { target: 'chapters/009-北行.md' });
-    assert.ok(byPath.text.startsWith('chapter:9（chapters/009-北行.md）\n'), byPath.text.slice(0, 40));
+    assert.match(byPath.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16}\n/, byPath.text.slice(0, 60));
   });
 
   test('短文件不加截断说明；结尾的换行不多算一行', async () => {

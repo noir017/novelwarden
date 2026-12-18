@@ -11,7 +11,7 @@
 | [types.ts](types.ts) | ★ 契约。`ToolDef` / `ToolSpec` / `ToolContext` / `ToolResult` / `ToolIntent` / `ToolInvoker` |
 | [schema.ts](schema.ts) | 参数 schema 的写法与校验（描述怎么写、为什么必须扁平） |
 | [registry.ts](registry.ts) | ★ 一组 `ToolDef` + 一份环境 = 一个能被调用的工具集。执行、兜异常、记日志；`specOf` 给出对外的声明 |
-| [novel/](novel/index.ts) | Novelwarden 这套 11 个工具：查三件（`catalog` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`，按对象名或小节写、当场校验）、`rename`（改名只改文件名）、`sync`（同步一章，唯一调模型）、`annotations`（`actions.ts` 把一张动作表变成一个工具） |
+| [novel/](novel/index.ts) | Novelwarden 这套 12 个工具：查三件（`catalog` / `read` / `search`）、只读查询三件（`brief` / `check` / `impact`）、写两件（`write` / `edit`，按对象名或小节写、当场校验）、`rename`（改名只改文件名）、`sync`（同步一章，唯一调模型）、`annotations` 与 `ledger`（`actions.ts` 把一张动作表变成一个工具） |
 | [novel/rename.ts](novel/rename.ts) | `rename` 的薄适配层：参数校验、对象名换算、回执（新对象名、全书还写着旧名字的地方）；规则在 `features/rename.ts` |
 | [novel/locator.ts](novel/locator.ts) | ★ 对象名 → 路径的唯一换算（`parseTarget` / `resolveForRead` / `resolveForWrite`、小节与字段表）；反方向 `formatTarget` 在 `workspace/target.ts` |
 | [novel/rules.ts](novel/rules.ts) | 「一类信息只写一处」的单源规则，`catalog` 总览开头与 MCP 说明共用这一份 |
@@ -68,7 +68,7 @@ intent: (args, project) => ({
 全在 `workspace/guard.ts`**。工具体里一行路径检查都没有；哪天要在这里写一段，
 说明绕过了网关，停下来重想（AGENTS 第 7 / 25 条）。
 
-## 十一个工具
+## 十二个工具
 
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
@@ -83,9 +83,10 @@ intent: (args, project) => ({
 | `rename` | 给一章（正文与细纲一起）、角色卡、设定（可挪到已有分类）、叙事线改名：名字就是文件名，只改文件名、不碰内容；撞名、名字不能当文件名、文件里还有旧版本的名字副本时拒；改动账记一条「改名」，撤销即改回原名；回执列出全书还写着旧名字的地方（不替换） | `target` `name` |
 | `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定；计划区原样保留、梗概没明显偏离不动），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具**；agent 自己改好细纲时用 `markSynced` 不调模型标为已同步 | `chapter`、`plotUnchanged`、`markSynced` |
 | `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`done`（处理完删掉一条，`id=all` 清空这一份；先存一版、可随 agent 改动撤销）。改正文仍用 `edit`（混进 old / new 的标记由它去掉） | `action` `target` `id` |
+| `ledger` | 章节履历（外部工具对一章做过什么：检测、改写、校准）：`append`（往一章的履历末尾记一行，信封由 Novelwarden 填）`show`（一章：每一类最新一条、对着的是不是此刻的正文、最近几条原样）`list`（全书一览，按 `kind` / `status` / `changed` / 章号区间筛）。三个动作都报 `auto`：不占生成位、不进对话页、不进改动账（只追加机器记录，第 25 条的例外）；工具整体仍报 `mutating` | `action` `target` `kind` `status` `summary` `data` `run` `textHash` `changed` `from` `to` `limit` |
 
 **怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数用法有意义，模型不必记
-「哪个动作认哪个参数」。带动作的只剩 `annotations`：每个动作声明自己认哪几个参数（`uses`）、哪几个必填（`requires`），
+「哪个动作认哪个参数」。带动作的是 `annotations` 与 `ledger`：每个动作声明自己认哪几个参数（`uses`）、哪几个必填（`requires`），
 给了不认的当场报错（[novel/actions.ts](novel/actions.ts)）。
 
 `sync` 是工程页「同步」背后的同一个函数，**不为外部 agent 另开一条路**。批量同步、重建全文大纲、建卡、设定整合、提炼、

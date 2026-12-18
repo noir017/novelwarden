@@ -5,8 +5,8 @@
  * `writtenFrom` 上（正文落盘那一步调 `Workspace.recordWrittenFrom`），这里不记账。这一层管的是两件
  * 伴生的事：
  *
- * 1. **草稿与细纲跟随**（原 `fileOps.carryDraft`）：两样都按章节在 `chapters/` 之下的
- *    相对路径镜像（草稿在 `drafts/`，细纲在 `.novelwarden/summaries/`），章节路径一变归属路径就跟着变。
+ * 1. **草稿、细纲与履历跟随**（原 `fileOps.carryDraft`）：三样都按章节在 `chapters/` 之下的
+ *    相对路径镜像（草稿在 `drafts/`，细纲在 `.novelwarden/summaries/`，履历在 `.novelwarden/ledger/`），章节路径一变归属路径就跟着变。
  *    不搬的话旧位置的东西成了孤儿，新位置又读不到，**而界面上一切正常**。
  * 2. **manifest 同步**：章节列表与字数索引跟着刷新。
  *
@@ -41,7 +41,11 @@ export const chapterHandler: Handler = {
   async companions(ctx: HandlerCtx, from: string, to: string) {
     // 目录也要搬：移动 `chapters/卷一/` 时 `drafts/卷一/`、`summaries/卷一/` 都得跟着走。
     const isDir = ctx.path.kind === 'other';
-    const side = [...(await carryDraft(ctx.project, from, to, isDir)), ...(await carryPlot(ctx.project, from, to, isDir))];
+    const side = [
+      ...(await carryDraft(ctx.project, from, to, isDir)),
+      ...(await carryPlot(ctx.project, from, to, isDir)),
+      ...(await carryLedger(ctx.project, from, to, isDir)),
+    ];
     await ctx.project.syncManifest();
     return side;
   },
@@ -93,7 +97,20 @@ export async function carryPlot(
   return side;
 }
 
-/** 草稿与细纲共用的搬法：`from` / `to` 是两边的镜像路径（推导不出时 undefined）。 */
+/**
+ * 章节改名/移动后，把它的履历一并搬过去（镜像正文的路径，`NovelProject.ledgerMirrorOf`）。不搬的话这一章的检测、改写记录
+ * 就挂在旧名字上，`ledger show` 看到的是空的。规矩与草稿、细纲一样。
+ */
+export async function carryLedger(
+  project: NovelProject,
+  fromRel: string,
+  toRel: string,
+  isDir = false
+): Promise<string[]> {
+  return carryMirror(project.ledgerMirrorOf(fromRel, isDir), project.ledgerMirrorOf(toRel, isDir), '履历', isDir, project);
+}
+
+/** 草稿、细纲与履历共用的搬法：`from` / `to` 是两边的镜像路径（推导不出时 undefined）。 */
 async function carryMirror(
   from: string | undefined,
   to: string | undefined,

@@ -72,6 +72,7 @@ import { FinalizedFacts, parseContinuityFacts } from './continuity';
 import { normalizeGender } from './gender';
 import { SENSITIVE_FILE_NAME } from './sensitiveWords';
 import { REVIEW_FILE_NAME, reviewState } from './reviewFile';
+import { LEDGER_DIR_NAME, LEDGER_EXT } from './ledgerFile';
 
 /**
  * 元数据目录名。新工程只建这一个。
@@ -394,6 +395,30 @@ export class NovelProject {
     return rel.startsWith(root) && rel.endsWith('.md') && rel.length > root.length + 3
       ? rel.slice(root.length, -3)
       : undefined;
+  }
+
+  /**
+   * 章节履历（`.novelwarden/ledger/`）：一章一份、只追加的工具执行记录（格式见 model/ledgerFile.ts）。镜像正文在章节根下的
+   * 相对路径、扩展名换成 `.jsonl`，正文改名或搬家时跟着走（`handlers/chapter.ts` 的 `carryLedger`）。进 git，不存历史版本、
+   * 不进存档点；**写手那一侧不读它**。
+   */
+  get ledgerDir(): string {
+    return path.join(this.novelDir, LEDGER_DIR_NAME);
+  }
+
+  /**
+   * 正文（文件或目录）→ 履历那边的镜像（工作区相对路径，正斜杠）。不在章节根下时 undefined。纯计算，不碰磁盘。
+   *   `chapters/第一卷/003-深处.txt` → `.novelwarden/ledger/第一卷/003-深处.jsonl`
+   * 目录原样镜像（搬分卷时整棵跟着走），同 {@link plotMirrorOf}。
+   */
+  ledgerMirrorOf(chapterRelPath: string, isDir = false): string | undefined {
+    const under = this.underChapters(chapterRelPath);
+    if (!under) {
+      return undefined;
+    }
+    const parsed = path.posix.parse(under);
+    const mirror = isDir ? under : path.posix.join(parsed.dir, `${parsed.name}${LEDGER_EXT}`);
+    return this.relPath(path.join(this.ledgerDir, mirror));
   }
 
   /** 旧工程的元数据目录（绝对路径），从新到旧。只用于迁移检测，读写都经 {@link novelDir}。 */

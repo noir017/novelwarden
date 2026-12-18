@@ -1,5 +1,5 @@
 /**
- * Novelwarden 这套工具（11 个），按**它动的是什么**分：
+ * Novelwarden 这套工具（12 个），按**它动的是什么**分：
  *
  * | 工具 | 管什么 |
  * |---|---|
@@ -9,12 +9,13 @@
  * | `rename` | 改名：一章（正文与细纲一起）、角色卡、设定、叙事线——名字就是文件名，只改文件名 |
  * | `sync` | 同步一章：照正文反向更新那一章细纲（唯一调模型的） |
  * | `annotations` | 作者留的批注：列出来、看全文、回一句话（改正文仍用 `edit`） |
+ * | `ledger` | 章节履历：外部工具对一章做过什么（检测、改写、校准），只追加；当前状态与「之后正文改过没有」现算 |
  *
  * 全部以对象名 `target` 说话（`chapter:12`、`character:林默#身份`），磁盘布局只由 [locator.ts](locator.ts) 换算。
  * 读写几个是 `Workspace` 读写网关的**薄包装**；三个查询工具是 `views/` 与 `generation/chapterCheck.ts` 已有聚合的只读口子。
  * `sync` 跑的是工程页「同步」背后的同一个函数；角色卡、设定、叙事线定义这些事实由 agent 自己写，
  * Novelwarden 管校验与记账。批量同步、重建全文大纲、建卡、设定整合、提炼、拆书只在工程页做。
- * `annotations` 用 [actions.ts](actions.ts) 的动作表。
+ * `annotations` 与 `ledger` 用 [actions.ts](actions.ts) 的动作表。
  *
  * ## 怎么分才算合理
  *
@@ -37,6 +38,7 @@ import { briefTool } from './brief';
 import { checkTool } from './check';
 import { editTool } from './edit';
 import { impactTool } from './impact';
+import { ledgerTool } from './ledger';
 import { catalogTool } from './catalog';
 import { readTool } from './read';
 import { renameTool } from './rename';
@@ -51,6 +53,7 @@ export {
   checkTool,
   editTool,
   impactTool,
+  ledgerTool,
   readTool,
   renameTool,
   searchTool,
@@ -74,6 +77,7 @@ export const NOVEL_TOOLS: ToolDef[] = [
   renameTool,
   syncTool,
   annotationsTool,
+  ledgerTool,
 ];
 
 /** 绑一份环境，得到一个能被调用的工具集。调用方（MCP 的执行端）只要一份 `ToolEnv`。 */

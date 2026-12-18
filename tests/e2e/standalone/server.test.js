@@ -205,8 +205,8 @@ describe('MCP：外部 agent 的入口', () => {
     assert.equal(init.result.protocolVersion, '2025-06-18');
   });
 
-  test('列得出十一个工具，外加多书的 books', () => {
-    assert.equal(tools.result.tools.length, 12);
+  test('列得出十二个工具，外加多书的 books', () => {
+    assert.equal(tools.result.tools.length, 13);
     assert.ok(tools.result.tools.some((t) => t.name === 'books'));
   });
 

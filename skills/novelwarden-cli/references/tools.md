@@ -19,7 +19,7 @@ novelwarden mcp catalog
 
 ## `read`（只读）
 
-读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。
+读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -162,6 +162,29 @@ novelwarden mcp sync --chapter 1
 
 ```sh
 novelwarden mcp annotations --action list
+```
+
+## `ledger`（写盘）
+
+章节履历：外部工具对一章做过什么（AI 率检测、去 AI 改写、改写后的保真校准，或别的质检），一章一份、只追加。每条记着对着哪一版正文；某一类的当前状态就是它最新的那一条，那一条之后正文改过没有由这里现算。可用的 action：append=往一章的履历末尾记一条（只追加，不动旧的）（不调模型，要 target / kind）；show=看一章的履历：每一类最新的一条（对着的是不是此刻的正文）与最近几条原样（不调模型，要 target）；list=全书一览：有履历的章，每章每一类最新的一条；可按 kind / status / changed / 章号区间筛（不调模型）。记一笔用 append（kind 必填，是你这一类事的名字，如 zhuque / humanize / calibrate；status 是结论一个词；完整明细留在你自己那边，data 只放结论与定位，run 填留底编号）。测的是先前 read 到的那一版正文时，把 read 首行给的正文指纹填进 textHash，不填就按此刻的正文算。不要用 write / edit 改履历。
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | `append` \| `show` \| `list` | 是 | 要执行哪个动作。 |
+| `target` | string | 否 | 哪一章：chapter:N。append / show 必填。 |
+| `kind` | string | 否 | 哪一类事：小写字母开头的小写字母、数字、连字符，如 zhuque、humanize、calibrate。append 必填；show / list 给了就只看这一类。 |
+| `status` | string | 否 | 结论一个词（同 kind 的写法），如 ok、high、done、needs-rerun。append 记下它；list 给了就只列这一类最新一条是它的章（要配 kind）。 |
+| `summary` | string | 否 | append：一句话摘要（最多 200 字）。 |
+| `data` | string | 否 | append：这一类自己的数据，JSON 对象的文本（最多 4096 字节），Novelwarden 原样存、不解读。 |
+| `run` | string | 否 | append：外部留底的编号（产物目录名之类），完整明细到那里找。 |
+| `textHash` | string | 否 | append：记的是哪一版正文——read 读这一章时首行给的 16 位正文指纹。不给就是此刻的正文。 |
+| `changed` | `yes` \| `no` | 否 | list：yes 只列这一类最新一条之后正文改过的章，no 只列没改过的（要配 kind）。 |
+| `from` | integer | 否 | list：从第几章起（含）。 |
+| `to` | integer | 否 | list：到第几章止（含）。 |
+| `limit` | integer | 否 | show：原样列最近几条（缺省 20，最多 200）。 |
+
+```sh
+novelwarden mcp ledger --action append
 ```
 
 ## `books`（只读）

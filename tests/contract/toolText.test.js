@@ -67,8 +67,8 @@ function assertObjectNamesOnly(where, text) {
 }
 
 describe('工具说明不提旧链路', () => {
-  test('十一个工具都查到了', () => {
-    assert.equal(bundle.tools.NOVEL_TOOLS.length, 11);
+  test('十二个工具都查到了', () => {
+    assert.equal(bundle.tools.NOVEL_TOOLS.length, 12);
   });
 
   test('描述、参数说明与枚举值', () => {
@@ -82,7 +82,7 @@ describe('工具说明不提旧链路', () => {
   // 「拆分」不许出现在任何一个工具的可用动作枚举里——否则模型会照着列表去点它。
   test('哪个工具的可用动作里都没有 split', () => {
     const withAction = bundle.tools.NOVEL_TOOLS.filter((t) => t.parameters.properties.action);
-    assert.deepEqual(withAction.map((t) => t.name), ['annotations']);
+    assert.deepEqual(withAction.map((t) => t.name), ['annotations', 'ledger']);
     for (const tool of withAction) {
       assert.ok(!tool.parameters.properties.action.enum.includes('split'), tool.name);
     }
@@ -144,7 +144,7 @@ describe('多书模式的文字与参数名', () => {
     }
   });
 
-  test('十一个工具都没有自己的 project 参数', () => {
+  test('十二个工具都没有自己的 project 参数', () => {
     for (const tool of bundle.tools.NOVEL_TOOLS) {
       assert.ok(!('project' in (tool.parameters?.properties ?? {})), tool.name);
     }

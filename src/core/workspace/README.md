@@ -52,7 +52,7 @@
 
 ### 种类与新鲜度指纹链（`kind.ts` · 第 9 / 10 / 18 条）
 
-- **种类**：`setting`、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`review`（`.novelwarden/review.md` 审核指南，存历史但不进指纹链与任何上下文）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
+- **种类**：`setting`、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`review`（`.novelwarden/review.md` 审核指南，存历史但不进指纹链与任何上下文）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`ledger`（`.novelwarden/ledger/` 下镜像正文路径的 `.jsonl` 章节履历：只经 `ledger` 工具追加，通用 write / edit 拒写；不存历史版本、不进存档点，随正文改名搬家）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
 - **记账下沉与不变量（第 18 条）**：
   - 手写产物（无 `upstreamHash` / `writtenFrom`）永不标脏。
   - `plotContentHash` 只哈希小节，不含 frontmatter 与 `status: done`。

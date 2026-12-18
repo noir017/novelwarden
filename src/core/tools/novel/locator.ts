@@ -986,6 +986,10 @@ async function resolveFile(
   if (st === 'dir') {
     return fail(`${rel} 是目录，不是文件。catalog 看全书有什么。`);
   }
+  if (mode === 'write' && k.kind === 'ledger') {
+    // 履历只追加、旧行一字不动（model/ledgerFile.ts）：通用的 write / edit 能整份覆盖、改掉旧行，所以只给 ledger 工具。
+    return fail('章节履历只经 ledger 工具追加（ledger append target=chapter:N），不能用 write / edit 直接写或改。');
+  }
   if (st === undefined) {
     if (mode === 'read') {
       const hint = rel.includes('#') ? '路径不带 #小节，按小节读请用对象名，如 plot:12#状态变更。' : '';

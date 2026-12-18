@@ -308,7 +308,7 @@ export class Workspace {
       text = review.text ?? text;
     }
 
-    const final = mode === 'append' ? appendText(guarded, text, ctx.path.kind === 'chapter') : text;
+    const final = mode === 'append' ? appendText(guarded, text, ctx.path.kind) : text;
     if (guarded.existed) {
       // 覆盖（含追加）之前先把磁盘上的旧内容存一版（history.ts：只管创作产物、有节流）。绝不抛——存不下也照常写盘。
       await snapshotBeforeWrite(this.project, target, final);
@@ -1416,12 +1416,13 @@ function clip(text: string): string {
  * **正文停在半句上时直接接上**：被截断的那一章「接着写」，新写的是那半句的后半截，中间空一行
  * 就把一句话断成两段（百章实验第 57 章）。只对章节这么做——别的文件结尾没有标点是常事。
  */
-function appendText(guarded: { existed: boolean; current?: string }, text: string, prose = false): string {
+function appendText(guarded: { existed: boolean; current?: string }, text: string, kind: ArtifactKind): string {
   if (!guarded.existed) {
     return `${text.trim()}\n`;
   }
   const existing = (guarded.current ?? '').replace(/\s+$/, '');
-  const glue = prose && endsMidSentence(existing) ? '' : '\n\n';
+  // 章节履历一行一个事件（JSON Lines），行与行之间不空行；正文停在半句上时接着写，不另起段。
+  const glue = kind === 'ledger' ? (existing ? '\n' : '') : kind === 'chapter' && endsMidSentence(existing) ? '' : '\n\n';
   return `${existing}${glue}${text.trim()}\n`;
 }
 

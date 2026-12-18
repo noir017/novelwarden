@@ -48,6 +48,14 @@ describe('kindOfPath · 固定单文件', () => {
     assert.equal(kindOf('.novelwarden/sub/review.md').kind, 'other');
   });
 
+  test('ledger/ 下任意深度的 .jsonl 是章节履历，章号照正文文件名认；别的扩展名是 other', () => {
+    assert.deepEqual(kindOf('.novelwarden/ledger/018-雨夜.jsonl'), { kind: 'ledger', rel: '.novelwarden/ledger/018-雨夜.jsonl', no: 18 });
+    assert.deepEqual(kindOf('.novelwarden/ledger/第二卷/101.jsonl'), { kind: 'ledger', rel: '.novelwarden/ledger/第二卷/101.jsonl', no: 101 });
+    assert.deepEqual(kindOf('.novelwarden/ledger/杂记.jsonl'), { kind: 'ledger', rel: '.novelwarden/ledger/杂记.jsonl' });
+    assert.equal(kindOf('.novelwarden/ledger/018-雨夜.json').kind, 'other');
+    assert.equal(kindOf('.novelwarden/ledger').kind, 'other');
+  });
+
   // 它就躺在 summaries/ 里，与细纲同一个目录，必须排在细纲之前判。
   test('summaries/global.md 是全文大纲而不是某一章的细纲', () => {
     assert.equal(kindOf('.novelwarden/summaries/global.md').kind, 'globalSummary');

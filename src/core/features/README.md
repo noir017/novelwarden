@@ -31,6 +31,7 @@
 | [rename.ts](rename.ts) | ★ 给对象改名（工程页重命名与 MCP `rename` 共用）：名字就是文件名，只改文件名、不碰内容；撞名、名字不能当文件名、文件里还有名字副本、一章正文与细纲跟不齐一律拒。 |
 | [tidyNames.ts](tidyNames.ts) | 零调用整理名字副本：只删旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的名字，原样写回不动指纹链；先确认、先存存档点，对不上的列出来不动。 |
 | [annotations.ts](annotations.ts) | 零调用批注增改回完与重新圈定，经网关并与正文写盘挪批注同队列。 |
+| [ledger.ts](ledger.ts) | 零调用往一章的履历末尾记一行：经网关追加、填信封（时刻、调用方、正文指纹与字数），同一份履历的追加在进程里排队。 |
 | [checkpoint.ts](checkpoint.ts) / [agentUndo.ts](agentUndo.ts) | 批量前自动存档点与退回编排；按改动账撤销外部 agent 单步修改。 |
 | [pickPlots.ts](pickPlots.ts) | 宿主单选限制下的多章序号列表输入封装。 |
 

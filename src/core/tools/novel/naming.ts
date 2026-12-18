@@ -32,6 +32,8 @@ export function describeForReview(path: PathKind, rel: string): string {
       return '敏感词表';
     case 'annotation':
       return `批注 ${rel}`;
+    case 'ledger':
+      return no === undefined ? `履历 ${rel}` : `第 ${no} 章的履历`;
     case 'plot':
       return no === undefined ? '这一章的细纲' : `第 ${no} 章的细纲`;
     case 'chapter':

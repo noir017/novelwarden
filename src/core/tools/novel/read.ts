@@ -17,6 +17,7 @@ import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
 import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
+import { hash } from '../../model/fs';
 import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget } from './locator';
@@ -33,7 +34,7 @@ export const readTool: ToolDef = {
     'target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
     '可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
     '基础文档还没建时不报错，回一句怎么建；' +
-    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么。' +
+    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。' +
     `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
     'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。',
   parameters: objectSchema(
@@ -99,7 +100,9 @@ export const readTool: ToolDef = {
       };
     }
     const { lo, hi } = win;
-    const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : name;
+    // 正文的首行带正文指纹（与 `Chapter.contentHash` 同一个口径）：外部工具测完一章记履历时，用它说明测的是哪一版（ledger）。
+    const fingerprint = r.kind === 'chapter' ? ` · 正文指纹 ${hash(full.trim())}` : '';
+    const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : `${name}${fingerprint}`;
 
     const want = Math.min(READ_LINE_LIMIT, Math.max(1, toInt(args.limit) ?? READ_LINE_LIMIT));
     const what = win.section ? `${r.canonical}#${win.section}` : r.canonical;

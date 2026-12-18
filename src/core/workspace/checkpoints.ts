@@ -23,7 +23,7 @@
  * ## 存哪些（{@link trackedFiles}）
  *
  * `kindOfPath` 不是 `other` 的——与历史版本同一个口径（章节、草稿、细纲、角色卡、设定、架构、大纲、文风、叙事线、
- * 全文大纲、技能、敏感词表）。只扫章节根、草稿根与 `.novelwarden/` 三处，不扫整个工程根；隐藏目录、会话、回收站、
+ * 全文大纲、技能、敏感词表）；章节履历除外（{@link UNTRACKED_KINDS}）。只扫章节根、草稿根与 `.novelwarden/` 三处，不扫整个工程根；隐藏目录、会话、回收站、
  * 历史版本、存档点自己都不进。超过网关大小上限（2 MB）的单份不存，记进清单的 `skipped`，界面上说出来（第 2 条）。
  *
  * ## 保留（{@link checkpointsToPrune}）
@@ -243,6 +243,12 @@ export async function checkpointUnavailable(project: NovelProject): Promise<stri
 // ---------------------------------------------------------------- 扫
 
 /**
+ * 不进存档点的种类：`other`（不是作品），以及章节履历——它只追加、是一条时间线，退回旧版正文不该抹掉「测过、改过」的事实；
+ * 何况每一行都记着对着哪一版正文，正文退回去，那一版当时的记录自己就重新算作当前（model/ledgerFile.ts）。
+ */
+const UNTRACKED_KINDS: ReadonlySet<ArtifactKind> = new Set<ArtifactKind>(['other', 'ledger']);
+
+/**
  * 要进存档点的文件（工程内相对路径，排好序）。只扫章节根、草稿根与 `.novelwarden/`；隐藏目录（含回收站）、
  * 会话、历史版本、存档点自己都不进；符号链接不跟。种类是 `other` 的不要；情节大纲也不要（它没有文件，是各章细纲梗概的汇总，
  * 细纲在存档点里就退得回；磁盘上残留的老 `outline.md` 不是现在的书）。
@@ -273,7 +279,7 @@ export async function trackedFiles(project: NovelProject): Promise<string[]> {
           !isInternalPath(project, rel) &&
           !isInHistory(project, rel) &&
           !isInTrash(project, rel) &&
-          kindOfPath(project, rel).kind !== 'other'
+          !UNTRACKED_KINDS.has(kindOfPath(project, rel).kind)
         ) {
           found.add(rel);
         }
