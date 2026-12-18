@@ -133,9 +133,9 @@ describe('汇总', () => {
     chainKept: ['第 1 章 入宗'],
     plotOnly: ['第 2 章 下山'],
     bodyOnly: ['第 3 章 夜访'],
-    renamedCards: [
-      { path: '.novelwarden/characters/林晚.md', label: '角色 · 林晚', name: '林婉', nameChanged: true },
-      { path: '.novelwarden/characters/老周.md', label: '角色 · 老周', name: '老周', nameChanged: false },
+    nameHits: [
+      { path: '.novelwarden/characters/林晚.md', label: '角色 · 林晚', rename: '林婉' },
+      { path: '.novelwarden/characters/老周.md', label: '角色 · 老周', aliasesChanged: true },
     ],
   };
 
@@ -146,13 +146,14 @@ describe('汇总', () => {
     assert.match(lines[1], /跨文件的替换没有一步撤销/);
   });
 
-  test('指纹链、角色卡改名、跳过的说明都在，警告的那几句标出来', () => {
+  test('指纹链、碰到的名字、跳过的说明都在，警告的那几句标出来', () => {
     const lines = core.summaryLines(summary);
     const text = lines.map((l) => l.text).join('\n');
     assert.match(text, /第 1 章 入宗：细纲与正文这次一起改了，指纹跟着刷新/);
     assert.match(text, /第 2 章 下山：只改了细纲、正文没跟着改，正文会挂 ⟳/);
     assert.match(text, /第 3 章 夜访：只改了正文、细纲没跟着改，回到「待同步」/);
-    assert.match(text, /角色 · 林晚：卡里的名字改成了「林婉」，文件名没跟着改/);
+    assert.match(text, /角色 · 林晚：名字就是文件名，全书替换没改它；要改成「林婉」，在工程页右键「重命名」/);
+    assert.equal(lines.find((l) => l.text.includes('要改成「林婉」')).tone, 'warn');
     assert.match(text, /角色 · 老周：别名改了/);
     assert.match(text, /跳过了 1 个文件：/);
     assert.match(text, /第 2 章 下山——编辑器里有未保存的修改/);
@@ -160,7 +161,7 @@ describe('汇总', () => {
   });
 
   test('一处都没换、整个没做', () => {
-    const none = core.summaryLines({ ...summary, files: 0, hits: 0, chainKept: [], plotOnly: [], bodyOnly: [], renamedCards: [], skipped: [] });
+    const none = core.summaryLines({ ...summary, files: 0, hits: 0, chainKept: [], plotOnly: [], bodyOnly: [], nameHits: [], skipped: [] });
     assert.deepEqual(none.map((l) => l.text), ['一处都没有替换。']);
     assert.deepEqual(core.summaryLines({ ...summary, error: '正则写错了' }), [{ text: '正则写错了', tone: 'error' }]);
   });

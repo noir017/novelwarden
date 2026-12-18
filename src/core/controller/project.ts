@@ -19,6 +19,7 @@ import { recordLore } from '../features/loreRecord';
 import { extractStyle } from '../features/style';
 import { importManuscript } from '../features/importManuscript';
 import { exportBookText } from '../features/exportBook';
+import { tidyNameCopies } from '../features/tidyNames';
 import { deriveFromText } from '../features/derive';
 import { explainChapterGap } from '../features/chapterGap';
 import { learnFromReference } from '../features/reference';
@@ -210,6 +211,9 @@ export async function projectAction(
       break;
     case 'exportBook':
       await exportBookText(c.project);
+      break;
+    case 'tidyNames':
+      await tidyNameCopies(c.project);
       break;
     case 'deriveFromText':
       await deriveFromText(c.project);

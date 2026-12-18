@@ -148,7 +148,7 @@ export async function newPlotFlow(project: NovelProject): Promise<string> {
  * ## 名字
  *
  * 2026-10-23 作者要求建之前先问名字（从前不问、一律纯序号名）。留空照旧落成纯序号名 `007.txt`，以后走「重命名」再起。
- * 细纲的标题与文件名用同一份清洗过的名字：改名时细纲的标题才认得出是跟着正文走的（`fileOps.retitleCarriedPlot`）。
+ * 章名就是文件名（名字只存一处）：正文与细纲用同一个文件名 `NNN-名字`，细纲里不另记标题。
  *
  * 正文是 `.txt`（2026-10-24 作者定的，所有新建正文一个口径，见 `Workspace.createChapter`）：纯文本不带标题行，
  * 标题从文件名取；细纲照旧是 `.md`（插件自己的格式，镜像时换扩展名）。
@@ -158,7 +158,7 @@ export async function newPlotFlow(project: NovelProject): Promise<string> {
  * - 这一章还没有细纲：建一份空骨架（与 {@link newPlotFlow} 同一份七节），标题就是这个名字。手工建的没有上游，
  *   `upstreamHash` 留空、永不挂 ⟳；「关键事件」空着就还算空白，批量拆细纲、从已写正文补齐照样会填它。
  * - 这一章已经排好了细纲（拆细纲走在正文前面）：名字先填它的标题，`dir` 缺省时正文落进它所在的子目录，不另建——
- *   一章两份细纲是错的。名字改了，细纲跟着新正文改名、改标题（{@link attachPlot}）。
+ *   一章两份细纲是错的。名字改了，细纲跟着新正文改名（{@link attachPlot}）。
  * - 正文的镜像位置已经有一份细纲（先前留下的）：认它，不盖（第 3 条）。
  */
 export async function newChapterFlow(project: NovelProject, dir?: string): Promise<string | undefined> {
@@ -196,8 +196,8 @@ export async function newChapterFlow(project: NovelProject, dir?: string): Promi
 /**
  * 给刚建的这一章配上细纲，返回它的路径（配不上是 undefined）。规则见 {@link newChapterFlow}。
  *
- * 排好的那份挪到新正文的镜像走网关的 `move`（字节原样、历史版本跟着搬），标题走 `retitlePlot`（只改标题两行）——
- * 都不整份重渲染，作者在细纲里手加的东西一个字不丢。挪不过去（镜像位置已有别的）就两份都留着、说出来。
+ * 排好的那份挪到新正文的镜像走网关的 `move`（字节原样、历史版本跟着搬；标题就是文件名，挪过去就改好了）——
+ * 不整份重渲染，作者在细纲里手加的东西一个字不丢。挪不过去（镜像位置已有别的）就两份都留着、说出来。
  */
 async function attachPlot(
   project: NovelProject,
@@ -221,6 +221,8 @@ async function attachPlot(
   let rel = plan.relPath;
   if (mirror !== rel) {
     try {
+      // 旧版本的细纲里另记着旧名字（`title`、`# 第N章 标题`）：挪到新名字之前先删掉，不然挪过去就成了对不上的旧名字。
+      await ws.dropNameCopies(rel, 'plot');
       await ws.move(rel, mirror);
       rel = mirror;
     } catch (err) {
@@ -228,9 +230,6 @@ async function attachPlot(
       getHost().toast(`第 ${no} 章排好的细纲 ${rel} 没能跟着新正文改名（${describeError(err)}），两份都留着。`, 'error');
       return undefined;
     }
-  }
-  if (title) {
-    await ws.retitlePlot(rel, plan.title, title);
   }
   return rel;
 }

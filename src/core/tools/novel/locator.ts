@@ -417,7 +417,7 @@ function withSection(base: ParsedBase & { raw: string }, rawSection: string | un
     return fail(`${editor} 是编辑器的排版偏好，由工程页的开关维护，不能经这里改。`);
   }
   if (lower === 'name' || lower === 'title') {
-    return fail(`${sec} 由对象名决定，改名请作者在工程页做。`);
+    return fail(`${sec} 就是文件名，改名用 rename。`);
   }
   const fieldText = fields.length > 0 ? `；可写字段：${fields.join('、')}` : '';
   const plotText = kind === 'plot' ? '细纲不许加自定义小节（同步会抹掉）。' : '';
@@ -1098,7 +1098,7 @@ function existingWriteRules(
       return fail(`${what}已经在${where(vol)}，volume 只管新建；挪卷请作者在工程页做。`);
     }
   }
-  return opts.title ? [`${what}已经有了，title 没用上（改名请作者在工程页做）。`] : [];
+  return opts.title ? [`${what}已经有了，title 没用上（改名用 rename）。`] : [];
 }
 
 /** 另一侧（正文或细纲）已经在某一卷里，新建的这一侧必须跟它一起（第 8 条）。 */

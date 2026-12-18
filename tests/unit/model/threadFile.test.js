@@ -67,10 +67,17 @@ describe('threadFile.ts · 解析', () => {
     assert.equal(y.origin, '正文');
   });
 
-  test('H1 只在和文件名对得上时当名字（机器建文件时名字里的冒号被清洗掉了）', () => {
-    const x = t.parseThreadFile('# 林昭: 复仇\n', '.novelwarden/threads/林昭-复仇.md');
-    assert.equal(x.name, '林昭: 复仇');
+  test('线名只认文件名：旧文件开头的 # 标题行不读（名字只存一处）', () => {
+    const x = t.parseThreadFile('# 林昭: 复仇\n\n## 意图\n报仇。\n', '.novelwarden/threads/林昭-复仇.md');
+    assert.equal(x.name, '林昭-复仇');
+    assert.equal(x.intent, '报仇。');
     assert.equal(t.threadFileName('林昭: 复仇'), '林昭-复仇.md');
+  });
+
+  test('新线的文件不写 # 线名', () => {
+    const text = t.renderThreadFile({ name: '玉佩的来历', kind: '主线', origin: '计划', intent: '查清玉佩。', foreshadowing: [] });
+    assert.ok(!/^# /m.test(text), text);
+    assert.equal(t.parseThreadFile(text, '.novelwarden/threads/玉佩的来历.md').intent, '查清玉佩。');
   });
 
   test('BOM、CRLF、空串、乱写都不崩', () => {

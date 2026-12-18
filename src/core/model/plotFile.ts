@@ -428,9 +428,9 @@ function splitOutsideBrackets(text: string): string[] {
  * 解析细纲文件。**绝不抛**：作者会手改，frontmatter 写坏、小节改名、
  * 整份文件被换成大白话都只该退化为「解析出来的少一点」。
  *
- * `no` 以文件名为准而不是 frontmatter 的 `no`：文件名是身份（作者重排顺序的方式
- * 就是改文件名前缀），frontmatter 里那份只是给人看的；老摘要的 `chapter:` 不认。
- * 占位文字读回来是空串，免得「（待补充）」被当成内容送进 prompt。
+ * 章号与标题只认文件名（`NNN-标题.md`，名字只存一处）：文件名是身份（作者重排顺序的方式就是改文件名前缀，
+ * 改标题就是改文件名）。旧细纲 frontmatter 的 `no` / `title`、`# 第N章 标题` 那一行都不读（工程页「整理名字副本」删掉它们）；
+ * 老摘要的 `chapter:` 同样不认。占位文字读回来是空串，免得「（待补充）」被当成内容送进 prompt。
  */
 export function parsePlotFile(text: string, relPath: string): Plot {
   const { frontmatter, body } = parseMarkdown(text);
@@ -453,8 +453,8 @@ export function parsePlotFile(text: string, relPath: string): Plot {
   const storyTime = timeText === undefined ? undefined : firstLine(timeText);
   return {
     relPath,
-    no: fromName?.no ?? asNumber(frontmatter.no) ?? 0,
-    title: asString(frontmatter.title) || (fromName?.stem ?? ''),
+    no: fromName?.no ?? 0,
+    title: fromName?.stem ?? '',
     characters: sourceHash ? cast.map((c) => c.name) : plannedNames(sections.出场人物),
     cast,
     targetWords: positive(asNumber(frontmatter.targetWords)),
@@ -491,11 +491,14 @@ const TIME_HEADING = heading(PLOT_TIME_KEY);
 /** 「设定」一节的标题行（`##` 或 `###`，前后空白不计）。 */
 const LORE_HEADING = new RegExp(`^#{2,3}[ \\t]*${PLOT_LORE_KEY}[ \\t]*$`, 'm');
 
-/** 渲染成落盘的 Markdown。空小节保留占位，作者手改时知道该往哪填。 */
+/**
+ * 渲染成落盘的 Markdown。空小节保留占位，作者手改时知道该往哪填。
+ *
+ * **不写章号与标题**：它们就是文件名（`NNN-标题.md`，名字只存一处），frontmatter 没有 `no` / `title`，也没有
+ * `# 第N章 标题` 那一行。`plot.no` / `plot.title` 只给网关算落点（{@link plotFileName}）。
+ */
 export function renderPlotFile(plot: WritablePlot): string {
   const fm = stringifyFrontmatter({
-    no: plot.no,
-    title: plot.title,
     targetWords: plot.targetWords,
     upstreamHash: plot.upstreamHash || undefined,
     writtenFrom: plot.writtenFrom || undefined,
@@ -514,8 +517,7 @@ export function renderPlotFile(plot: WritablePlot): string {
   const lore = plot.lore ? `\n\n## ${PLOT_LORE_KEY}\n\n${renderLoreLines(plot.lore)}` : '';
   const threads = plot.threads ? `\n\n## ${PLOT_THREADS_KEY}\n\n${renderPlotThreadLines(plot.threads)}` : '';
   const time = plot.storyTime !== undefined ? `\n\n## ${PLOT_TIME_KEY}\n\n${plot.storyTime.trim() || SECTION_PLACEHOLDER}` : '';
-  const title = `# 第${plot.no}章${plot.title ? ` ${plot.title}` : ''}`;
-  return `${fm}\n\n${title}\n\n${body}${lore}${threads}${time}\n`;
+  return `${fm}\n\n${body}${lore}${threads}${time}\n`;
 }
 
 function positive(n: number | undefined): number | undefined {

@@ -685,8 +685,8 @@ export const FRONTMATTER_EXAMPLE: Readonly<Record<ObjectKind, { label: string; e
   global: { label: '全文大纲', example: '---\nthrough: 12\n---' },
   chapter: { label: '正文', example: '---\n---' },
   plot: { label: '细纲', example: '---\ntargetWords: 3000\n---' },
-  character: { label: '角色卡', example: '---\nname: 角色名\naliases: []\ntags: []\n---' },
-  lore: { label: '设定条目', example: '---\ntitle: 设定名\nkeywords: []\n---' },
+  character: { label: '角色卡', example: '---\naliases: []\ntags: []\n---' },
+  lore: { label: '设定条目', example: '---\nkeywords: []\n---' },
   thread: { label: '叙事线', example: '---\nkind: 支线\n---' },
 };
 

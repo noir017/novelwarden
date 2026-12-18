@@ -49,7 +49,7 @@ export const NON_CHAPTER_EXTENSIONS: ReadonlySet<string> = new Set([
  */
 const NOTE_STEM = /^(细纲|大纲|提纲|作话|笔记|备忘|设定|草稿|备份|灵感|notes?|outline)\d*$/i;
 
-/** markdown 家族。只有这一族才解析 `# 标题`。 */
+/** markdown 家族。只有这一族开头的 `# 标题` 当标题行剥掉（数字数、喂上下文时），不当章名。 */
 const MARKDOWN_EXTENSIONS: ReadonlySet<string> = new Set(['.md', '.markdown']);
 
 export interface ChapterFileName {

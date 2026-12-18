@@ -355,7 +355,6 @@ function stemOf(relPath: string): string {
 }
 
 interface ParsedBody {
-  h1?: string;
   intent: string;
   foreshadowing: Foreshadowing[];
 }
@@ -366,9 +365,8 @@ function parseBody(body: string): ParsedBody {
   let cur: SectionId | null = null;
   const seen = new Set<string>();
   for (const raw of body.split(/\r?\n/)) {
-    const h1 = /^#(?!#)\s+(.+?)\s*$/u.exec(raw);
-    if (h1) {
-      out.h1 ??= h1[1].trim();
+    // 旧文件开头的 `# 线名` 是名字的副本（名字就是文件名），跳过不读。
+    if (/^#(?!#)\s+\S/u.test(raw)) {
       cur = null;
       continue;
     }
@@ -400,17 +398,6 @@ function parseBody(body: string): ParsedBody {
 }
 
 /**
- * 文件名是线名。H1 只在和文件名对得上时才当名字用：机器建文件时名字里的 `/`、`:` 被文件名清洗掉了，
- * H1 留着原样；作者在外面改了文件名，H1 就过时了，信文件名。
- */
-function nameOf(stem: string, h1: string | undefined): string {
-  if (h1 && sanitizeFileName(h1) === stem) {
-    return h1;
-  }
-  return stem;
-}
-
-/**
  * 读一条线（`threads/<线名>.md`）的定义。怎么手改都不抛（第 1 条）：认不出的种类当支线，认不出的行跳过。事件与当前进度
  * 不在这份文件里：`events` 是空的、`progress` 是空串，`readThreads` 从各章细纲拼进来（model/plotThreads.ts）。
  */
@@ -418,7 +405,8 @@ export function parseThreadFile(raw: string, relPath: string, index = 0): Thread
   const { frontmatter, body } = parseMarkdown(raw ?? '');
   const parsed = parseBody(body);
   return {
-    name: nameOf(stemOf(relPath), parsed.h1),
+    // 线名就是文件名词干（名字只存一处）；旧文件的 `# 线名` 不读。
+    name: stemOf(relPath),
     relPath,
     kind: threadKindOf(asString(frontmatter.kind)) ?? '支线',
     origin: asString(frontmatter.origin).includes('正文') ? '正文' : '计划',
@@ -641,7 +629,7 @@ export interface NewThread {
   foreshadowing: Foreshadowing[];
 }
 
-/** 一条新线的整份文件。 */
+/** 一条新线的整份文件。不写 `# 线名`：线名就是文件名（{@link threadFileName}）。 */
 export function renderThreadFile(t: NewThread): string {
   const fm = stringifyFrontmatter({
     kind: t.kind,
@@ -650,8 +638,6 @@ export function renderThreadFile(t: NewThread): string {
   });
   return [
     fm,
-    '',
-    `# ${t.name.trim()}`,
     '',
     '## 意图',
     '',

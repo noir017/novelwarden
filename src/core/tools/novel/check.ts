@@ -12,6 +12,7 @@
  *
  * 每组最多 {@link CHECK_LIST_LIMIT} 条，多出来的说「另有 N 条」（第 2 条）。
  */
+import { nameCopyIssues, scanBookNameCopies } from '../../features/tidyNames';
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema } from '../schema';
 import { chapterArg } from './naming';
@@ -50,7 +51,8 @@ export const checkTool: ToolDef = {
     '给 chapter（章号）查那一章正文的硬伤：结尾停在半句、全书禁用词、平台敏感词、' +
     '后文才登场的人提前露脸、开头重演上一章结尾，外加字数与目标的偏差、英文缩写、这一章同步了没有。' +
     '不给 chapter 做全书体检：待同步与细纲改过的章、细纲节奏、同步过的细纲里出场却还没建卡的人物、' +
-    '细纲点名却还没有条目的设定、重名与别名冲突、核心角色断档、按章切片的格式问题（「变化」里认不出的行、暗设挂了找不到的伏笔、底稿里写着章号的行）。' +
+    '细纲点名却还没有条目的设定、重名与别名冲突、核心角色断档、按章切片的格式问题（「变化」里认不出的行、暗设挂了找不到的伏笔、底稿里写着章号的行）、' +
+    '旧版本留在文件里的名字副本（名字只认文件名）。' +
     `每组最多列 ${CHECK_LIST_LIMIT} 条，多出来的会说还有几条。`,
   parameters: objectSchema({
     chapter: int('章号（整数 ≥ 1）。留空做全书体检。'),
@@ -208,6 +210,10 @@ async function bookCheck(project: NovelProject): Promise<string> {
 
   lines.push(...(await loreLines(project, index.plots)));
   lines.push(...(await sliceLines(project)));
+  const copies = nameCopyIssues(await scanBookNameCopies(project));
+  if (copies) {
+    lines.push(section(copies.title, copies.items));
+  }
   return lines.join('\n\n');
 }
 

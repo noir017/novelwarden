@@ -465,7 +465,7 @@ describe('全书查找替换 · 预览、勾选、替换所选、汇总', { skip
         plotOnly: [],
         bodyOnly: [],
         outlineOnly: [],
-        renamedCards: [],
+        nameHits: [],
       },
     });
     const lines = h.all('bf-summary-line').map((n) => n.textContent);
@@ -535,7 +535,7 @@ describe('全书查找替换 · 预览之后又改了输入框', { skip: JSDOM_S
     h.ui.post({
       type: 'bookReplaceDone',
       requestId: req.requestId,
-      summary: { files: 0, hits: 0, replaced: [], skipped: [], chainKept: [], plotOnly: [], bodyOnly: [], outlineOnly: [], renamedCards: [], error: '上一次全书替换还没换完，等它换完再来。' },
+      summary: { files: 0, hits: 0, replaced: [], skipped: [], chainKept: [], plotOnly: [], bodyOnly: [], outlineOnly: [], nameHits: [], error: '上一次全书替换还没换完，等它换完再来。' },
     });
     assert.match(h.q('bf-summary').textContent, /还没换完/);
     assert.equal(h.all('bf-hit-check').length, 4);

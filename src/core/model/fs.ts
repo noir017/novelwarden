@@ -28,9 +28,43 @@ export function sanitizeFileName(name: string): string {
   );
 }
 
-/** 从角色名生成 slug：ASCII 转小写连字符，中文保留。 */
-export function slugify(name: string): string {
-  return sanitizeFileName(name).toLowerCase() || 'unnamed';
+/**
+ * 角色卡、设定、叙事线、章的名字**就是文件名词干**（名字只存一处，docs/design/specs/2026-12-18-name-from-filename-design.md）。
+ * 能原样当文件名的名字才收：去掉首尾空白后，文件名清洗前后一字不差。清洗会删字、换空格、截断的名字
+ * （`A/B`、`John Smith`、超过 60 字）一律不收——收了就会出现「名字是一个、文件名是另一个」的两份。
+ */
+export function isFileSafeName(name: string): boolean {
+  const t = name.trim();
+  return t !== '' && sanitizeFileName(t) === t;
+}
+
+/**
+ * 机器新建一张角色卡 / 一条设定的落点（区目录 `dirAbs` 下，`prefix` 是子目录或分类，如 `地点/`）：名字清洗成能当文件名的
+ * 样子，清洗后的就是它的名字。这个文件已经在了给 undefined——**不覆盖、不加 `-2` 另起**（加了后缀就成了另一个名字），
+ * 由调用方说一句、跳过。
+ */
+export async function newObjectSlug(
+  dirAbs: string,
+  name: string,
+  prefix = ''
+): Promise<{ slug: string; name: string } | undefined> {
+  const clean = sanitizeFileName(name.trim());
+  const slug = `${prefix}${clean}`;
+  return (await exists(path.join(dirAbs, `${slug}.md`))) ? undefined : { slug, name: clean };
+}
+
+/** 名字不能原样当文件名时给作者 / agent 看的一句话（{@link isFileSafeName} 的反面）。 */
+export function fileNameProblem(name: string): string | undefined {
+  const t = name.trim();
+  if (!t) {
+    return '名字不能为空';
+  }
+  if (isFileSafeName(t)) {
+    return undefined;
+  }
+  return t.length > 60
+    ? '名字最长 60 字（名字就是文件名）'
+    : '名字就是文件名：不能含 \\ / : * ? " < > | 与空白，也不能以 - 开头或结尾';
 }
 
 export async function exists(absPath: string): Promise<boolean> {
@@ -80,12 +114,3 @@ export function isIgnoredDir(name: string): boolean {
   return name.startsWith('.') || name === 'node_modules';
 }
 
-/** 在某个区目录下找一个没被占用的 slug。slug 可以带子目录前缀。 */
-export async function uniqueSlug(dirAbs: string, base: string): Promise<string> {
-  let slug = base;
-  let i = 2;
-  while (await exists(path.join(dirAbs, `${slug}.md`))) {
-    slug = `${base}-${i++}`;
-  }
-  return slug;
-}

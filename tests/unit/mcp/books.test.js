@@ -3,7 +3,7 @@
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | tools/list | 给了书单才多 `books`、每个工具多可选 `project`；不给维持十个工具不变 |
+ * | tools/list | 给了书单才多 `books`、每个工具多可选 `project`；不给维持十一个工具不变 |
  * | 选书 | `project` 认书名与工程目录、取走后再交给工具；不带落默认；只有一本就用它；好几本回书单 |
  * | 同名 | 同名的书要改用工程目录 |
  * | 锁定 | 授权令牌锁定的会话只认那一本，`books` 也只列那一本 |
@@ -69,7 +69,7 @@ describe('tools/list', () => {
     const h = mcp.createNovelMcp(lib.source, { books: lib.books });
     const body = await (await post(h, rpc('tools/list'))).json();
     const tools = body.result.tools;
-    assert.equal(tools.length, 11);
+    assert.equal(tools.length, 12);
     const books = tools.find((t) => t.name === 'books');
     assert.ok(books);
     assert.equal(books.annotations.readOnlyHint, true);
@@ -79,11 +79,11 @@ describe('tools/list', () => {
     }
   });
 
-  test('没给书单：维持十个工具，不加 project', async () => {
+  test('没给书单：维持十一个工具，不加 project', async () => {
     const lib = library(['/books/a'], '/books/a');
     const h = mcp.createNovelMcp(lib.source);
     const body = await (await post(h, rpc('tools/list'))).json();
-    assert.equal(body.result.tools.length, 10);
+    assert.equal(body.result.tools.length, 11);
     assert.ok(body.result.tools.every((t) => !t.inputSchema.properties?.project));
   });
 
@@ -245,7 +245,7 @@ describe('REST 多书', () => {
   test('GET /api/tools 多一个 books', async () => {
     const lib = library(['/books/a'], '/books/a');
     const body = await (await rest(lib).handle(new Request('http://127.0.0.1:36800/api/tools'))).json();
-    assert.equal(body.tools.length, 11);
+    assert.equal(body.tools.length, 12);
     assert.ok(body.tools.some((t) => t.name === 'books'));
   });
 

@@ -235,7 +235,7 @@ describe('增量更新', () => {
     project.invalidate();
     makePlot(6, '新章', ['林昭']);
     // 作者在卡上写了性别：模型说什么都不改。
-    t.write(CARD, t.read(CARD).replace(/^name: 林昭$/m, 'name: 林昭\ngender: 男'));
+    t.write(CARD, t.read(CARD).replace(/^---\n/, '---\ngender: 男\n'));
     project.invalidate();
 
     expect('开始');

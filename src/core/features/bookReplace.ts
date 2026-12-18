@@ -43,7 +43,8 @@
  *
  * ## 不做的事
  *
- * 不改文件名、不搬文件（角色卡的名字换了，`林晚.md` 还叫 `林晚.md`——认人看的是卡里的名字与别名，汇总里提一句）；
+ * 不改名、不搬文件：名字就是文件名（名字只存一处），查找替换碰到了谁的名字（`林晚.md` 还叫林晚），汇总里提一句「要改名就去
+ * 重命名」（{@link nameHitOf}）；
  * 跨文件的一步撤销不在这里（整本退回走存档点，每份文件的历史版本兜底）；派生数据（工程树、出场索引、设定名录）
  * 不在这里算——它们都从磁盘现算，控制器替换完照常 `pushState`。
  */
@@ -52,13 +53,14 @@ import * as path from 'node:path';
 import { scoped } from '../runtime/logger';
 import { hash } from '../model/fs';
 import { decodeFileText } from '../model/importText';
-import { asArray, asString, extractH1, parseMarkdown } from '../model/markdown';
+import { asArray, parseMarkdown } from '../model/markdown';
 import { NovelProject } from '../model/project';
 import { Plot, isPlotUpstreamStale, parsePlotFile, plotContentHash } from '../model/plotFile';
 import { isSynced } from '../model/syncFresh';
 import { BookFindScope, isBookFindScope } from '../model/bookFindScope';
 import { fileHits } from '../model/bookFind';
-import { compileSearch, replaceSelectedIn } from '../model/textFind';
+import { compileSearch, replaceAllIn, replaceSelectedIn } from '../model/textFind';
+import { parseChapterFileName } from '../model/chapterFile';
 import { Workspace, kindOfPath, normalizeRel } from '../workspace';
 import type { ArtifactKind } from '../workspace';
 import { WsConflictError, WsError, guardRead } from '../workspace/guard';
@@ -67,7 +69,7 @@ import { bookFileLabel, clip, scopeOfKind } from '../views/bookFind';
 import { checkpointBefore } from './checkpoint';
 import type {
   BookReplaceDone,
-  BookReplaceRenamedCard,
+  BookReplaceNameHit,
   BookReplaceRequest,
   BookReplaceSkipReason,
   BookReplaceSkipped,
@@ -121,7 +123,7 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
     chainKept: [],
     plotOnly: [],
     bodyOnly: [],
-    renamedCards: [],
+    nameHits: [],
   };
   const query = typeof req.query === 'string' ? req.query : '';
   const replacement = typeof req.replacement === 'string' ? req.replacement : '';
@@ -296,11 +298,9 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
     summary.replaced.push(done);
     summary.files++;
     summary.hits += p.count;
-    if (p.kind === 'character') {
-      const renamed = renamedCard(p);
-      if (renamed) {
-        summary.renamedCards.push(renamed);
-      }
+    const hit = nameHitOf(p, query, replacement, opts);
+    if (hit) {
+      summary.nameHits.push(hit);
     }
   }
   if (wroteChapter) {
@@ -381,24 +381,41 @@ function noHistoryMessage(reason: string | undefined, error: string | undefined)
   return `没能先存一版历史（${error ?? '原因不明'}）——这次替换的退路就是历史版本，所以没有替换。`;
 }
 
-/** 角色卡认人用的名字（与 `NovelProject.listCharacters` 同一个取法）与别名。 */
-function cardIdentity(text: string, rel: string): { name: string; aliases: string[] } {
-  const { frontmatter, body } = parseMarkdown(text);
-  return {
-    name: asString(frontmatter.name) || extractH1(body) || path.posix.basename(rel).replace(/\.md$/i, ''),
-    aliases: asArray(frontmatter.aliases),
-  };
-}
-
-/** 角色卡的名字或别名换了：汇总里提一句文件名没跟着改。 */
-function renamedCard(p: Prepared): BookReplaceRenamedCard | undefined {
-  const before = cardIdentity(p.text, p.rel);
-  const after = cardIdentity(p.next, p.rel);
-  const nameChanged = before.name !== after.name;
-  if (!nameChanged && before.aliases.join('\n') === after.aliases.join('\n')) {
+/**
+ * 这份文件是一个有名字的对象（角色卡、设定、叙事线、一章正文），而这次的查找替换会改到它的名字：名字就是文件名（名字只存一处），
+ * 全书替换只换文件里的字、不改名——提醒作者要改名就去重命名。角色卡另看别名换没换（认人看名字与别名）。
+ * 细纲不单报：它的名字就是那一章正文的名字。
+ */
+function nameHitOf(
+  p: Prepared,
+  query: string,
+  replacement: string,
+  opts: { caseSensitive: boolean; regex: boolean }
+): BookReplaceNameHit | undefined {
+  const base = path.posix.basename(p.rel);
+  const name =
+    p.kind === 'chapter'
+      ? parseChapterFileName(base)?.stem.trim()
+      : p.kind === 'character' || p.kind === 'lore' || p.kind === 'threads'
+        ? base.replace(/\.md$/i, '')
+        : undefined;
+  if (!name) {
     return undefined;
   }
-  return { path: p.rel, label: p.label, name: after.name, nameChanged };
+  const edit = replaceAllIn(name, query, replacement, opts);
+  const renamed = edit ? `${name.slice(0, edit.start)}${edit.text}${name.slice(edit.end)}` : name;
+  const aliasesChanged =
+    p.kind === 'character' &&
+    asArray(parseMarkdown(p.text).frontmatter.aliases).join('\n') !== asArray(parseMarkdown(p.next).frontmatter.aliases).join('\n');
+  if (renamed === name && !aliasesChanged) {
+    return undefined;
+  }
+  return {
+    path: p.rel,
+    label: p.label,
+    ...(renamed !== name ? { rename: renamed } : {}),
+    ...(aliasesChanged ? { aliasesChanged: true } : {}),
+  };
 }
 
 function describe(err: unknown): string {

@@ -366,31 +366,30 @@ describe('features/bookReplace › 角色卡改名与派生数据', () => {
     assert.deepEqual(tr.castByCard[cardRel].plots, [1, 2]);
   });
 
-  test('只换角色卡：汇总里提文件名没跟着改；机器记的 appearsIn 不动；定稿里只写了旧名字的那一章暂时认不出她', async () => {
+  test('只换角色卡：名字就是文件名，全书替换不改名，汇总里提醒去重命名；机器记的 appearsIn 不动；出场照旧认得出她', async () => {
     const { request } = await previewAndRequest(t, { scopes: ['character'] });
     const summary = await replace(t, request);
-    assert.deepEqual(summary.renamedCards, [{ path: cardRel, label: '角色 · 林晚', name: '林婉', nameChanged: true }]);
+    assert.deepEqual(summary.nameHits, [{ path: cardRel, label: '角色 · 林晚', rename: '林婉' }]);
     assert.ok(t.has(cardRel), '文件名没改');
     assert.match(t.read(cardRel), /appearsIn: \[1\]/);
     const tr = await tree();
-    // 第 1 章的定稿记着别名「阿晚」，照样认得出；第 2 章只写了「林晚」，成了没建卡的出场人物。
-    assert.deepEqual(tr.castByCard[cardRel].plots, [1]);
-    assert.ok(tr.cast.some((c) => c.name === '林晚' && c.plots.includes(2)), JSON.stringify(tr.cast));
+    // 卡还叫林晚（文件名）：第 1 章记着别名「阿晚」、第 2 章写着「林晚」，都认得出。
+    assert.deepEqual(tr.castByCard[cardRel].plots, [1, 2]);
   });
 
-  test('再把细纲也换了：出场索引照新的名字认回来（派生数据从磁盘现算）', async () => {
+  test('再把细纲也换了：定稿里写成「林婉」的章认不出她了（卡要改名才认得回来）', async () => {
     const { request } = await previewAndRequest(t, { scopes: ['plot'] });
     await replace(t, request);
     const tr = await tree();
-    assert.deepEqual(tr.castByCard[cardRel].plots, [1, 2]);
-    assert.ok(!tr.cast.some((c) => c.name === '林晚'));
+    assert.deepEqual(tr.castByCard[cardRel].plots, [1]);
+    assert.ok(tr.cast.some((c) => c.name === '林婉' && c.plots.includes(2)), JSON.stringify(tr.cast));
   });
 
-  test('只换了别名：也提一句，nameChanged 是 false', async () => {
+  test('只换了别名：也提一句，不提改名', async () => {
     const t2 = await setup('alias');
     const { request } = await previewAndRequest(t2, { query: '阿晚', replacement: '婉儿', scopes: ['character'] });
     const summary = await replace(t2, request);
-    assert.deepEqual(summary.renamedCards.map((c) => [c.name, c.nameChanged]), [['林晚', false]]);
+    assert.deepEqual(summary.nameHits.map((c) => [c.label, c.rename, c.aliasesChanged]), [['角色 · 林晚', undefined, true]]);
   });
 });
 

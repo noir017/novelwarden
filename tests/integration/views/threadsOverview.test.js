@@ -121,7 +121,7 @@ describe('views/threads › buildThreadsOverview', () => {
       o.chapters.map((c) => [c.no, c.title, c.volume, c.state]),
       [
         [1, '楔子', '', 'finalized'],
-        [2, '入镇（改）', '第一卷', 'finalized'],
+        [2, '入镇', '第一卷', 'finalized'],
         [3, '夜访', '第一卷', 'written'],
         [4, '北行', '第一卷', 'planned'],
         [5, '新名', '第一卷', 'written'],

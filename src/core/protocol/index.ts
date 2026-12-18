@@ -120,7 +120,7 @@ export type {
   BookFindSkip,
   BookReplaceDone,
   BookReplaceFileRequest,
-  BookReplaceRenamedCard,
+  BookReplaceNameHit,
   BookReplaceRequest,
   BookReplaceSkipReason,
   BookReplaceSkipped,

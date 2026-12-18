@@ -67,8 +67,8 @@ function assertObjectNamesOnly(where, text) {
 }
 
 describe('工具说明不提旧链路', () => {
-  test('十个工具都查到了', () => {
-    assert.equal(bundle.tools.NOVEL_TOOLS.length, 10);
+  test('十一个工具都查到了', () => {
+    assert.equal(bundle.tools.NOVEL_TOOLS.length, 11);
   });
 
   test('描述、参数说明与枚举值', () => {
@@ -144,7 +144,7 @@ describe('多书模式的文字与参数名', () => {
     }
   });
 
-  test('十个工具都没有自己的 project 参数', () => {
+  test('十一个工具都没有自己的 project 参数', () => {
     for (const tool of bundle.tools.NOVEL_TOOLS) {
       assert.ok(!('project' in (tool.parameters?.properties ?? {})), tool.name);
     }

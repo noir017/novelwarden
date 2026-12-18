@@ -18,7 +18,7 @@ import { contextLimitsOf, takeLast } from '../model/contextDetail';
 import { resolveSectionDir } from '../files/fileOps';
 import { elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
-import { readText, slugify, uniqueSlug } from '../model/fs';
+import { fileNameProblem, newObjectSlug, readText } from '../model/fs';
 import { NovelProject, emptyCharacterSections, renderCharacterCard } from '../model/project';
 import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
 import { LORE_PLACEHOLDER_PREFIX } from '../model/loreFile';
@@ -211,12 +211,16 @@ async function mergeCharacters(
       pendingDiff.push(item);
       continue;
     }
-    // 新角色：直接创建，没有可覆盖的人工内容。
-    const slug = await uniqueSlug(project.charactersDir, slugify(item.name));
+    // 新角色：直接创建，没有可覆盖的人工内容。名字就是文件名：清洗过的名字就是卡名，与原样不同时原样那一份进别名
+    // （正文里是那样写的）。同名的文件已经在了就不建（不覆盖、不加 `-2` 另起一个名字）。
+    const slot = await newObjectSlug(project.charactersDir, item.name);
+    if (!slot) {
+      log.warn(`已经有一张卡叫「${item.name}」，这一位不另建`);
+      continue;
+    }
     const relPath = await new Workspace(project).writeCharacter({
-      slug,
-      name: item.name,
-      aliases: item.aliases,
+      slug: slot.slug,
+      aliases: slot.name === item.name.trim() ? item.aliases : [...item.aliases, item.name.trim()],
       tags: item.tags,
       gender: item.gender,
       firstAppear: range.firstNo,
@@ -229,8 +233,8 @@ async function mergeCharacters(
       baseThrough: range.lastNo,
       sections: item.sections,
     });
-    log.info(`新建角色卡「${item.name}」`, relPath);
-    created.push(item.name);
+    log.info(`新建角色卡「${slot.name}」`, relPath);
+    created.push(slot.name);
   }
 
   if (created.length > 0) {
@@ -340,18 +344,21 @@ export async function newCharacter(project: NovelProject, dir?: string): Promise
   const root = project.relPath(project.charactersDir);
   const name = await getHost().input({
     title: '新建角色卡',
-    prompt: target === root ? '角色姓名' : `角色姓名（建到 ${target}/）`,
-    validate: (v) => (v.trim() ? undefined : '不能为空'),
+    prompt: target === root ? '角色姓名（就是文件名）' : `角色姓名（就是文件名，建到 ${target}/）`,
+    validate: (v) => fileNameProblem(v),
   });
   if (!name) {
     return;
   }
-  // slug 带上子目录前缀，writeCharacter 会连中间目录一起建出来。
+  // slug 带上子目录前缀，writeCharacter 会连中间目录一起建出来。名字就是文件名：同名的已经在了就不建（writeCharacter 会覆盖）。
   const prefix = target === root ? '' : `${target.slice(root.length + 1)}/`;
-  const slug = await uniqueSlug(project.charactersDir, `${prefix}${slugify(name)}`);
+  const slot = await newObjectSlug(project.charactersDir, name, prefix);
+  if (!slot) {
+    getHost().toast(`已经有一张卡叫「${name.trim()}」了。`, 'error');
+    return;
+  }
   const relPath = await new Workspace(project).writeCharacter({
-    slug,
-    name: name.trim(),
+    slug: slot.slug,
     aliases: [],
     tags: [],
     sections: emptyCharacterSections(),
@@ -370,21 +377,27 @@ export async function newLore(project: NovelProject, dir?: string, name?: string
     name?.trim() ||
     (await getHost().input({
       title: '新建设定条目',
-      prompt: target === root ? '设定标题（如「玄门七宗」）' : `设定标题（建到 ${target}/）`,
-      validate: (v) => (v.trim() ? undefined : '不能为空'),
+      prompt: target === root ? '设定标题（就是文件名，如「玄门七宗」）' : `设定标题（就是文件名，建到 ${target}/）`,
+      validate: (v) => fileNameProblem(v),
     }));
   if (!title) {
     return;
   }
+  // 名字就是文件名：工程页「出现过 · 未建条目」带来的名字也要能原样当文件名，清洗过的就是标题，原样那一份进关键词。
   const prefix = target === root ? '' : `${target.slice(root.length + 1)}/`;
-  const slug = await uniqueSlug(project.loreDir, `${prefix}${slugify(title)}`);
-  const rel = `${root}/${slug}.md`;
-  // 经网关新建（`create`：同名报错退出、不覆盖——上面挑过不撞名的 slug，撞上只可能是这一瞬间别处刚建了同名的）。
+  const slot = await newObjectSlug(project.loreDir, title, prefix);
+  if (!slot) {
+    getHost().toast(`已经有一条设定叫「${title.trim()}」了。`, 'error');
+    return;
+  }
+  const rel = `${root}/${slot.slug}.md`;
+  const keywords = slot.name === title.trim() ? slot.name : `${slot.name}, ${title.trim()}`;
+  // 经网关新建（`create`：同名报错退出、不覆盖——撞上只可能是这一瞬间别处刚建了同名的）。
   await new Workspace(project).write(
     rel,
     {
       text:
-        `---\ntitle: ${title.trim()}\nkeywords: [${title.trim()}]\n---\n\n# ${title.trim()}\n\n` +
+        `---\nkeywords: [${keywords}]\n---\n\n` +
         `${LORE_PLACEHOLDER_PREFIX}：它是什么、有什么规则与边界、现在是什么状态。frontmatter 里可以加一行 brief 写一句话简介，` +
         '名录里那一行显示它；keywords 写它的别称，正文或细纲里提到时会自动带进上下文。）\n',
     },

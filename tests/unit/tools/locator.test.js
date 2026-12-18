@@ -176,8 +176,8 @@ describe('parseTarget · #小节、字段与行号', () => {
     }
     err(parse('plot:12#SOURCEHASH'), /sourceHash 是机器字段/);
     err(parse('config#paragraphStyle'), /编辑器的排版偏好/);
-    err(parse('character:林默#name'), /由对象名决定，改名请作者在工程页做/);
-    err(parse('lore:黑雾#title'), /由对象名决定/);
+    err(parse('character:林默#name'), /就是文件名，改名用 rename/);
+    err(parse('lore:黑雾#title'), /就是文件名，改名用 rename/);
   });
 
   test('正文、文风指南、全文大纲不分小节', () => {

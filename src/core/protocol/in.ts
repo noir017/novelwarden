@@ -413,6 +413,11 @@ export type ProjectAction =
   | 'importManuscript'
   /** 导出全文（2026-10-24，零调用）：全部章节拼成一份 txt，写到工程根下的 `导出/<书名>.txt`，已有就覆盖。 */
   | 'exportBook'
+  /**
+   * 整理名字副本（零调用，features/tidyNames.ts）：名字只认文件名，删掉旧版本在角色卡、设定、细纲、叙事线里另记的、
+   * 与文件名一致的那份名字；对不上的不动、列出来。先确认、先存存档点。
+   */
+  | 'tidyNames'
   /** 拆书 A：从已写正文补齐细纲、角色卡、架构、大纲（只补空白，两次确认）。 */
   | 'deriveFromText'
   | 'chapterGap'

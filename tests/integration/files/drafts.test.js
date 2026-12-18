@@ -151,8 +151,9 @@ describe('草稿', () => {
       assert.ok(firstExists);
     });
 
-    test('markdown 草稿带模板头', () => {
-      assert.ok(firstHead.startsWith('# 楔子 · 草稿'), firstHead.slice(0, 20));
+    // 草稿跟着正文改名，往里写一行带章名的标题就是一份改名时跟不上的副本：建成空文件。
+    test('草稿建成空文件，不写带章名的标题行', () => {
+      assert.equal(firstHead, '', JSON.stringify(firstHead));
     });
 
     test('第二次调用不覆盖已有草稿', () => {

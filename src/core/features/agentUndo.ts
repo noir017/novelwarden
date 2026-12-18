@@ -8,6 +8,7 @@
  * | 改过（`modified`） | 与那一步结束时一样 | 写回改之前那一版（历史版本里的快照，字节原样） |
  * | 新建了（`created`） | 与那一步结束时一样 | 搬进回收站（第 6 条：不真删）；已经不在了就算退了 |
  * | 删掉了（`deleted`） | 还不在 | 从改之前那一版写回来 |
+ * | 改了名（`moved`） | 新名字那一份与那一步结束时一样、原名字上没有东西 | 改回原名（历史版本、批注跟着回去）；这一步里内容也改了的再放回改之前那一版 |
  * | 任何一种 | 之后又被改过 / 又建出来了 / 编辑器里有没保存的修改 | **跳过不盖**，照实说为什么 |
  *
  * 写回走网关的 `restoreBytes`（守卫照过、乐观锁带着那一步结束时的指纹、不跑记账——细纲 frontmatter 里的指纹跟着回到
@@ -76,6 +77,16 @@ export async function undoAgentStep(
     }
     const now = await currentHash(project, rel);
     try {
+      if (change.status === 'moved') {
+        const back = await undoMove(project, ws, change, rel, now, dirty, note);
+        if (typeof back === 'string') {
+          out.restored.push(back);
+          chapters ||= kindOfPath(project, back).kind === 'chapter';
+        } else {
+          skip(back.path, back.reason, back.detail);
+        }
+        continue;
+      }
       if (change.status === 'created') {
         if (now === undefined) {
           continue; // 已经不在了：本来就是要它不在。
@@ -161,6 +172,50 @@ export function describeUndo(o: UndoOutcome): string {
     }
   }
   return parts.join('；');
+}
+
+/**
+ * 退回一次改名：新名字那一份改回原名。返回原路径；退不了的给跳过的原因（一份不动）。
+ *
+ * 先查后动，要么都退、要么一样不动：新名字那一份之后又被改过（或已经不在了）、原名字上又有了东西、编辑器里有没保存的修改、
+ * 这一步里内容也改了却读不出改之前那一版，都不搬。快照此刻在新路径下（搬家时历史版本跟着搬了），读它要按新路径读。
+ */
+async function undoMove(
+  project: NovelProject,
+  ws: Workspace,
+  change: FileChange,
+  rel: string,
+  now: string | undefined,
+  dirty: ReadonlySet<string>,
+  note: string
+): Promise<string | { path: string; reason: UndoSkipReason; detail?: string }> {
+  const back = normalizeRel(change.from ?? '');
+  if (back === undefined) {
+    return { path: rel, reason: 'failed', detail: '没记下原来的名字' };
+  }
+  if (dirty.has(back)) {
+    return { path: back, reason: 'dirty' };
+  }
+  if (now === undefined || now !== change.after) {
+    return { path: rel, reason: 'changed' };
+  }
+  if ((await currentHash(project, back)) !== undefined) {
+    return { path: back, reason: 'appeared' };
+  }
+  let bytes: Buffer | undefined;
+  if (change.edited) {
+    const b = await beforeBytes(project, change);
+    if (typeof b === 'string') {
+      return { path: rel, reason: b === 'unsaved' ? 'unsaved' : 'unreadable', ...(b === 'unsaved' && change.unsaved ? { detail: change.unsaved } : {}) };
+    }
+    bytes = b;
+  }
+  await snapshotNow(project, rel, { anyKind: true, note });
+  await ws.restoreMove(rel, back, { baseHash: change.after });
+  if (bytes) {
+    await ws.restoreBytes(back, bytes, { baseHash: change.after });
+  }
+  return back;
 }
 
 async function beforeBytes(project: NovelProject, change: FileChange): Promise<Buffer | 'unsaved' | 'unreadable'> {

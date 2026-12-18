@@ -2,14 +2,15 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
-import { isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
-import { exists, hash, readText, sanitizeFileName } from '../model/fs';
+import { parseChapterFileName } from '../model/chapterFile';
+import { exists, fileNameProblem, sanitizeFileName } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { plannedFor } from '../model/threadFile';
 import { kindOfPath, normalizeRel } from '../workspace/kind';
-import { WsConflictError, WsError, isProtectedPath } from '../workspace/guard';
+import { WsError, isProtectedPath } from '../workspace/guard';
 import { trashPathFor } from '../workspace';
 import { Workspace } from '../workspace';
+import { applyRename, isRenameError, nameUses, planRename } from '../features/rename';
 
 const log = scoped('文件');
 
@@ -26,8 +27,8 @@ const log = scoped('文件');
  * 章节改名/移动时，`drafts/` 里对应的草稿与 `summaries/` 里对应的细纲一并搬走（由网关的
  * chapter handler 做）——两样都不是可管理区，但位置都由章节路径推导，章节动了就必须跟着动。
  *
- * **细纲走另一条路**（见下面的 `renamePlot` / `deletePlot`）：它镜像正文的路径，改名改的是标题——
- * 还没有正文时文件名跟着标题、章号前缀不动，有正文时文件名跟着正文不动，那不是「改个文件名」能表达的事。
+ * **改名只改文件名**：名字只存一处——章、角色卡、设定、叙事线的名字就是文件名（`features/rename.ts`），文件内容一个字节不动。
+ * 细纲没有自己的名字：一章的名字是正文与细纲共用的文件名，给细纲改名就是给这一章改名（有正文时正文跟着改）。
  */
 
 /** 三个可管理的区。每个区有自己的根目录，操作不跨区。 */
@@ -148,12 +149,10 @@ export function isPlotPath(project: NovelProject, relPath: string): boolean {
 }
 
 /**
- * 重命名一份细纲：改的是**标题**，返回它（可能变了的）路径。
+ * 重命名一份细纲 = 给这一章改名（名字只存一处：一章的名字是正文与细纲共用的文件名）。返回细纲的新路径。
  *
- * - **还没有正文**：章号前缀由 `writePlot` 保留，文件名跟着新标题走。手工新建的细纲是纯序号名
- *   （`007.md`，标题要等细纲排完才定），所以这条路也是「给这一章起个名字」的第一次命名入口。
- * - **这一章已经有正文**：细纲镜像正文的路径，文件名跟着正文**不动**，只换细纲里的标题。
- *   **正文不跟着改名**：那是作者的文件，要改就在章节那一行上改（细纲会跟着正文搬过去）。
+ * 还没有正文：细纲改名，章号前缀不动。手工新建的细纲是纯序号名（`007.md`，标题要等细纲排完才定），所以这条路也是
+ * 「给这一章起个名字」的第一次命名入口。已经有正文：正文与细纲一起改名（正文改名，细纲、草稿跟着走），要么都改、要么都不动。
  */
 export async function renamePlot(project: NovelProject, relPath: string): Promise<string | undefined> {
   const plot = await project.readPlot(relPath);
@@ -162,28 +161,20 @@ export async function renamePlot(project: NovelProject, relPath: string): Promis
     getHost().toast('找不到这份细纲，可能刚被改名或删除。', 'error');
     return undefined;
   }
-  const mirrored = (await project.listChapters()).some((c) => project.plotPathForChapter(c.relPath) === plot.relPath);
-
+  const chapter = (await project.listChapters()).find((c) => project.plotPathForChapter(c.relPath) === plot.relPath);
   const input = await getHost().input({
-    title: `重命名第 ${plot.no} 章的细纲`,
-    prompt: mirrored
-      ? `这一章已经有正文，细纲的文件名跟着正文不变，只改标题｜当前：${relPath}`
+    title: `重命名第 ${plot.no} 章`,
+    prompt: chapter
+      ? `正文与细纲一起改名，章号前缀会保留｜当前：${chapter.relPath}`
       : `章号前缀会保留｜当前：${relPath}`,
     value: plot.title,
-    validate: (v) => validateName(v),
+    validate: (v) => fileNameProblem(v),
   });
   if (input === undefined || input.trim() === plot.title) {
     return undefined;
   }
-
-  // 走 workspace.writePlot 而不是 fs.rename：落点由它定（有正文就是正文的镜像，否则由章号与
-  // 标题共同决定），旧文件由它清掉。
-  const to = await new Workspace(project).writePlot({ ...plot, title: input.trim() });
-  await project.syncManifest();
-  project.invalidate();
-  log.info(`已重命名第 ${plot.no} 章的细纲`, `${relPath} → ${to}`);
-  getHost().toast(to === relPath ? `已改标题：${input.trim()}` : `已重命名：${to}`);
-  return to;
+  const done = await renameObject(project, relPath, input);
+  return done ? (project.plotMirrorOf(done) ?? done) : undefined;
 }
 
 /**
@@ -224,11 +215,11 @@ export async function deletePlot(project: NovelProject, relPath: string): Promis
 // ---------------------------------------------------------------- 重命名
 
 /**
- * 重命名文件或文件夹。改的是**磁盘上的名字**，不动文件内容——
- * 例外是章节：正文的 `# 标题` 行（见下面 renamedBody 的说明）与跟着搬过去的细纲里的标题（`retitleCarriedPlot`）。
+ * 重命名文件或文件夹。改的是**磁盘上的名字**，文件内容一个字节不动。
  *
- * 章节文件的 `NNN-` 序号前缀由重命名保留：序号决定全书顺序，
- * 不该在改个标题时被顺手改掉。
+ * 章、角色卡、设定、叙事线是书里的对象，名字就是文件名：走 `features/rename.ts` 那一份规则（不撞名、一章正文与细纲一起改、
+ * 名字能原样当文件名），与 MCP 的 `rename` 同一套。章节文件的 `NNN-` 序号前缀由重命名保留：序号决定全书顺序，
+ * 不该在改个标题时被顺手改掉。其余文件与文件夹（分卷）照旧只改名字。
  */
 export async function renameEntry(project: NovelProject, relPath: string): Promise<string | undefined> {
   return renameEntryImpl(project, relPath, true);
@@ -236,12 +227,14 @@ export async function renameEntry(project: NovelProject, relPath: string): Promi
 
 /**
  * 工程根范围的重命名（文件页用）。不再要求路径在三个管理区内，
- * 但固定目录受 isProtectedPath 保护；章节的序号前缀/H1 同步与草稿跟随
- * 在路径确实位于章节区时照常生效。
+ * 但固定目录受 isProtectedPath 保护；章、角色卡、设定、叙事线照样走对象改名的那一份规则。
  */
 export async function renameEntryInRoot(project: NovelProject, relPath: string): Promise<string | undefined> {
   return renameEntryImpl(project, relPath, false);
 }
+
+/** 走对象改名规则的种类（`features/rename.ts`）。 */
+const OBJECT_KINDS = new Set(['chapter', 'character', 'lore', 'threads']);
 
 async function renameEntryImpl(
   project: NovelProject,
@@ -254,163 +247,93 @@ async function renameEntryImpl(
   if (!target) {
     return undefined;
   }
-  const { abs, rel, isDir } = target;
+  const { rel, isDir } = target;
+  if (!isDir && OBJECT_KINDS.has(kindOfPath(project, rel).kind)) {
+    return renameObjectAsk(project, rel);
+  }
 
   const base = path.basename(rel);
   const ext = isDir ? '' : path.extname(base);
   const stem = isDir ? base : base.slice(0, base.length - ext.length);
-  const isChapterFile = !isDir && target.info?.section === 'chapters';
-  // 章节的序号前缀单独拆出来，让用户只编辑标题部分。
-  const prefixMatch = isChapterFile ? /^(\d{1,5}[-_.\s]*)(.*)$/.exec(stem) : null;
-  const prefix = prefixMatch ? prefixMatch[1] : '';
-  const editable = prefixMatch ? prefixMatch[2] : stem;
-  // 序号写进对话框标题：「重命名第 12 章」比「重命名文件」更认得出改的是谁。
-  // 未命名的章节（纯序号名 `007.md`）走的正是这条路，那时 editable 是空串，
-  // 对话框等于「给这一章起个名字」——流水线新建之后的第一次命名。
-  const order = isChapterFile ? parseChapterFileName(base)?.order : undefined;
-
   const input = await getHost().input({
-    title: order !== undefined ? `重命名第 ${order} 章` : isDir ? '重命名文件夹' : '重命名文件',
-    prompt: prefix ? `序号前缀「${prefix}」会保留` : `当前：${rel}`,
-    value: editable,
+    title: isDir ? '重命名文件夹' : '重命名文件',
+    prompt: `当前：${rel}`,
+    value: stem,
     validate: (v) => validateName(v),
   });
-  if (input === undefined || input.trim() === editable) {
+  if (input === undefined || input.trim() === stem) {
     return undefined;
   }
-
-  const nextStem = sanitizeFileName(input);
-  // 序号后面没有分隔符（纯序号名 `007.md`）时补一个 `-`，不然拼出来是
-  // `007夜入青云.md`——解析得出来，但与插件自己建章节的命名规矩不一致。
-  const sep = prefix && nextStem && !/[-_.\s]$/.test(prefix) ? '-' : '';
-  const nextRel = `${path.posix.dirname(rel)}/${prefix}${sep}${nextStem}${ext}`;
+  const nextRel = `${path.posix.dirname(rel)}/${sanitizeFileName(input)}${ext}`;
   if (nextRel === rel) {
     return undefined;
   }
-  // 先改内容再改名：改名成功后内容一定是对的，反过来则可能留下半吊子状态。
-  // 用清洗后的 nextStem 而不是用户原样输入，H1 才会继续与文件名一致，
-  // 下次改名时仍然认得出「这个 H1 是跟着文件名走的」。
-  //
-  // 只对 markdown 家族做：.txt 章节的标题本来就只取文件名，往里写一行 `# x`
-  // 是凭空多出来的 markdown 痕迹；.json 章节则是直接写坏文件。
-  //
-  // 经网关写（覆盖之前旧内容先存一版历史、大小守卫照过），不弹覆盖审阅：新名字是作者刚在输入框里起的。
-  // chapter handler 写完只同步 manifest，**不碰这一章细纲上的 `writtenFrom`**——那一环只在生成落盘时由
-  // `recordWrittenFrom` 记（与编辑器保存正文同一条路），挂着 ⟳ 的章改个名照样挂着（第 18 条）。
-  //
-  // 不留下「标题改了、文件名没改」的半截（第 3 条），分三道：
-  // 1. 写标题之前先问网关搬不搬得成（`checkMove`：与 `move` 同一套守卫，外加细纲那一侧不会撞——细纲要跟着正文改名，
-  //    第 8 条），搬不成就什么都不动、直接报错；
-  // 2. 网关拒写标题（如正文超过 2 MB）就整个不改名；
-  // 3. 写完标题之后 `move` 仍然失败（预检与搬家之间别处刚建了同名文件）：把正文改回原样再报错，改不回去就照实说。
-  const ws = new Workspace(project);
-  let titled: { body: string; updated: string } | undefined;
-  if (!isDir && target.info?.section === 'chapters' && isMarkdownPath(rel)) {
-    const body = await readText(abs);
-    const updated = renamedBody(body, editable, nextStem);
-    if (updated !== body) {
-      try {
-        await ws.checkMove(rel, nextRel, { plot: true });
-        await ws.write(rel, { text: updated }, { mode: 'overwrite', review: false });
-      } catch (err) {
-        log.warn(`重命名被拒：${describeWsError(err)}`, `${rel} → ${nextRel}`);
-        getHost().toast(describeWsError(err), 'error');
-        return undefined;
-      }
-      titled = { body, updated };
-      log.debug(`正文里的 # 标题跟着改名同步`, `「${editable}」→「${nextStem}」`);
-    }
-  }
-
-  // 经网关搬：同名不覆盖、固定目录保护、草稿跟随、manifest 同步都在那一层。
-  // 正文的细纲由 `carryPlot` 跟着搬；搬完再把细纲里的标题改成新名（`retitleCarriedPlot`），只认真跟过去的那一份。
-  const plotFrom = isChapterFile ? project.plotMirrorOf(rel) : undefined;
-  const hadPlot = !!plotFrom && (await exists(project.pathOf(plotFrom)));
+  // 经网关搬：同名不覆盖、固定目录保护、草稿跟随（整卷改名时卷里的草稿、细纲跟着走）、manifest 同步都在那一层。
   try {
-    await ws.move(rel, nextRel);
+    await new Workspace(project).move(rel, nextRel);
   } catch (err) {
     const why = describeWsError(err);
-    if (titled) {
-      const notRestored = await restoreTitle(project, ws, rel, titled.body, titled.updated);
-      if (notRestored) {
-        log.error(`改名没成，正文的标题行也没能改回「# ${editable}」：${rel}`, `${rel} → ${nextRel}｜${why}｜没改回去：${notRestored}`);
-        getHost().toast(
-          `改名没成（${why}），${rel} 的标题行也没能改回「# ${editable}」：${notRestored}。请打开它看一眼第一行。`,
-          'error'
-        );
-        return undefined;
-      }
-      log.warn(`重命名被拒：${why}`, `${rel} → ${nextRel}｜正文的标题行已改回「# ${editable}」`);
-    } else {
-      log.warn(`重命名被拒：${why}`, `${rel} → ${nextRel}`);
-    }
+    log.warn(`重命名被拒：${why}`, `${rel} → ${nextRel}`);
     getHost().toast(why, 'error');
     return undefined;
   }
   log.info(`已重命名${isDir ? '文件夹' : ''}`, `${rel} → ${nextRel}`);
-  const plotNote = hadPlot ? await retitleCarriedPlot(project, ws, plotFrom!, nextRel, editable, nextStem) : '';
-  getHost().toast(`已重命名为 ${nextRel}${plotNote}`);
+  getHost().toast(`已重命名为 ${nextRel}`);
   return nextRel;
 }
 
-/**
- * 章节改名之后，跟着搬过去的细纲把标题也改成新名（`Workspace.retitlePlot`），返回接在提示后面的半句。
- *
- * 工程页那一行先认细纲的标题，只搬文件不改标题，改完名那一行还挂着旧名字。细纲的标题与正文的旧名不一样时
- * 不动（作者在细纲上单独起过）、说出来；细纲没跟过来（新位置已有一份，`carryPlot` 已经报过）就什么都不做。
- * 改标题失败不算改名失败：正文与细纲都已经搬好了，记一条 warn、照实说。
- */
-async function retitleCarriedPlot(
-  project: NovelProject,
-  ws: Workspace,
-  plotFrom: string,
-  chapterTo: string,
-  from: string,
-  to: string
-): Promise<string> {
-  const plotTo = project.plotMirrorOf(chapterTo);
-  if (!plotTo || plotTo === plotFrom || (await exists(project.pathOf(plotFrom))) || !(await exists(project.pathOf(plotTo)))) {
-    return '';
+/** 章、角色卡、设定、叙事线：输入框里只编辑名字（章不含序号前缀），交给 {@link renameObject}。 */
+async function renameObjectAsk(project: NovelProject, rel: string): Promise<string | undefined> {
+  const kind = kindOfPath(project, rel).kind;
+  const base = path.basename(rel);
+  const chapter = kind === 'chapter' ? parseChapterFileName(base) : undefined;
+  const current = chapter ? chapter.stem.trim() : base.replace(/\.md$/i, '');
+  const what = chapter ? `第 ${chapter.order} 章` : kind === 'character' ? '角色卡' : kind === 'lore' ? '设定' : '叙事线';
+  const input = await getHost().input({
+    title: `重命名${what}`,
+    prompt: chapter
+      ? `正文与细纲一起改名，序号前缀会保留｜当前：${rel}`
+      : kind === 'lore'
+        ? `名字就是文件名；写「分类/名字」可以挪到已有的分类｜当前：${rel}`
+        : `名字就是文件名｜当前：${rel}`,
+    value: current,
+    validate: (v) => (kind === 'lore' ? fileNameProblem(v.slice(v.lastIndexOf('/') + 1)) : fileNameProblem(v)),
+  });
+  if (input === undefined || input.trim() === current) {
+    return undefined;
   }
-  try {
-    const r = await ws.retitlePlot(plotTo, from, to);
-    if (r === 'kept') {
-      const title = (await project.readPlot(plotTo))?.title ?? '';
-      log.info('细纲的标题是另起的，没跟着正文改名', `${plotTo}｜「${title}」`);
-      return `；细纲的标题「${title}」是另起的，没跟着改`;
-    }
-    if (r === 'retitled') {
-      log.info('细纲的标题跟着正文改名', `${plotTo}｜「${from}」→「${to}」`);
-    }
-    return '';
-  } catch (err) {
-    log.warn('细纲的标题没能跟着改', `${plotTo}｜${describeWsError(err)}`);
-    return `；细纲的标题没能跟着改（${describeWsError(err)}）`;
-  }
+  return renameObject(project, rel, input);
 }
 
 /**
- * 章节改名写完 `# 标题` 行之后搬家没成：把正文改回原样（经网关，不弹审阅）。改回去了给 undefined，否则给一句原因。
- *
- * 只在正文还在原处、而且还是刚才写下去的那一份时改：不在原处说明搬家其实已经把它搬走了，在原处写等于凭空多出一章；
- * 内容变过说明这期间有人改过它，拿改名之前那一版盖回去会吞掉那几笔（第 3 条）——`baseHash` 乐观锁拦住。
+ * 按 `features/rename.ts` 的规则改名并报结果：拒了说为什么；改成了说新路径，全书还有几处写着旧名字（不替换，
+ * 指路全书替换）。返回新路径。
  */
-async function restoreTitle(
-  project: NovelProject,
-  ws: Workspace,
-  rel: string,
-  original: string,
-  written: string
-): Promise<string | undefined> {
-  if (!(await exists(project.pathOf(rel)))) {
-    return `${rel} 已经不在原处`;
-  }
-  try {
-    await ws.write(rel, { text: original }, { mode: 'overwrite', review: false, baseHash: hash(written) });
+async function renameObject(project: NovelProject, rel: string, newName: string): Promise<string | undefined> {
+  const plan = await planRename(project, rel, newName);
+  if (isRenameError(plan)) {
+    log.warn(`重命名被拒：${plan.error}`, rel);
+    getHost().toast(plan.error, 'error');
     return undefined;
-  } catch (err) {
-    return err instanceof WsConflictError ? `这期间它又被改过，没有拿改名之前那一版盖掉` : describeWsError(err);
   }
+  let to: string;
+  try {
+    to = await applyRename(project, plan);
+  } catch (err) {
+    const why = describeWsError(err);
+    log.warn(`重命名被拒：${why}`, `${plan.from} → ${plan.to}`);
+    getHost().toast(why, 'error');
+    return undefined;
+  }
+  log.info('已重命名', `${plan.from} → ${to}`);
+  const uses = await nameUses(project, plan.oldName).catch(() => ({ hits: [], dropped: 0 }));
+  const left = uses.hits.length + uses.dropped;
+  getHost().toast(
+    `已重命名为 ${to}` +
+      (left > 0 ? `；全书还有${uses.dropped > 0 ? '至少 ' : ' '}${left} 处写着「${plan.oldName}」，没替换（要换用全书替换）` : '') +
+      (plan.notes.length > 0 ? `；${plan.notes.join('；')}` : '')
+  );
+  return to;
 }
 
 /**
@@ -424,23 +347,6 @@ function describeWsError(err: unknown): string {
     return err.code === 'exists' ? `已存在同名项：${err.message.replace(/^已存在：/, '')}` : err.message;
   }
   return describeError(err);
-}
-
-/**
- * 章节改名时同步正文里的 `# 标题` 行——但**只在它与旧文件名一致时**。
- *
- * 两者一致说明作者从没单独改过标题，把它们继续保持同步是他要的；
- * 一旦不一致，那个 H1 就是作者手写的东西，改名不该动它。
- */
-export function renamedBody(body: string, oldTitle: string, newTitle: string): string {
-  if (!oldTitle || oldTitle === newTitle) {
-    return body;
-  }
-  const m = /^(\s*)#\s+(.+?)[ \t]*(\r?\n|$)/.exec(body);
-  if (!m || m[2].trim() !== oldTitle.trim()) {
-    return body;
-  }
-  return `${m[1]}# ${newTitle}${m[3]}${body.slice(m[0].length)}`;
 }
 
 // ---------------------------------------------------------------- 移动

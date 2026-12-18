@@ -158,18 +158,88 @@ describe('账外的写不记', () => {
 });
 
 describe('搬家', () => {
-  test('原路径记删掉、新路径记新建', async () => {
+  test('记成一条改名：新路径、原路径，只改名的不算改了内容', async () => {
     const { t, project, ws } = await fresh('journalMove');
     t.write('甲.md', '内容\n');
     project.invalidate();
     const r = await step(project, () => ws.move('甲.md', '乙.md'));
     assert.deepEqual(
-      r.files.map((f) => [f.path, f.status]),
-      [
-        ['乙.md', 'created'],
-        ['甲.md', 'deleted'],
-      ]
+      r.files.map((f) => [f.path, f.status, f.from, f.edited]),
+      [['乙.md', 'moved', '甲.md', undefined]]
     );
+  });
+
+  test('同一步里接连改了两次名：记成从最初的名字改到最后的名字', async () => {
+    const { t, project, ws } = await fresh('journalMoveTwice');
+    t.write('甲.md', '内容\n');
+    project.invalidate();
+    const r = await step(project, async () => {
+      await ws.move('甲.md', '乙.md');
+      await ws.move('乙.md', '丙.md');
+    });
+    assert.deepEqual(
+      r.files.map((f) => [f.path, f.status, f.from]),
+      [['丙.md', 'moved', '甲.md']]
+    );
+  });
+
+  test('改了名又改了内容：撤销时改回原名，内容也放回', async () => {
+    const { t, project, ws } = await fresh('journalMoveEdit');
+    t.write('甲.md', '原来\n');
+    project.invalidate();
+    const r = await step(project, async () => {
+      await ws.move('甲.md', '乙.md');
+      await ws.write('乙.md', { text: 'agent 改的\n' }, { mode: 'overwrite', review: false });
+    });
+    assert.deepEqual(
+      r.files.map((f) => [f.path, f.status, f.edited]),
+      [['乙.md', 'moved', true]]
+    );
+    const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
+    assert.deepEqual(out.skipped, []);
+    assert.equal(t.read('甲.md'), '原来\n');
+    assert.equal(t.has('乙.md'), false);
+  });
+
+  test('改名之后又被改过：不搬、不盖', async () => {
+    const { t, project, ws } = await fresh('journalMoveChanged');
+    t.write('甲.md', '内容\n');
+    project.invalidate();
+    const r = await step(project, () => ws.move('甲.md', '乙.md'));
+    t.write('乙.md', '作者后来改的\n');
+    project.invalidate();
+    const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
+    assert.deepEqual(out.skipped.map((s) => [s.path, s.reason]), [['乙.md', 'changed']]);
+    assert.equal(t.read('乙.md'), '作者后来改的\n');
+    assert.equal(t.has('甲.md'), false);
+  });
+
+  test('撤销搬家：改回原名，一份不进回收站、不跳过', async () => {
+    const { t, project, ws } = await fresh('journalMoveUndo');
+    t.write('甲.md', '内容\n');
+    project.invalidate();
+    const r = await step(project, () => ws.move('甲.md', '乙.md'));
+    const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
+    assert.deepEqual(out.skipped, []);
+    assert.deepEqual(out.trashed, []);
+    assert.equal(t.read('甲.md'), '内容\n');
+    assert.equal(t.has('乙.md'), false);
+  });
+
+  test('撤销章节改名：正文与跟着搬的细纲都改回原名', async () => {
+    const { t, project, ws } = await fresh('journalMoveChapterUndo');
+    t.write('chapters/001-雪夜.txt', '雪下了一夜。\n');
+    t.write('.novelwarden/summaries/001-雪夜.md', '## 梗概\n\n下雪。\n');
+    project.invalidate();
+    const r = await step(project, () => ws.move('chapters/001-雪夜.txt', 'chapters/001-大雪.txt'));
+    assert.ok(t.has('.novelwarden/summaries/001-大雪.md'), '细纲跟着搬了');
+    const out = await bundle.undo.undoAgentStep(project, r, { busy: false, label: '测试' });
+    assert.deepEqual(out.skipped, [], JSON.stringify(out.skipped));
+    assert.deepEqual(out.trashed, []);
+    assert.equal(t.read('chapters/001-雪夜.txt'), '雪下了一夜。\n');
+    assert.equal(t.read('.novelwarden/summaries/001-雪夜.md'), '## 梗概\n\n下雪。\n');
+    assert.equal(t.has('chapters/001-大雪.txt'), false);
+    assert.equal(t.has('.novelwarden/summaries/001-大雪.md'), false);
   });
 });
 

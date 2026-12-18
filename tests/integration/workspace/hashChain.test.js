@@ -173,8 +173,9 @@ describe('细纲 · 写入就记 upstreamHash（这一章梗概的指纹）', ()
     assert.equal(fm(rel, 'upstreamHash'), synopsisHash('林昭进青云宗（再改）。'));
   });
 
-  test('H1 写成「第N章 标题」', () => {
-    assert.ok(t.read(rel).includes('# 第12章 入宗'), t.read(rel).slice(0, 300));
+  // 章号与标题就是文件名（名字只存一处）：细纲里不写「# 第N章 标题」，也不记 no / title。
+  test('不写章号与标题', () => {
+    assert.ok(!/^# /m.test(t.read(rel)) && !/^(no|title):/m.test(t.read(rel)), t.read(rel).slice(0, 300));
   });
 
   test('七节都落盘，空的留占位', () => {
@@ -746,10 +747,10 @@ describe('章节 · 一次新建好几章', () => {
 });
 
 /**
- * 有正文时改细纲的标题：细纲镜像正文的路径，**文件名跟着正文不动**，正文也不跟着改名。
- * 定稿记的账在细纲自己的 frontmatter 里，原样留着。
+ * 有正文时重写细纲（`writePlot` 带着另一个标题）：细纲镜像正文的路径，**文件名跟着正文不动**，正文也不跟着改名；
+ * 章名就是文件名，带来的标题不落盘（改章名走重命名）。定稿记的账在细纲自己的 frontmatter 里，原样留着。
  */
-describe('细纲改标题 · 有正文时文件名跟着正文不动，定稿的账留着', () => {
+describe('有正文时重写细纲 · 文件名跟着正文不动，定稿的账留着', () => {
   const rel = '.novelwarden/summaries/012-入宗.md';
   let hashBefore;
   let sourceHashBefore;
@@ -770,8 +771,10 @@ describe('细纲改标题 · 有正文时文件名跟着正文不动，定稿的
     assert.ok(t.has(rel));
   });
 
-  test('标题换了', () => {
-    assert.equal(fm(rel, 'title'), '入宗风波');
+  test('带来的标题不落盘：章名仍是正文的文件名', async () => {
+    assert.equal(fm(rel, 'title'), undefined);
+    project.invalidate();
+    assert.equal((await project.readPlot(rel)).title, '入宗');
   });
 
   test('没有多出一份按标题起名的细纲', () => {

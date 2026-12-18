@@ -24,7 +24,7 @@ import { collectText } from '../llm/collect';
 import { StreamOptions } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { exists, hash, readText, sanitizeFileName, slugify, uniqueSlug } from '../model/fs';
+import { exists, hash, newObjectSlug, readText, sanitizeFileName } from '../model/fs';
 import { parseMarkdown, stripH1 } from '../model/markdown';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
@@ -356,11 +356,15 @@ async function buildOne(
   const chapters = [...new Set(records.map((r) => r.no))];
   const parts = splitLoreHidden(draft.body);
   const body = joinLoreBody({ visible: parts.visible, changes: mergeChanges('', parts.changes, { chapters }).text });
-  const slug = await uniqueSlug(project.loreDir, `${category ? `${category}/` : ''}${slugify(u.name)}`);
+  // 名字就是文件名：清洗过的名字就是标题（原样那一份照旧进关键词）；同名的文件已经在了不建、不覆盖。
+  const slot = await newObjectSlug(project.loreDir, u.name, category ? `${category}/` : '');
+  if (!slot) {
+    log.info(`设定「${u.name}」已经有同名的文件了，这一条不建`);
+    return;
+  }
   const relPath = await new Workspace(project).writeLore({
-    slug,
-    title: u.name,
-    keywords: [u.name, ...keywords],
+    slug: slot.slug,
+    keywords: unique([slot.name, u.name, ...keywords]),
     brief: draft.brief,
     body,
     updatedThrough: through,
@@ -523,7 +527,6 @@ async function integrateOne(
   const baseThrough = baseChanged && chapters.length > 0 ? Math.max(entry.baseThrough ?? 0, ...chapters) : entry.baseThrough;
   const proposed = renderLoreEntry({
     slug: entry.slug,
-    title: entry.title,
     keywords: unique([...entry.keywords, ...fresh]),
     brief: draft.brief || entry.brief,
     body,

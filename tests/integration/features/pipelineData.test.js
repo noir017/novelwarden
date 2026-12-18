@@ -313,7 +313,7 @@ describe('数据层 · 老工程留下的文件', () => {
  * 这一章已经有正文时改细纲的标题：细纲镜像正文的路径，**文件名跟着正文不动**，只换 frontmatter
  * 里的标题。改文件名的是正文那一侧（工程页「重命名」，细纲跟着搬，见 files/fileOps.test.js）。
  */
-describe('数据层 · 有正文时改细纲标题', () => {
+describe('数据层 · 有正文时重写细纲', () => {
   const rel = '.novelwarden/summaries/012-夜入青云.md';
   let renamed;
   let plotHashBefore;
@@ -339,8 +339,10 @@ describe('数据层 · 有正文时改细纲标题', () => {
     assert.equal(renamed, rel, String(renamed));
   });
 
-  test('标题换了', () => {
-    assert.equal(after.title, '夜入');
+  // 章名就是正文与细纲共用的文件名：有正文时 writePlot 带来的标题不落盘，改章名走重命名（正文与细纲一起改）。
+  test('标题仍是正文的文件名，writePlot 带来的标题不落盘', () => {
+    assert.equal(after.title, '夜入青云');
+    assert.ok(!/^title:/m.test(t.read(rel)), t.read(rel));
   });
 
   test('没有多出第二份细纲', async () => {
@@ -399,9 +401,9 @@ describe('数据层 · 给未命名的细纲起名', () => {
     assert.equal(plotRead.title, '风起', plotRead.title);
   });
 
-  // 标题行就说「第 N 章」：细纲号 = 章号，从前那个「剧情段 N」的说法没有了。
-  test('H1 跟着换成「第N章 标题」', () => {
-    assert.ok(plotText.includes('# 第30章 风起'), plotText.slice(0, 300));
+  // 章号与标题就是文件名（名字只存一处）：文件里不写 `no` / `title`，也不写「# 第N章 标题」那一行。
+  test('文件里不写章号与标题', () => {
+    assert.ok(!/^# /m.test(plotText) && !/^(no|title):/m.test(plotText), plotText.slice(0, 300));
   });
 
   // 正文照细纲的路径反推着落：落盘之后镜像回去正好是这一份。

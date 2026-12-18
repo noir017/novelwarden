@@ -205,8 +205,8 @@ describe('MCP：外部 agent 的入口', () => {
     assert.equal(init.result.protocolVersion, '2025-06-18');
   });
 
-  test('列得出十个工具，外加多书的 books', () => {
-    assert.equal(tools.result.tools.length, 11);
+  test('列得出十一个工具，外加多书的 books', () => {
+    assert.equal(tools.result.tools.length, 12);
     assert.ok(tools.result.tools.some((t) => t.name === 'books'));
   });
 
@@ -604,8 +604,9 @@ describe('临时工程（写入类用例）', () => {
       assert.ok(draftOnDisk);
     });
 
-    test('markdown 草稿带模板头', () => {
-      assert.ok(draft.file.text.startsWith('# 测试 · 草稿'), draft.file.text);
+    // 草稿跟着正文改名，带章名的标题行就是一份改名时跟不上的副本：建成空文件。
+    test('草稿建成空文件，不写带章名的标题行', () => {
+      assert.equal(draft.file.text, '', draft.file.text);
     });
 
     test('草稿自己不再有 draftPath', () => {

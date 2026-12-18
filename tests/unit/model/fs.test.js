@@ -32,8 +32,18 @@ describe('model/fs.ts · 磁盘与字符串工具', () => {
     assert.equal(utils.sanitizeFileName(' 章:一/夜? '), '章一夜');
   });
 
-  test('slugify 将 ASCII 转成小写', () => {
-    assert.equal(utils.slugify('Hero Name'), 'hero-name');
+  // 名字就是文件名：清洗前后一字不差的名字才收，会被删字、换空格、截断的一律不收（收了就是两份名字）。
+  test('isFileSafeName / fileNameProblem：名字能不能原样当文件名', () => {
+    assert.equal(utils.isFileSafeName('林昭'), true);
+    assert.equal(utils.isFileSafeName(' 林昭 '), true, '首尾空白不算');
+    assert.equal(utils.isFileSafeName('艾琳·斯塔克'), true);
+    assert.equal(utils.isFileSafeName('Hero Name'), false, '空白会被换成 -');
+    assert.equal(utils.isFileSafeName('甲/乙'), false);
+    assert.equal(utils.isFileSafeName('一'.repeat(61)), false, '超过 60 字会被截断');
+    assert.equal(utils.isFileSafeName(''), false);
+    assert.equal(utils.fileNameProblem('林昭'), undefined);
+    assert.match(utils.fileNameProblem('甲:乙'), /文件名/);
+    assert.match(utils.fileNameProblem('  '), /不能为空/);
   });
 
   test('isIgnoredDir 忽略 .trash 与 node_modules', () => {
@@ -42,9 +52,11 @@ describe('model/fs.ts · 磁盘与字符串工具', () => {
     assert.equal(utils.isIgnoredDir('卷一'), false);
   });
 
-  test('uniqueSlug 在文件名冲突时追加 -2', async () => {
+  test('newObjectSlug：清洗过的名字就是名字；同名文件已经在了给 undefined（不覆盖、不加 -2）', async () => {
     fs.writeFileSync(path.join(tempDir, 'hero.md'), '');
-    assert.equal(await utils.uniqueSlug(tempDir, 'hero'), 'hero-2');
+    assert.equal(await utils.newObjectSlug(tempDir, 'hero'), undefined);
+    assert.deepEqual(await utils.newObjectSlug(tempDir, 'Hero Name'), { slug: 'Hero-Name', name: 'Hero-Name' });
+    assert.deepEqual(await utils.newObjectSlug(tempDir, '林昭', '主角/'), { slug: '主角/林昭', name: '林昭' });
   });
 
   // readTextIfExists 取代了「exists() 再 readText()」两步走：省一次 stat，

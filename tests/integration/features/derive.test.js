@@ -488,10 +488,11 @@ describe('从已写正文补齐 · 只补空白', () => {
     assert.equal(t.read(`.novelwarden/.trash/${PLOT(3)}`), planText);
   });
 
-  test('第 3 章反向更新之后：作者起的标题与目标字数留着', async () => {
+  // 章名就是文件名（名字只存一处）：旧版本 frontmatter 里另记的标题不读，文件名与目标字数留着。
+  test('第 3 章反向更新之后：章名（文件名）与目标字数留着', async () => {
     t.project.invalidate();
     const plot = await t.project.getPlot(3);
-    assert.deepEqual({ title: plot.title, targetWords: plot.targetWords }, { title: '作者排的', targetWords: 999 });
+    assert.deepEqual({ title: plot.title, targetWords: plot.targetWords, rel: plot.relPath }, { title: '旧案', targetWords: 999, rel: PLOT(3) });
   });
 
   test('第 3 章反向更新之后：七节换成照正文整理的那一版', async () => {

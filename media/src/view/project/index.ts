@@ -133,6 +133,8 @@ function buildProjectPage(tree: ProjectTree): void {
         { label: '导入原稿（选一本 txt）…', run: () => projectAction('importManuscript') },
         // 零调用：全部章节拼成一份 txt，写到工程根下的「导出/<书名>.txt」，已有就覆盖（2026-10-24）。
         { label: '导出全文（txt）', run: () => projectAction('exportBook') },
+        // 零调用：名字只认文件名，删掉旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的那份名字（先确认、先存存档点）。
+        { label: '整理名字副本', run: () => projectAction('tidyNames') },
         { sep: true },
       ],
       build: () => {

@@ -1,11 +1,12 @@
 /**
- * Novelwarden 这套工具（10 个），按**它动的是什么**分：
+ * Novelwarden 这套工具（11 个），按**它动的是什么**分：
  *
  * | 工具 | 管什么 |
  * |---|---|
  * | `catalog` / `read` / `search` | 查：看全书有什么、读一个对象或其中一节、全文搜 |
  * | `brief` / `check` / `impact` | 查：写前简报、确定性体检、改动影响面（只读、不花钱） |
  * | `write` / `edit` | 落盘：写一个对象或其中一节（当场校验）、改一段文字 |
+ * | `rename` | 改名：一章（正文与细纲一起）、角色卡、设定、叙事线——名字就是文件名，只改文件名 |
  * | `sync` | 同步一章：照正文反向更新那一章细纲（唯一调模型的） |
  * | `annotations` | 作者留的批注：列出来、看全文、回一句话（改正文仍用 `edit`） |
  *
@@ -23,8 +24,9 @@
  *
  * ## 明确不给的
  *
- * **删除、改名、移动。** `workspace` 上有 `remove` / `move`，但不暴露：收益接近零（作者要删东西
- * 会自己删），而一次误操作的收拾成本极高——章节改名会连带搬走草稿与细纲，作者要在好几处找回来。同理没有 `bash`、没有工程根之外的路径、没有裸 `fs`、没有初始化工程、
+ * **删除、移动。** `workspace` 上有 `remove` / `move`，但不暴露：收益接近零（作者要删东西会自己删），而一次误操作的
+ * 收拾成本极高。改名例外（`rename`）：名字只存一处（名字就是文件名），改名只改文件名、不碰内容，改动账记成一条「改名」、
+ * 撤销就是改回原名；挪卷、改分卷名、移出所在目录仍然不给。同理没有 `bash`、没有工程根之外的路径、没有裸 `fs`、没有初始化工程
  * （AGENTS 第 25 条）。**审稿与修稿也不给**：报告要作者勾选之后才修稿，他在对话页自己做。
  * **批量与整理动作也不给**：它们一次调几十次模型，作者在工程页点、看着确认框决定。
  */
@@ -37,6 +39,7 @@ import { editTool } from './edit';
 import { impactTool } from './impact';
 import { catalogTool } from './catalog';
 import { readTool } from './read';
+import { renameTool } from './rename';
 import { searchTool } from './search';
 import { syncTool } from './sync';
 import { writeTool } from './write';
@@ -49,6 +52,7 @@ export {
   editTool,
   impactTool,
   readTool,
+  renameTool,
   searchTool,
   syncTool,
   writeTool,
@@ -67,6 +71,7 @@ export const NOVEL_TOOLS: ToolDef[] = [
   impactTool,
   writeTool,
   editTool,
+  renameTool,
   syncTool,
   annotationsTool,
 ];

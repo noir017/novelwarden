@@ -42,7 +42,6 @@ import {
 } from '../model/fs';
 import { Chapter, SummaryCast } from '../model/types';
 import {
-  parseMarkdown,
   removeSection,
   replaceSection,
   rewriteFrontmatter,
@@ -53,7 +52,8 @@ import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
 import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
 import { setConfigBreakOnPeriod, setConfigParagraphStyle, setConfigStoryTime } from '../model/settingFile';
 import type { ParagraphStyle } from '../model/paragraphFormat';
-import { chapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from '../model/chapterFile';
+import { chapterFileName } from '../model/chapterFile';
+import { NameCopyKind, scanNameCopies } from '../model/nameCopies';
 import { isFallbackChapterTitle } from '../model/pipeline';
 import { endsMidSentence } from '../model/manuscriptCheck';
 import {
@@ -69,6 +69,7 @@ import {
   PreflightOk,
   WritablePlot,
   parsePlotFile,
+  parsePlotFileName,
   plotFileName,
   renderPlotFile,
   renderPreflightOk,
@@ -81,6 +82,7 @@ import {
 } from './kind';
 import {
   MAX_EDITABLE_BYTES,
+  WsConflictError,
   WsError,
   guardCopySource,
   guardCreate,
@@ -133,8 +135,8 @@ export interface WriteOptions {
    * **agent 路径不允许传 false**——「不静默覆盖」是产品承诺，不是偏好设置
    * （AGENTS 第 3 / 19 条）；外部 agent 那条路上这一问由宿主替作者答「采纳」并记下，改之前那一版由改动账存着（`journal.ts`）。留这个开关只给**已经有自己那道闸**的调用方：批量路径（它跳过已有
    * 产物，根本走不到覆盖）、内置编辑器（乐观锁）、`edit` 与 `setParagraphStyle`（改的就是作者点的那几个字），
-   * 以及功能层自己问过作者的覆盖（更新角色卡 / 提取角色的审阅采纳、批量更新时的「全部直接采纳」、章节改名时
-   * 同步正文的 `# 标题` 行）——同一件事不问第二次。传了 false 照样过守卫、照样存历史版本。
+   * 以及功能层自己问过作者的覆盖（更新角色卡 / 提取角色的审阅采纳、批量更新时的「全部直接采纳」、整理名字副本
+   * 的确认框）——同一件事不问第二次。传了 false 照样过守卫、照样存历史版本。
    */
   review?: boolean;
   /** 乐观锁基线。给了就比对，磁盘变过报冲突。 */
@@ -386,8 +388,8 @@ export class Workspace {
    * 回收站里的东西；落点在工程内、不在回收站、没有同名。能搬就正常返回，搬不成抛 `WsError`（与 `move` 抛的同一种）。
    *
    * `plot: true` 再多查一样：这是一章正文，它镜像的细纲在、新路径镜像的位置上却已经有东西。`move` 遇到这种情况照样搬
-   * 正文，细纲留在原处、说一句（第 7 条：目标已有就不动）；但**先改了正文的 `# 标题` 行再搬家**的调用方（`files/fileOps.ts`
-   * 的章节改名）要把它当成搬不成——写标题之前就停下，什么都不动（第 3 条），不然标题与文件名换了，细纲却留在旧路径上。
+   * 正文，细纲留在原处、说一句（第 7 条：目标已有就不动）；但**改名**（工程页的重命名、MCP 的 `rename`）要把它当成搬不成——
+   * 章名就是文件名，正文改了名、细纲却留在旧名字上，这一章就没有细纲了，还多出一份孤儿细纲（第 3 条：要么都改，要么都不动）。
    *
    * 预检过了不等于一定搬得成（预检与搬家之间别处可能刚建了同名文件）：调用方仍要接住 `move` 的失败。
    */
@@ -570,6 +572,55 @@ export class Workspace {
     return { rel: normalized, message: `已退回 ${normalized}` };
   }
 
+  /**
+   * 删掉一份对象文件里与文件名一致的名字副本（`model/nameCopies.ts`）：旧版本在 frontmatter 里另记的 `name` / `title` / `no`、
+   * 开头的标题行。只删与文件名一致的（删了不丢东西），对不上的一份不动。返回删没删。
+   *
+   * 细纲要跟着改名挪走之前调（照细纲新写一章、新建章节配上排好的细纲）：挪过去之后，与旧名字一致的副本就成了对不上的旧名字。
+   * 原样写回、不跑 handler（同 {@link restoreBytes}）：细纲的指纹链一个字节不动；乐观锁带着读到时的指纹。
+   */
+  async dropNameCopies(rel: string, kind: NameCopyKind): Promise<boolean> {
+    const normalized = normalizeRel(rel);
+    if (normalized === undefined) {
+      return false;
+    }
+    const text = await readTextIfExists(this.project.pathOf(normalized)).catch(() => undefined);
+    if (text === undefined) {
+      return false;
+    }
+    const base = path.posix.basename(normalized);
+    const parsed = kind === 'plot' ? parsePlotFileName(base) : undefined;
+    const id = kind === 'plot' ? { name: parsed?.stem ?? '', no: parsed?.no } : { name: base.replace(/\.md$/i, '') };
+    const { stripped } = scanNameCopies(kind, text, id);
+    if (stripped === undefined) {
+      return false;
+    }
+    await this.restoreBytes(normalized, Buffer.from(stripped, 'utf8'), { baseHash: hash(text) });
+    return true;
+  }
+
+  /**
+   * 把一次搬家退回去（撤销外部 agent 的改名，`features/agentUndo.ts`）：`rel` 搬回 `back`，历史版本与批注跟着搬回。
+   *
+   * 与 {@link move} 不同：**不带伴生**——章节改名时跟着搬的细纲、草稿在改动账上各有一条，各自退回，这里只管这一份，
+   * 不然先退正文时把细纲带回去，轮到细纲那一条就成了「已经不在了」。守卫同 `move`（来源能动、落点能建、同名不覆盖），
+   * 另带乐观锁：`baseHash` 给了就比对，这期间被改过报冲突、不搬。
+   */
+  async restoreMove(rel: string, back: string, opts: { baseHash?: string } = {}): Promise<WriteResult> {
+    const { fromAbs, fromRel, toRel } = await this.guardMove(rel, back);
+    if (opts.baseHash !== undefined) {
+      const now = await readTextIfExists(fromAbs).catch(() => undefined);
+      if (now === undefined || hash(now) !== opts.baseHash) {
+        throw new WsConflictError(now ?? '', now === undefined ? '' : hash(now));
+      }
+    }
+    await renameOnDisk(this.project, fromAbs, this.project.pathOf(toRel));
+    this.project.invalidate();
+    await moveHistory(this.project, fromRel, toRel);
+    await moveAnnotations(this.project, fromRel, toRel);
+    return { rel: toRel, message: `已改回 ${toRel}` };
+  }
+
   // ---------------------------------------------------------------- search
 
   /**
@@ -682,44 +733,6 @@ export class Workspace {
   }
 
   /**
-   * 正文改了名，细纲里的标题跟着改：frontmatter 的 `title` 与 `# 第N章 标题` 那一行。返回改了（`retitled`）、
-   * 没动作者起的标题（`kept`）、本来就一样（`same`）。
-   *
-   * 细纲文件已经由 `carryPlot` 跟着正文搬到了新镜像，可工程页那一行先认细纲的标题——不改的话文件名是新的、
-   * 显示的还是旧名字。只在细纲的标题还是正文的旧名（或空着）时改：不一样说明作者在细纲上单独起过标题
-   * （{@link writePlot} 有正文时改名只改标题），机器不动它。
-   *
-   * 只改那两行，其余一个字节不动（作者手加的小节、排版都留着），不整份重渲染；改之前存一版历史。标题不进内容指纹
-   * （`plotContentHash`），改了不挂 ⟳。细纲没有 frontmatter 时标题本来就取文件名，不补 frontmatter（与
-   * {@link recordWrittenFrom} 同一个规矩），只换标题行。
-   */
-  async retitlePlot(plotRelPath: string, from: string, to: string): Promise<'retitled' | 'kept' | 'same'> {
-    const abs = this.project.pathOf(plotRelPath);
-    const raw = await readTextIfExists(abs).catch(() => undefined);
-    const old = from.trim();
-    const title = to.trim();
-    if (raw === undefined || !title) {
-      return 'same';
-    }
-    const fmTitle = parseMarkdown(raw).frontmatter.title;
-    const current = typeof fmTitle === 'string' ? fmTitle.trim() : '';
-    if (current && current !== old) {
-      return current === title ? 'same' : 'kept';
-    }
-    const fenced = current === title ? raw : (rewriteFrontmatter(raw, { title }) ?? raw);
-    const next = fenced.replace(PLOT_TITLE_LINE, (line, head: string, sep: string, was: string) =>
-      was.trim() === old ? `${head}${sep || ' '}${title}` : line
-    );
-    if (next === raw) {
-      return 'same';
-    }
-    await snapshotBeforeWrite(this.project, plotRelPath, next);
-    await writeOnDisk(this.project, abs, next, { mkdir: true });
-    this.project.invalidate();
-    return 'retitled';
-  }
-
-  /**
    * 在细纲上记下「正文据以写成的细纲指纹」（`writtenFrom`）。正文落盘那一步调它。
    *
    * 为什么记在细纲这一侧：章节是作者的文件，可以是 `.txt`、没有 frontmatter
@@ -828,14 +841,10 @@ export class Workspace {
    *
    * `dir` 是工作区相对的落点目录（如 `chapters/第一卷`），缺省落在 chapters/ 根下。
    * `ext` 默认 `.txt`：正文一律出纯文本（2026-10-24 作者定的，从前是 `.md`）；扫描时认任意扩展名。
-   * 非 markdown 家族不写标题行。
+   * 正文里**不写标题行**（`.md` 也不写）：章名就是文件名（名字只存一处），文件里不留第二份。
    *
    * **`title` 留空是合法的**，落成纯序号名 `001.txt`（细纲还没起标题的章就是
    * 这个样子，标题等作者自己改）。
-   *
-   * 标题行写的是**清洗后**的词干而不是原样 `title`：两者一致，改名时
-   * `renamedBody` 才认得出「这个 H1 是跟着文件名走的」。无标题时干脆不写
-   * 标题行——凭空塞一行 `# ` 是同一个毛病。
    */
   async createChapter(
     order: number,
@@ -853,21 +862,19 @@ export class Workspace {
 
   /**
    * 在给定路径新建一章，返回那个路径。正文照细纲写出来时用：落点由 views/pipeline.ts 的
-   * `chapterTargetOf` 给（细纲所在的子目录）。标题行取文件名里的词干，与 {@link createChapter} 同一个规矩。
+   * `chapterTargetOf` 给（细纲所在的子目录）。与 {@link createChapter} 同一个规矩：不写标题行。
    *
    * `plotRelPath` 是这一章照着写的细纲。它的路径与新正文的镜像对不上（细纲是还没起名时建的
    * `030.md`，正文按标题落成了 `030-雪夜.txt`）就把细纲改名过去——细纲镜像正文的路径，不改的话
    * 正文一落盘，这一章就「没有细纲」了。镜像位置已有别的文件时不动（不静默覆盖），记一条 warn。
    */
   async createChapterAt(rel: string, content = '', plotRelPath?: string): Promise<string> {
-    const parsed = parseChapterFileName(path.posix.basename(rel));
-    const stem = parsed?.stem.trim() ?? '';
-    const text = parsed && isMarkdownExt(parsed.ext) && stem ? `# ${stem}\n\n${content.trim()}\n` : `${content.trim()}\n`;
-    await this.write(rel, { text }, { mode: 'create' });
+    await this.write(rel, { text: `${content.trim()}\n` }, { mode: 'create' });
 
     const mirror = this.project.plotMirrorOf(rel);
     if (plotRelPath && mirror && mirror !== plotRelPath) {
       try {
+        await this.dropNameCopies(plotRelPath, 'plot');
         await this.move(plotRelPath, mirror);
         log.info('细纲跟着新正文改名', `${plotRelPath} → ${mirror}`);
       } catch (err) {
@@ -905,14 +912,12 @@ export class Workspace {
     return out;
   }
 
-  /** 新建章节的落点与内容（标题行规则见 {@link createChapter}）。 */
+  /** 新建章节的落点与内容（不写标题行，见 {@link createChapter}）。 */
   private chapterFileOf(order: number, title: string, content: string, dir?: string, ext = '.txt'): { rel: string; text: string } {
-    const stem = safeStem(title);
-    const fileName = chapterFileName(order, stem, ext);
+    const fileName = chapterFileName(order, safeStem(title), ext);
     const parent = dir ? normalizeRel(dir) : this.project.relPath(this.project.chaptersDir);
     const rel = parent ? `${parent}/${fileName}` : fileName;
-    const text = isMarkdownExt(ext) && stem ? `# ${stem}\n\n${content.trim()}\n` : `${content.trim()}\n`;
-    return { rel, text };
+    return { rel, text: `${content.trim()}\n` };
   }
 
   /**
@@ -930,9 +935,8 @@ export class Workspace {
     }
     const abs = this.project.pathOf(rel);
     if ((await readTextIfExists(abs)) === undefined) {
-      // markdown 家族给一行标题好认；其余（.txt / 无扩展名 / .json）留空文件，
-      // 往里塞 markdown 语法只会碍事。
-      await writeOnDisk(this.project, abs, isMarkdownPath(rel) ? `# ${chapter.title} · 草稿\n\n` : '', { mkdir: true });
+      // 空文件：草稿跟着正文改名（`carryDraft`），往里写一行带章名的标题就是一份改名时跟不上的副本。
+      await writeOnDisk(this.project, abs, '', { mkdir: true });
     }
     return rel;
   }
@@ -1476,9 +1480,6 @@ async function wordsOf(abs: string): Promise<number | undefined> {
 function safeStem(title: string): string {
   return title.trim() ? sanitizeFileName(title) : '';
 }
-
-/** 细纲的标题行 `# 第N章 标题`（`renderPlotFile` 写的样子，也认 `：` 分隔与没有标题的 `# 第N章`）。CRLF 的 `\r` 不吃进来。 */
-const PLOT_TITLE_LINE = /^(#[ \t]+第[ \t]*\d+[ \t]*章)([：:][ \t]*|[ \t]+|)(.*?)[ \t]*(?=\r?$)/m;
 
 export { WsError, WsConflictError, MAX_EDITABLE_BYTES } from './guard';
 export type { WsErrorCode } from './guard';

@@ -185,8 +185,9 @@ describe('章节文件规则（磁盘）', () => {
       assert.equal(created, 'chapters/009-新章.md', created);
     });
 
-    test('markdown 家族写标题行', () => {
-      assert.ok(createdHead.startsWith('# 新章'), createdHead.slice(0, 20));
+    // 章名就是文件名（名字只存一处）：.md 正文也不写标题行。
+    test('markdown 家族也不写标题行', () => {
+      assert.equal(createdHead, '\n', JSON.stringify(createdHead));
     });
 
     test('缺省是 .txt，不写标题行', () => {

@@ -556,26 +556,11 @@ function describe(err: unknown, r: ResolvedTarget, mode: WriteMode): string {
 }
 
 /**
- * 角色卡 / 设定条目的 YAML frontmatter 轻量前置校验：形状校验（writeRules.ts 的 `validateFrontmatterShape`，各种类共用）
- * 之外再查角色卡有没有有效的 `name`、设定条目的 `title` 是不是空的。`write` 本身不再要求 content 带名字（名字由对象名生成），
- * 这一份留给按整份文本校验卡片的调用方。
+ * 角色卡 / 设定条目的 YAML frontmatter 轻量前置校验：只查形状（writeRules.ts 的 `validateFrontmatterShape`，各种类共用）。
+ * 不要求 `name` / `title`：名字就是文件名（名字只存一处），卡里不再另记。留给按整份文本校验卡片的调用方。
  */
 export function validateCardFrontmatter(kind: 'character' | 'lore', content: string): string | undefined {
   const label = kind === 'character' ? '角色卡' : '设定条目';
-  const example = kind === 'character' ? '---\nname: 角色名\naliases: []\ntags: []\n---' : '---\ntitle: 设定名\nkeywords: []\n---';
-  const shape = validateFrontmatterShape(label, example, content);
-  if (shape) {
-    return shape;
-  }
-  const inspected = inspectFrontmatter(content.replace(/^\uFEFF/, ''));
-  if (!inspected.hasFence) {
-    return undefined;
-  }
-  if (kind === 'character' && !asString(inspected.frontmatter.name).trim()) {
-    return `${label}的 YAML frontmatter 中缺少有效的 name 字段，未落盘。请在 --- 之间写明角色名，例如：\n${example}`;
-  }
-  if (kind === 'lore' && 'title' in inspected.frontmatter && !asString(inspected.frontmatter.title).trim()) {
-    return `${label}的 YAML frontmatter 中 title 不能为空，未落盘。请在 --- 之间写明设定标题，例如：\n${example}`;
-  }
-  return undefined;
+  const example = kind === 'character' ? '---\naliases: []\ntags: []\n---' : '---\nkeywords: []\n---';
+  return validateFrontmatterShape(label, example, content);
 }

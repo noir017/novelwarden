@@ -43,6 +43,8 @@ interface Before {
 
 export class ChangeJournal {
   private readonly files = new Map<string, Promise<Before>>();
+  /** 这一步里的搬家：新路径 → 原路径（逐个文件）。结账时据此把「原路径删掉 + 新路径新建」并成一条改名。 */
+  private readonly moves = new Map<string, string>();
   private marks?: Promise<ProgressMarks>;
   private closed = false;
 
@@ -65,6 +67,16 @@ export class ChangeJournal {
     return pending.then(() => undefined);
   }
 
+  /** `from` 马上要被搬到 `to`（都已规范化）。两头照常 {@link touch}，另记下这一对。 */
+  async touchMove(from: string, to: string): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    await this.touch(from);
+    await this.touch(to);
+    this.moves.set(to, from);
+  }
+
   /** 两个进度马上要被推了。第一次时记下推之前的值。 */
   touchMarks(): Promise<void> {
     if (this.closed) {
@@ -74,13 +86,53 @@ export class ChangeJournal {
     return this.marks.then(() => undefined);
   }
 
-  /** 结账：逐份看现在的样子。之后再碰什么都不记。前后一字不差的、建了又删掉的不算改动。 */
+  /**
+   * 结账：逐份看现在的样子。之后再碰什么都不记。前后一字不差的、建了又删掉的不算改动。
+   *
+   * 搬家记成一条 `moved`（新路径、原路径），不记成「原路径删掉 + 新路径新建」：搬家时历史版本跟着搬到新路径下
+   * （`history.ts` 的 `moveHistory`），按「删掉的建回来」撤销就读不到原路径上改之前那一版，「新建的搬进回收站」反倒把
+   * 搬过去的文件扔了。只认原路径这一步之前在、现在不在，新路径这一步之前不在、现在在的那一对；同一步里接连搬了几次
+   * （甲 → 乙 → 丙）记成甲 → 丙。
+   */
   async finish(): Promise<JournalResult> {
     this.closed = true;
     const files: FileChange[] = [];
+    const states = new Map<string, { before: Before; now: Awaited<ReturnType<typeof readState>> }>();
     for (const [rel, pending] of this.files) {
-      const before = await pending;
-      const now = await readState(this.project, rel);
+      states.set(rel, { before: await pending, now: await readState(this.project, rel) });
+    }
+    const done = new Set<string>();
+    for (const to of this.moves.keys()) {
+      let from = this.moves.get(to)!;
+      const seen = new Set([to]);
+      while (this.moves.has(from) && !seen.has(from) && !states.get(from)?.before.existed) {
+        seen.add(from);
+        from = this.moves.get(from)!;
+      }
+      const src = states.get(from);
+      const dst = states.get(to);
+      if (!src || !dst || done.has(from) || done.has(to) || !src.before.existed || src.now || dst.before.existed || !dst.now) {
+        continue;
+      }
+      files.push({
+        path: to,
+        status: 'moved',
+        from,
+        ...(src.before.hash !== dst.now.hash ? { edited: true } : {}),
+        ...(src.before.snapshot ? { before: src.before.snapshot } : {}),
+        ...(src.before.unsaved ? { unsaved: src.before.unsaved } : {}),
+        after: dst.now.hash,
+        wordsAfter: dst.now.words,
+        ...(src.before.words !== undefined ? { wordsBefore: src.before.words } : {}),
+      });
+      for (const rel of [...seen, from]) {
+        done.add(rel);
+      }
+    }
+    for (const [rel, { before, now }] of states) {
+      if (done.has(rel)) {
+        continue;
+      }
       if (!before.existed && !now) {
         continue;
       }
@@ -143,18 +195,20 @@ export async function noteChange(project: NovelProject, abs: string): Promise<vo
   }
 }
 
-/** 网关把 `from` 搬到 `to` 之前调：两头都记（原路径「删掉了」、新路径「新建了」）。目录逐个文件对应着记。 */
+/** 网关把 `from` 搬到 `to` 之前调：两头都记，结账时并成一条改名（{@link ChangeJournal.finish}）。目录逐个文件对应着记。 */
 export async function noteMove(project: NovelProject, fromAbs: string, toAbs: string): Promise<void> {
   const journal = journalFor(project);
   if (!journal) {
     return;
   }
   for (const rel of await filesUnder(project, fromAbs)) {
-    await journal.touch(rel);
     const sub = path.relative(fromAbs, project.pathOf(rel));
     const target = trackedRel(project, sub ? path.join(toAbs, sub) : toAbs);
-    if (target !== undefined) {
-      await journal.touch(target);
+    if (target === undefined) {
+      // 搬进回收站、搬出工程：只有原路径这一头（记成删掉了）。
+      await journal.touch(rel);
+    } else {
+      await journal.touchMove(rel, target);
     }
   }
 }

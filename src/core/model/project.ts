@@ -34,7 +34,6 @@ import {
   asNumber,
   asNumberArray,
   asString,
-  extractH1,
   parseMarkdown,
   pickSections,
   stringifyFrontmatter,
@@ -773,11 +772,10 @@ export class NovelProject {
       }
       const raw = await readText(abs);
       const body = raw.trim();
-      // 只有 markdown 家族才认 `# 标题`。.txt 正文里一行「# 分隔」不是标题，
-      // 认了它既会顶掉文件名标题，又会把那行留在正文里。
+      // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
+      // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
       const markdown = isMarkdownExt(parsed.ext);
-      const title =
-        (markdown ? extractH1(body) : undefined) ?? (parsed.stem.trim() || `第 ${parsed.order} 章`);
+      const title = parsed.stem.trim() || `第 ${parsed.order} 章`;
       const relPath = this.relPath(abs);
       bodies.set(relPath, body);
       chapters.push({
@@ -1390,7 +1388,8 @@ export class NovelProject {
       cards.push({
         slug,
         relPath: this.relPath(abs),
-        name: asString(frontmatter.name) || extractH1(body) || baseName(abs),
+        // 名字就是文件名词干（名字只存一处）；旧卡 frontmatter 的 `name` 与 `# 名字` 不读（工程页「整理名字副本」删掉它们）。
+        name: baseName(abs),
         aliases: asArray(frontmatter.aliases),
         tags: asArray(frontmatter.tags),
         gender: normalizeGender(frontmatter.gender),
@@ -1419,7 +1418,8 @@ export class NovelProject {
       entries.push({
         slug,
         relPath: this.relPath(abs),
-        title: asString(frontmatter.title) || extractH1(body) || baseName(abs),
+        // 同角色卡：标题就是文件名词干，旧条目 frontmatter 的 `title` 与 `# 标题` 不读。
+        title: baseName(abs),
         keywords: asArray(frontmatter.keywords),
         brief: asString(frontmatter.brief),
         category: loreCategoryOfSlug(slug),
@@ -1549,24 +1549,26 @@ export async function trashPathFor(project: Pick<NovelProject, 'trashDir'>, rel:
 // ---------------------------------------------------------------- 渲染模板
 
 /**
- * 写角色卡时的入参。
+ * 写角色卡时的入参。名字就是 `slug` 的最后一段（文件名词干），卡里不再另记一份 `name`。
  *
  * `appearsIn` 可省：手工新建的空卡还没有出场记录，硬要调用方传个 `[]`
  * 只是噪音。读回来的 `CharacterCard.appearsIn` 则一定是数组（缺席即空）。
  */
-export type WritableCharacterCard = Omit<CharacterCard, 'relPath' | 'body' | 'appearsIn'> & {
+export type WritableCharacterCard = Omit<CharacterCard, 'relPath' | 'body' | 'appearsIn' | 'name'> & {
   appearsIn?: number[];
 };
 
 /**
- * 写设定条目时的入参。slug 可以带子目录前缀（就是分类）。`brief` / `updatedThrough` / `bodyHash`
- * 没给就不写——改写一条已有条目时由调用方把读回来的原样带上。
+ * 写设定条目时的入参。slug 可以带子目录前缀（就是分类），最后一段就是标题，条目里不再另记一份 `title`。
+ * `brief` / `updatedThrough` / `bodyHash` 没给就不写——改写一条已有条目时由调用方把读回来的原样带上。
  */
-export type WritableLoreEntry = Omit<LoreEntry, 'relPath' | 'category' | 'brief'> & { brief?: string };
+export type WritableLoreEntry = Omit<LoreEntry, 'relPath' | 'category' | 'brief' | 'title'> & { brief?: string };
 
+/**
+ * 角色卡的落盘格式。**不写名字**：名字就是文件名（名字只存一处），frontmatter 没有 `name`、正文没有 `# 名字` 标题行。
+ */
 export function renderCharacterCard(card: WritableCharacterCard): string {
   const fm = stringifyFrontmatter({
-    name: card.name,
     aliases: card.aliases,
     tags: card.tags,
     gender: card.gender,
@@ -1581,13 +1583,12 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
   });
-  return `${fm}\n\n# ${card.name}\n\n${body}\n`;
+  return `${fm}\n\n${body}\n`;
 }
 
-/** 将设定条目渲染成作者可继续手改的普通 Markdown。 */
+/** 将设定条目渲染成作者可继续手改的普通 Markdown。同角色卡，不写标题（标题就是文件名）。 */
 export function renderLoreEntry(entry: WritableLoreEntry): string {
   const fm = stringifyFrontmatter({
-    title: entry.title,
     keywords: entry.keywords,
     brief: entry.brief?.trim() || undefined,
     alwaysInclude: entry.alwaysInclude ? true : undefined,
@@ -1595,7 +1596,7 @@ export function renderLoreEntry(entry: WritableLoreEntry): string {
     baseThrough: entry.baseThrough,
     bodyHash: entry.bodyHash || undefined,
   });
-  return `${fm}\n\n# ${entry.title}\n\n${entry.body.trim()}\n`;
+  return `${fm}\n\n${entry.body.trim()}\n`;
 }
 
 export function emptyCharacterSections(): CharacterSections {
@@ -1624,7 +1625,7 @@ function throughField(value: string | string[] | undefined): { baseThrough?: num
  * 隐藏目录与 node_modules 一律跳过：`.trash/` 里躺着刚删掉的东西，
  * 再扫出来就等于没删。`skipDirs` 是额外要跳过的目录绝对路径。
  */
-async function listFilesDeep(
+export async function listFilesDeep(
   dir: string,
   accept: (fileName: string) => boolean,
   skipDirs?: ReadonlySet<string>

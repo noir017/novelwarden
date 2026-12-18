@@ -242,7 +242,7 @@ async function callTool(
         }
         task.report({ message: intent.title });
 
-        // 十个工具都自己落盘（经网关、写前存版），没有要替作者「采纳」的草稿，也不往对话页流正文。
+        // 写盘的工具都自己落盘（经网关、写前存版），没有要替作者「采纳」的草稿，也不往对话页流正文。
         const r = await withAgentCall(call, () =>
           withJournal(journal, () =>
             tools.invoke(name, args, {
@@ -574,8 +574,12 @@ export function describeStepForAgent(
 function describeChange(f: FileChange, name: (rel: string) => string): string {
   const words =
     f.wordsBefore !== undefined && f.wordsAfter !== undefined ? `，${f.wordsBefore} → ${f.wordsAfter} 字` : f.wordsAfter !== undefined ? `，${f.wordsAfter} 字` : '';
+  const unsaved = f.unsaved ? `（改之前那一版没存下：${f.unsaved}）` : '';
+  if (f.status === 'moved') {
+    return `改名 ${name(f.from ?? '')} → ${name(f.path)}${f.edited ? `，内容也改了${words}` : ''}${unsaved}`;
+  }
   const verb = f.status === 'created' ? '新建' : f.status === 'deleted' ? '删除（进回收站）' : '修改';
-  return `${verb} ${name(f.path)}${words}${f.unsaved ? `（改之前那一版没存下：${f.unsaved}）` : ''}`;
+  return `${verb} ${name(f.path)}${words}${unsaved}`;
 }
 
 function settleRow(row: TurnToolCall, r: { ok: boolean; summary: string; elapsedMs: number; text: string }): void {

@@ -542,6 +542,11 @@ details.tool-row > summary.tool-line:hover {
   color: #fff;
 }
 
+.step-moved .step-verb {
+  background: var(--vscode-gitDecoration-renamedResourceForeground, #4e94ce);
+  color: #fff;
+}
+
 .step-path {
   flex: 0 1 auto;
   overflow: hidden;

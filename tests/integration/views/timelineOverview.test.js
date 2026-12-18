@@ -89,7 +89,7 @@ describe('views/threads › buildTimelineOverview', () => {
     const [c1, c2] = o.days.map((d) => d.cards[0]);
     assert.deepEqual([c1.title, c1.chapterPath, c1.plotPath, c1.synopsis], ['楔子', 'chapters/001-楔子.md', '.novelwarden/summaries/001-楔子.md', '林昭在雨夜进了青崖镇。']);
     assert.ok(c1.detail.includes('细纲写的时间地点：傍晚，青崖镇'), c1.detail.join('\n'));
-    assert.equal(c2.title, '入镇（改）');
+    assert.equal(c2.title, '入镇', '标题就是文件名');
     assert.equal(c2.plotPath, '.novelwarden/summaries/第一卷/002-入镇.md');
     assert.deepEqual(c2.events, [{ thread: '青崖旧案', color: 0, type: '推进', what: '找到令牌', evidence: '令牌' }]);
     assert.equal(c2.synopsis, undefined);

@@ -11,7 +11,7 @@ import type { ContextDetail, ContextLimits } from './contextDetail';
 export interface Chapter {
   /** 序号，来自文件名前缀，决定顺序。 */
   order: number;
-  /** 标题，来自文件名（去掉序号前缀与扩展名），若正文首行是 `# xxx` 则以正文为准。 */
+  /** 标题，只来自文件名（去掉序号前缀与扩展名）：名字只存一处，`.md` 正文首行的 `# xxx` 是正文里的字、不当标题。 */
   title: string;
   /** 相对工作区根目录的路径，例如 `chapters/001-楔子.md`。 */
   relPath: string;

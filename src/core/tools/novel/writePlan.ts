@@ -10,11 +10,14 @@
  * | mode | 整个对象 | `#小节` | `#字段` |
  * |---|---|---|---|
  * | create | 新建：模板 + content 的各节（缺的节按模板留占位）；已存在交给网关报「已存在」 | 这一节不存在或为空才写 | 字段不在或为空才写 |
- * | overwrite | 保留磁盘 frontmatter 与标题行，正文换成 content 的；细纲的设定 / 叙事线 / 故事时间 / 连续性事实 content 没写就沿用磁盘那份 | 换掉这一节 | 设新值，空串删掉 |
+ * | overwrite | 保留磁盘 frontmatter（与旧文件开头的标题行），正文换成 content 的；细纲的设定 / 叙事线 / 故事时间 / 连续性事实 content 没写就沿用磁盘那份 | 换掉这一节 | 设新值，空串删掉 |
  * | append | 正文、文风、全文大纲、普通文件接在末尾；**结构化对象拒写**，指路 `#小节` | 接在这一节末尾（故事时间拒） | 只有数组字段：并集去重 |
  *
  * 细纲的档案区（连续性事实，writeRules.ts 的 `ARCHIVE_SECTIONS`）只由 sync 生成：按节写一律拒；整份覆盖时 content 里那一节与磁盘
  * 一字不差（读回来原样写回）照收，改了、删了、新建时写了字都拒，没写就沿用磁盘那份。
+ *
+ * 名字就是文件名（名字只存一处）：content 里写的 `name` / `title` 字段与开头的 `# 标题` 行一律不落盘（回执里说一句），
+ * 改名用 `rename`。
  *
  * 格式校验与文案在 writeRules.ts；对象不存在时的起点是 {@link templateOf}。
  */
@@ -113,7 +116,7 @@ function sameLines(a: string | undefined, b: string | undefined): boolean {
 // ---------------------------------------------------------------- 模板
 
 /**
- * 对象还不存在时的起点：与工程页新建、机器生成的是同一份渲染（frontmatter 里的名字由对象名生成）。
+ * 对象还不存在时的起点：与工程页新建、机器生成的是同一份渲染（不带名字：名字就是文件名）。
  * 正文、文风、全文大纲没有模板（整份读写），是空串。设定条目的两节写「（未交代）」：`loreThin` 认得它（还只有一句话）。
  */
 export function templateOf(kind: ObjectKind, opts: { no?: number; title?: string; name?: string; slug?: string }): string {
@@ -129,7 +132,6 @@ export function templateOf(kind: ObjectKind, opts: { no?: number; title?: string
     case 'character':
       return renderCharacterCard({
         slug: opts.slug ?? opts.name ?? '',
-        name: opts.name ?? '',
         aliases: [],
         tags: [],
         sections: emptyCharacterSections(),
@@ -137,7 +139,6 @@ export function templateOf(kind: ObjectKind, opts: { no?: number; title?: string
     case 'lore':
       return renderLoreEntry({
         slug: opts.slug ?? opts.name ?? '',
-        title: opts.name ?? '',
         keywords: [],
         body: LORE_BODY_KEYS.map((k) => `## ${k}\n\n（未交代）`).join('\n\n'),
       });
@@ -387,10 +388,11 @@ function planWhole(input: PlanInput, kind: ObjectKind): PlanResult {
         }
       }
     }
-    if (diskH1 && contentH1 && contentH1 !== diskH1) {
-      notes.push(`标题行沿用磁盘上的「${diskH1}」（名字由对象名决定，改名请作者在工程页做）。`);
+    if (contentH1 && contentH1 !== diskH1) {
+      notes.push(`content 开头的「${contentH1}」没写进去：名字就是文件名，改名用 rename。`);
     }
-    text = assemble(disk.fm, diskH1 ?? contentH1, newBody);
+    // 旧文件开头留着的标题行（名字的副本）原样留着，由工程页「整理名字副本」统一删；content 里的不写进去。
+    text = assemble(disk.fm, diskH1, newBody);
   } else {
     // 新建：模板的 frontmatter 与标题行（名字由对象名生成）；content 没写的节按模板留占位（设定条目的正文是自由文本，不补）。
     const tpl = splitFm(input.template);
@@ -408,10 +410,10 @@ function planWhole(input: PlanInput, kind: ObjectKind): PlanResult {
         }
       }
     }
-    if (tplDoc.h1 && contentH1 && contentH1 !== tplDoc.h1) {
-      notes.push(`标题行用「${tplDoc.h1}」（名字由对象名决定）。`);
+    if (contentH1) {
+      notes.push(`content 开头的「${contentH1}」没写进去：名字就是文件名（就是对象名）。`);
     }
-    text = assemble(tpl.fm, tplDoc.h1 ?? contentH1, newBody);
+    text = assemble(tpl.fm, undefined, newBody);
   }
   for (const [key, value] of accepted) {
     text = setFrontmatterField(text, key, value);
@@ -446,7 +448,7 @@ function ignoredFieldNotes(keys: readonly string[], fields: readonly string[], e
     notes.push(`content 里的 ${machine.join('、')} 是程序记的账，已忽略${exists ? '（沿用磁盘那份）' : ''}。`);
   }
   if (named.length > 0) {
-    notes.push(`content 里的 ${named.join('、')} 由对象名决定，已忽略。`);
+    notes.push(`content 里的 ${named.join('、')} 没写进去：名字就是文件名，改名用 rename。`);
   }
   if (other.length > 0) {
     notes.push(`content 里的 ${other.join('、')} 不是可写字段，已忽略${fields.length > 0 ? `（可写：${fields.join('、')}）` : ''}。`);

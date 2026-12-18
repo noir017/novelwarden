@@ -16,7 +16,7 @@ import { openPath, vscode } from './store';
 type Step = Pick<SerializedToolCall, 'callId' | 'title' | 'changes' | 'answers' | 'undone'>;
 type Change = NonNullable<SerializedToolCall['changes']>['files'][number];
 
-const VERB: Record<Change['status'], string> = { modified: '改', created: '建', deleted: '删' };
+const VERB: Record<Change['status'], string> = { modified: '改', created: '建', deleted: '删', moved: '改名' };
 
 /** 有没有要画的：改过东西、或替作者答过。 */
 export function hasStep(call: Step): boolean {
@@ -87,9 +87,15 @@ export function buildStepDetail(call: Step): HTMLElement | undefined {
 function changeRow(call: Step, f: Change): HTMLElement {
   const li = mk('li', `step-file step-${f.status}`);
   li.appendChild(mk('span', 'step-verb', VERB[f.status]));
-  const link = mk('button', 'link step-path', f.path);
+  // 改名写成「原名 → 新名」：只写新名字，作者认不出是哪一份改的名。
+  const link = mk('button', 'link step-path', f.status === 'moved' && f.from ? `${f.from} → ${f.path}` : f.path);
   link.type = 'button';
-  link.title = f.status === 'created' ? '这一步新建的：打开看' : '改之前那一版 ↔ 现在';
+  link.title =
+    f.status === 'created' || (f.status === 'moved' && !f.edited)
+      ? f.status === 'moved'
+        ? '这一步改了名：打开看'
+        : '这一步新建的：打开看'
+      : '改之前那一版 ↔ 现在';
   link.addEventListener('click', () => openChange(call, f));
   li.appendChild(link);
   const words =
@@ -112,7 +118,8 @@ function changeRow(call: Step, f: Change): HTMLElement {
 }
 
 function openChange(call: Step, f: Change): void {
-  if (!queryVersionDiff()) {
+  // 只改了名、内容没动：没有可比的，直接打开新名字那一份。
+  if (!queryVersionDiff() || (f.status === 'moved' && !f.edited)) {
     if (f.status !== 'deleted') {
       openPath(f.path);
     }
@@ -121,7 +128,7 @@ function openChange(call: Step, f: Change): void {
   commandVersionDiff({
     kind: 'snapshot',
     path: f.path,
-    status: f.status === 'modified' ? 'changed' : f.status === 'created' ? 'added' : 'deleted',
+    status: f.status === 'modified' || f.status === 'moved' ? 'changed' : f.status === 'created' ? 'added' : 'deleted',
     ...(f.before ? { snapshot: { id: f.before, label: `「${call.title}」之前` } } : {}),
   });
 }

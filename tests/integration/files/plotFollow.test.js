@@ -4,8 +4,10 @@
  *
  * - 工程页给正文改名、移动（单章或整个卷目录）时，细纲一并搬过去（`handlers/chapter.ts` 的 `carryPlot`）；
  *   不搬的话这一章立刻变成「还没有细纲」，排好的计划与定稿的档案都还躺在旧路径下。
- * - 目标位置已有细纲时不覆盖，两份都留着、说出来（第 3 条）；要同步正文 `# 标题` 行的改名干脆整个不做（写标题之前
- *   `Workspace.checkMove` 就拦下），不然标题与文件名换了，细纲却留在旧路径上。
+ * - 章名就是正文与细纲共用的文件名（名字只存一处）：改名只改文件名，两份文件的内容一个字不动。
+ * - 改名时目标位置已有细纲：整个不做（`Workspace.checkMove` 的 `plot` 预检），不然正文改了名、细纲却留在旧路径上。
+ *   搬家（移动单章）时撞上：正文照搬、细纲留在原处、说出来（第 3 条）。
+ * - 细纲里还留着旧版本另记的名字（`title`、`# 第N章 标题`）：改名先拒、什么都不动，指路「整理名字副本」。
  * - 删正文不删细纲：它退回这一章的计划。
  * - 照细纲新写一章正文时，细纲的文件名与新正文对不上（还没起名时建的 `030.md`）就跟着改名
  *   （`Workspace.createChapterAt`），两边从此按路径认得出彼此。
@@ -20,8 +22,12 @@ const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
 
+/** 现在的细纲：不记章号与标题（它们就是文件名）。 */
 const PLOT = (no, title, extra = '') =>
-  `---\nno: ${no}\ntitle: ${title}\n---\n\n# 第${no}章 ${title}\n\n## 梗概\n\n${title}的梗概。\n\n## 关键事件\n\n- ${title}${extra}\n`;
+  `---\ngeneratedBy: novelwarden\n---\n\n## 梗概\n\n${title}的梗概。\n\n## 关键事件\n\n- ${title}${extra}\n`;
+/** 旧版本的细纲：frontmatter 记着章号与标题，开头一行「# 第N章 标题」（名字的副本）。 */
+const LEGACY_PLOT = (no, title) =>
+  `---\nno: ${no}\ntitle: ${title}\n---\n\n# 第${no}章 ${title}\n\n## 梗概\n\n${title}的梗概。\n`;
 
 describe('细纲跟着正文走', () => {
   let bundle;
@@ -87,10 +93,9 @@ describe('细纲跟着正文走', () => {
       assert.ok(renamedPlot && renamedPlot.includes('楔子的梗概'), String(renamedPlot));
     });
 
-    // 工程页那一行先认细纲的标题：只搬文件不改标题，改完名那一行还挂着旧名字（2026-10-23 作者提的）。
-    test('细纲里的标题跟着改成新名（frontmatter 与标题行）', () => {
-      assert.ok(renamedPlot && renamedPlot.includes('title: 入镇') && renamedPlot.includes('# 第1章 入镇'), String(renamedPlot));
-      assert.ok(!renamedPlot.includes('title: 楔子'), renamedPlot);
+    // 名字只存一处：细纲里没有标题，改名不碰它的内容。
+    test('细纲的内容一个字不动', () => {
+      assert.equal(renamedPlot, PLOT(1, '楔子'));
     });
 
     test('旧位置的细纲不在了，不会一章两份', () => {
@@ -109,49 +114,38 @@ describe('细纲跟着正文走', () => {
     });
   });
 
-  // 只改标题那两行，别的一个字节不动；作者在细纲上另起过的标题不动、说出来；标题不进指纹，改了不挂 ⟳。
-  describe('改名时细纲的标题跟着改', () => {
-    const KEPT = '---\nno: 50\ntitle: 另起的标题\n---\n\n# 第50章 另起的标题\n\n## 梗概\n\n梗概。\n';
-    const NO_FM = '# 第52章 手写\n\n## 梗概\n\n手写的。\n\n## 作者备注\n\n别删我。\n';
-    const CRLF = '---\r\nno: 53\r\ntitle: 回车\r\n---\r\n\r\n# 第53章 回车\r\n\r\n## 梗概\r\n\r\n回车的梗概。\r\n';
-    let kept;
-    let keptToasts;
+  // 改名只改文件名：纯序号名第一次起名、记着 writtenFrom 的章改名都不碰内容、不挂 ⟳；细纲里还留着旧版本的名字副本时先拒。
+  describe('改名只改文件名', () => {
+    const LEGACY = LEGACY_PLOT(50, '旧名');
+    let legacyResult;
+    let legacyPlot;
+    let legacyChapter;
+    let legacyToasts;
     let unnamed;
-    let noFm;
-    let crlf;
+    let unnamedTitle;
     let hashed;
     let writtenFrom;
 
     before(async () => {
       t.write('chapters/050-旧名.md', '# 旧名\n\n正文\n');
-      t.write('.novelwarden/summaries/050-旧名.md', KEPT);
+      t.write('.novelwarden/summaries/050-旧名.md', LEGACY);
       project.invalidate();
       h.expect('新名');
-      await fileOps.renameEntry(project, 'chapters/050-旧名.md');
-      kept = t.read('.novelwarden/summaries/050-新名.md');
-      keptToasts = [...h.toasts];
+      legacyResult = await fileOps.renameEntry(project, 'chapters/050-旧名.md');
+      legacyPlot = t.has('.novelwarden/summaries/050-旧名.md') ? t.read('.novelwarden/summaries/050-旧名.md') : undefined;
+      legacyChapter = t.has('chapters/050-旧名.md');
+      legacyToasts = [...h.toasts];
 
-      // 纯序号名的正文与细纲（新建时名字留空的样子）：第一次起名，细纲的空标题也填上。
+      // 纯序号名的正文与细纲（新建时名字留空的样子）：第一次起名。
       t.write('chapters/051.md', '正文\n');
       project.invalidate();
       await wsOf(project).writePlot({ no: 51, title: '', upstreamHash: '', done: false, sections: { 梗概: '空着' } });
+      const before51 = t.read('.novelwarden/summaries/051.md');
       h.expect('起名');
       await fileOps.renameEntry(project, 'chapters/051.md');
-      unnamed = t.read('.novelwarden/summaries/051-起名.md');
-
-      t.write('chapters/052-手写.md', '# 手写\n\n正文\n');
-      t.write('.novelwarden/summaries/052-手写.md', NO_FM);
+      unnamed = { before: before51, after: t.read('.novelwarden/summaries/051-起名.md') };
       project.invalidate();
-      h.expect('改过');
-      await fileOps.renameEntry(project, 'chapters/052-手写.md');
-      noFm = t.read('.novelwarden/summaries/052-改过.md');
-
-      t.write('chapters/053-回车.txt', '正文\r\n');
-      t.write('.novelwarden/summaries/053-回车.md', CRLF);
-      project.invalidate();
-      h.expect('换行');
-      await fileOps.renameEntry(project, 'chapters/053-回车.txt');
-      crlf = t.read('.novelwarden/summaries/053-换行.md');
+      unnamedTitle = (await project.getPlot(51))?.title;
 
       // 照细纲写过正文（记着 writtenFrom）：改名之后指纹还对得上，不挂 ⟳。
       t.write('chapters/054-指纹.md', '# 指纹\n\n正文\n');
@@ -168,25 +162,16 @@ describe('细纲跟着正文走', () => {
       hashed = { title: after54?.title, writtenFrom: after54?.writtenFrom, now: after54 && bundle.plotFile.plotContentHash(after54) };
     });
 
-    test('作者另起的标题不动，文件照样跟着正文搬', () => {
-      assert.equal(kept, KEPT);
+    test('细纲里还留着旧版本的名字副本：不改名、一个字不动，指路整理名字副本', () => {
+      assert.equal(legacyResult, undefined);
+      assert.equal(legacyPlot, LEGACY);
+      assert.ok(legacyChapter);
+      assert.ok(legacyToasts.some((x) => x.startsWith('error:') && x.includes('整理名字副本')), legacyToasts.join(' | '));
     });
 
-    test('另起的标题没跟着改，说出来了', () => {
-      assert.ok(keptToasts.some((x) => x.includes('另起的标题') && x.includes('没跟着改')), keptToasts.join(' | '));
-    });
-
-    test('细纲的空标题第一次起名也填上', () => {
-      assert.ok(unnamed.includes('title: 起名') && unnamed.includes('# 第51章 起名'), unnamed);
-      assert.ok(unnamed.includes('空着'), unnamed);
-    });
-
-    test('没有 frontmatter 的细纲只换标题行、不补 frontmatter，别的原样', () => {
-      assert.equal(noFm, NO_FM.replace('# 第52章 手写', '# 第52章 改过'));
-    });
-
-    test('CRLF 的细纲照样改，换行不变', () => {
-      assert.equal(crlf, CRLF.replace('title: 回车', 'title: 换行').replace('# 第53章 回车', '# 第53章 换行'));
+    test('纯序号名第一次起名：细纲跟着改名，内容不动，标题取文件名', () => {
+      assert.equal(unnamed.after, unnamed.before);
+      assert.equal(unnamedTitle, '起名');
     });
 
     test('标题不进指纹：改名之后 writtenFrom 还对得上', () => {
@@ -221,9 +206,8 @@ describe('细纲跟着正文走', () => {
     });
   });
 
-  // 要同步正文 `# 标题` 行的改名（`.md` 正文、标题与旧文件名一致）先写标题、再搬家：细纲那一侧会撞时
-  // 写标题之前就停下，什么都不动（第 3 条）——不然正文的标题、文件名改了，细纲却留在旧路径上。
-  describe('目标位置已有细纲时不覆盖：要同步标题的改名整个不做', () => {
+  // 改名时细纲那一侧会撞：整个不做，什么都不动（第 3 条）——不然正文改了名，细纲却留在旧路径上。
+  describe('目标位置已有细纲时不覆盖：改名整个不做', () => {
     const CH = 'chapters/020-甲.md';
     const BODY = '# 甲\n\n正文\n';
     const MINE = PLOT(20, '甲');
@@ -254,7 +238,7 @@ describe('细纲跟着正文走', () => {
       assert.equal(renamedTo, false);
     });
 
-    test('正文一字不动（# 标题行没被改成新名字）', () => {
+    test('正文一字不动', () => {
       assert.equal(body, BODY);
     });
 
@@ -271,11 +255,12 @@ describe('细纲跟着正文走', () => {
     });
   });
 
-  // 不同步标题的改名（`.txt` 正文、标题与文件名不一致）行为照旧：正文照样改名，细纲留在原处并说出来。
-  describe('目标位置已有细纲时不覆盖：不同步标题的改名照旧', () => {
+  // `.txt` 正文同一个规矩：细纲那一侧会撞就整个不改名。
+  describe('目标位置已有细纲时不覆盖：.txt 正文也整个不改名', () => {
     let targetBody;
     let oldKept;
     let renamed;
+    let chapterKept;
     let toasts;
 
     before(async () => {
@@ -287,11 +272,13 @@ describe('细纲跟着正文走', () => {
       renamed = await fileOps.renameEntry(project, 'chapters/021-甲.txt');
       targetBody = t.read('.novelwarden/summaries/021-乙.md');
       oldKept = t.has('.novelwarden/summaries/021-甲.md');
+      chapterKept = t.has('chapters/021-甲.txt') && !t.has('chapters/021-乙.txt');
       toasts = [...h.toasts];
     });
 
-    test('正文照样改名', () => {
-      assert.equal(renamed, 'chapters/021-乙.txt');
+    test('没有改名', () => {
+      assert.equal(renamed, undefined);
+      assert.ok(chapterKept);
     });
 
     test('目标细纲没被盖掉', () => {
@@ -342,9 +329,9 @@ describe('细纲跟着正文走', () => {
       plot = await project.getPlot(40);
     });
 
-    test('正文落在给定位置，标题行取文件名', () => {
+    test('正文落在给定位置，不写标题行（章名就是文件名）', () => {
       assert.equal(rel, 'chapters/第二卷/040-冰河.md');
-      assert.equal(t.read(rel), '# 冰河\n\n冰面裂了。\n');
+      assert.equal(t.read(rel), '冰面裂了。\n');
     });
 
     test('细纲改名到新正文的镜像，按路径认得出', () => {

@@ -54,7 +54,7 @@ describe('projectFiles.ts', () => {
   describe('根范围重命名', () => {
     let outside;
     let chapter;
-    let h1Synced;
+    let bodyKept;
     const fixed = [];
     let escaped;
     let escapedErred;
@@ -68,7 +68,7 @@ describe('projectFiles.ts', () => {
       // 章节仍保留序号前缀与 H1 同步。
       h.expect('新的标题');
       chapter = await pf.renameAny(project, 'chapters/001-楔子.md');
-      h1Synced = read('chapters/001-新的标题.md').startsWith('# 新的标题');
+      bodyKept = read('chapters/001-新的标题.md') === '# 楔子\n\n雨下了三天。\n';
 
       for (const p of FIXED_DIRS) {
         h.expect('随便');
@@ -94,8 +94,9 @@ describe('projectFiles.ts', () => {
       assert.equal(chapter.to, 'chapters/001-新的标题.md', JSON.stringify(chapter));
     });
 
-    test('章节 H1 同步', () => {
-      assert.ok(h1Synced);
+    // 章名就是文件名：改名只改文件名，正文开头的 # 标题是正文里的字，不动。
+    test('章节改名不动正文', () => {
+      assert.ok(bodyKept);
     });
 
     for (const p of FIXED_DIRS) {

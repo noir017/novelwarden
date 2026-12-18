@@ -24,12 +24,17 @@ export interface AgentAnswer {
  */
 export type ExternalChange = { kind: 'userSkill'; name: string };
 
-export type ChangeStatus = 'modified' | 'created' | 'deleted';
+/** `moved`：改了名、换了目录（`path` 是新路径，`from` 是原路径），撤销就是改回原名，不是「删掉新的、建回旧的」。 */
+export type ChangeStatus = 'modified' | 'created' | 'deleted' | 'moved';
 
 /** 这一步里一份文件的改动。 */
 export interface FileChange {
   path: string;
   status: ChangeStatus;
+  /** `moved` 的原路径。 */
+  from?: string;
+  /** `moved` 且这一步里内容也改了：撤销时改回原名之后还要放回改之前那一版。只改名的没有。 */
+  edited?: boolean;
   /** 改之前那一版在历史版本里的快照 id（`workspace/history.ts` 的文件名）。新建的没有；存不下时也没有（见 `unsaved`）。 */
   before?: string;
   /** 改之前那一版为什么没存下。有它这一份就撤销不了。 */
@@ -69,7 +74,7 @@ export function hasChanges(step: AgentStepChanges | undefined): step is AgentSte
   return !!step && (step.files.length > 0 || !!step.marks || (step.external?.length ?? 0) > 0);
 }
 
-const STATUSES: readonly ChangeStatus[] = ['modified', 'created', 'deleted'];
+const STATUSES: readonly ChangeStatus[] = ['modified', 'created', 'deleted', 'moved'];
 const ANSWER_KINDS: readonly AgentAnswer['kind'][] = ['confirm', 'call', 'input', 'pick', 'review', 'merge', 'gate'];
 
 /** 会话文件里读回来的改动账：认不出的条目丢掉，整个认不出给 undefined。 */
@@ -82,9 +87,14 @@ export function normalizeAgentStep(raw: unknown): AgentStepChanges | undefined {
     if (!isObject(f) || typeof f.path !== 'string' || !STATUSES.includes(f.status as ChangeStatus)) {
       continue;
     }
+    // 改名没有原路径就撤销不了，也说不清是从哪儿改来的：整条丢掉，不猜。
+    if (f.status === 'moved' && typeof f.from !== 'string') {
+      continue;
+    }
     files.push({
       path: f.path,
       status: f.status as ChangeStatus,
+      ...(f.status === 'moved' ? { from: f.from as string, ...(f.edited === true ? { edited: true } : {}) } : {}),
       ...(typeof f.before === 'string' ? { before: f.before } : {}),
       ...(typeof f.unsaved === 'string' ? { unsaved: f.unsaved } : {}),
       ...(typeof f.after === 'string' ? { after: f.after } : {}),

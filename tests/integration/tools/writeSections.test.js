@@ -142,15 +142,15 @@ describe('细纲按小节', () => {
     await fails({ target: 'plot:1#故事时间', content: '+1 天', mode: 'append' }, '只有一行');
   });
 
-  test('对象不存在时写一节：按模板建出细纲，frontmatter 带章号，七节都在', async () => {
+  test('对象不存在时写一节：按模板建出细纲，章号与标题只在文件名里，七节都在', async () => {
     const r = await ok({ target: 'plot:9#梗概', content: '火场。', title: '火场' });
     assert.ok(r.text.startsWith('已写入 plot:9#梗概（新建'), r.text);
     const rel = '.novelwarden/summaries/009-火场.md';
     const text = t.read(rel);
     const fm = bundle.md.parseMarkdown(text).frontmatter;
-    assert.equal(fm.no, '9');
-    assert.equal(fm.title, '火场');
-    assert.ok(text.includes('# 第9章 火场'), text);
+    assert.equal(fm.no, undefined);
+    assert.equal(fm.title, undefined);
+    assert.ok(!/^# /m.test(text), text);
     assert.deepEqual(headings(text), bundle.plotFile.PLOT_SECTION_KEYS.slice());
     assert.equal(sectionOf(text, '梗概'), '火场。');
   });
@@ -206,21 +206,24 @@ describe('角色卡', () => {
     const text = t.read('.novelwarden/characters/老张.md');
     assert.ok(text.includes('## 口头禅'), text);
     assert.equal(sectionOf(text, '外貌'), '（待补充）');
-    assert.equal(bundle.md.parseMarkdown(text).frontmatter.name, '老张');
+    // 名字就是文件名：卡里不记 name，也没有 # 标题行。
+    assert.equal(bundle.md.parseMarkdown(text).frontmatter.name, undefined);
+    assert.ok(!/^# /m.test(text), text);
+    assert.equal((await project.listCharacters()).find((c) => c.slug === '老张').name, '老张');
   });
 
-  test('整份覆盖：frontmatter 与标题行沿用磁盘那份，正文换成 content 的', async () => {
+  test('整份覆盖：frontmatter 沿用磁盘那份，正文换成 content 的；content 里的名字不落盘', async () => {
     const before_ = bundle.md.parseMarkdown(t.read(REL)).frontmatter;
     const r = await ok({ target: 'character:新人', content: '---\nname: 别的名字\ntags: [配角]\n---\n\n# 别的名字\n\n## 身份\n\n掌门之子。\n', mode: 'overwrite' });
     const text = t.read(REL);
     const fm = bundle.md.parseMarkdown(text).frontmatter;
-    assert.equal(fm.name, '新人');
+    assert.equal(fm.name, undefined);
     assert.deepEqual(fm.aliases, before_.aliases);
     assert.deepEqual(fm.tags, ['配角']);
-    assert.ok(text.includes('# 新人'), text);
     assert.ok(!text.includes('别的名字'), text);
     assert.equal(sectionOf(text, '身份'), '掌门之子。');
-    assert.ok(r.text.includes('name 由对象名决定，已忽略'), r.text);
+    assert.ok(r.text.includes('name 没写进去：名字就是文件名，改名用 rename'), r.text);
+    assert.ok(r.text.includes('「# 别的名字」没写进去'), r.text);
   });
 
   test('整份追加拒，指路 #小节', async () => {

@@ -408,12 +408,14 @@ describe('fileOps.ts', () => {
     let renamedAgain;
     let renamedAgainBody;
     let keptBody;
+    let sameBody;
+    let sameTitle;
     let dirRenamed;
     let dirExists;
     let childrenFollowed;
     let cleaned;
-    let cleanedBody;
-    let againBody;
+    let cleanedErred;
+    let cleanedKept;
     let clash;
     let clashErred;
     let clashKept;
@@ -431,8 +433,7 @@ describe('fileOps.ts', () => {
       const named = (await project.listChapters()).find((c) => c.relPath === renamed);
       renamedTitle = named && named.title;
 
-      // 再改一次：这一次旧标题非空，走的是 H1 同步那条路（此时没有 H1 可同步，
-      // 正文仍该一字不动）。
+      // 再改一次：改名只改文件名，正文仍该一字不动。
       h.expect('新的一章改名');
       renamedAgain = await fileOps.renameEntry(project, renamed);
       renamedAgainBody = read(renamedAgain);
@@ -444,6 +445,15 @@ describe('fileOps.ts', () => {
       const kept = await fileOps.renameEntry(project, 'chapters/008-占位.md');
       keptBody = read(kept);
 
+      // 与旧文件名一样的 H1 也不动：那是正文里的一行字（算进指纹），章名只认文件名。
+      write('chapters/009-同名.md', '# 同名\n\n正文。\n');
+      project.invalidate();
+      h.expect('换了名');
+      const same = await fileOps.renameEntry(project, 'chapters/009-同名.md');
+      sameBody = read(same);
+      project.invalidate();
+      sameTitle = (await project.listChapters()).find((c) => c.relPath === same)?.title;
+
       h.expect('第三卷改名');
       dirRenamed = await fileOps.renameEntry(project, 'chapters/第三卷');
       dirExists = fs.existsSync(rel(dirRenamed));
@@ -452,17 +462,13 @@ describe('fileOps.ts', () => {
         c.relPath.startsWith('chapters/第三卷改名/')
       );
 
-      // 名字被清洗后，H1 要与清洗结果一致而不是与用户原样输入一致——
-      // 否则下次改名就认不出「这个 H1 是跟着文件名走的」，同步会断掉。
+      // 名字就是文件名：不能原样当文件名的名字拒掉，不偷偷清洗成另一个名字。
       write('chapters/007-原名.md', '# 原名\n\n正文。\n');
       project.invalidate();
       h.expect('带:非法?字符');
       cleaned = await fileOps.renameEntry(project, 'chapters/007-原名.md');
-      cleanedBody = read(cleaned);
-
-      h.expect('再改一次');
-      const again = await fileOps.renameEntry(project, cleaned);
-      againBody = read(again);
+      cleanedErred = h.erred();
+      cleanedKept = has('chapters/007-原名.md');
 
       h.expect('第一卷');
       clash = await fileOps.renameEntry(project, 'chapters/第二卷');
@@ -505,6 +511,11 @@ describe('fileOps.ts', () => {
       assert.ok(keptBody.startsWith('# 作者自己写的标题'));
     });
 
+    test('与旧文件名一样的 H1 也不动：正文一个字不改，章名取新文件名', () => {
+      assert.equal(sameBody, '# 同名\n\n正文。\n');
+      assert.equal(sameTitle, '换了名');
+    });
+
     test('文件夹可重命名', () => {
       assert.equal(dirRenamed, 'chapters/第三卷改名', dirRenamed);
       assert.ok(dirExists, dirRenamed);
@@ -514,16 +525,10 @@ describe('fileOps.ts', () => {
       assert.ok(childrenFollowed);
     });
 
-    test('非法字符被清洗进文件名', () => {
-      assert.equal(cleaned, 'chapters/007-带非法字符.md', cleaned);
-    });
-
-    test('H1 与清洗后的文件名一致', () => {
-      assert.ok(cleanedBody.startsWith('# 带非法字符'), cleanedBody.slice(0, 20));
-    });
-
-    test('清洗后仍能继续同步 H1', () => {
-      assert.ok(againBody.startsWith('# 再改一次'), againBody.slice(0, 20));
+    test('不能原样当文件名的名字拒掉，原文件不动', () => {
+      assert.equal(cleaned, undefined);
+      assert.ok(cleanedErred);
+      assert.ok(cleanedKept);
     });
 
     test('重名被拒绝且原目录还在', () => {
@@ -930,16 +935,16 @@ describe('fileOps.ts', () => {
   /**
    * 细纲的改名与删除**不走区守卫那条路**。
    *
-   * `summaries/` 不是三个可管理区之一（`sectionOf` 认不出它），而且细纲镜像正文的路径：还没有正文时
-   * 文件名由「章号 + 标题」共同决定，改名要经 `writePlot` 按新标题重新落盘并清掉旧文件；有正文时
-   * 文件名跟着正文不动，改名只换标题。当成普通文件搬会让同一章冒出两份细纲、或与正文对不上。
+   * `summaries/` 不是三个可管理区之一（`sectionOf` 认不出它），而且细纲镜像正文的路径。章名就是正文与细纲共用的
+   * 文件名（名字只存一处）：还没有正文时给细纲改名就是改它的文件名；有正文时给细纲改名就是给这一章改名，
+   * 正文与细纲一起改，内容一个字不动。
    *
-   * 一章一纲之后正文就是同号的章节，是作者的文件：改细纲名、删细纲都**不碰它**。
-   * 从前要连带搬走中转站里那份正文，那一层删掉了。
+   * 删细纲**不碰**同号的正文。
    */
   describe('细纲的改名与删除', () => {
     const NO = 40;
     const CHAPTER = 'chapters/040-入宗风波.md';
+    const MOVED = 'chapters/040-风波.md';
     const CHAPTER_TEXT = '正文内容。\n';
     let created;
     let renamed;
@@ -948,6 +953,7 @@ describe('fileOps.ts', () => {
     let sectionsKept;
     let retitled;
     let retitledTitle;
+    let chapterMoved;
     let chapterUntouchedByRename;
     let staleAfterRename;
     let writtenFromKept;
@@ -984,30 +990,31 @@ describe('fileOps.ts', () => {
       await project.syncManifest();
       project.invalidate();
 
-      // 有正文之后再改名：细纲镜像正文的路径，文件名不动，只换标题；正文也不动。
+      // 有正文之后再改名：正文与细纲一起改名（章名就是共用的文件名），内容都不动。
       h.expect('风波');
       retitled = await fileOps.renamePlot(project, renamed);
-      chapterUntouchedByRename = has(CHAPTER) && read(CHAPTER) === CHAPTER_TEXT;
+      chapterMoved = !has(CHAPTER) && has(MOVED);
+      chapterUntouchedByRename = has(MOVED) && read(MOVED) === CHAPTER_TEXT;
       project.invalidate();
-      const after = await project.readPlot(renamed);
+      const after = await project.readPlot(retitled);
       retitledTitle = after?.title;
       writtenFromKept = after && after.writtenFrom === writtenFrom;
       staleAfterRename = (await pipe.buildPlotPipeline(project, { no: NO, plot: after })).chapter.upstreamStale;
 
       // 取消删除：什么都不该动。
       h.expect(undefined);
-      cancelled = await fileOps.deletePlot(project, renamed);
-      cancelledKept = has(renamed);
+      cancelled = await fileOps.deletePlot(project, retitled);
+      cancelledKept = has(retitled);
 
       h.expect('删除');
-      deleted = await fileOps.deletePlot(project, renamed);
-      plotTrashed = has('.novelwarden/.trash/.novelwarden/summaries/040-入宗风波.md');
-      chapterKept = has(CHAPTER) && read(CHAPTER) === CHAPTER_TEXT;
-      chapterTrashed = has(`.novelwarden/.trash/${CHAPTER}`);
+      deleted = await fileOps.deletePlot(project, retitled);
+      plotTrashed = has('.novelwarden/.trash/.novelwarden/summaries/040-风波.md');
+      chapterKept = has(MOVED) && read(MOVED) === CHAPTER_TEXT;
+      chapterTrashed = has(`.novelwarden/.trash/${MOVED}`);
 
       // 已经删掉的细纲再删一次：报错退出，不抛。
       h.expect('删除');
-      missing = await fileOps.deletePlot(project, renamed);
+      missing = await fileOps.deletePlot(project, retitled);
       missingErred = h.erred();
       project.invalidate();
     });
@@ -1028,14 +1035,14 @@ describe('fileOps.ts', () => {
       assert.equal(sectionsKept, '甲乙丙', String(sectionsKept));
     });
 
-    // 有正文之后细纲是正文的镜像：改名只换标题，文件名跟着正文不动。
-    test('有正文时改名：文件名不动，只换标题', () => {
-      assert.equal(retitled, renamed, String(retitled));
+    // 章名就是正文与细纲共用的文件名：有正文时给细纲改名就是给这一章改名，两边一起改。
+    test('有正文时改名：正文与细纲一起改名', () => {
+      assert.equal(retitled, '.novelwarden/summaries/040-风波.md', String(retitled));
       assert.equal(retitledTitle, '风波', String(retitledTitle));
+      assert.ok(chapterMoved);
     });
 
-    // 章节是作者的文件：给细纲起个名字不该顺手去改它的名字或内容。
-    test('改细纲名不动同号的章节', () => {
+    test('改名不动正文内容', () => {
       assert.ok(chapterUntouchedByRename);
     });
 

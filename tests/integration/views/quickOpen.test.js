@@ -102,10 +102,10 @@ describe('views/quickOpen › 索引', () => {
     });
   });
 
-  test('卷里的章：卷目录、细纲镜像正文的路径、标题取细纲的', () => {
+  test('卷里的章：卷目录、细纲镜像正文的路径、标题就是文件名（细纲里旧版本另记的标题不读）', () => {
     const c = index.chapters[1];
     assert.equal(c.volume, '第一卷');
-    assert.equal(c.title, '入镇（改）');
+    assert.equal(c.title, '入镇');
     assert.equal(c.chapterPath, 'chapters/第一卷/002-入镇.md');
     assert.equal(c.plotPath, '.novelwarden/summaries/第一卷/002-入镇.md');
   });

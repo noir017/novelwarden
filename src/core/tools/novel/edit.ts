@@ -339,7 +339,7 @@ async function guardEdit(
   for (const key of [...MACHINE_FIELDS, ...EDITOR_FIELDS, 'name', 'title']) {
     if (frontmatterValue(before, key) !== frontmatterValue(after, key)) {
       return key === 'name' || key === 'title'
-        ? `edit 不能改 ${key}：名字由对象名决定，改名请作者在工程页做。未落盘。`
+        ? `edit 不能改 ${key}：名字就是文件名，改名用 rename。未落盘。`
         : `edit 不能改程序记的账（${key}）。未落盘。`;
     }
   }

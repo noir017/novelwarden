@@ -48,7 +48,7 @@ before(async () => {
     '---\nname: 林昭\naliases: [阿昭, 小林]\n---\n\n# 林昭\n\n## 身份\n青云宗外门弟子，十七岁。父母早亡，由李叔带大。\n'
   );
   t.write('.novelwarden/characters/配角/李叔.md', '---\ntags: [镇上铁匠, 长辈]\n---\n\n# 李叔\n');
-  t.write('.novelwarden/characters/沈怀山.md', '---\nname: 沈怀山（老沈）\naliases: [沈, 沈先生]\n---\n\n# 沈怀山\n');
+  t.write('.novelwarden/characters/沈怀山（老沈）.md', '---\naliases: [沈, 沈先生]\n---\n');
   t.write(
     '.novelwarden/lore/门派/青云宗.md',
     '---\ntitle: 青云宗\nkeywords: [青云门, 宗门, 宗]\nbrief: 正道第一大宗，坐落在青云山上\n---\n\n# 青云宗\n'
@@ -173,7 +173,7 @@ describe('views/nameIndex › 卡改了会更新', () => {
   });
 
   test('删掉一张卡：表里没了', async () => {
-    fs.rmSync(t.rel('.novelwarden/characters/沈怀山.md'));
+    fs.rmSync(t.rel('.novelwarden/characters/沈怀山（老沈）.md'));
     const index = await bundle.names.buildNameIndex(project);
     assert.equal(index.names.some((n) => n.name.startsWith('沈怀山')), false);
   });

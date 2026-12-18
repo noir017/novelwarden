@@ -39,12 +39,12 @@ function makeRest({ backend, projects, allowOrigin, heartbeatMs } = {}) {
 }
 
 describe('HTTP REST /api/tools', () => {
-  test('GET /api/tools 列出十个工具及只读/写盘标记', async () => {
+  test('GET /api/tools 列出十一个工具及只读/写盘标记', async () => {
     const h = makeRest();
     const res = await h.handle(new Request('http://127.0.0.1:36800/api/tools'));
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.tools.length, 10);
+    assert.equal(body.tools.length, 11);
     const byName = Object.fromEntries(body.tools.map((t) => [t.name, t]));
     assert.equal(byName.catalog.readOnly, true);
     assert.equal(byName.catalog.mutating, false);
@@ -52,6 +52,8 @@ describe('HTTP REST /api/tools', () => {
     assert.equal(byName.write.mutating, true);
     assert.equal(byName.sync.costly, true);
     assert.equal(byName.sync.mutating, true);
+    assert.equal(byName.rename.mutating, true);
+    assert.equal(byName.rename.costly, false);
   });
 
   test('GET /api/tools/:name 返回单个工具，不存在回 404', async () => {

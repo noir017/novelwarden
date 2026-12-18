@@ -89,15 +89,9 @@ describe('validateCardFrontmatter 纯函数校验', () => {
     assert.ok(e2 && e2.includes('数组未闭合'), e2);
   });
 
-  test('拦截角色卡 frontmatter 缺少有效 name 或设定条目 title 为空', () => {
-    const e1 = check('character', '---\naliases: [汐儿]\ntags: [配角]\n---\n\n# 林汐\n');
-    assert.ok(e1 && e1.includes('name'), e1);
-
-    const e2 = check('character', '---\nname:\n---\n\n# 林汐\n');
-    assert.ok(e2 && e2.includes('name'), e2);
-
-    const e3 = check('lore', '---\ntitle:\nkeywords: [青云]\n---\n\n# 青云宗\n');
-    assert.ok(e3 && e3.includes('title'), e3);
+  test('不要求 name / title：名字就是文件名', () => {
+    assert.equal(check('character', '---\naliases: [汐儿]\ntags: [配角]\n---\n\n## 身份\n\n北地少年。\n'), undefined);
+    assert.equal(check('lore', '---\nkeywords: [青云]\n---\n\n宗门。\n'), undefined);
   });
 
   test('放行合法的 YAML frontmatter（行内数组、块状数组、注释、带引号）', () => {
@@ -133,6 +127,9 @@ describe('write 工具落盘前置校验', () => {
     const good = '---\ntitle: 青崖镇\nkeywords: [青崖]\n---\n\n# 青崖镇\n\n小镇。\n';
     const ok = await run({ target: 'lore:青崖镇', content: good });
     assert.equal(ok.error, undefined, ok.error);
+    // 名字就是文件名：content 里的 title 字段与 # 标题行不落盘。
+    const written = t.read(rel);
+    assert.equal(written, '---\nkeywords: [青崖]\n---\n\n小镇。\n');
 
     const bad = await run({
       target: 'lore:青崖镇',
@@ -140,7 +137,7 @@ describe('write 工具落盘前置校验', () => {
       content: '---\ntitle: 青崖镇\nkeywords: [青崖]\n\n# 青崖镇\n',
     });
     assert.ok(bad.error && bad.error.includes('没有成对闭合'), JSON.stringify(bad));
-    assert.equal(t.read(rel), good, 'overwrite 被拦时磁盘内容不能被破坏');
+    assert.equal(t.read(rel), written, 'overwrite 被拦时磁盘内容不能被破坏');
   });
 
   // 结构化对象不许整份追加（会绕过校验写进最后一节），接着写一节用 #小节 加 append。

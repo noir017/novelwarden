@@ -124,14 +124,17 @@ export interface BookReplaceSkipped {
   message: string;
 }
 
-/** 角色卡里的名字或别名换了（文件名没跟着改）。 */
-export interface BookReplaceRenamedCard {
+/**
+ * 替换碰到了一个对象的名字，或一张角色卡的别名。名字就是文件名（名字只存一处）：全书替换只换文件里的字、不改名，
+ * 这里提醒作者要改名就去重命名。
+ */
+export interface BookReplaceNameHit {
   path: string;
   label: string;
-  /** 换完之后卡里的名字（frontmatter 的 `name`，没有就是 `# 标题`，再没有是文件名）。 */
-  name: string;
-  /** 名字换了（false = 只换了别名）。 */
-  nameChanged: boolean;
+  /** 照这次的查找替换，名字该变成什么。名字没被命中时缺席（只换了别名）。 */
+  rename?: string;
+  /** 角色卡的别名换了。 */
+  aliasesChanged?: boolean;
 }
 
 export interface BookReplaceSummary {
@@ -149,7 +152,7 @@ export interface BookReplaceSummary {
   plotOnly: string[];
   /** 只改了正文、细纲没跟着改的定稿过的章：回到「待定稿」。 */
   bodyOnly: string[];
-  renamedCards: BookReplaceRenamedCard[];
+  nameHits: BookReplaceNameHit[];
   /** 整个请求没法做（正则写错、查找串为空）。 */
   error?: string;
 }

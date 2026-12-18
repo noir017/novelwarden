@@ -3,18 +3,16 @@
  *
  * - **覆盖之前旧内容进历史版本**（`.novelwarden/history/`）：作者手写的角色卡、改名前的正文被换掉之后找得回来（第 3 条）；
  * - **审阅只问一次**：功能自己弹过审阅（或作者在确认框里选了「全部直接采纳」），写盘时传 `review: false`，网关不再问第二次；
- * - **新建设定条目同名不覆盖**：已有的条目原样留着，新的加序号；
- * - **章节改名时同步 `# 标题` 行不碰细纲的 `writtenFrom`**：挂着 ⟳ 的章改名之后照样挂着、没挂的照样不挂（第 18 条）；
- * - **改名搬不成时正文不能被悄悄改掉**（第 3 条）：新名字被占用就在写标题之前停下；写完标题之后搬家才失败（竞态）就改回原样，
- *   改不回去照实说。
+ * - **新建设定条目同名不覆盖**：已有的条目原样留着，新的不建（名字就是文件名，不加序号另起一个名字）；
+ * - **章节改名只改文件名**：正文一个字不动（`.md` 正文开头的 `# 标题` 也不动），不碰细纲的 `writtenFrom`——挂着 ⟳ 的章改名之后
+ *   照样挂着、没挂的照样不挂（第 18 条）；超过大小上限的正文照样改得了名；
+ * - **改名搬不成时什么都不动**（第 3 条）：新名字被占用就拒。
  *
  * 每张卡只在一节里被第一次覆盖：历史版本的节流（10 分钟内的小改并成一版）只在「第一次」上没有歧义。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const fsp = require('node:fs/promises');
-const path = require('node:path');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
@@ -316,8 +314,11 @@ describe('批量更新角色卡：作者在确认框里选了「全部直接采�
 
 describe('新建设定条目', () => {
   const MINE = '.novelwarden/lore/势力/玄门.md';
-  const AUTHOR = '---\ntitle: 玄门\nkeywords: [玄门]\n---\n\n# 玄门\n\n作者写好的玄门。\n';
+  const AUTHOR = '---\nkeywords: [玄门]\n---\n\n作者写好的玄门。\n';
+  const NEW = '.novelwarden/lore/势力/灵宗.md';
   let mineAfter;
+  let dupCreated;
+  let dupErred;
   let created;
   let opened;
   let named;
@@ -329,7 +330,12 @@ describe('新建设定条目', () => {
     h.expect('玄门');
     await bundle.characters.newLore(project, '.novelwarden/lore/势力');
     mineAfter = t.read(MINE);
-    created = t.has('.novelwarden/lore/势力/玄门-2.md') ? t.read('.novelwarden/lore/势力/玄门-2.md') : undefined;
+    dupCreated = t.has('.novelwarden/lore/势力/玄门-2.md');
+    dupErred = h.erred();
+
+    h.expect('灵宗');
+    await bundle.characters.newLore(project, '.novelwarden/lore/势力');
+    created = t.has(NEW) ? t.read(NEW) : undefined;
     opened = [...h.opened];
 
     // 工程页「出现过 · 未建条目」那一行右键新建：带着名字，不再问。
@@ -339,31 +345,32 @@ describe('新建设定条目', () => {
     namedInputs = h.inputs.length;
   });
 
-  test('同名的已有条目一个字不动，新的那份加序号落在旁边', () => {
+  test('同名的已有条目一个字不动，也不加序号另起一个名字（名字就是文件名）', () => {
     assert.equal(mineAfter, AUTHOR);
-    assert.ok(created !== undefined);
+    assert.equal(dupCreated, false);
+    assert.ok(dupErred);
   });
 
-  test('新条目的内容与从前一样：标题、关键词、一段写什么的说明', () => {
-    assert.ok(created.startsWith('---\ntitle: 玄门\nkeywords: [玄门]\n---\n\n# 玄门\n\n（在这里写这条设定'), created);
+  test('新条目：关键词与一段写什么的说明，不写标题（标题就是文件名）', () => {
+    assert.ok(created && created.startsWith('---\nkeywords: [灵宗]\n---\n\n（在这里写这条设定'), created);
   });
 
   test('建完打开它', () => {
-    assert.deepEqual(opened, ['.novelwarden/lore/势力/玄门-2.md']);
+    assert.ok(opened.includes(NEW), opened.join(' | '));
   });
 
   test('没有覆盖任何东西，也就不存历史版本', () => {
     assert.equal(snaps(MINE).length, 0);
-    assert.equal(snaps('.novelwarden/lore/势力/玄门-2.md').length, 0);
+    assert.equal(snaps(NEW).length, 0);
   });
 
   test('带着名字新建：不问标题，落在设定根下', () => {
     assert.equal(namedInputs, 0);
-    assert.ok(named && named.startsWith('---\ntitle: 青崖镇\n'), named);
+    assert.ok(named && named.startsWith('---\nkeywords: [青崖镇]\n'), named);
   });
 });
 
-describe('章节改名：同步正文的 # 标题 行', () => {
+describe('章节改名：只改文件名，正文一个字不动', () => {
   const OLD = 'chapters/010-旧名.md';
   const NEW = 'chapters/010-新名.md';
   const BODY = `# 旧名\n\n${'山雨欲来风满楼。'.repeat(10)}\n`;
@@ -433,14 +440,14 @@ describe('章节改名：同步正文的 # 标题 行', () => {
     freshAfter = await staleOf(11);
   });
 
-  test('改名成功：文件名与正文的 # 标题 一起换成新名字', () => {
+  test('改名成功：文件名换了，正文一个字不动（开头的 # 标题是正文里的字）', () => {
     assert.equal(renamed, NEW);
     assert.ok(oldGone);
-    assert.equal(newText, BODY.replace('# 旧名', '# 新名'));
+    assert.equal(newText, BODY);
   });
 
-  test('改名之前的正文在历史版本里留了一份，快照跟着搬到新路径下（在新路径上打开「历史」面板看得到）', () => {
-    assert.deepEqual(history, [BODY]);
+  test('没写任何内容，不存历史版本；旧路径下也没留东西', () => {
+    assert.deepEqual(history, []);
     assert.equal(historyLeftBehind, 0);
   });
 
@@ -449,8 +456,8 @@ describe('章节改名：同步正文的 # 标题 行', () => {
     assert.equal(confirmCount, 0);
   });
 
-  test('提示照旧', () => {
-    assert.ok(toasts.includes(`info: 已重命名为 ${NEW}`), toasts.join(' | '));
+  test('提示里说清改成了什么、全书还有几处写着旧名字（正文开头那行 # 旧名）', () => {
+    assert.ok(toasts.includes(`info: 已重命名为 ${NEW}；全书还有 1 处写着「旧名」，没替换（要换用全书替换）`), toasts.join(' | '));
   });
 
   test('第 18 条：挂着 ⟳ 的章改名之后照样挂着——writtenFrom 原样跟着细纲搬过去，没被刷成当前细纲的指纹', () => {
@@ -467,59 +474,31 @@ describe('章节改名：同步正文的 # 标题 行', () => {
   });
 });
 
-describe('章节改名：正文超过网关的大小上限', () => {
+describe('章节改名：正文超过网关的大小上限也改得了', () => {
   const HUGE = 'chapters/012-巨章.md';
-  // 「字」在 UTF-8 里三个字节：七十万字过了 2 MB。
+  // 「字」在 UTF-8 里三个字节：七十万字过了 2 MB。改名只改文件名、不写内容，大小上限管不着。
   const BODY = `# 巨章\n\n${'字'.repeat(700_000)}\n`;
   let result;
-  let toasts;
-  let kept;
-  let movedTo;
+  let moved;
 
   before(async () => {
     t.write(HUGE, BODY);
     project.invalidate();
-    h.expect('改不动');
+    h.expect('改得动');
     result = await bundle.fileOps.renameEntry(project, HUGE);
-    toasts = [...h.toasts];
-    kept = t.has(HUGE) && t.read(HUGE) === BODY;
-    movedTo = t.has('chapters/012-改不动.md');
+    moved = t.has('chapters/012-改得动.md') && t.read('chapters/012-改得动.md') === BODY && !t.has(HUGE);
   });
 
-  test('网关拒写标题行，整个改名不做（不留下标题改了、文件名没改的半截）', () => {
-    assert.equal(result, undefined);
-    assert.ok(kept);
-    assert.equal(movedTo, false);
-  });
-
-  test('说出来为什么', () => {
-    assert.ok(toasts.some((x) => x.startsWith('error:') && x.includes('大小上限')), toasts.join(' | '));
+  test('改了名，内容一个字不动', () => {
+    assert.equal(result, 'chapters/012-改得动.md');
+    assert.ok(moved);
   });
 });
 
-// ---------------------------------------------------------------- 改名搬不成时正文不能被悄悄改掉（第 3 条）
-//
-// 同步标题行要先写正文、再搬家。从前新名字被占用时 `move` 被拒，正文第一行却已经换成了新名字。
+// ---------------------------------------------------------------- 改名搬不成时什么都不动（第 3 条）
 
 /** 一份没有指纹的细纲（作者手写的那种），断言「一字不动」用。 */
-const plainPlot = (no, title) => `---\nno: ${no}\ntitle: ${title}\n---\n\n# 第${no}章 ${title}\n\n## 梗概\n\n${title}的计划。\n`;
-
-/**
- * 给 `fs.promises.writeFile` 打桩跑一段：`onWrite(abs, data, original)` 先看一眼每一次写盘，返回 `true` 表示它自己处理完了
- * （不再调原来的）。网关的写盘经 `model/fs.ts` 的 `writeText` 走到这里；测试里同步的 `fs.writeFileSync` 不经过它。
- */
-async function withWriteStub(onWrite, fn) {
-  const original = fsp.writeFile;
-  fsp.writeFile = async (...args) => {
-    const handled = await onWrite(path.resolve(String(args[0])), args[1], (...a) => original.apply(fsp, a.length ? a : args));
-    return handled === true ? undefined : original.apply(fsp, args);
-  };
-  try {
-    return await fn();
-  } finally {
-    fsp.writeFile = original;
-  }
-}
+const plainPlot = (no, title) => `## 梗概\n\n${title}的计划。\n`;
 
 describe('章节改名：新名字已经被另一章占了', () => {
   const CH = 'chapters/013-甲.md';
@@ -544,7 +523,7 @@ describe('章节改名：新名字已经被另一章占了', () => {
     assert.equal(result, undefined);
   });
 
-  test('正文一字不动（# 标题行没被改成新名字）', () => {
+  test('正文一字不动', () => {
     assert.equal(t.read(CH), BODY);
   });
 
@@ -563,157 +542,5 @@ describe('章节改名：新名字已经被另一章占了', () => {
 
   test('照旧说「已存在同名项」', () => {
     assert.ok(toasts.some((x) => x.startsWith('error:') && x.includes('已存在同名项') && x.includes(OTHER)), toasts.join(' | '));
-  });
-});
-
-describe('章节改名：写完标题之后新名字才被占（竞态），标题改回原样', () => {
-  const CH = 'chapters/014-丁.md';
-  const NEXT = 'chapters/014-戊.md';
-  const BODY = `# 丁\n\n${'风从窗缝里钻进来。'.repeat(10)}\n`;
-  const PLOT_REL = '.novelwarden/summaries/014-丁.md';
-  const RACER = '# 戊\n\n别处刚建的一章。\n';
-  let result;
-  let toasts;
-  let titleWritten;
-
-  before(async () => {
-    t.write(CH, BODY);
-    t.write(PLOT_REL, plainPlot(14, '丁'));
-    project.invalidate();
-    h.expect('戊');
-    titleWritten = false;
-    result = await withWriteStub(
-      async (abs, data, original) => {
-        if (abs === path.resolve(t.rel(CH)) && String(data).startsWith('# 戊')) {
-          await original();
-          titleWritten = true;
-          // 标题刚写下去，别处就在新名字上建了一章：搬家必然被拒。
-          fs.writeFileSync(t.rel(NEXT), RACER, 'utf8');
-          return true;
-        }
-        return false;
-      },
-      () => bundle.fileOps.renameEntry(project, CH)
-    );
-    toasts = [...h.toasts];
-  });
-
-  test('桩确实打在「写完标题、搬家之前」', () => {
-    assert.equal(titleWritten, true);
-  });
-
-  test('没有改名', () => {
-    assert.equal(result, undefined);
-  });
-
-  test('正文改回原样，一字不差', () => {
-    assert.equal(t.read(CH), BODY);
-  });
-
-  test('细纲一字不动', () => {
-    assert.equal(t.read(PLOT_REL), plainPlot(14, '丁'));
-  });
-
-  test('别处建的那一章一字不动', () => {
-    assert.equal(t.read(NEXT), RACER);
-  });
-
-  test('说出来为什么（已存在同名项），不说「没能恢复」', () => {
-    assert.ok(toasts.some((x) => x.startsWith('error:') && x.includes('已存在同名项') && x.includes(NEXT)), toasts.join(' | '));
-    assert.ok(!toasts.some((x) => x.includes('没能改回')), toasts.join(' | '));
-  });
-});
-
-describe('章节改名：搬家没成、标题也没能改回去，照实说', () => {
-  const CH = 'chapters/015-己.md';
-  const NEXT = 'chapters/015-庚.md';
-  const BODY = `# 己\n\n${'雪落了一夜。'.repeat(10)}\n`;
-  let result;
-  let toasts;
-  let logs;
-
-  before(async () => {
-    t.write(CH, BODY);
-    project.invalidate();
-    h.expect('庚');
-    bundle.logger.clearLogs();
-    result = await withWriteStub(
-      async (abs, data, original) => {
-        if (abs !== path.resolve(t.rel(CH))) {
-          return false;
-        }
-        if (String(data).startsWith('# 庚')) {
-          await original();
-          fs.writeFileSync(t.rel(NEXT), '# 庚\n\n别处刚建的。\n', 'utf8');
-          return true;
-        }
-        // 改回原样的那一次写盘：磁盘拒了。
-        throw Object.assign(new Error(`EACCES: permission denied, open '${abs}'`), { code: 'EACCES' });
-      },
-      () => bundle.fileOps.renameEntry(project, CH)
-    );
-    toasts = [...h.toasts];
-    logs = bundle.logger.recentLogs().filter((e) => e.level === 'error' || e.level === 'warn');
-  });
-
-  test('没有改名', () => {
-    assert.equal(result, undefined);
-  });
-
-  test('正文现在第一行是新名字（没能改回去）', () => {
-    assert.ok(t.read(CH).startsWith('# 庚\n'), t.read(CH).slice(0, 20));
-  });
-
-  test('toast 照实说：搬家为什么没成、标题没能改回、该怎么手动改回', () => {
-    const msg = toasts.find((x) => x.startsWith('error:') && x.includes('没能改回'));
-    assert.ok(msg, toasts.join(' | '));
-    assert.ok(msg.includes('已存在同名项') && msg.includes(CH) && msg.includes('# 己') && msg.includes('EACCES'), msg);
-  });
-
-  test('日志里也留了一条', () => {
-    const entry = logs.find((e) => e.message.includes('没能改回'));
-    assert.ok(entry, JSON.stringify(logs.map((e) => e.message)));
-    assert.ok(`${entry.message}｜${entry.detail ?? ''}`.includes('EACCES'), JSON.stringify(entry));
-  });
-});
-
-describe('章节改名：搬家没成，而正文这期间又被改过——不拿旧的盖掉', () => {
-  const CH = 'chapters/016-辛.md';
-  const NEXT = 'chapters/016-壬.md';
-  const BODY = `# 辛\n\n${'马蹄声远了。'.repeat(10)}\n`;
-  const AUTHOR = '# 壬\n\n作者在这几毫秒里又写了一句，一个字都不能丢。\n';
-  let result;
-  let toasts;
-
-  before(async () => {
-    t.write(CH, BODY);
-    project.invalidate();
-    h.expect('壬');
-    result = await withWriteStub(
-      async (abs, data, original) => {
-        if (abs === path.resolve(t.rel(CH)) && String(data).startsWith('# 壬') && String(data) !== AUTHOR) {
-          await original();
-          fs.writeFileSync(t.rel(NEXT), '# 壬\n\n别处刚建的。\n', 'utf8');
-          fs.writeFileSync(t.rel(CH), AUTHOR, 'utf8');
-          return true;
-        }
-        return false;
-      },
-      () => bundle.fileOps.renameEntry(project, CH)
-    );
-    toasts = [...h.toasts];
-  });
-
-  test('没有改名', () => {
-    assert.equal(result, undefined);
-  });
-
-  test('作者这期间写的留着，没被改名之前那一版盖掉', () => {
-    assert.equal(t.read(CH), AUTHOR);
-  });
-
-  test('照实说没能改回、为什么', () => {
-    const msg = toasts.find((x) => x.startsWith('error:') && x.includes('没能改回'));
-    assert.ok(msg && msg.includes('又被改过'), toasts.join(' | '));
   });
 });

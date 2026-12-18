@@ -680,8 +680,8 @@ describe('brief：设定召回（常驻底盘 / 点名 / 细纲与出场角色�
     try {
       // 两条整条合计超出 1000 字的预算（留位按实际尾巴回填之后也放不下两条整条）。
       const detail = '这是一段详细的设定规则与历史渊源，用来测试预算紧张时设定条目从整条降级为一句话。'.repeat(12);
-      tLong.write('.novelwarden/lore/shouming.md', `---\ntitle: 寿命抽取\nsummary: 异能以寿命为代价\nalwaysInclude: true\n---\n\n# 寿命抽取\n\n## 概要\n\n${detail}\n`);
-      tLong.write('.novelwarden/lore/houshan.md', `---\ntitle: 后山\ncategory: 地域\nsummary: 后山禁地\n---\n\n# 后山\n\n## 概要\n\n${detail}\n`);
+      tLong.write('.novelwarden/lore/寿命抽取.md', `---\nsummary: 异能以寿命为代价\nalwaysInclude: true\n---\n\n# 寿命抽取\n\n## 概要\n\n${detail}\n`);
+      tLong.write('.novelwarden/lore/后山.md', `---\ncategory: 地域\nsummary: 后山禁地\n---\n\n# 后山\n\n## 概要\n\n${detail}\n`);
       tLong.write('.novelwarden/summaries/001-测灵.md', `---\nno: 1\ntitle: 测灵\n---\n\n# 第1章 测灵\n\n## 梗概\n\n进后山。\n\n## 设定\n\n- 后山〔地域〕：入口在瀑布后\n`);
       tLong.project.invalidate();
       const ctxLong = { ...ctx, project: tLong.project, workspace: new bundle.ws.Workspace(tLong.project) };
@@ -920,8 +920,8 @@ describe('brief 一期基线：内联四项、降级、R2/上一章末尾召回�
     try {
       // 上一章（第 6 章）正文含「江心」；新建设定「江心雾阵」关键词命中「江心」。
       t7.write(
-        '.novelwarden/lore/jiangxin.md',
-        `---\ntitle: 江心雾阵\nkeywords: [江心]\nbrief: 江心起雾时遮蔽灵识\ncategory: 阵法\n---\n\n# 江心雾阵\n\n## 概要\n\n江心起雾时遮蔽灵识。\n\n## 暗设\n\n幕后阵眼在船底。\n`
+        '.novelwarden/lore/江心雾阵.md',
+        `---\nkeywords: [江心]\nbrief: 江心起雾时遮蔽灵识\ncategory: 阵法\n---\n\n# 江心雾阵\n\n## 概要\n\n江心起雾时遮蔽灵识。\n\n## 暗设\n\n幕后阵眼在船底。\n`
       );
       t7.project.invalidate();
       const ctx7 = { ...ctx, project: t7.project, workspace: new bundle.ws.Workspace(t7.project) };

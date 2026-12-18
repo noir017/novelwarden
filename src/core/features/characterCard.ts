@@ -14,7 +14,7 @@ import { StreamOptions } from '../llm/provider';
 import { budgetForTask, createModelPool, ModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
-import { readText, slugify, uniqueSlug } from '../model/fs';
+import { newObjectSlug, readText } from '../model/fs';
 import {
   NovelProject,
   emptyCharacterSections,
@@ -642,14 +642,19 @@ export async function createCardsForAllCast(project: NovelProject, run: TaskRunO
  * 先落一张空卡再让模型来填。
  *
  * 顺序不能反过来：模型调用失败或被取消时，作者至少拿到了一个可手写的档案，
- * 而不是白点一次。slug 冲突时自动加后缀。
+ * 而不是白点一次。名字就是文件名：清洗过的名字就是卡名（与原样不同时原样那一份进别名）；同名的文件已经在了
+ * 就不建（不覆盖、不加后缀另起一个名字），给 undefined。
  */
 async function seedEmptyCard(project: NovelProject, member: CastMember): Promise<CharacterCard | undefined> {
-  const slug = await uniqueSlug(project.charactersDir, slugify(member.name));
+  const slot = await newObjectSlug(project.charactersDir, member.name);
+  if (!slot) {
+    log.warn(`已经有一张卡叫「${member.name}」，不另建`);
+    return undefined;
+  }
+  const aliases = sanitizeAliases(member.aliases, member.name);
   const relPath = await new Workspace(project).writeCharacter({
-    slug,
-    name: member.name,
-    aliases: sanitizeAliases(member.aliases, member.name),
+    slug: slot.slug,
+    aliases: slot.name === member.name.trim() || aliases.includes(member.name.trim()) ? aliases : [...aliases, member.name.trim()],
     tags: [],
     firstAppear: member.plots[0],
     lastSeen: member.plots[member.plots.length - 1],

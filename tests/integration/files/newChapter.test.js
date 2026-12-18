@@ -175,9 +175,10 @@ describe('新建章节文件：先问名字、配上细纲', () => {
       assert.equal(sameCount, 1);
     });
 
-    test('名字改了：细纲跟着新正文改名、改标题', () => {
+    // 章名就是文件名：细纲改名就改好了；旧版本另记的旧名字（`title: 风起`、`# 第5章 风起`）挪之前删掉，不留对不上的副本。
+    test('名字改了：细纲跟着新正文改名，旧名字的副本删掉了', () => {
       assert.ok(oldGone);
-      assert.ok(renamedPlot && renamedPlot.includes('title: 夜行') && renamedPlot.includes('# 第5章 夜行'), String(renamedPlot));
+      assert.ok(renamedPlot && !renamedPlot.includes('风起\n---') && !/^title:/m.test(renamedPlot) && !/^# /m.test(renamedPlot), String(renamedPlot));
     });
 
     test('细纲里别的内容原样留着（梗概、作者手加的小节）', () => {
