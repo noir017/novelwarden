@@ -47,7 +47,7 @@
 
 - **写不进去的三处**：内部文件（`sessions/`、工程库、`checkpoints/`）、`.trash/`、`.novelwarden/history/`。区界限（如章节不能挪进角色目录）属工程页规则，由 `files/fileOps.ts` 先判再调网关。
 - **不真删（第 6 条）**：`remove` 与 `deletePlot` 均经 `trashPathFor` 保留原相对路径搬入 `.novelwarden/.trash/`（同名加序号）。
-- **先写后搬先预检**：如章节改名先改 `# 标题` 再 `move`，需先调只读 `checkMove(from, to, { plot: true })` 避免半途留脏。
+- **改名先预检**：名字就是文件名，改名只 `move` 不写内容；先调只读 `checkMove(from, to, { plot: true })`，一章正文与细纲要么都改名、要么都不动。
 - **复制（`copy`）与建目录（`mkdir`）**：均过守卫；`copy` 整棵树预检全过才动盘、原样字节拷贝（`COPYFILE_EXCL`）、不带伴生文件；细纲副本走 `afterCopy` 清掉 `writtenFrom` / `sourceHash` / `cast` 并保留原 `upstreamHash`（章号变更时清除）。
 
 ### 种类与新鲜度指纹链（`kind.ts` · 第 9 / 10 / 18 条）
@@ -63,7 +63,7 @@
 - **历史版本（`history.ts`）**：覆盖创作产物前按原字节存 `.novelwarden/history/<relPath>/<时间戳>.txt`（每份最多留 50 个，10 分钟内小改节流，`snapshotNow` 与 `journal` 跳过节流；`.notes.json` 存备注）；首次建目录写入 `.gitignore`（`*`）；搬家跟随、失败只打 warn 绝不挡写盘或搬家（第 1 条）。
 - **存档点（`checkpoints.ts`）**：`.novelwarden/checkpoints/` 按 sha256 内容寻址存整本快照（不碰 `.git`）；手动永留、自动留 30 个并按锁清理孤立对象；单份超 2 MB 记进 `skipped`（第 2 条）；退回走 `restoreBytes` 原样写回且不重跑 handler。
 - **同步基线（`syncBase.ts`）**：`finalizePlot`、`markPlotUnchanged`、`markSynced` 与覆盖一章已同步正文之前各存一份 `checkpoints/syncbase/<sourceHash>.txt`；内容对不上文件名当没有，找不到时到这一章的历史版本里找（第 18 条 (c)）。
-- **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），结账输出供 `features/agentUndo.ts` 按文件撤销（第 25 条）。
+- **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），搬家记成一条 `moved`（原路径 → 新路径），结账输出供 `features/agentUndo.ts` 按文件撤销：改了的放回、建的进回收站、删的建回、改名的改回原名（`restoreMove`，第 25 条）。
 - **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped` 并如实返回（第 2 条），坏正则降级字面量，默认按章号排序。
 
 ## 领域写入器（`index.ts`）
@@ -72,10 +72,12 @@
 |---|---|
 | `writePlot` / `deletePlot` | 按正文镜像路径（无正文按子目录+章号标题）写/删细纲；删细纲同步清除对应章的计划叙事线事件。 |
 | `recordWrittenFrom` / `recordPreflightOk` / `restampPlotChain` | 仅改细纲 frontmatter 对应指纹/放行键，不动正文、不存历史、不给无 frontmatter 手写细纲补头。 |
-| `retitlePlot` / `patchPlotLore` | 章节改名时仅更新细纲标题两行（保留作者自拟标题）；单独/补记设定时仅替换细纲「设定」一节。 |
+| `patchPlotLore` | 单独/补记设定时仅替换细纲「设定」一节。 |
+| `dropNameCopies` | 删掉一份对象文件里与文件名一致的名字副本（旧版本另记的 `name` / `title` / `no` 与标题行），原样写回不跑 handler；细纲跟着新正文改名之前调。 |
 | `finalizePlot` | 定稿反向更新正文镜像细纲（无则新建），备份旧版进 `.trash/` 与历史并刷指纹。 |
 | `restoreBytes` | 存档点按原字节退回，过守卫与乐观锁、跳过节流存历史、不跑 handler。 |
-| `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`）与草稿镜像；批量导入用 `deferAfter` 延后单次同步 manifest。 |
+| `restoreMove` | 撤销外部 agent 的一次改名：搬回原路径（带乐观锁、历史版本与批注跟着回去），不带伴生——伴生在改动账上各有一条。 |
+| `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`，不写标题行：章名就是文件名）与空草稿镜像；批量导入用 `deferAfter` 延后单次同步 manifest。 |
 | `writeExport` | 导出全文到 `导出/<书名>.txt`，豁免 2 MB 上限、不存历史不审阅，仍拦越界与禁写区。 |
 | `writeCharacter` / `writeLore` / `writeStyleGuide` / `writeGlobalSummary` | 按各自 slug 或固定路径写入并存历史。 |
 | `createThread` / `updateThread` | 新建叙事线（同名跳过，第 19/28 条）；外科式更新单条线或「未归属的伏笔」。 |

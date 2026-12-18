@@ -6,11 +6,13 @@
 - 1–29 条行为约束（固定编号锚点）：[docs/CONSTRAINTS.md](../CONSTRAINTS.md)
 - 产品功能与使用手册：[README.md](../../README.md)
 - 旧工程手工迁移指南（一类信息一个写入处）：[docs/migration/single-source.md](../migration/single-source.md)
+- 旧工程迁移指南（名字就是文件名）：[docs/migration/name-from-filename.md](../migration/name-from-filename.md)
 
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-18-name-from-filename-design.md](specs/2026-12-18-name-from-filename-design.md) | 名字只存一处 | 章、角色卡、设定、叙事线的名字就是文件名；改名只改文件名（工程页与 MCP `rename` 共用），撤销即改回原名；旧工程「整理名字副本」 |
 | [2026-12-16-chapter-sliced-cards-design.md](specs/2026-12-16-chapter-sliced-cards-design.md) | 角色卡与设定条目按章切片 | 底稿 + 带章号的「变化」行 + 挂伏笔才揭开的暗设，读侧统一切片，整理任务改了底稿记 `baseThrough` |
 | [2026-12-14-workbench-layout-design.md](specs/2026-12-14-workbench-layout-design.md) | 工作台布局改版 | 照多面板工作台布局的思路重排独立版页面：侧栏只放列表、编辑区标签加标题栏、对话挪右侧栏、状态栏与「≡」菜单按钮、三档宽度；附线框稿 |
 | [2026-12-12-mcp-domain-abstraction-design.md](specs/2026-12-12-mcp-domain-abstraction-design.md) | MCP 领域抽象重构与外部写作技能解耦 | 对象名 `target` 统一寻址、工具收为 10 个（只留单章 `sync` 调模型）、按小节写入并当场校验、支持分卷，同步瘦身外部写作技能（已于 v0.7.0 落地） |

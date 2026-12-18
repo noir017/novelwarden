@@ -27,7 +27,9 @@
 | [style.ts](style.ts) / [stylePrompt.ts](stylePrompt.ts) | 从样章归纳 `style.md` 与参考书学文风提示词（只学技法不复述情节）。 |
 | [bookText.ts](bookText.ts) / [importManuscript.ts](importManuscript.ts) / [derive.ts](derive.ts) / [reference.ts](reference.ts) | ★ 拆书全套：取 txt（上限 64 MiB）、导入原稿切章、从已写正文补齐档案（细纲→角色卡→设定→全文大纲→叙事线）、参考书学文风写进 `style.md`。 |
 | [exportBook.ts](exportBook.ts) | 零调用导出全文 `导出/<书名>.txt`。 |
-| [bookReplace.ts](bookReplace.ts) | ★ 零调用全书替换：跳过未保存与 hash 变动项，逐份强制快照后经网关写盘并修复指纹链。 |
+| [bookReplace.ts](bookReplace.ts) | ★ 零调用全书替换：跳过未保存与 hash 变动项，逐份强制快照后经网关写盘并修复指纹链；不改名，碰到谁的名字（文件名）汇总里提醒去重命名。 |
+| [rename.ts](rename.ts) | ★ 给对象改名（工程页重命名与 MCP `rename` 共用）：名字就是文件名，只改文件名、不碰内容；撞名、名字不能当文件名、文件里还有名字副本、一章正文与细纲跟不齐一律拒。 |
+| [tidyNames.ts](tidyNames.ts) | 零调用整理名字副本：只删旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的名字，原样写回不动指纹链；先确认、先存存档点，对不上的列出来不动。 |
 | [annotations.ts](annotations.ts) | 零调用批注增改回完与重新圈定，经网关并与正文写盘挪批注同队列。 |
 | [checkpoint.ts](checkpoint.ts) / [agentUndo.ts](agentUndo.ts) | 批量前自动存档点与退回编排；按改动账撤销外部 agent 单步修改。 |
 | [pickPlots.ts](pickPlots.ts) | 宿主单选限制下的多章序号列表输入封装。 |

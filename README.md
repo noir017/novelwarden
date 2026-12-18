@@ -8,7 +8,7 @@ Novelwarden 做三件事：
 
 1. **小说编辑器**（核心）——专为长篇打造：双编辑区并排看正文与细纲、按书分段排版、码字统计、写作体检（禁用词/敏感词）、角色与设定名补全/高亮、批注、全书查找替换、乐观锁保存、历史版本与整本存档点。详见 [内置编辑器手册](docs/guide/editor.md)。
 2. **自动整理**——照你写下的正文自动维护四份档案：**每章细纲**、**角色卡**、**设定**、**剧情线与故事时间**。已写好的书导入后一键补齐；每写完一章点一下「同步」，档案自动跟进，且永不覆盖你手改过的内容。详见 [自动整理手册](docs/guide/auto-organize.md)。
-3. **单章 AI 续写与外部 Agent 协作**——对话页提供自由讨论与极简单章正文生成（单次流式出稿、默认隔离旧稿重写、写后确定性体检）；多步规划与复杂协作通过外部 MCP Agent（10 个工程工具，按书里的对象读写，含写前简报、体检、影响面三个只读查询与单章同步）或独立可选扩展 `extensions/acp/`（托管 ACP agent）完成。详见 [工程页与 AI 续写](docs/guide/project-and-writing.md)。
+3. **单章 AI 续写与外部 Agent 协作**——对话页提供自由讨论与极简单章正文生成（单次流式出稿、默认隔离旧稿重写、写后确定性体检）；多步规划与复杂协作通过外部 MCP Agent（11 个工程工具，按书里的对象读写，含写前简报、体检、影响面三个只读查询、改名与单章同步）或独立可选扩展 `extensions/acp/`（托管 ACP agent）完成。详见 [工程页与 AI 续写](docs/guide/project-and-writing.md)。
 
 ![编辑器：左边工程页按章列出同步状态与字数，中间是第 3 章正文（角色名、设定名标了底色），右边并排开着这一章的细纲](docs/screenshots/editor.png)
 
@@ -39,6 +39,7 @@ Novelwarden 做三件事：
 | [配置与目录结构](docs/guide/configuration.md) | 服务商与模型协议、模型分档与转写、上下文详细度、全部设置项与工程目录树 |
 | [旧工程迁移指南](docs/migration/single-source.md) | 旧格式工程手工迁移至单一真相源结构 |
 | [按章切片迁移指南](docs/migration/chapter-sliced-cards.md) | 旧角色卡与设定条目手工迁成「底稿 + 变化 + 暗设挂伏笔」，重写旧章不剧透 |
+| [名字迁移指南](docs/migration/name-from-filename.md) | 名字只认文件名：工程页「整理名字副本」删掉旧版本在文件里另记的名字 |
 | [AGENTS.md](AGENTS.md) · [docs/CONSTRAINTS.md](docs/CONSTRAINTS.md) | 开发者/代理架构地图、常用命令与 1–29 条行为红线 |
 | [docs/design/README.md](docs/design/README.md) | 当前有效设计稿索引与历史施工计划归档说明 |
 
