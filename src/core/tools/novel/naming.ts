@@ -12,6 +12,7 @@ import { kindOfPath } from '../../workspace';
 import type { PathKind } from '../../workspace';
 import type { NovelProject } from '../../model/project';
 import { SETTING_DOC_LABEL } from '../../model/pipeline';
+import { REVIEW_DOC_LABEL } from '../../model/reviewFile';
 
 /** 覆盖审阅框上显示的名字。 */
 export function describeForReview(path: PathKind, rel: string): string {
@@ -21,6 +22,8 @@ export function describeForReview(path: PathKind, rel: string): string {
       return path.doc ? SETTING_DOC_LABEL[path.doc] : '小说配置';
     case 'style':
       return '文风指南';
+    case 'review':
+      return REVIEW_DOC_LABEL;
     case 'globalSummary':
       return '全文大纲';
     case 'threads':

@@ -10,14 +10,15 @@
  * 正文——只按行数截的话，一章正文常常是三行，一次就把整章塞进 agent 上下文了。截断必须写在返回文本里（第 2 条）：模型不知道
  * 自己只看了一半，会拿着半份正文去下结论。
  *
- * **认不出、不存在、越界都返回 `error` 而不是抛**（第 1 条）：模型看得到 error，据此换个写法重试。
+ * **认不出、不存在、越界都返回 `error` 而不是抛**（第 1 条）：模型看得到 error，据此换个写法重试。基础文档（config / premise /
+ * style / review / global）例外：一本书一份、可能本来就没建（审核指南是可选的），还没有不算错，与「小节还没有」同一个说法。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { int, objectSchema, str } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
 import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
 import { openAnnotationCount } from '../../views/annotations';
-import { isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf } from './locator';
+import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget } from './locator';
 
 /** 一次最多读几行。 */
@@ -29,8 +30,9 @@ export const readTool: ToolDef = {
   name: 'read',
   description:
     '读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。' +
-    'target 是对象名：config、premise、style、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
-    '可带 #小节 只读那一节（如 plot:12#连续性事实），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
+    'target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
+    '可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
+    '基础文档还没建时不报错，回一句怎么建；' +
     '对象以外的文件传工程内相对路径。返回的首行写明读的是什么。' +
     `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
     'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。',
@@ -55,6 +57,15 @@ export const readTool: ToolDef = {
       return { text: '', error: `${r.error}${hint}` };
     }
     if (!r.exists) {
+      if (isDocKind(r.kind)) {
+        // 基础文档还没建：不算错（第 1 条），说一句怎么建；分小节的给出按节写的写法。
+        const sections = sectionsOf(r.kind);
+        const bySection = sections.length > 0 ? `，或按节写 ${sections.map((x) => `${r.canonical}#${x}`).join(' / ')}` : '';
+        return {
+          text: `（${r.label}还没有：${r.canonical} 不存在。要建就 write target=${r.canonical}${bySection}）`,
+          display: { title: `read ${r.relPath}`, detail: '还没有' },
+        };
+      }
       return { text: '', error: `${r.label}还没有（${r.canonical}）。要建就 write target=${r.canonical}。` };
     }
     const offsetArg = toInt(args.offset);

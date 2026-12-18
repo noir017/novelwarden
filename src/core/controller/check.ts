@@ -6,7 +6,7 @@
  * - **推词表**：`pushState` 每跑一次就现算一份（`views/checkTerms.ts`：`style.md` 的禁用词表、小说配置、
  *   `.novelwarden/sensitive.txt`），与上一次推的一样就不推——与 `chapterIndex` 同一个做法；新连上的前端不论变没变
  *   都推一份。只给有内置编辑器的宿主推（`Host.openInEditor` 这个能力），插件壳用不上，也就不为它多读两个文件。
- * - **编辑敏感词表…**：文件不在就经网关新建一份带说明注释的模板（`workspace.write`，`mode: 'create'`：同名报错、
+ * - **编辑敏感词表…**：文件不在就经网关新建一份带说明注释的模板（`starterDocs.ts`，`mode: 'create'`：同名报错、
  *   不覆盖），然后在编辑器里打开它；作者保存也走网关（编辑器那条路，乐观锁、存历史版本）。
  *
  * 敏感词表在指纹链之外：种类是 `sensitive`（`workspace/kind.ts`），没有创作阶段、不进装配器、不记 `upstreamHash` /
@@ -16,11 +16,9 @@
 import type { ChatController } from './index';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
-import { exists } from '../model/fs';
-import { SENSITIVE_TEMPLATE } from '../model/sensitiveWords';
 import type { BookConfig } from '../model/settingFile';
 import { buildCheckTerms } from '../views/checkTerms';
-import { WsError } from '../workspace/guard';
+import { ensureStarterDoc } from './starterDocs';
 
 const log = scoped('体检');
 
@@ -55,17 +53,9 @@ export async function editSensitiveWords(c: ChatController): Promise<void> {
     return;
   }
   const rel = c.project.relPath(c.project.sensitivePath);
-  if (!(await exists(c.project.sensitivePath))) {
-    try {
-      await c.workspace.write(rel, { text: SENSITIVE_TEMPLATE }, { mode: 'create' });
-      log.info(`新建了敏感词表 ${rel}`, '全是注释的模板，一个词都还没生效');
-      await pushCheckTerms(c);
-    } catch (err) {
-      // 刚好在这一刻别处建了它：照样打开那一份，不盖掉。
-      if (!(err instanceof WsError && err.code === 'exists')) {
-        throw err;
-      }
-    }
+  if (await ensureStarterDoc(c, rel)) {
+    // 全是注释的模板，一个词都还没生效；推一次词表让面板知道「有表了」。
+    await pushCheckTerms(c);
   }
   const host = getHost();
   await (host.openInEditor ? host.openInEditor(rel) : host.openFile(rel));

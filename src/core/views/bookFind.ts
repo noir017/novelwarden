@@ -61,6 +61,7 @@ export function scopeOfKind(kind: ArtifactKind): BookFindScope | undefined {
       return kind;
     case 'setting':
     case 'style':
+    case 'review':
     case 'threads':
     case 'globalSummary':
       return 'doc';
@@ -113,11 +114,11 @@ async function pathsOf(project: NovelProject, scope: BookFindScope): Promise<str
       return (await listMarkdownDeep(project.loreDir)).map((abs) => project.relPath(abs));
     case 'doc': {
       // 情节大纲不在里面：它是各章细纲梗概的汇总，没有文件——搜细纲就搜到了。
-      const fixed = [project.configPath, project.premisePath, project.stylePath];
+      const fixed = [project.configPath, project.premisePath, project.stylePath, project.reviewPath];
       const present = await Promise.all([...fixed, project.globalSummaryPath].map((abs) => exists(abs)));
       return [
         ...fixed.filter((_, i) => present[i]).map((abs) => project.relPath(abs)),
-        // 叙事线一条线一个文件：排在文风后面、全文大纲前面（从前单文件 `threads.md` 的位置）。
+        // 叙事线一条线一个文件：排在文风、审核指南后面、全文大纲前面（从前单文件 `threads.md` 的位置）。
         ...(await project.listThreadPaths()),
         ...(present[fixed.length] ? [project.relPath(project.globalSummaryPath)] : []),
       ];

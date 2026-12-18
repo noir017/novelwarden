@@ -35,6 +35,7 @@ before(() => {
     plotThreads: './src/core/model/plotThreads.ts',
     threadFile: './src/core/model/threadFile.ts',
     settingFile: './src/core/model/settingFile.ts',
+    reviewFile: './src/core/model/reviewFile.ts',
   });
   const h = makeFakeHost({ settings: () => settingsNow });
   h.setReviewVerdict('apply');
@@ -65,11 +66,12 @@ const loreText = (title, keywords = []) =>
 
 // ---------------------------------------------------------------- parseTarget
 
-describe('parseTarget · 九类对象名', () => {
+describe('parseTarget · 十类对象名', () => {
   const cases = [
     ['config', 'config', '小说配置'],
     ['premise', 'premise', '全书走向'],
     ['style', 'style', '文风指南'],
+    ['review', 'review', '审核指南'],
     ['global', 'global', '全文大纲'],
     ['chapter:12', 'chapter', '第 12 章'],
     ['plot:12', 'plot', '第 12 章的细纲'],
@@ -186,6 +188,15 @@ describe('parseTarget · #小节、字段与行号', () => {
     err(parse('global#主线进展'), /全文大纲不分小节/);
   });
 
+  test('审核指南有两个原生小节：逻辑审核、语感审核（归一后认，带行号也认）', () => {
+    assert.equal(parsed('review#逻辑审核').section, '逻辑审核');
+    assert.equal(parsed('REVIEW # 语感 审核').section, '语感审核');
+    assert.equal(parsed('review#12').line, 12);
+    assert.equal(L.labelOfParsed(parsed('review#逻辑审核')), '审核指南「逻辑审核」一节');
+    err(parse('review#文风'), /review 没有「文风」这一节。可用的小节：逻辑审核、语感审核/);
+    err(parse('审核指南:'), /写 review/);
+  });
+
   test('labelOfParsed 带上小节、字段、行号', () => {
     assert.equal(L.labelOfParsed(parsed('plot:12#状态变更')), '第 12 章的细纲「状态变更」一节');
     assert.equal(L.labelOfParsed(parsed('plot:12#targetWords')), '第 12 章的细纲的 targetWords 字段');
@@ -286,7 +297,7 @@ describe('parseTarget · 路径', () => {
 
 describe('小节与字段表', () => {
   test('与 model 常量逐项一致', () => {
-    const { plotFile, types, loreFile, plotThreads, threadFile, settingFile } = bundle;
+    const { plotFile, types, loreFile, plotThreads, threadFile, settingFile, reviewFile } = bundle;
     assert.deepEqual(L.SECTIONS_OF.plot, [
       ...plotFile.PLOT_SECTION_KEYS,
       loreFile.PLOT_LORE_KEY,
@@ -298,6 +309,7 @@ describe('小节与字段表', () => {
     assert.deepEqual(L.SECTIONS_OF.thread, threadFile.THREAD_SECTION_KEYS);
     assert.deepEqual(L.SECTIONS_OF.config, settingFile.CONFIG_SECTION_KEYS);
     assert.deepEqual(L.SECTIONS_OF.premise, settingFile.PREMISE_SECTION_KEYS);
+    assert.deepEqual(L.SECTIONS_OF.review, reviewFile.REVIEW_SECTION_KEYS);
     for (const kind of ['style', 'global', 'chapter']) assert.deepEqual(L.SECTIONS_OF[kind], [], kind);
     assert.ok(L.UNFILED_SECTIONS.every((s) => threadFile.THREAD_SECTION_KEYS.includes(s)));
     assert.deepEqual([...L.OBJECT_KINDS].sort(), Object.keys(L.SECTIONS_OF).sort());
@@ -531,6 +543,14 @@ describe('resolveForRead', () => {
     } finally {
       t.remove('.novelwarden/threads/未归属的伏笔.md');
     }
+  });
+
+  test('审核指南是可选的基础文档：不存在不报错（exists:false），对象名与落点照给', async () => {
+    const r = ok(await readOf(project, 'review#语感审核'));
+    assert.deepEqual(
+      [r.kind, r.relPath, r.exists, r.artifact, r.canonical, r.section],
+      ['review', '.novelwarden/review.md', false, 'review', 'review', '语感审核']
+    );
   });
 
   test('四份基础文档：存在与不存在', async () => {
@@ -972,6 +992,7 @@ describe('formatTarget / describeTarget', () => {
     assert.equal(f('.novelwarden/config.md'), 'config');
     assert.equal(f('.novelwarden/premise.md'), 'premise');
     assert.equal(f('.novelwarden/style.md'), 'style');
+    assert.equal(f('.novelwarden/review.md'), 'review');
     assert.equal(f('.novelwarden/summaries/global.md'), 'global');
     assert.equal(f('chapters/001-甲.txt'), 'chapter:1');
     assert.equal(f('.novelwarden/summaries/001-甲.md'), 'plot:1');

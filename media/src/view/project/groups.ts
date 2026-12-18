@@ -197,7 +197,8 @@ export function countLabel(nodes: ProjectNode[], unit: string): string {
 }
 
 /**
- * 「文风与摘要」那一组：全文大纲、文风指南两行。情节大纲在「故事架构」那一组，叙事线在自己的页签。
+ * 「文风与摘要」那一组：全文大纲、文风指南、审核指南三行。情节大纲在「故事架构」那一组，叙事线在自己的页签。
+ * 导航版的「全书」组把两份指南排在全文大纲前面（线框稿的顺序），所以两半分开给：{@link buildGlobalSummaryRow} 与 {@link buildGuideRows}。
  *
  * 这几行是工程的固定文件，不给类文件操作（`buildFileRow` 不传 depth 即可），
  * 但它们的「重建」「从正文提取」是常用动作，照旧留在行内（悬停才亮）。
@@ -207,8 +208,13 @@ export function countLabel(nodes: ProjectNode[], unit: string): string {
  * 同步在「概览」页顶的黄条上，提取角色卡在「角色」组右键，两个批量在「章节」组右键。
  */
 export function buildMetaRows(tree: ProjectTree): HTMLElement[] {
-  const rows: HTMLElement[] = [];
+  // 情节大纲不在这一组：它是「故事架构」那一组的第六行（后面一切的上游）。叙事线也不在：它单占一个页签
+  // （叙事线重做第 8 个提交，`threads.ts`），从前这一组里那一行计数删了。
+  return [buildGlobalSummaryRow(tree), ...buildGuideRows(tree)];
+}
 
+/** 全文大纲那一行（覆盖到第几章、落后于正文时提醒）。 */
+export function buildGlobalSummaryRow(tree: ProjectTree): HTMLElement {
   const global = buildFileRow(
     {
       label: '全文大纲',
@@ -230,8 +236,14 @@ export function buildMetaRows(tree: ProjectTree): HTMLElement[] {
     { sep: true },
     ...baseMenuItems(),
   ]);
-  rows.push(global);
+  return global;
+}
 
+/**
+ * 文风指南、审核指南两行，紧挨着。审核指南只给审核 agent 看（写审隔离：写前简报与写正文都不读它）；文件可能还不存在，
+ * 点开时后端按模板（「逻辑审核」「语感审核」两节）建好再打开（`controller/starterDocs.ts`），前端照常 `openPath`。
+ */
+export function buildGuideRows(tree: ProjectTree): HTMLElement[] {
   const style = buildFileRow({ label: '文风指南', relPath: tree.styleGuidePath, detail: '' }, '🎨');
   style.appendChild(
     rowActions(
@@ -247,12 +259,12 @@ export function buildMetaRows(tree: ProjectTree): HTMLElement[] {
     { sep: true },
     ...baseMenuItems(),
   ]);
-  rows.push(style);
 
-  // 情节大纲不在这一组：它是「故事架构」那一组的第六行（后面一切的上游）。叙事线也不在：它单占一个页签
-  // （叙事线重做第 8 个提交，`threads.ts`），从前这一组里那一行计数删了。
+  const review = buildFileRow({ label: '审核指南', relPath: tree.reviewGuidePath, detail: '审核专用' }, '🔍');
+  review.title = '只给审核 agent 看的本书审核条目（逻辑审核 / 语感审核）；写前简报与写正文都不读它';
+  onContextMenu(review, () => [{ label: '打开', run: () => openPath(tree.reviewGuidePath) }, { sep: true }, ...baseMenuItems()]);
 
-  return rows;
+  return [style, review];
 }
 
 /** 行内操作的容器。平时藏起来，hover 才亮。 */

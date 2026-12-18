@@ -43,6 +43,11 @@ describe('kindOfPath · 固定单文件', () => {
     assert.equal(kindOf('.novelwarden/style.md').kind, 'style');
   });
 
+  test('review.md 是审核指南（链外，不在任何目录区里）', () => {
+    assert.deepEqual(kindOf('.novelwarden/review.md'), { kind: 'review', rel: '.novelwarden/review.md' });
+    assert.equal(kindOf('.novelwarden/sub/review.md').kind, 'other');
+  });
+
   // 它就躺在 summaries/ 里，与细纲同一个目录，必须排在细纲之前判。
   test('summaries/global.md 是全文大纲而不是某一章的细纲', () => {
     assert.equal(kindOf('.novelwarden/summaries/global.md').kind, 'globalSummary');

@@ -13,6 +13,7 @@ export const MCP_INSTRUCTIONS = [
   '',
   '## 对象名速查',
   '- `config` 小说配置；`premise` 全书走向（核心冲突、分卷走向）；`style` 文风指南与禁词；`global` 全文大纲。',
+  '- `review` 审核指南：本书专属的审核条目，分 `review#逻辑审核`、`review#语感审核` 两节，可整份或按节读写；只给审核用（写审隔离）：`brief` 与写正文都不带它，`search` 点名 `kinds=review` 才搜，写正文时不要读它。',
   '- `chapter:N` 第 N 章正文；`plot:N` 第 N 章细纲（细纲号 = 章号）。',
   '- `character:名` 角色卡；`lore:名` 或 `lore:分类/名` 设定条目；`thread:名` 叙事线（`thread:未归属的伏笔` 收还没归到哪条线的伏笔）。',
   '- 加 `#小节` 指其中一节或一个可写字段，如 `plot:12#关键事件`、`character:林默#身份`、`plot:12#targetWords`；搜索命中 `chapter:12#48` 可原样交给 `read`。',

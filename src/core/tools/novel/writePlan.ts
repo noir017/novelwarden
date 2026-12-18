@@ -11,10 +11,13 @@
  * |---|---|---|---|
  * | create | 新建：模板 + content 的各节（缺的节按模板留占位）；已存在交给网关报「已存在」 | 这一节不存在或为空才写 | 字段不在或为空才写 |
  * | overwrite | 保留磁盘 frontmatter（与旧文件开头的标题行），正文换成 content 的；细纲的设定 / 叙事线 / 故事时间 / 连续性事实 content 没写就沿用磁盘那份 | 换掉这一节 | 设新值，空串删掉 |
- * | append | 正文、文风、全文大纲、普通文件接在末尾；**结构化对象拒写**，指路 `#小节` | 接在这一节末尾（故事时间拒） | 只有数组字段：并集去重 |
+ * | append | 正文、文风、审核指南、全文大纲、普通文件接在末尾；**结构化对象拒写**，指路 `#小节` | 接在这一节末尾（故事时间拒） | 只有数组字段：并集去重 |
  *
  * 细纲的档案区（连续性事实，writeRules.ts 的 `ARCHIVE_SECTIONS`）只由 sync 生成：按节写一律拒；整份覆盖时 content 里那一节与磁盘
  * 一字不差（读回来原样写回）照收，改了、删了、新建时写了字都拒，没写就沿用磁盘那份。
+ *
+ * 审核指南（`review`）整份读写同文风指南（原样落盘，不校验）；按节写同别的对象（`review#逻辑审核`），只是节里的 `###` 子标题
+ * 是作者的条目分组，不算「另一节」。
  *
  * 名字就是文件名（名字只存一处）：content 里写的 `name` / `title` 字段与开头的 `# 标题` 行一律不落盘（回执里说一句），
  * 改名用 `rename`。
@@ -53,6 +56,7 @@ import { PLOT_THREADS_KEY } from '../../model/plotThreads';
 import { PLOT_TIME_KEY } from '../../model/plotFile';
 import { UNFILED_TEMPLATE, isUnfiledName, renderThreadFile } from '../../model/threadFile';
 import { settingTemplate } from '../../model/settingFile';
+import { REVIEW_TEMPLATE } from '../../model/reviewFile';
 
 export type WriteMode = 'create' | 'overwrite' | 'append';
 
@@ -67,7 +71,7 @@ export interface PlanInput {
   exists: boolean;
   /** 磁盘原文（exists 时），已去 BOM、换行统一成 `\n`。 */
   disk?: string;
-  /** 对象不存在时的起点（{@link templateOf}）；正文、文风、全文大纲、普通文件是空串。 */
+  /** 对象不存在时的起点（{@link templateOf}）；正文、文风、全文大纲、普通文件是空串，审核指南只在按节写时用得上。 */
   template: string;
   /** agent 给的 content：已去批注标记、换行统一成 `\n`。 */
   content: string;
@@ -92,6 +96,12 @@ export interface Plan {
 export type PlanResult = Plan | { error: string };
 
 export const isPlanError = (x: PlanResult): x is { error: string } => 'error' in x;
+
+/**
+ * 节里可以有 `###` 子标题的种类：按节写时 content 里的 `###` 不算「另一节」（只拦 `#` / `##`）。审核指南的条目按主题分组是常态，
+ * 子标题在 `sectionSpan` 里本来就算这一节的（到下一个 `##` 为止），读、改、写认的是同一段。
+ */
+const NESTED_HEADINGS: ReadonlySet<TargetKind> = new Set<TargetKind>(['review']);
 
 /** 小节以外不许有散文字的种类（设定条目的正文本来就是自由文本，放行）。引用块（`>` 开头，模板里的说明）不算散文字。 */
 const NO_PROSE: ReadonlySet<TargetKind> = new Set<TargetKind>(['plot', 'character', 'thread', 'config', 'premise']);
@@ -149,6 +159,8 @@ export function templateOf(kind: ObjectKind, opts: { no?: number; title?: string
     case 'config':
     case 'premise':
       return settingTemplate(kind).replace(/\r\n/g, '\n');
+    case 'review':
+      return REVIEW_TEMPLATE;
     default:
       return '';
   }
@@ -226,7 +238,7 @@ function labelOf(kind: ObjectKind): string {
 
 export function planWrite(input: PlanInput): PlanResult {
   const { kind } = input;
-  if (kind === 'file' || kind === 'chapter' || kind === 'style') {
+  if (kind === 'file' || kind === 'chapter' || kind === 'style' || (kind === 'review' && input.section === undefined)) {
     return plain(input);
   }
   if (kind === 'global') {
@@ -242,7 +254,7 @@ function plan(text: string, wsMode: WriteMode, written: string, more: Partial<Pl
   return { text, wsMode, written, recognized: [], notes: [], touched: [], ...more };
 }
 
-/** 正文、文风、普通文件：原样落盘（追加时的拼接规则在网关里，正文按句读接）。已存在却 create 交给网关报「已存在」。 */
+/** 正文、文风、整份的审核指南、普通文件：原样落盘（追加时的拼接规则在网关里，正文按句读接）。已存在却 create 交给网关报「已存在」。 */
 function plain(input: PlanInput): PlanResult {
   return plan(input.content, input.mode, input.content);
 }
@@ -493,7 +505,7 @@ function planSection(input: PlanInput, kind: ObjectKind, key: string): PlanResul
   const base = input.exists && input.disk !== undefined ? input.disk : input.template;
   const wsMode: WriteMode = input.exists ? 'overwrite' : 'create';
   const value = stripSectionHeading(input.content, key, match);
-  const stray = /^#{1,3}\s+(.+?)\s*$/m.exec(value);
+  const stray = (NESTED_HEADINGS.has(kind) ? /^#{1,2}\s+(.+?)\s*$/m : /^#{1,3}\s+(.+?)\s*$/m).exec(value);
   if (stray) {
     return { error: `一次只写一节：content 里出现了另一节「${stray[1]}」。要写好几节，分几次写，或者不带 #小节 整份覆盖。未落盘。` };
   }

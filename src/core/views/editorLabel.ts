@@ -15,12 +15,13 @@
  * | 草稿 `drafts/003-夜访.md` | 草稿 | 003-夜访 | 草稿 › 第 3 章 夜访 |
  * | 角色 / 设定 | 角色 / 设定 | 林晚 | 角色 › 配角 › 林晚 |
  * | 架构三件、情节大纲 | （不带） | 小说配置 / 情节大纲 | 故事架构 › 小说配置 |
- * | 文风指南、全文大纲、叙事线、敏感词表 | （不带） | 文风指南 / 全文大纲 / 叙事线 / 敏感词表 | 文风与摘要 › 文风指南 |
+ * | 文风指南、审核指南、全文大纲、叙事线、敏感词表 | （不带） | 文风指南 / 审核指南 / 全文大纲 / 叙事线 / 敏感词表 | 文风与摘要 › 文风指南 |
  * | 其他 | （不带） | 原文件名（扩展名留着） | 按目录一段一段 |
  */
 import * as path from 'node:path';
 import { NovelProject } from '../model/project';
 import { SETTING_DOC_LABEL } from '../model/pipeline';
+import { REVIEW_DOC_LABEL } from '../model/reviewFile';
 import { parseChapterFileName } from '../model/chapterFile';
 import { parsePlotFileName } from '../model/plotFile';
 import { kindOfPath } from '../workspace/kind';
@@ -43,6 +44,7 @@ const AREA_LABEL = {
  */
 export const FIXED_DOC_LABEL = {
   style: '文风指南',
+  review: REVIEW_DOC_LABEL,
   threads: '叙事线',
   globalSummary: '全文大纲',
   sensitive: '敏感词表',
@@ -73,6 +75,8 @@ export function describeEditorFile(project: NovelProject, relPath: string): Edit
       return fixed(rel, ARCHITECTURE, info.doc ? SETTING_DOC_LABEL[info.doc] : stem(base));
     case 'style':
       return fixed(rel, STYLE_GROUP, FIXED_DOC_LABEL.style);
+    case 'review':
+      return fixed(rel, STYLE_GROUP, FIXED_DOC_LABEL.review);
     case 'globalSummary':
       return fixed(rel, STYLE_GROUP, FIXED_DOC_LABEL.globalSummary);
     case 'threads':

@@ -10,7 +10,9 @@ import { formatWords } from '../format';
 import { el } from '../refs';
 import { SECTIONS, characterAction, projectAction } from './actions';
 import {
+  buildGlobalSummaryRow,
   buildGroup,
+  buildGuideRows,
   buildInitPrompt,
   buildMetaRows,
   buildSummaryBanner,
@@ -94,13 +96,13 @@ function buildProjectPage(tree: ProjectTree): void {
     { sep: true as const },
   ];
   if (inNav) {
-    // 全书：小说配置、全书走向（架构里有自己文件的那两件）与文风指南、全文大纲。
+    // 全书：小说配置、全书走向（架构里有自己文件的那两件）与文风指南、审核指南、全文大纲。
     const own = tree.architecture.filter((a) => a.key === 'config' || a.key === 'premise');
     bookPanel.appendChild(
       buildGroup('book', '全书', `${own.filter((a) => a.filled).length}/${own.length}`, {
         extraItems: deriveItems,
-        // 文风指南排在全文大纲前面（线框稿的顺序）：buildMetaRows 给的是 [全文大纲, 文风指南]。
-        build: () => [...buildArchitectureRows(own), ...buildMetaRows(tree).reverse()],
+        // 两份指南排在全文大纲前面（线框稿的顺序），审核指南紧挨文风指南。
+        build: () => [...buildArchitectureRows(own), ...buildGuideRows(tree), buildGlobalSummaryRow(tree)],
       })
     );
   } else {

@@ -34,8 +34,8 @@ export interface QuickOpenLore {
   path: string;
 }
 
-/** 架构两件、文风、叙事线（一条线一项）、全文大纲。 */
-export type QuickOpenDocKey = 'config' | 'premise' | 'style' | 'threads' | 'globalSummary';
+/** 架构两件、文风、审核指南、叙事线（一条线一项）、全文大纲。 */
+export type QuickOpenDocKey = 'config' | 'premise' | 'style' | 'review' | 'threads' | 'globalSummary';
 
 export interface QuickOpenDoc {
   key: QuickOpenDocKey;

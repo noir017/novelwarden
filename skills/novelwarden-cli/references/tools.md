@@ -4,7 +4,7 @@
 
 ## `catalog`（只读）
 
-看全书有什么（只读）。缺省 scope=overview 一屏总览：开头是「一类信息只写一处」的规则，再是基础文档（config / premise / style / global）、各分卷的章号区间、章节进度与待同步的章、角色、设定、叙事线。scope=chapter 列章节表（对象名、标题、所在分卷、字数、同步状态与正文路径），from / to 限定章号；scope=character / lore / thread 列全部角色卡、设定条目、叙事线；scope=file 列对象以外的作者文件（只能按路径读、搜）。一次最多 limit 条（缺省 60，最多 200），超出会说还剩多少、怎么缩小。
+看全书有什么（只读）。缺省 scope=overview 一屏总览：开头是「一类信息只写一处」的规则，再是基础文档（config / premise / style / review / global）、各分卷的章号区间、章节进度与待同步的章、角色、设定、叙事线。scope=chapter 列章节表（对象名、标题、所在分卷、字数、同步状态与正文路径），from / to 限定章号；scope=character / lore / thread 列全部角色卡、设定条目、叙事线；scope=file 列对象以外的作者文件（只能按路径读、搜）。一次最多 limit 条（缺省 60，最多 200），超出会说还剩多少、怎么缩小。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -19,7 +19,7 @@ novelwarden mcp catalog
 
 ## `read`（只读）
 
-读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；对象以外的文件传工程内相对路径。返回的首行写明读的是什么。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。
+读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -33,12 +33,12 @@ novelwarden mcp read --target chapter:1
 
 ## `search`（只读）
 
-全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / global / chapter / plot / character / lore / thread / file（缺省全搜，不含草稿）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。一次最多 40 条、每份文件最多 4 条；有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。
+全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / review / global / chapter / plot / character / lore / thread / file（缺省全搜，不含草稿与 review 审核指南；审核时点名 kinds=review）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。一次最多 40 条、每份文件最多 4 条；有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `pattern` | string | 是 | 要找的字符串（或正则）。 |
-| `kinds` | string[] | 否 | 限定种类，可多个。可用值：config / premise / style / global / chapter / plot / character / lore / thread / file。缺省全搜（不含草稿）。 |
+| `kinds` | string[] | 否 | 限定种类，可多个。可用值：config / premise / style / review / global / chapter / plot / character / lore / thread / file。缺省全搜（不含草稿与 review）。 |
 | `from` | integer | 否 | 只搜第 from 章起的正文与细纲。 |
 | `to` | integer | 否 | 只搜到第 to 章为止的正文与细纲（查「前面说过没有」用 to=N-1）。 |
 | `regex` | boolean | 否 | 把 pattern 当正则。缺省 false（按字面量搜）。 |
@@ -94,7 +94,7 @@ novelwarden mcp impact --target chapter:1
 
 ## `write`（写盘）
 
-新建、覆盖或追加书里的一个对象，或其中一节、一个字段。target 写对象名：chapter:N 正文、plot:N 细纲、character:名、lore:[分类/]名、thread:名、config、premise、style、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份），带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；sourceHash、cast 这类程序记的账写了也会被忽略；细纲的「连续性事实」只由 sync 照正文生成，写、改、删都会被拒（整份覆盖时原样带回或不写都行）。title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。删除、改名、移动没有对应的工具——那些由作者自己做。
+新建、覆盖或追加书里的一个对象，或其中一节、一个字段。target 写对象名：chapter:N 正文、plot:N 细纲、character:名、lore:[分类/]名、thread:名、config、premise、style、review（审核指南，只给审核用）、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份、review#逻辑审核），带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；sourceHash、cast 这类程序记的账写了也会被忽略；细纲的「连续性事实」只由 sync 照正文生成，写、改、删都会被拒（整份覆盖时原样带回或不写都行）。title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。删除、改名、移动没有对应的工具——那些由作者自己做。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|

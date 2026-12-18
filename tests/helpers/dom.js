@@ -595,7 +595,7 @@ function sampleTree() {
       configHasContent: true, outlineCoverage: 20, plotFilledNos: [1, 3, 4],
     },
     chaptersRoot: 'chapters', charactersRoot: '.novelwarden/characters', loreRoot: '.novelwarden/lore',
-    globalSummaryThrough: 2, styleGuidePath: '.novelwarden/style.md',
+    globalSummaryThrough: 2, styleGuidePath: '.novelwarden/style.md', reviewGuidePath: '.novelwarden/review.md',
     globalSummaryPath: '.novelwarden/summaries/global.md',
     // 叙事线（一条线一个文件，`views/threads.ts` 现算好、排好序）：四条线——主线进行中、一条感情线断了且有伏笔逾期、
     // 一条支线还只是计划、一条人物线已收束；最后是「未归属的伏笔」。「现在」是定稿到的第 3 章。

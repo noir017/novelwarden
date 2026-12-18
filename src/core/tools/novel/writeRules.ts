@@ -682,6 +682,7 @@ export const FRONTMATTER_EXAMPLE: Readonly<Record<ObjectKind, { label: string; e
   config: { label: '小说配置', example: '---\ngenre: 玄幻\ntotalChapters: 300\n---' },
   premise: { label: '全书走向', example: '---\ngeneratedBy: novelwarden\n---' },
   style: { label: '文风指南', example: '---\n---' },
+  review: { label: '审核指南', example: '---\n---' },
   global: { label: '全文大纲', example: '---\nthrough: 12\n---' },
   chapter: { label: '正文', example: '---\n---' },
   plot: { label: '细纲', example: '---\ntargetWords: 3000\n---' },

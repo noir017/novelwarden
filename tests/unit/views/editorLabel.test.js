@@ -122,8 +122,13 @@ describe('editorLabel · 有中文称呼的固定文件', () => {
     assert.notEqual(describeFile('.novelwarden/outline.md').title, '情节大纲');
   });
 
-  test('文风指南、全文大纲归在文风与摘要（与工程页、「转到…」同一个叫法）', () => {
+  test('文风指南、审核指南、全文大纲归在文风与摘要（与工程页、「转到…」同一个叫法）', () => {
     assert.equal(describeFile('.novelwarden/style.md').title, '文风指南');
+    assert.deepEqual(describeFile('.novelwarden/review.md'), {
+      tag: '',
+      title: '审核指南',
+      crumbs: [{ label: '文风与摘要', dir: '.novelwarden' }, { label: '审核指南' }],
+    });
     assert.equal(describeFile('.novelwarden/summaries/global.md').title, '全文大纲');
   });
 

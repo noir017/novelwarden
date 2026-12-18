@@ -71,6 +71,7 @@ import {
 import { FinalizedFacts, parseContinuityFacts } from './continuity';
 import { normalizeGender } from './gender';
 import { SENSITIVE_FILE_NAME } from './sensitiveWords';
+import { REVIEW_FILE_NAME, reviewState } from './reviewFile';
 
 /**
  * 元数据目录名。新工程只建这一个。
@@ -268,6 +269,14 @@ export class NovelProject {
    */
   get sensitivePath(): string {
     return path.join(this.novelDir, SENSITIVE_FILE_NAME);
+  }
+
+  /**
+   * 审核指南（`.novelwarden/review.md`，格式见 `model/reviewFile.ts`）。可选：作者在工程页点「审核指南」或 agent 写它时才建。
+   * **写审隔离**：只给审核 agent 读，`context/`、`generation/` 不许读它（tests/contract/reviewIsolation.test.js）。
+   */
+  get reviewPath(): string {
+    return path.join(this.novelDir, REVIEW_FILE_NAME);
   }
 
   get charactersDir(): string {
@@ -1518,6 +1527,11 @@ export class NovelProject {
   async styleGuideUntouched(): Promise<boolean> {
     const raw = (await readTextIfExists(this.stylePath).catch(() => undefined)) ?? '';
     return !raw.trim() || raw.replace(/\r\n/g, '\n').trim() === STYLE_TEMPLATE.trim();
+  }
+
+  /** 审核指南写了没有（`reviewState`）：catalog 总览用。读不动当没有（第 1 条）。 */
+  async reviewGuideState(): Promise<'missing' | 'template' | 'written'> {
+    return reviewState(await readTextIfExists(this.reviewPath).catch(() => undefined));
   }
 }
 

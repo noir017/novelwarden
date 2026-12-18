@@ -29,9 +29,9 @@ test('「卷」只以「分卷」出现', () => {
   }
 });
 
-test('九类对象里该点名的都点到了', () => {
+test('十类对象里该点名的都点到了', () => {
   const text = SINGLE_SOURCE_RULES.join('\n');
-  for (const name of ['config', 'style', 'premise', 'character:', 'lore:', 'thread:', 'plot:N', 'global', 'chapter:N', 'sync']) {
+  for (const name of ['config', 'style', 'review', 'premise', 'character:', 'lore:', 'thread:', 'plot:N', 'global', 'chapter:N', 'sync']) {
     assert.ok(text.includes(name), name);
   }
 });

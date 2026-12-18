@@ -47,6 +47,7 @@ const DOC_BADGE: Record<QuickOpenDocKey, string> = {
   config: '架构',
   premise: '架构',
   style: '文档',
+  review: '文档',
   threads: '叙事线',
   globalSummary: '文档',
 };

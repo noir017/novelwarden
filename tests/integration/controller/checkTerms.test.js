@@ -11,6 +11,7 @@
  * | 宿主没有内置编辑器（没有 `openInEditor`）不推 | 插件壳用不上，不为它多读文件 |
  * | 「编辑敏感词表…」：没有就经网关新建模板再打开；有了只打开、不盖掉；还不是小说工程只说一句 | 第 3 条：同名不覆盖 |
  * | `sensitive.txt` 是 `sensitive` 种类、经编辑器保存会留历史版本，不进上下文 | 作者手维护的词表改坏了要找得回来 |
+ * | 审核指南 `review.md` 点开时不在就按模板建好再打开；有了不动；别的文件、还不是工程都不建 | 可选文档点开就有，第 3 条 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -251,5 +252,48 @@ describe('sensitive.txt 经网关：种类、保存、历史版本', () => {
       (err) => err.name === 'FileConflictError'
     );
     assert.equal(t.read(SENSITIVE), '别处改的\n');
+  });
+});
+
+// 审核指南与敏感词表同属「点开就有」的可选文档（controller/starterDocs.ts）：工程页那一行发的是普通的 openEditor。
+describe('审核指南：点开时不在就按模板建好再打开', () => {
+  const REVIEW = '.novelwarden/review.md';
+
+  test('openEditor 打开不存在的审核指南：经网关建出带「逻辑审核」「语感审核」两节的模板，再打开', async () => {
+    assert.equal(t.has(REVIEW), false);
+    openedInEditor.length = 0;
+    await controller.handle({ type: 'openEditor', path: REVIEW });
+    const text = t.read(REVIEW);
+    assert.match(text, /^# 审核指南/);
+    assert.match(text, /## 逻辑审核\n\n（待补充）\n\n## 语感审核\n\n（待补充）/);
+    assert.deepEqual(openedInEditor, [REVIEW]);
+    assert.equal(bundle.kind.kindOfPath(t.project, REVIEW).kind, 'review');
+  });
+
+  test('已经有了：只打开，一个字都不改', async () => {
+    t.write(REVIEW, '## 逻辑审核\n\n- 作者写的\n');
+    openedInEditor.length = 0;
+    await controller.handle({ type: 'openEditor', path: REVIEW });
+    assert.equal(t.read(REVIEW), '## 逻辑审核\n\n- 作者写的\n');
+    assert.deepEqual(openedInEditor, [REVIEW]);
+  });
+
+  test('别的不存在的文件照旧不建（只认登记过的可选文档）', async () => {
+    await controller.handle({ type: 'openEditor', path: '.novelwarden/notes.md' });
+    assert.equal(t.has('.novelwarden/notes.md'), false);
+  });
+
+  test('还不是小说工程：不建审核指南', async () => {
+    const dir = makeTempDir('review-bare');
+    const bare = new bundle.controller.ChatController(bundle.project.NovelProject.open(dir.dir));
+    bare.attach({ kind: 'sidebar', post: () => {}, reveal() {} });
+    try {
+      await bare.handle({ type: 'openEditor', path: REVIEW });
+      assert.equal(dir.has(REVIEW), false);
+      assert.equal(dir.has('.novelwarden'), false);
+    } finally {
+      bare.dispose();
+      cleanup(dir.dir, bundle.db);
+    }
   });
 });

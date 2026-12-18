@@ -16,6 +16,7 @@
 | [gender.ts](gender.ts) | 角色卡 `gender` 的归一（`normalizeGender`）与合并口径（`keepGender`：卡上写了的不动）。 |
 | [pipeline.ts](pipeline.ts) | ★ **章节状态与共用纯函数**：章节状态推导（`empty` / `unsynced` / `synced` + `upstreamStale`）、`ChatMode` / `WriteMode`、章名格式化、整理类调用估算与叙事线/节奏提醒。零 import，前端直接打包。 |
 | [settingFile.ts](settingFile.ts) | ★ 架构层两份文档（`config.md`、`premise.md`）的格式与读写。 |
+| [reviewFile.ts](reviewFile.ts) | ★ 审核指南 `review.md` 的两节（逻辑审核 / 语感审核）、模板与填写状态；只给审核 agent，写审隔离不进生成链。 |
 | [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」「叙事线」「故事时间」、梗概的指纹；写之前是计划，定稿后是实际。 |
 | [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与明面 / 「变化」/「暗设」三分、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）与只扩一层的连带（`cascadeLore`）。 |
 | [slice.ts](slice.ts) | ★ 角色卡与设定条目按章切片：「变化」行与暗设条目的格式、伏笔揭开表、写第 N 章时的切片（`sliceDoc`）、整理任务交回变化行的合并。纯函数。 |

@@ -96,6 +96,7 @@ import {
   setCheckpointNote,
 } from './checkpoints';
 import { editSensitiveWords, pushCheckTerms } from './check';
+import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
 import type { BookConfig } from '../model/settingFile';
 import { bookFind, bookReplace, cancelBookFind } from './bookFind';
@@ -589,11 +590,16 @@ export class ChatController {
       }
 
       case 'openFile':
+        // 可选的固定文档（审核指南、敏感词表）不在就先按模板建好（starterDocs.ts），其余路径原样打开。
+        await ensureStarterDoc(this, msg.path);
         await getHost().openFile(msg.path);
         return;
 
       case 'openEditor':
       case 'reloadFile': {
+        if (msg.type === 'openEditor') {
+          await ensureStarterDoc(this, msg.path);
+        }
         // 有内置编辑器的宿主（独立版）走内置编辑器；插件壳没有，
         // 回落到 openFile —— 那边打开的本来就是 VS Code 真正的编辑器。
         const host = getHost();

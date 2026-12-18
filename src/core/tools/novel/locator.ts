@@ -38,6 +38,7 @@ import {
   threadSectionOf,
 } from '../../model/threadFile';
 import { CONFIG_SECTION_KEYS, PREMISE_SECTION_KEYS } from '../../model/settingFile';
+import { REVIEW_DOC_LABEL, REVIEW_SECTION_KEYS } from '../../model/reviewFile';
 import { chapterFileName } from '../../model/chapterFile';
 import { SETTING_DOC_LABEL, isFallbackChapterTitle } from '../../model/pipeline';
 import { parseNumber } from '../../model/timelineFile';
@@ -55,6 +56,7 @@ export type TargetKind =
   | 'config'
   | 'premise'
   | 'style'
+  | 'review'
   | 'global'
   | 'chapter'
   | 'plot'
@@ -63,13 +65,14 @@ export type TargetKind =
   | 'thread'
   | 'file';
 
-/** 书里的九类对象（新建只认这九类，设计稿 6.4）。 */
+/** 书里的十类对象（新建只认这十类，设计稿 6.4）。 */
 export type ObjectKind = Exclude<TargetKind, 'file'>;
 
 export const OBJECT_KINDS: readonly ObjectKind[] = [
   'config',
   'premise',
   'style',
+  'review',
   'global',
   'chapter',
   'plot',
@@ -136,11 +139,13 @@ export interface ResolvedTarget {
 /**
  * 各类对象认得的小节，**按标准顺序**（`model/markdown.ts` 的 `spliceSection` 按这个顺序把新节插到该在的位置）。
  * 以 model 层常量为准，这里只拼起来；文风指南、全文大纲不分小节（设计稿 9.2 第 5 条），正文没有小节。
+ * 审核指南的两节是原生小节（`review#逻辑审核`），节外与节里的 `###` 子标题是作者的自由文本。
  */
 export const SECTIONS_OF: Readonly<Record<ObjectKind, readonly string[]>> = {
   config: CONFIG_SECTION_KEYS,
   premise: PREMISE_SECTION_KEYS,
   style: [],
+  review: REVIEW_SECTION_KEYS,
   global: [],
   chapter: [],
   // 七节之后依次是 设定 / 叙事线 / 故事时间，与 renderPlotFile 的顺序一致。
@@ -161,6 +166,7 @@ export const FIELDS_OF: Readonly<Record<ObjectKind, readonly string[]>> = {
   config: ['genre', 'subGenre', 'audience', 'structure', 'pov', 'totalChapters', 'wordsPerChapter', 'calendar', 'start'],
   premise: [],
   style: [],
+  review: [],
   global: [],
   chapter: [],
   plot: ['targetWords'],
@@ -227,13 +233,13 @@ export function sectionMatchOf(kind: ObjectKind): SectionMatch {
 // ---------------------------------------------------------------- parseTarget（零 I/O）
 
 const CONTROL_RE = /[\u0000-\u001f\u007f]/;
-const DOC_RE = /^(config|premise|style|global)\s*(?:#([\s\S]*))?$/i;
+const DOC_RE = /^(config|premise|style|review|global)\s*(?:#([\s\S]*))?$/i;
 const OBJECT_RE = /^(chapter|plot|character|lore|thread)\s*[:：]\s*([\s\S]*)$/i;
 /** 章号上限：文件名前缀 1–5 位（`parseChapterFileName` / `parsePlotFileName`）。 */
 const MAX_CHAPTER_NO = 99999;
 
 const CHEATSHEET =
-  '对象名：config / premise / style / global / chapter:N / plot:N / character:名 / lore:[分类/]名 / thread:名，可带 #小节；' +
+  '对象名：config / premise / style / review / global / chapter:N / plot:N / character:名 / lore:[分类/]名 / thread:名，可带 #小节；' +
   '读、搜、批注、改已存在的文件时也可以给工程内相对路径。';
 const TARGET_REQUIRED = 'target 是必填的：写对象名，如 chapter:12、plot:12、character:林默、lore:势力/黑雾、thread:主线、config。';
 
@@ -259,6 +265,8 @@ const CN_KIND: ReadonlyArray<[string, ObjectKind]> = [
   ['全书走向', 'premise'],
   ['走向', 'premise'],
   ['文风', 'style'],
+  ['审核指南', 'review'],
+  ['审核', 'review'],
   ['全文大纲', 'global'],
   ['大纲', 'global'],
 ];
@@ -317,10 +325,15 @@ export function parseTarget(raw: unknown): ParsedTarget | TargetError {
   return fail(`认不出「${s}」。${CHEATSHEET}`);
 }
 
-type DocKind = 'config' | 'premise' | 'style' | 'global';
+/** 基础文档：一本书一份、不带名字的固定文件。不存在时读不报错（`exists:false`），新建按对象名。 */
+export type DocKind = 'config' | 'premise' | 'style' | 'review' | 'global';
 type NumberedKind = 'chapter' | 'plot';
 type NamedKind = 'character' | 'lore' | 'thread';
-const DOC_KINDS: readonly DocKind[] = ['config', 'premise', 'style', 'global'];
+export const DOC_KINDS: readonly DocKind[] = ['config', 'premise', 'style', 'review', 'global'];
+
+export function isDocKind(kind: TargetKind): kind is DocKind {
+  return (DOC_KINDS as readonly TargetKind[]).includes(kind);
+}
 const ADDRESSED_KINDS: readonly (NumberedKind | NamedKind)[] = ['chapter', 'plot', 'character', 'lore', 'thread'];
 
 /** 认出种类、还没挂小节的那一半。 */
@@ -469,6 +482,8 @@ function objectLabel(kind: ObjectKind, no?: number, name?: string): string {
       return SETTING_DOC_LABEL.premise;
     case 'style':
       return '文风指南';
+    case 'review':
+      return REVIEW_DOC_LABEL;
     case 'global':
       return '全文大纲';
     case 'chapter':
@@ -546,6 +561,7 @@ const ARTIFACT_OF: Record<ObjectKind, ArtifactKind> = {
   config: 'setting',
   premise: 'setting',
   style: 'style',
+  review: 'review',
   global: 'globalSummary',
   chapter: 'chapter',
   plot: 'plot',
@@ -561,6 +577,8 @@ function targetKindOf(k: PathKind): TargetKind {
       return k.doc === 'premise' ? 'premise' : 'config';
     case 'style':
       return 'style';
+    case 'review':
+      return 'review';
     case 'globalSummary':
       return 'global';
     case 'threads':
@@ -575,7 +593,7 @@ function targetKindOf(k: PathKind): TargetKind {
   }
 }
 
-function docPath(project: NovelProject, kind: 'config' | 'premise' | 'style' | 'global'): string {
+function docPath(project: NovelProject, kind: DocKind): string {
   switch (kind) {
     case 'config':
       return project.configPath;
@@ -583,6 +601,8 @@ function docPath(project: NovelProject, kind: 'config' | 'premise' | 'style' | '
       return project.premisePath;
     case 'style':
       return project.stylePath;
+    case 'review':
+      return project.reviewPath;
     case 'global':
       return project.globalSummaryPath;
   }
@@ -684,7 +704,7 @@ function orphanNotes(no: number, orphans: readonly Plot[]): string[] {
 // ---------------------------------------------------------------- resolveForRead
 
 /**
- * 读：把 target 换成一份确定的文件。不存在的 config / premise / style / global 与 `thread:未归属的伏笔` 不报错（`exists:false`），
+ * 读：把 target 换成一份确定的文件。不存在的基础文档（config / premise / style / review / global）与 `thread:未归属的伏笔` 不报错（`exists:false`），
  * 由工具决定怎么说；其余对象不存在、有歧义都报错。路径能换算成对象的按对象处理（`kind` 是对象种类，写入时的小节与机器字段保护
  * 照样生效），但**不改写成对象名再解析**：孤儿细纲、同号正文只能靠路径精确点名。
  */
@@ -693,6 +713,7 @@ export async function resolveForRead(project: NovelProject, p: ParsedTarget): Pr
     case 'config':
     case 'premise':
     case 'style':
+    case 'review':
     case 'global':
       return resolveDoc(project, p, p.kind);
     case 'chapter':
@@ -710,11 +731,7 @@ export async function resolveForRead(project: NovelProject, p: ParsedTarget): Pr
   }
 }
 
-async function resolveDoc(
-  project: NovelProject,
-  p: ParsedTarget,
-  kind: 'config' | 'premise' | 'style' | 'global'
-): Promise<ResolvedTarget> {
+async function resolveDoc(project: NovelProject, p: ParsedTarget, kind: DocKind): Promise<ResolvedTarget> {
   const abs = docPath(project, kind);
   return finish(p, { kind, relPath: project.relPath(abs), canonical: kind, exists: (await statOf(abs)) === 'file' });
 }
@@ -980,7 +997,7 @@ async function resolveFile(
       return fail(`新建只认对象名：写 ${guess}${extra}。`);
     }
     return fail(
-      'Novelwarden 只新建书里的对象（chapter / plot / character / lore / thread / config / premise / style / global），别的文件请作者自己建。'
+      'Novelwarden 只新建书里的对象（chapter / plot / character / lore / thread / config / premise / style / review / global），别的文件请作者自己建。'
     );
   }
   const index = kind === 'chapter' || kind === 'plot' ? await loadTargetIndex(project) : undefined;
@@ -1055,6 +1072,7 @@ export async function resolveForWrite(
     case 'config':
     case 'premise':
     case 'style':
+    case 'review':
     case 'global':
       return resolveDoc(project, p, p.kind);
     case 'chapter':

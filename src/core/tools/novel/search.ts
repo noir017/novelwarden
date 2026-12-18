@@ -12,6 +12,7 @@
  * 3. **种类与章号区间在扫描之前按路径筛**（`accept` 谓词，零 I/O），不在命中之后筛：后筛的话，被筛掉的命中先吃掉
  *    `limit` / 每份文件的名额，丢弃数也算错。
  * 4. **缺省不搜草稿**（第 10 条同理：草稿是作者的工作底稿，不是书的内容），也不搜批注、敏感词表与元数据目录里的旧遗留文件。
+ *    审核指南（`review`）缺省也不搜、点名 `kinds=review` 才搜（写审隔离：写手顺手一搜不该搜出审核的反例与踩坑清单）。
  * 5. 给了 `from` / `to` 时，没有章号的种类（角色卡、设定……）缺省不搜，点名了才搜、且不受区间限制：查「前面说过没有」
  *    （`to=N-1`）时，角色卡与设定条目可能写着后文的事，混进来等于剧透。
  */
@@ -29,8 +30,13 @@ export const SEARCH_LIMIT = 40;
 export const SEARCH_PER_FILE = 4;
 
 /** `kinds` 认的种类：对象种类名，`file` 是对象以外的作者文件（与 `catalog scope=file` 同一个判据）。 */
-export const SEARCH_KINDS = ['config', 'premise', 'style', 'global', 'chapter', 'plot', 'character', 'lore', 'thread', 'file'] as const;
+export const SEARCH_KINDS = ['config', 'premise', 'style', 'review', 'global', 'chapter', 'plot', 'character', 'lore', 'thread', 'file'] as const;
 type SearchKind = (typeof SEARCH_KINDS)[number];
+
+/** 只在点名时才搜的种类（文件头第 4 条：审核指南写审隔离）。 */
+const NAMED_ONLY: ReadonlySet<SearchKind> = new Set<SearchKind>(['review']);
+/** 不给 kinds 时搜的种类。 */
+const DEFAULT_KINDS: readonly SearchKind[] = SEARCH_KINDS.filter((k) => !NAMED_ONLY.has(k));
 
 /**
  * 旧名静默照认（拿着老提示词来的 agent 不必为改名白跑一趟）：从前按产物种类（`ArtifactKind`）点名，`outline`（情节大纲）
@@ -52,14 +58,14 @@ export const searchTool: ToolDef = {
   description:
     '全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。' +
     '默认按字面量搜，regex=true 才当正则。' +
-    `kinds 限定种类，可多个：${SEARCH_KINDS.join(' / ')}（缺省全搜，不含草稿）；` +
+    `kinds 限定种类，可多个：${SEARCH_KINDS.join(' / ')}（缺省全搜，不含草稿与 review 审核指南；审核时点名 kinds=review）；` +
     'from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。' +
     `一次最多 ${SEARCH_LIMIT} 条、每份文件最多 ${SEARCH_PER_FILE} 条；` +
     '有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。',
   parameters: objectSchema(
     {
       pattern: str('要找的字符串（或正则）。'),
-      kinds: strArray(`限定种类，可多个。可用值：${SEARCH_KINDS.join(' / ')}。缺省全搜（不含草稿）。`),
+      kinds: strArray(`限定种类，可多个。可用值：${SEARCH_KINDS.join(' / ')}。缺省全搜（不含草稿与 review）。`),
       from: int('只搜第 from 章起的正文与细纲。'),
       to: int('只搜到第 to 章为止的正文与细纲（查「前面说过没有」用 to=N-1）。'),
       regex: bool('把 pattern 当正则。缺省 false（按字面量搜）。'),
@@ -133,7 +139,7 @@ interface Picked {
 function pickKinds(raw: unknown): Picked {
   const words = Array.isArray(raw) ? raw.map((k) => (typeof k === 'string' ? k.trim() : '')).filter(Boolean) : [];
   if (words.length === 0) {
-    return { kinds: new Set(SEARCH_KINDS), named: false, bad: [] };
+    return { kinds: new Set(DEFAULT_KINDS), named: false, bad: [] };
   }
   const kinds = new Set<SearchKind>();
   const bad: string[] = [];
@@ -212,6 +218,8 @@ function searchKindOf(project: NovelProject, k: PathKind, rel: string): SearchKi
       return k.doc === 'premise' ? 'premise' : 'config';
     case 'style':
       return 'style';
+    case 'review':
+      return 'review';
     case 'globalSummary':
       return 'global';
     case 'threads':

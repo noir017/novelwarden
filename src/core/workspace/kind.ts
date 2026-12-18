@@ -52,6 +52,11 @@ export type ArtifactKind =
    */
   | 'sensitive'
   /**
+   * 审核指南 `.novelwarden/review.md`（model/reviewFile.ts）。链外：没有创作阶段、不进装配器、不记指纹（写审隔离：
+   * 写手的上下文一个字都不读它）；单列一种是为了照样存历史版本、进存档点，工具按对象名 `review` 寻址。
+   */
+  | 'review'
+  /**
    * 批注 `.novelwarden/annotations/**.md`（一份被批的文件一份，格式在 model/annotation.ts）。链外：没有创作阶段、
    * 不进装配器；单列一种是为了存历史版本、进存档点（作者的字，删错了要找得回来）。
    */
@@ -106,6 +111,7 @@ interface Dirs {
   config: string;
   premise: string;
   style: string;
+  review: string;
   globalSummary: string;
   threads: string;
   sensitive: string;
@@ -122,6 +128,7 @@ function dirsOf(project: NovelProject): Dirs {
     config: project.relPath(project.configPath),
     premise: project.relPath(project.premisePath),
     style: project.relPath(project.stylePath),
+    review: project.relPath(project.reviewPath),
     globalSummary: project.relPath(project.globalSummaryPath),
     threads: project.relPath(project.threadsDir),
     sensitive: project.relPath(project.sensitivePath),
@@ -150,7 +157,7 @@ function isMd(rel: string): boolean {
 /**
  * 路径 → 种类。**绝不抛。**
  *
- * 判定顺序有讲究：固定单文件（架构两件 / outline / style / global.md）排在各自所属
+ * 判定顺序有讲究：固定单文件（架构两件 / outline / style / review / global.md）排在各自所属
  * 目录之前——`summaries/global.md` 是全文大纲，不是一份细纲。
  */
 export function kindOfPath(project: NovelProject, relPath: string): PathKind {
@@ -168,6 +175,9 @@ export function kindOfPath(project: NovelProject, relPath: string): PathKind {
   }
   if (rel === d.style) {
     return { kind: 'style', rel };
+  }
+  if (rel === d.review) {
+    return { kind: 'review', rel };
   }
   if (rel === d.globalSummary) {
     return { kind: 'globalSummary', rel };

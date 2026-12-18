@@ -59,6 +59,7 @@ const lastConflictSignature = new Map<string, string>();
  */
 export async function buildProjectTree(project: NovelProject): Promise<ProjectTree> {
   const styleGuidePath = project.relPath(project.stylePath);
+  const reviewGuidePath = project.relPath(project.reviewPath);
   const globalSummaryPath = project.relPath(project.globalSummaryPath);
   const threadsPath = project.relPath(project.threadsDir);
   const chaptersRoot = project.relPath(project.chaptersDir);
@@ -91,6 +92,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       loreRoot,
       globalSummaryThrough: 0,
       styleGuidePath,
+      reviewGuidePath,
       globalSummaryPath,
       threadsPath,
       threads: { lines: [], current: 0, through: 0, watch: { lines: [], foreshadowing: [], unplanted: [] } },
@@ -285,6 +287,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     loreRoot,
     globalSummaryThrough: manifest.globalSummaryThrough ?? 0,
     styleGuidePath,
+    reviewGuidePath,
     globalSummaryPath,
     threadsPath,
     // 「叙事线」页签：一条线一行。线上的实际事件都是定稿写进来的：状态按叙事线判到的那一章算（四期的水位，不超过定稿到），

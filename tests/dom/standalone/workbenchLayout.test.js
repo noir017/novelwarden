@@ -6,7 +6,7 @@
  * |---|---|
  * | 骨架 | 各页装在哪一栏：工程 / 文件 / 版本在左侧栏，对话 / Agent 与会话下拉在右侧栏，日志在底部面板，设置先收在 #wbTabHost；状态栏接管书名、Git、长任务、编辑区那一格 |
  * | 活动栏 | 章节 / 角色 / 设定 / 叙事线 / 文件 / 版本，设置沉底；四个子页签切工程页、标题跟着换、只亮当前那一颗；点亮着的那一颗收起左侧栏 |
- * | 工程页 | 没有自己的页签条与「概览」：「全书」组（小说配置、全书走向、文风指南、全文大纲）在章节页顶上，角色、设定两组叫角色图谱、设定清单 |
+ * | 工程页 | 没有自己的页签条与「概览」：「全书」组（小说配置、全书走向、文风指南、审核指南、全文大纲）在章节页顶上，角色、设定两组叫角色图谱、设定清单 |
  * | 三栏开关 | Ctrl+B / Ctrl+Alt+B / Ctrl+J、状态栏「日志」与对话栏开关；日志面板开着时红点收掉 |
  * | 看得见哪几页 | 连上（init）报一次 `visibleTabs`，之后开关一栏、开会话下拉就再报；收起的栏不算 |
  * | 重连 | 刚连上时后端推回来的 `tab` 不替作者打开收起的对话栏，之后的照常打开 |
@@ -109,7 +109,7 @@ describe('活动栏与工程页', { skip: JSDOM_SKIP }, () => {
     const groups = [...panel.querySelectorAll('.group-name')].map((n) => n.textContent);
     assert.deepEqual(groups.slice(0, 2), ['全书', '正文']);
     const book = [...panel.querySelector('[data-group="book"]').querySelectorAll('.row-label')].map((n) => n.textContent);
-    assert.deepEqual(book, ['小说配置', '全书走向', '文风指南', '全文大纲']);
+    assert.deepEqual(book, ['小说配置', '全书走向', '文风指南', '审核指南', '全文大纲']);
     assert.deepEqual(h.lit(), ['章节']);
   });
 

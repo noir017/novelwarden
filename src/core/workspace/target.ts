@@ -87,6 +87,8 @@ function objectNameOf(project: NovelProject, rel: string, index?: TargetIndex): 
       return k.doc;
     case 'style':
       return 'style';
+    case 'review':
+      return 'review';
     case 'globalSummary':
       return 'global';
     case 'chapter': {

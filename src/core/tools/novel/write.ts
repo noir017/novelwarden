@@ -116,7 +116,7 @@ export const writeTool: ToolDef = {
 
   description:
     '新建、覆盖或追加书里的一个对象，或其中一节、一个字段。target 写对象名：chapter:N 正文、plot:N 细纲、character:名、' +
-    'lore:[分类/]名、thread:名、config、premise、style、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份），' +
+    'lore:[分类/]名、thread:名、config、premise、style、review（审核指南，只给审核用）、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份、review#逻辑审核），' +
     '带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。' +
     'mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。' +
     'content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；' +
@@ -539,6 +539,8 @@ function describe(err: unknown, r: ResolvedTarget, mode: WriteMode): string {
           `${err.message}。要替换它就用 mode=overwrite（改之前那一版会存下，作者可以撤销）；` +
           (r.kind === 'chapter' || r.kind === 'style' || r.kind === 'global' || r.kind === 'file'
             ? '要接在后面写用 mode=append。'
+            : r.kind === 'review'
+              ? '要接在后面写用 mode=append，只改其中一节用 #逻辑审核 / #语感审核。'
             : '只改其中一节用 #小节（如 #关键事件），接着写某一节加 mode=append。')
         );
       case 'outOfRoot':

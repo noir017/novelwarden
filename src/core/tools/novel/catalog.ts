@@ -45,7 +45,7 @@ const BRIEF_CHARS = 40;
 export const catalogTool: ToolDef = {
   name: 'catalog',
   description:
-    '看全书有什么（只读）。缺省 scope=overview 一屏总览：开头是「一类信息只写一处」的规则，再是基础文档（config / premise / style / global）、' +
+    '看全书有什么（只读）。缺省 scope=overview 一屏总览：开头是「一类信息只写一处」的规则，再是基础文档（config / premise / style / review / global）、' +
     '各分卷的章号区间、章节进度与待同步的章、角色、设定、叙事线。' +
     'scope=chapter 列章节表（对象名、标题、所在分卷、字数、同步状态与正文路径），from / to 限定章号；' +
     'scope=character / lore / thread 列全部角色卡、设定条目、叙事线；scope=file 列对象以外的作者文件（只能按路径读、搜）。' +
@@ -146,14 +146,21 @@ export function isLooseFile(project: NovelProject, rel: string): boolean {
 
 // ---------------------------------------------------------------- 总览
 
+const REVIEW_STATE: Record<'missing' | 'template' | 'written', string> = {
+  missing: '还没有',
+  template: '还是空模板',
+  written: '已写',
+};
+
 async function overview(project: NovelProject): Promise<{ text: string; count: number }> {
   const index = await buildPipelineIndex(project);
-  const [cards, entries, threadPaths, layout, styleUntouched, global, annotationFiles, loose] = await Promise.all([
+  const [cards, entries, threadPaths, layout, styleUntouched, review, global, annotationFiles, loose] = await Promise.all([
     project.listCharacters(),
     project.listLore(),
     project.listThreadPaths(),
     project.volumeLayout(),
     project.styleGuideUntouched(),
+    project.reviewGuideState(),
     project.readGlobalSummary(),
     listAnnotationFiles(project),
     looseFiles(project),
@@ -168,6 +175,7 @@ async function overview(project: NovelProject): Promise<{ text: string; count: n
     `- config 小说配置：${filled.config ? '已填' : '还是空模板'}`,
     `- premise 全书走向：${filled.premise ? '已填' : '还是空模板'}`,
     `- style 文风指南：${styleUntouched ? '还是模板' : '已写'}`,
+    `- review 审核指南（只给审核用，写前简报不带）：${REVIEW_STATE[review]}`,
     `- global 全文大纲：${hasOutline(global) ? `已写${through ? `（上次记到第 ${through} 章）` : ''}` : '还没有'}`
   );
 

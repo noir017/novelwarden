@@ -27,7 +27,7 @@
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md` / `world.md`）小节换新与配置 frontmatter 合并。 |
 | [handlers/plot.ts](handlers/plot.ts) | 细纲渲染、写 `upstreamHash`、`renderFinalizedPlot` 定稿写回与副本清定稿指纹（`afterCopy`）。 |
 | [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）与写后 `syncManifest`（支持 `deferAfter`）。 |
-| [handlers/doc.ts](handlers/doc.ts) | `style` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
+| [handlers/doc.ts](handlers/doc.ts) | `style` / `review` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
 | [handlers/plain.ts](handlers/plain.ts) | `other` / `draft` 纯文本直通处理，无记账。 |
 
 ## 核心契约与不变量
@@ -52,7 +52,7 @@
 
 ### 种类与新鲜度指纹链（`kind.ts` · 第 9 / 10 / 18 条）
 
-- **种类**：`setting`、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
+- **种类**：`setting`、`style`、`globalSummary`、`threads`（`threads/*.md`）、`sensitive`（`.novelwarden/sensitive.txt`，存历史但不进指纹链）、`review`（`.novelwarden/review.md` 审核指南，存历史但不进指纹链与任何上下文）、`plot`（`summaries/` 下镜像路径）、`chapter`（不认扩展名）、`character`、`lore`、`draft`（永不自动进上下文）、`annotation`（`.novelwarden/annotations/` 镜像路径）、`other`。老目录 `scenes/`、`volumes/`、`manuscripts/`、`plots/`、`skills/` 判 `other` 但仍受 `isProtectedPath` 保护。
 - **记账下沉与不变量（第 18 条）**：
   - 手写产物（无 `upstreamHash` / `writtenFrom`）永不标脏。
   - `plotContentHash` 只哈希小节，不含 frontmatter 与 `status: done`。

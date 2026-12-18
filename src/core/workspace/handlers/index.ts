@@ -15,6 +15,7 @@ import { chapterHandler } from './chapter';
 const REGISTRY: Partial<Record<ArtifactKind, Handler>> = {
   setting: settingHandler,
   style: docHandler,
+  review: docHandler,
   globalSummary: docHandler,
   threads: docHandler,
   sensitive: plainHandler,

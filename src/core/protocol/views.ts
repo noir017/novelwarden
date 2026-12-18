@@ -103,6 +103,8 @@ export interface ProjectTree {
   loreRoot: string;
   globalSummaryThrough: number;
   styleGuidePath: string;
+  /** 审核指南（`review.md`）。可能还不存在：工程页点那一行时后端按模板建好再打开（`controller/starterDocs.ts`）。 */
+  reviewGuidePath: string;
   globalSummaryPath: string;
   /** 叙事线目录（`threads/`，一条线一个文件）。排线失败的红 ❗ 挂在它上面（`failures` 按它索引）。 */
   threadsPath: string;
