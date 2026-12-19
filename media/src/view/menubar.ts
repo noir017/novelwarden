@@ -1,9 +1,10 @@
 /**
  * 独立版的「文件 / 编辑 / 视图 / 帮助」：活动栏顶上那颗「≡」（`#wbMenubar` 里，没有它就直接 return——插件）。
- * 「≡」先列这四个与「命令面板…」「转到…」「全书查找替换…」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
- * 点一下是把下拉换成它的、仍贴着「≡」（手指没有悬停，贴边的级联会盖住手指）。状态栏左端的书名（`#wbTitle`）点开是「最近打开 / 换书」。
+ * 「≡」先列这四个与「命令面板…」「转到…」「全书查找替换…」「最近打开的书」：鼠标移到四个之一在旁边展开它的整份菜单（宽屏），
+ * 点一下是把下拉换成它的、仍贴着「≡」（手指没有悬停，贴边的级联会盖住手指）。「最近打开的书」与状态栏左端的书名（`#wbTitle`）
+ * 点开的是同一份「最近打开 / 换书」：开着「新窗口中打开项目」时点一本是在新窗口里开，多开几本书不必再进「打开文件夹…」。
  * 手机上（`../narrow.ts`）「≡」在顶栏（`#wbTopMenuBtn`），这几份菜单与别处借这套引擎弹的下拉都换成底部面板（`sheet.ts`），
- * 「≡」那一层另加「切换书」「主题」两项（状态栏在手机上不显示）。
+ * 「≡」那一层另加「主题」一项、「最近打开的书」右边写着这本书的名字（状态栏在手机上不显示）。
  * 命令面板（`editor/quickOpen.ts`，Ctrl+K）要的命令也从这里的项现生成（`menuCommands`，经 `window.__nfMenuCommands`）。
  *
  * 不复用右键菜单引擎：缺悬停切菜单和子菜单。
@@ -92,7 +93,7 @@ const BOOK_KEY = 'book';
 const DROP_KEY = 'drop';
 
 /** 底部面板（手机）上每一层的标题。 */
-const MENU_TITLE: Record<string, string> = { main: '菜单', book: '切换书', file: '文件', edit: '编辑', view: '视图', help: '帮助' };
+const MENU_TITLE: Record<string, string> = { main: '菜单', book: '最近打开的书', file: '文件', edit: '编辑', view: '视图', help: '帮助' };
 /** 命令面板里列哪几份菜单（「≡」那一层与书名下拉的项都在这四份里有）。 */
 const COMMAND_MENUS = ['file', 'edit', 'view', 'help'] as const;
 
@@ -341,6 +342,8 @@ function entriesOf(key: string): MenuEntry[] {
       commandPaletteMenuEntry(),
       quickOpenMenuEntry(),
       bookFindMenuEntry(),
+      { label: 'sep' },
+      recentBooksEntry(),
       ...phoneMainExtras(),
     ];
   }
@@ -415,20 +418,21 @@ function entriesOf(key: string): MenuEntry[] {
 }
 
 /**
- * 手机上「≡」那一层多两项：状态栏在手机上不显示，换书（书名的下拉）与切换主题（状态栏右端那颗）挪到这里。
- * 主题那一项点的就是状态栏上那颗按钮（它藏着、照样能点），说法跟着它的提示走（「切换到浅色主题」）。
+ * 「≡」那一层的「最近打开的书」：展开的就是状态栏书名那份下拉（`BOOK_KEY`）。
+ * 手机上状态栏不显示，右边写着这本书的名字；宽屏上不写（状态栏上有），留着「›」。
+ */
+function recentBooksEntry(): MenuEntry {
+  const book = phoneScreen() ? bookName() : '';
+  return { label: MENU_TITLE[BOOK_KEY], menu: BOOK_KEY, ...(book ? { note: book } : {}) };
+}
+
+/**
+ * 手机上「≡」那一层多一项切换主题：状态栏在手机上不显示，状态栏右端那颗挪到这里。
+ * 点的就是状态栏上那颗按钮（它藏着、照样能点），说法跟着它的提示走（「切换到浅色主题」）。
  */
 function phoneMainExtras(): MenuEntry[] {
-  if (!phoneScreen()) {
-    return [];
-  }
-  const book = bookName();
-  const theme = document.getElementById('wbThemeBtn');
-  return [
-    { label: 'sep' },
-    { label: '切换书', menu: BOOK_KEY, ...(book ? { note: book } : {}) },
-    ...(theme ? [{ label: theme.title || '切换主题', run: () => theme.click() }] : []),
-  ];
+  const theme = phoneScreen() ? document.getElementById('wbThemeBtn') : null;
+  return theme ? [{ label: theme.title || '切换主题', run: () => theme.click() }] : [];
 }
 
 /**
