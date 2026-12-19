@@ -938,6 +938,7 @@ async function runCardUpdate(
     appearsIn: appearances,
     updatedThrough,
     ...(baseThrough !== undefined ? { baseThrough } : {}),
+    archived: card.archived,
     sections,
   };
 

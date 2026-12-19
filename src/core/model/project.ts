@@ -1432,6 +1432,7 @@ export class NovelProject {
         appearsIn: asNumberArray(frontmatter.appearsIn),
         updatedThrough: asNumber(frontmatter.updatedThrough),
         ...throughField(frontmatter.baseThrough),
+        archived: asBoolean(frontmatter.archived) || undefined,
         body: stripH1(body),
         sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
       });
@@ -1460,6 +1461,7 @@ export class NovelProject {
         ...(updatedThrough !== undefined && updatedThrough >= 0 ? { updatedThrough } : {}),
         ...throughField(frontmatter.baseThrough),
         ...(asBoolean(frontmatter.alwaysInclude) ? { alwaysInclude: true } : {}),
+        ...(asBoolean(frontmatter.archived) ? { archived: true } : {}),
         ...(bodyHash ? { bodyHash } : {}),
         body: stripH1(body),
       });
@@ -1618,6 +1620,7 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
     appearsIn: card.appearsIn?.length ? card.appearsIn.map(String) : undefined,
     updatedThrough: card.updatedThrough,
     baseThrough: card.baseThrough,
+    archived: card.archived ? true : undefined,
   });
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
@@ -1631,6 +1634,7 @@ export function renderLoreEntry(entry: WritableLoreEntry): string {
     keywords: entry.keywords,
     brief: entry.brief?.trim() || undefined,
     alwaysInclude: entry.alwaysInclude ? true : undefined,
+    archived: entry.archived ? true : undefined,
     updatedThrough: entry.updatedThrough,
     baseThrough: entry.baseThrough,
     bodyHash: entry.bodyHash || undefined,

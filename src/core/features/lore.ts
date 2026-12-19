@@ -532,6 +532,7 @@ async function integrateOne(
     brief: draft.brief || entry.brief,
     body,
     ...(entry.alwaysInclude ? { alwaysInclude: true } : {}),
+    ...(entry.archived ? { archived: true } : {}),
     updatedThrough: through,
     ...(baseThrough !== undefined ? { baseThrough } : {}),
     bodyHash: hash(body.trim()),

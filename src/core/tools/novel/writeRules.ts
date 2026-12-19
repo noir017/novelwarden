@@ -498,6 +498,13 @@ export function validateField(field: string, raw: string): FieldCheck {
         ? { error: `alwaysInclude 只写 true 或 false，收到「${clip(s)}」。未落盘。` }
         : { value: on, shown: on ? 'true（常驻底盘：写前简报与写正文总带上）' : 'false' };
     }
+    case 'archived': {
+      // 同一把尺子，lore 与 character 共用（locator.ts 的 FIELDS_OF 两边都有）：认不出就拒写，不猜。
+      const on = asBoolean(s);
+      return on === undefined
+        ? { error: `archived 只写 true 或 false，收到「${clip(s)}」。未落盘。` }
+        : { value: on, shown: on ? 'true（归档：关键词/一层连带/检索兜底等隐式命中跳过它，点名、@ 引用、search 不受影响）' : 'false' };
+    }
     case 'kind': {
       const kind = threadKindOf(s);
       return kind ? { value: kind, shown: kind } : { error: `kind 只能是 ${THREAD_KINDS.join(' / ')}，收到「${clip(s)}」。未落盘。` };
@@ -611,9 +618,9 @@ export function syncFateOf(section: string, no: number): string | undefined {
 
 const HEADING_FM_RE = /^#{1,3}\s+(?:name|title)\s*:/i;
 const SQUASHED_NO_FENCE_RE =
-  /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief|alwaysInclude)\s*:/i;
+  /^(?:name|title)\s*:\s*.*\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|keywords|brief|alwaysInclude|archived)\s*:/i;
 const SQUASHED_FIELD_RE =
-  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|baseThrough|keywords|brief|alwaysInclude|bodyHash)\s*:/;
+  /\s+(?:name|title|aliases|tags|gender|firstAppear|lastSeen|appearsIn|updatedThrough|baseThrough|keywords|brief|alwaysInclude|archived|bodyHash)\s*:/;
 
 /**
  * content 里 YAML frontmatter 的轻量形状校验（从 write.ts 的 `validateCardFrontmatter` 泛化来，各种类共用）：未闭合的 `---`、
