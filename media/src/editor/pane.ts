@@ -37,7 +37,6 @@ import type { MenuItem } from '../globals';
 import type { EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
 import { locateQuote } from '../protocol';
 import {
-  areaMenuItems,
   clampSelection,
   emitEditorChange,
   indentUnit,
@@ -46,7 +45,7 @@ import {
 } from './api';
 import type { EditSource } from './api';
 import { renderBreadcrumb } from './breadcrumb';
-import { areaCopy, areaCut, areaPaste } from './clipboard';
+import { areaMenu } from './clipboard';
 import { requestClose } from './closing';
 import { askDialog } from './dialog';
 import { scrollToOffset } from './highlight';
@@ -1224,30 +1223,8 @@ export function createPane(
   // 标签条空白处右键：以当前激活标签为准。
   onContextMenu(el.tabs, () => (pane.activePath ? tabMenuItems(pane.activePath) : []));
 
-  // 正文区菜单：预览模式没有可编辑内容，provider 返回空数组即不弹。
-  // 功能模块加的项（按在名字上：打开它的卡或条目）排在最前面，见 api.ts 的 addAreaMenu。
-  onContextMenu(el.area, (at) => {
-    if (previewing(activeFile())) {
-      return [];
-    }
-    const hasSel = el.area.selectionStart !== el.area.selectionEnd;
-    const extra = areaMenuItems(pane, at);
-    return [
-      ...extra,
-      ...(extra.length > 0 ? [{ sep: true } as const] : []),
-      { label: '剪切', disabled: !hasSel, run: () => areaCut(pane) },
-      { label: '复制', disabled: !hasSel, run: () => areaCopy(el.area) },
-      { label: '粘贴', run: () => void areaPaste(pane) },
-      { sep: true },
-      {
-        label: '全选',
-        run: () => {
-          el.area.focus();
-          el.area.select();
-        },
-      },
-    ];
-  });
+  // 正文区菜单（与选字浮条的「⋯」同一张，见 clipboard.ts 的 areaMenu）。
+  onContextMenu(el.area, (at) => areaMenu(pane, at));
 
   // 谁被点/被聚焦，谁就是「当前」这一块——Ctrl+S 保存的是它。
   // 换了一块就等于换了「正在编辑的文件」，资源管理器的高亮要跟着走。

@@ -1,5 +1,5 @@
 /**
- * 正文区右键菜单的剪切 / 复制 / 粘贴。
+ * 正文区右键菜单（`areaMenu`）与它的剪切 / 复制 / 粘贴。
  *
  * 之所以要自己实现这三样：全局 `contextmenu` 监听无条件 `preventDefault()`
  * （菜单风格统一），原生的复制/粘贴菜单不会出现，代价就是这里得补回来。
@@ -13,6 +13,8 @@
  * 键盘上的 Ctrl+X / Ctrl+V 不经这里：浏览器自己改 textarea、发 `input`，由 `pane.ts` 照常记账。
  */
 import { toast } from '../globals';
+import type { MenuContext, MenuItem } from '../globals';
+import { areaMenuItems } from './api';
 import type { Pane } from './store';
 
 /** 复制选中的文字。返回是否交给了剪贴板（异步写入事后失败只会提示，返回时还不知道）。 */
@@ -56,4 +58,32 @@ export async function areaPaste(pane: Pane): Promise<void> {
   const area = pane.area;
   area.focus();
   pane.applyEdit(area.selectionStart, area.selectionEnd, text);
+}
+
+/**
+ * 正文区那一整张菜单：右键（`pane.ts`）与选字浮条的「⋯」（`selectionBar.ts`）共用。功能模块加的项（按在名字上打开它的卡或条目、
+ * 批注）按 `at` 的落点认，排在最前面（`api.ts` 的 `addAreaMenu`）。预览模式没有可编辑的内容，给空数组即不弹。
+ */
+export function areaMenu(pane: Pane, at: MenuContext): MenuItem[] {
+  if (pane.isPreviewing()) {
+    return [];
+  }
+  const area = pane.area;
+  const hasSel = area.selectionStart !== area.selectionEnd;
+  const extra = areaMenuItems(pane, at);
+  return [
+    ...extra,
+    ...(extra.length > 0 ? [{ sep: true } as const] : []),
+    { label: '剪切', disabled: !hasSel, run: () => areaCut(pane) },
+    { label: '复制', disabled: !hasSel, run: () => areaCopy(area) },
+    { label: '粘贴', run: () => void areaPaste(pane) },
+    { sep: true },
+    {
+      label: '全选',
+      run: () => {
+        area.focus();
+        area.select();
+      },
+    },
+  ];
 }

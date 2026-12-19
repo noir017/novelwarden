@@ -1,14 +1,17 @@
 /**
- * 触屏的选字浮条（`media/src/editor/selectionBar.ts`）：手指选中一段、连点两下弹「批注｜复制｜剪切｜粘贴」；手指长按正文不弹我们的
- * 右键菜单（`view/menu.ts` 认长按用 `touch.ts` 的 `isLongPress`）。
+ * 选字浮条（`media/src/editor/selectionBar.ts`）：正文区里选中一段（手指、鼠标、键盘都算）、手指连点两下弹「批注｜复制｜剪切｜粘贴｜全选｜⋯」，
+ * 选区在浮条就在；「⋯」弹正文区右键菜单；手指长按正文不弹我们的右键菜单（`view/menu.ts` 认长按用 `touch.ts` 的 `isLongPress`）。
  *
  * jsdom 没有排版：浮条摆在哪儿不在这里测。Android 壳把系统的选字条换成它那一半（`ShellWebView.java`）只有真机能看。
  *
  * | 用例 | 钉的是什么 |
  * |---|---|
- * | 手指选中 | 选区停稳之后才弹，按钮依次是批注、复制、剪切、粘贴、全选；选区收拢就收 |
+ * | 手指选中 | 选区停稳之后才弹，按钮依次是批注、复制、剪切、粘贴、全选、⋯；选区收拢就收 |
  * | 全选 | 选中整个文件、浮条留着且不再有「全选」 |
- * | 鼠标选中 | 不弹 |
+ * | 鼠标选中 | 按着拖的时候不弹，松开停稳了弹 |
+ * | 选区在就在 | 点了「复制」、按在浮条外面（不抢焦点）、按了键之后选区还在：先收，停稳了弹回来；组字时不弹，组完了弹 |
+ * | ⋯ | 按下不夺焦点；在按钮底下弹正文区右键菜单（剪切、复制、粘贴、全选），开着时浮条不出来；点了「复制」选区还在，浮条弹回来 |
+ * | 右键 | 鼠标右键弹了我们的菜单：浮条让开，按了别处再弹 |
  * | 批注 | 点了弹加批注的小框，批的是选中的那段 |
  * | 剪切 / 粘贴 | 剪切：选中的字没了、浮条收起；粘贴：剪贴板里的字换掉选中的 |
  * | 连点两下 | 选中那一整段（不含行首缩进）、当场弹；第二下的 click 截住（名词、批注浮窗不再弹）；空行上连点、先后点在两行上都不算 |
@@ -67,7 +70,7 @@ function harness() {
   };
 }
 
-describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
+describe('选字浮条', { skip: JSDOM_SKIP }, () => {
   let h;
   before(() => {
     h = harness();
@@ -80,7 +83,7 @@ describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
     h.select(at, at + 3);
     assert.equal(h.bar(), null, '选区还没停稳就弹了');
     await wait(SETTLE);
-    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选']);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选', '⋯']);
     h.select(at, at);
     assert.equal(h.bar(), null);
   });
@@ -92,19 +95,116 @@ describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
     await wait(SETTLE);
     h.press('全选');
     assert.equal(h.selected(), h.area().value);
-    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴']);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '⋯']);
     h.ui.doc.dispatchEvent(new h.ui.window.Event('selectionchange'));
     assert.ok(h.bar(), '自己设的选区回来的 selectionchange 不该收起');
     h.select(at, at);
     assert.equal(h.bar(), null);
   });
 
-  test('鼠标选中：不弹', async () => {
+  test('鼠标选中：按着拖的时候不弹，松开停稳了弹', async () => {
     const at = TEXT.indexOf('门开了');
     h.mouse();
     h.select(at, at + 3);
     await wait(SETTLE);
+    assert.equal(h.bar(), null, '还按着鼠标就弹了');
+    h.pointer('pointerup', 'mouse');
+    assert.equal(h.bar(), null, '松开还没停稳就弹了');
+    await wait(SETTLE);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选', '⋯']);
+    h.select(at, at);
     assert.equal(h.bar(), null);
+  });
+
+  test('选区在浮条就在：点了「复制」、按在浮条外面、按了键之后选区还在，先收、停稳了弹回来', async () => {
+    const at = TEXT.indexOf('门开了');
+    h.finger();
+    h.select(at, at + 3);
+    await wait(SETTLE);
+    h.press('复制');
+    assert.equal(h.bar(), null);
+    await wait(SETTLE);
+    assert.ok(h.bar(), '复制之后选区还在，浮条该弹回来');
+
+    // 按在不夺焦点的地方（手机正文页「↶」那种按钮）：焦点与选区都没变。
+    h.pointer('pointerdown', 'touch', h.ui.doc.body);
+    assert.equal(h.bar(), null, '按在浮条外面先收');
+    await wait(SETTLE);
+    assert.ok(h.bar(), '选区还在，浮条该弹回来');
+
+    h.area().dispatchEvent(new h.ui.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'c', ctrlKey: true }));
+    assert.equal(h.bar(), null, '按键先收');
+    await wait(SETTLE);
+    assert.ok(h.bar(), 'Ctrl+C 之后选区还在，浮条该弹回来');
+    h.select(at, at);
+  });
+
+  test('输入法组字时不弹，组完了选区还在再弹', async () => {
+    const at = TEXT.indexOf('门开了');
+    h.finger();
+    h.select(at, at + 3);
+    await wait(SETTLE);
+    assert.ok(h.bar());
+    h.area().dispatchEvent(new h.ui.window.CompositionEvent('compositionstart', { bubbles: true }));
+    assert.equal(h.bar(), null);
+    h.ui.doc.dispatchEvent(new h.ui.window.Event('selectionchange'));
+    await wait(SETTLE);
+    assert.equal(h.bar(), null, '组字中弹了');
+    h.area().dispatchEvent(new h.ui.window.CompositionEvent('compositionend', { bubbles: true }));
+    await wait(SETTLE);
+    assert.ok(h.bar(), '组完了选区还在，浮条该弹回来');
+    h.select(at, at);
+  });
+
+  test('「⋯」：弹正文区右键菜单，开着时浮条不出来；点「复制」之后选区还在，浮条弹回来', async () => {
+    const at = TEXT.indexOf('门开了');
+    h.finger();
+    h.select(at, at + 3);
+    await wait(SETTLE);
+    const more = [...h.ui.doc.querySelectorAll('.ed-selbar .ed-selbar-btn')].find((b) => b.textContent === '⋯');
+    assert.equal(more.title, '更多');
+    h.press('⋯');
+    assert.equal(h.bar(), null);
+    const menu = h.ui.doc.querySelector('.ctx-menu');
+    assert.ok(menu, '没弹右键菜单');
+    const items = [...menu.querySelectorAll('button')].map((b) => b.textContent);
+    assert.deepEqual(items.slice(-4), ['剪切', '复制', '粘贴', '全选']);
+    // 菜单开着：选区变了也不弹浮条。
+    h.ui.doc.dispatchEvent(new h.ui.window.Event('selectionchange'));
+    await wait(SETTLE);
+    assert.equal(h.bar(), null, '菜单开着时浮条出来了');
+
+    const copy = [...menu.querySelectorAll('button')].find((b) => b.textContent === '复制');
+    const down = new h.ui.window.PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch' });
+    copy.dispatchEvent(down);
+    assert.equal(down.defaultPrevented, true, '菜单按下不该夺焦点');
+    copy.click();
+    assert.equal(h.ui.doc.querySelector('.ctx-menu'), null);
+    await wait(SETTLE);
+    assert.ok(h.bar(), '复制之后选区还在，浮条该弹回来');
+    h.select(at, at);
+  });
+
+  test('鼠标右键弹了我们的菜单：浮条让开，按了别处再弹', async () => {
+    const at = TEXT.indexOf('门开了');
+    h.mouse();
+    h.select(at, at + 3);
+    h.pointer('pointerup', 'mouse');
+    await wait(SETTLE);
+    assert.ok(h.bar());
+    h.mouse();
+    const right = new h.ui.window.PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', clientX: 20, clientY: 20 });
+    h.area().dispatchEvent(right);
+    h.pointer('pointerup', 'mouse');
+    assert.ok(h.ui.doc.querySelector('.ctx-menu'));
+    await wait(SETTLE);
+    assert.equal(h.bar(), null, '右键菜单开着时浮条出来了');
+    h.ui.doc.body.click();
+    h.pointer('pointerdown', 'mouse', h.ui.doc.body);
+    h.pointer('pointerup', 'mouse', h.ui.doc.body);
+    await wait(SETTLE);
+    assert.ok(h.bar(), '收了右键菜单、选区还在，浮条该弹回来');
+    h.select(at, at);
   });
 
   test('批注：弹加批注的小框，批的是选中的那段', async () => {
@@ -150,7 +250,7 @@ describe('触屏的选字浮条', { skip: JSDOM_SKIP }, () => {
     const second = h.tap(at + 1);
     h.area().removeEventListener('click', spy);
     assert.equal(h.selected(), '他缓缓抬起头，眼中闪过一丝复杂。');
-    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选']);
+    assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选', '⋯']);
     assert.deepEqual(reached, [first], '第二下不该再落到正文区上（会弹名词 / 批注浮窗）');
     assert.notEqual(second, first);
     // 自己设的选区回来的那一发 selectionchange 不收
