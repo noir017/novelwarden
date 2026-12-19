@@ -102,9 +102,10 @@ describe('调用次数与字数描述', () => {
     assert.equal(p.describeCalls(p.ONE_CALL), '预计 1 次调用');
     assert.equal(p.describeCalls({ low: 2, high: 4, max: 6 }), '预计 2–4 次调用，最多 6 次');
     assert.deepEqual(p.addCalls(p.ONE_CALL, p.ONE_CALL), { low: 2, high: 2, max: 2 });
-    assert.equal(p.transcribedCalls(3, '每章 ').low, 6);
-    assert.equal(p.loreEntryCalls(2).max, 12);
-    assert.equal(p.threadsBackfillCalls(2, true).low, 6);
+    // 转写不计次数（2026-12-19）：只算写的那几次。
+    assert.equal(p.transcribedCalls(3, '每章 ').low, 3);
+    assert.equal(p.loreEntryCalls(2).max, 4);
+    assert.equal(p.threadsBackfillCalls(2, true).low, 3);
   });
 
   test('describeWriteLength', () => {

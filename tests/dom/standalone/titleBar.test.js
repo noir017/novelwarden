@@ -66,7 +66,7 @@ describe('编辑器标题栏', { skip: JSDOM_SKIP }, () => {
     assert.equal(part('.ed-tb-words').textContent, '2980 / 3000 字');
     assert.ok(seg('chapter').classList.contains('active'));
     assert.equal(main().textContent, '同步');
-    assert.match(main().title, /预计 6–8 次调用，最多 12 次/);
+    assert.match(main().title, /预计 3–4 次调用（/);
     assert.ok(!part('.ed-primary-caret').classList.contains('hidden'));
   });
 

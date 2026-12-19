@@ -1,15 +1,17 @@
 /**
  * 同步一章里除叙事线以外的几步改成转写（2026-10-25）：照正文更新细纲（人物处境就在里面）、故事时间，干活的模型按格式写自然语言，
- * 「转写」那一档的模型照抄成原来那份 JSON（features/transcribe.ts）。叙事线那一步这里直接给 JSON（不转），它自己的断言在别处。
+ * 2026-12-19 起程序先按格式拆（features/formatParse.ts），拆不准才由「转写」那一档的模型照抄成原来那份 JSON（features/transcribe.ts），
+ * 转写不计调用次数。叙事线那一步这里直接给 JSON（不转），它自己的断言在别处。转写那条路靠在原文前面加一句开场白（`preamble`）逼出来。
  *
  * 作者定的：所有要模型直接输出 JSON 的步骤都改成这种模式；转写用**固定的转写模型**（不跟对话页选的、也不跟确认框上为这一次挑的）。
  *
  * | 用例组 | 钉的是什么 |
  * |---|---|
- * | 同步一章 · 两步都照抄收下 | 写的是对话页那个模型、转写的是转写那一档；转写只带合同与原文；细纲（八节、出场人物别名、状态变更一人一行、连续性事实证据、设定）、时间线都落盘，角色卡不动；次数 = 写 3 + 转写 2 |
- * | 转写改了字 | 不收，重转一次，说清哪几处不是原文里的字；第二次照抄的落盘 |
- * | 补推时间 · 一批两章 | 写一次、转一次；「看不出」转成推不出（+?）；确认框报「预计 2 次，最多 3 次」、单列转写那一档 |
- * | 转写模型调用失败 | 原来的失败走法：细纲按小节读原文照样落盘（出场人物从文字里认）；故事时间挂黄 ❗，次数照算 |
+ * | 同步一章 · 照格式写 | 程序直接拆、一次转写都不调；细纲（八节、出场人物别名、状态变更一人一行、连续性事实证据、设定）、时间线都落盘，角色卡不动；次数 = 写 3 |
+ * | 同步一章 · 多了开场白 | 程序拆不了交给转写：写的是对话页那个模型、转写的是转写那一档；转写只带合同与原文；次数只算写的 3 次 |
+ * | 转写改了字 | 不收，重转一次，说清哪几处不是原文里的字；第二次照抄的落盘；重转不计次数 |
+ * | 补推时间 · 一批两章 | 写一次、程序拆出两章；「看不出」转成推不出（+?）；确认框报「预计 1 次」、单列转写那一档 |
+ * | 转写模型调用失败 | 原来的失败走法：细纲按小节读原文照样落盘（出场人物从文字里认）；故事时间挂黄 ❗；次数只算写的 |
  * | 原文不像这一步的输出 | 「好的……」这种不花转写那一次，照原来报读不出来 |
  * | 提示词 | 两步都不再要 JSON；内容要求一条不少（字数、条数、照抄名字、证据用「」引原文） |
  */
@@ -129,6 +131,9 @@ let summaryCopies = [];
 let summaryProse = SUMMARY_PROSE;
 /** 补推那一批里，这些章「看不出」晚几天。 */
 let unknownDays = new Set();
+/** 写细纲、故事时间那两次的回答前面加的话：非空时程序拆不了，逼出转写那条路。 */
+let preamble = '';
+const PREAMBLE = '好的，下面按格式写：\n\n';
 
 function reply(messages) {
   const system = messages[0]?.content ?? '';
@@ -144,14 +149,14 @@ function reply(messages) {
     return '（认不出这份合同）';
   }
   if (system.includes(SUMMARY_MARK)) {
-    return summaryProse;
+    return preamble + summaryProse;
   }
   if (system.includes(FIND_MARK)) {
     return JSON.stringify({ events: [], newThreads: [], newForeshadowing: [] });
   }
   if (system.includes(TIME_MARK)) {
     const nos = [...user.matchAll(/【第(\d+)章 /g)].map((m) => Number(m[1]));
-    return nos.map((no) => timeProse(no, unknownDays.has(no) ? '看不出' : '1')).join('\n\n');
+    return preamble + nos.map((no) => timeProse(no, unknownDays.has(no) ? '看不出' : '1')).join('\n\n');
   }
   return '（认不出这一步）';
 }
@@ -214,17 +219,66 @@ after(() => {
   if (t) cleanup(t.dir, bundle?.db);
 });
 
-describe('同步一章 · 细纲、故事时间都按格式写，转写模型照抄', () => {
+describe('同步一章 · 细纲、故事时间都照格式写：程序直接拆，不调转写', () => {
   let outcome;
   before(async () => {
     fake.reset();
     outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
   });
 
-  test('写 3 次（细纲、叙事线、故事时间）、转写 2 次（叙事线直接给了 JSON，不转）；账对得上', () => {
+  test('写 3 次（细纲、叙事线、故事时间），一次转写都没调；账对得上', () => {
+    assert.equal(fake.callCount(), 3);
+    assert.equal(outcome.calls, 3);
+    assert.equal(callsWith(TRANSCRIBER).length, 0);
+  });
+
+  test('写的那几次不要 JSON', () => {
+    for (const mark of [SUMMARY_MARK, TIME_MARK]) {
+      const i = callsWith(mark)[0];
+      assert.ok(systemOf(i).includes('不写 JSON'), systemOf(i).slice(0, 400));
+    }
+    assert.ok(userOf(callsWith(TIME_MARK)[0]).includes('请给第 2 章各判一次时间，按要求的格式写。'));
+  });
+
+  test('细纲落盘：八节照抄，出场人物带别名，连续性事实挂上正文原句，设定一节在', async () => {
+    const plot = t.read(PLOT(2));
+    assert.ok(plot.includes('林昭在客栈遇袭负伤，两日后离开青崖镇北上。'), plot);
+    assert.match(plot, /^cast: \[林昭\(昭公子\), 沈氏\]$/m);
+    assert.ok(plot.includes('- 青鳞从暗处偷袭林昭。'), plot);
+    assert.ok(plot.includes('林昭左臂被青鳞划伤') && plot.includes('血顺着左臂往下淌'), plot);
+    assert.ok(/## 设定\s+- 青崖镇〔地点〕/.test(plot), plot);
+    assert.ok(plot.includes('## 状态变更\n\n- 林昭：左臂带伤，离开青崖镇往北去了'), plot);
+    project.invalidate();
+    assert.ok((await project.getPlot(2)).sourceHash);
+  });
+
+  test('角色卡一个字不动：处境只在细纲里', () => {
+    assert.equal(t.read(CARD), `---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n`);
+  });
+
+  test('时间线写上这一章：晚 1 天，依据是正文原句，章内跳了 2 天，「无」的理由不留', async () => {
+    const e = (await timelineOf()).entries.find((x) => x.chapter === 2);
+    assert.ok(e, t.read(PLOT(2)));
+    assert.deepEqual(e.value, { kind: 'delta', days: 1 });
+    assert.equal(e.span, 3);
+    assert.equal(e.basis.kind, '依据');
+    assert.ok(e.basis.text.includes('次日清晨'), JSON.stringify(e));
+    assert.ok(!outcome.timeError, JSON.stringify(outcome));
+  });
+});
+
+describe('同步一章 · 回答前面多了开场白：程序拆不了，转写模型照抄', () => {
+  let outcome;
+  before(async () => {
+    preamble = PREAMBLE;
+    fake.reset();
+    outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
+    preamble = '';
+  });
+
+  test('写 3 次、转写 2 次（叙事线直接给了 JSON，不转）；转写不计次数', () => {
     assert.equal(fake.callCount(), 5);
-    assert.equal(outcome.calls, 5);
-    assert.equal(callsWith(TRANSCRIBER).length, 2);
+    assert.equal(outcome.calls, 3);
     for (const contract of ['【章节档案 JSON 合同】', '【故事时间 JSON 合同】']) {
       assert.equal(transcribesOf(contract).length, 1, contract);
     }
@@ -247,39 +301,10 @@ describe('同步一章 · 细纲、故事时间都按格式写，转写模型照
     assert.ok(userOf(tm).includes('- 开头的依据：「次日清晨，林昭推开客栈的门」'), userOf(tm));
   });
 
-  test('写的那几次不要 JSON', () => {
-    for (const mark of [SUMMARY_MARK, TIME_MARK]) {
-      const i = callsWith(mark)[0];
-      assert.ok(systemOf(i).includes('不写 JSON'), systemOf(i).slice(0, 400));
-    }
-    assert.ok(userOf(callsWith(TIME_MARK)[0]).includes('请给第 2 章各判一次时间，按要求的格式写。'));
-  });
-
-  test('细纲落盘：八节照抄，出场人物带别名，连续性事实挂上正文原句，设定一节在', async () => {
+  test('细纲照样落盘', () => {
     const plot = t.read(PLOT(2));
-    assert.ok(plot.includes('林昭在客栈遇袭负伤，两日后离开青崖镇北上。'), plot);
+    assert.ok(plot.includes('林昭在客栈遇袭负伤，两日后离开青崖镇北上。') && !plot.includes('好的'), plot);
     assert.match(plot, /^cast: \[林昭\(昭公子\), 沈氏\]$/m);
-    assert.ok(plot.includes('- 青鳞从暗处偷袭林昭。'), plot);
-    assert.ok(plot.includes('林昭左臂被青鳞划伤') && plot.includes('血顺着左臂往下淌'), plot);
-    assert.ok(/## 设定\s+- 青崖镇〔地点〕/.test(plot), plot);
-    // 原文写「无」的那一节换成空的，不落一个「无」字进去（这里没有「无」：状态变更有内容）。
-    assert.ok(plot.includes('## 状态变更\n\n- 林昭：左臂带伤，离开青崖镇往北去了'), plot);
-    project.invalidate();
-    assert.ok((await project.getPlot(2)).sourceHash);
-  });
-
-  test('角色卡一个字不动：处境只在细纲里', () => {
-    assert.equal(t.read(CARD), `---\nname: 林昭\n---\n\n# 林昭\n\n## 身份\n\n少年剑客\n`);
-  });
-
-  test('时间线写上这一章：晚 1 天，依据是正文原句，章内跳了 2 天，「无」的理由不留', async () => {
-    const e = (await timelineOf()).entries.find((x) => x.chapter === 2);
-    assert.ok(e, t.read(PLOT(2)));
-    assert.deepEqual(e.value, { kind: 'delta', days: 1 });
-    assert.equal(e.span, 3);
-    assert.equal(e.basis.kind, '依据');
-    assert.ok(e.basis.text.includes('次日清晨'), JSON.stringify(e));
-    assert.ok(!outcome.timeError, JSON.stringify(outcome));
   });
 });
 
@@ -287,8 +312,10 @@ describe('转写改了原文的字：不收，重转一次', () => {
   let outcome;
   before(async () => {
     summaryCopies = [{ ...SUMMARY_COPY, 关键事件: ['林昭夜探客栈，被青鳞所伤。'] }];
+    preamble = PREAMBLE;
     fake.reset();
     outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(2));
+    preamble = '';
   });
 
   test('重转那一次说清哪几处不是原文里的字', () => {
@@ -298,9 +325,9 @@ describe('转写改了原文的字：不收，重转一次', () => {
     assert.ok(userOf(second).includes('【上次转写不合格】这几处不是原文里的字：「林昭夜探客栈，被青鳞所伤。」'), userOf(second).slice(0, 800));
   });
 
-  test('多调的那一次记进账里', () => {
+  test('多调了一次转写，转写不计次数', () => {
     assert.equal(fake.callCount(), 6);
-    assert.equal(outcome.calls, 6);
+    assert.equal(outcome.calls, 3);
   });
 
   test('落盘的是第二次照抄的那一份', () => {
@@ -309,7 +336,7 @@ describe('转写改了原文的字：不收，重转一次', () => {
   });
 });
 
-describe('补推时间 · 一批两章：写一次、转一次', () => {
+describe('补推时间 · 一批两章：写一次，程序拆出两章', () => {
   before(async () => {
     // 第 3、4 章同步过（细纲记着正文的指纹），时间线里还没有它们。
     for (const no of [3, 4]) {
@@ -324,16 +351,15 @@ describe('补推时间 · 一批两章：写一次、转一次', () => {
     unknownDays = new Set();
   });
 
-  test('确认框报「预计 2 次，最多 3 次」，单列转写那一档', () => {
+  test('确认框报「预计 1 次」，单列转写那一档', () => {
     const c = h.confirms.at(-1);
-    assert.ok(c.message.includes('第 3–4 章') && c.message.includes('预计 2 次调用，最多 3 次'), c.message);
+    assert.ok(c.message.includes('第 3–4 章') && c.message.includes('预计 1 次调用（'), c.message);
     assert.ok(c.call.fixed?.some((f) => f.startsWith('转写') && f.endsWith('（不跟这一次挑的模型）')), JSON.stringify(c.call));
   });
 
-  test('一批写一次、转一次；转写的原文是两章各一节', () => {
-    assert.equal(fake.callCount(), 2);
-    assert.ok(systemOf(0).includes(TIME_MARK) && systemOf(1).includes(TRANSCRIBER));
-    assert.ok(userOf(1).includes('## 第3章') && userOf(1).includes('## 第4章'), userOf(1));
+  test('一批写一次，不调转写', () => {
+    assert.equal(fake.callCount(), 1);
+    assert.ok(systemOf(0).includes(TIME_MARK));
   });
 
   test('「看不出」转成推不出（+?），另一章晚 1 天', async () => {
@@ -347,9 +373,11 @@ describe('转写模型调用失败：照这几步原来解析失败的走法', (
   let outcome;
   before(async () => {
     behavior['p/small'] = 'fail';
+    preamble = PREAMBLE;
     fake.reset();
     outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(5));
     delete behavior['p/small'];
+    preamble = '';
   });
 
   test('细纲照样落盘：按小节读原文，出场人物与别名从文字里认', async () => {
@@ -368,9 +396,9 @@ describe('转写模型调用失败：照这几步原来解析失败的走法', (
     assert.ok(!(await timelineOf()).entries.some((e) => e.chapter === 5));
   });
 
-  test('发出去的转写也算钱：写 3 次 + 转写 2 次（都失败了）', () => {
+  test('写 3 次 + 转写 2 次（都失败了），转写不计次数', () => {
     assert.equal(fake.callCount(), 5);
-    assert.equal(outcome.calls, 5);
+    assert.equal(outcome.calls, 3);
   });
 });
 

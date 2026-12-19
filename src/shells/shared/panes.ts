@@ -409,7 +409,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <div class="pane-head"><span>同步前先判断改动</span><span class="meta">当前工程</span></div>
     <div class="hint">
       开启后，同步过、之后又改了正文的章，同步前先花 1 次调用问模型：这次改动影不影响剧情。不影响就直接标回已同步，
-      省下一整章的 6–8 次；影响再完整同步。只改了几个字（不超过 50 字、没碰到人名与设定）的章本来就按已同步算，不用问。
+      省下一整章的 3–4 次；影响再完整同步。只改了几个字（不超过 50 字、没碰到人名与设定）的章本来就按已同步算，不用问。
       此项记在当前工程的 <code>.novelwarden/project.json</code>，切换即刻生效。
     </div>
     <div class="grid">

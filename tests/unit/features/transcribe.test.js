@@ -62,6 +62,21 @@ describe('features/transcribe.ts · transcribeJson', () => {
     assert.equal(seen.length, 1);
   });
 
+  test('给了 parse：拆得出、过了查就收下，不调转写；拆不出或改了字才转写', async () => {
+    const parse = (s) => {
+      const m = /- 当前状态：(.+)/.exec(s);
+      return m ? { name: '林昭', state: m[1], role: 'protagonist', note: '无' } : undefined;
+    };
+    const { call, seen } = scripted(GOOD, GOOD);
+    const r = await T.transcribeJson(SOURCE, spec({ parse }), call);
+    assert.deepEqual([r.ok, r.direct, r.calls, seen.length, r.value.note], [true, false, 0, 0, '']);
+    const miss = await T.transcribeJson(SOURCE.replace('当前状态', '处境'), spec({ parse }), call);
+    assert.deepEqual([miss.ok, miss.calls, seen.length], [true, 1, 1]);
+    const off = await T.transcribeJson(SOURCE, spec({ parse: () => ({ name: '林昭', state: '左臂重伤' }) }), call);
+    assert.deepEqual([off.ok, off.calls, seen.length], [true, 1, 2]);
+    assert.match(off.notes[0], /按格式拆出来没过（这几处不是原文里的字：「左臂重伤」），交给转写/);
+  });
+
   test('照抄：一次过，「无」换成空的，交回规范化的 JSON；转写只带合同与原文', async () => {
     const { call, seen } = scripted(`好的：${JSON.stringify({ name: '林昭', state: '左臂受伤，藏在后院', role: 'protagonist', note: '无' })}`);
     const r = await T.transcribeJson(SOURCE, spec(), call);

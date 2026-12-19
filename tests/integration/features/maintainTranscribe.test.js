@@ -6,7 +6,7 @@
  *
  * | 用例组 | 钉的是什么 |
  * |---|---|
- * | 更新角色卡 · 照抄收下 | 写一次（不要 JSON，十个小标题）、转一次；转写只带合同与原文；照抄的落进卡里；确认框报「预计 2 次，最多 3 次」、单列转写 |
+ * | 更新角色卡 · 照抄收下 | 写一次（不要 JSON，十个小标题）、转一次；转写只带合同与原文；照抄的落进卡里；确认框报「预计 1 次」（转写不计）、单列转写 |
  * | 更新角色卡 · 改了字 | 不收，重转一次，说清哪几处；重转照抄了就照常写回 |
  * | 更新角色卡 · 转写调用失败 | 同从前解析失败：这一批跳过，卡一个字不改，卡上挂红 ❗ |
  * | 提取角色 | 按人物、小标题写，转写成数组；剧作称谓换成别名里的真名那条后处理照旧 |
@@ -188,9 +188,9 @@ describe('更新角色卡 · 按小标题写，转写照抄收下', () => {
     assert.doesNotMatch(card, /## 外貌\n\n无/);
   });
 
-  test('确认框报写 1 次、转写 1 次，单列转写交给谁', () => {
+  test('确认框报写 1 次（转写不计），单列转写交给谁', () => {
     const c = h.confirms.find((x) => x.message.includes('次调用'));
-    assert.ok(c.message.includes('分 1 批，预计 2 次调用，最多 3 次（写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次）'), c.message);
+    assert.ok(c.message.includes('分 1 批，预计 1 次调用（写 1 次，转写模型照抄成 JSON（转写不计次数））'), c.message);
     assert.ok(c.call.fixed?.some((x) => x.startsWith('转写 · 整理成 JSON') && x.includes('不跟这一次挑的模型')), JSON.stringify(c.call));
   });
 });
@@ -317,9 +317,9 @@ describe('提取角色 · 按人物、小标题写，转写成数组', () => {
     assert.equal(refOf(1), 'p/small');
   });
 
-  test('确认框报写 1 次、转写 1 次', () => {
+  test('确认框报写 1 次（转写不计）', () => {
     const c = h.confirms.find((x) => x.actions.includes('开始提取'));
-    assert.ok(c.message.includes('预计 2 次调用，最多 3 次'), c.message);
+    assert.ok(c.message.includes('预计 1 次调用（'), c.message);
   });
 
   test('照抄的建成卡；剧作称谓换成别名里的真名、并成一条（后处理照旧）', () => {
@@ -362,9 +362,9 @@ describe('记设定 · 一条一行写，转写成 {"设定":[…]}', () => {
     assert.ok(systemOf(1).includes(TRANSCRIBER) && userOf(1).includes('【设定 JSON 合同】') && userOf(1).includes('二层木楼'), userOf(1));
   });
 
-  test('确认框报写 1 次、转写 1 次，单列转写', () => {
+  test('确认框报写 1 次（转写不计），单列转写', () => {
     const c = lastConfirm();
-    assert.ok(c.message.includes('读第 1 章正文，预计 2 次调用，最多 3 次'), c.message);
+    assert.ok(c.message.includes('读第 1 章正文，预计 1 次调用（'), c.message);
     assert.ok(c.call.fixed?.some((x) => x.startsWith('转写 · 整理成 JSON')), JSON.stringify(c.call));
   });
 
@@ -440,9 +440,9 @@ describe('建条目 · 「一句话 / 关键词 / ## 概要」写，转写成 {b
     assert.ok(systemOf(1).includes(TRANSCRIBER) && userOf(1).includes('【设定条目 JSON 合同】') && userOf(1).includes('照常开门。'), userOf(1));
   });
 
-  test('确认框报写 1 次、转写 1 次，整理不出来重写一次', () => {
+  test('确认框报写 1 次（转写不计），整理不出来重写一次', () => {
     const c = lastConfirm();
-    assert.ok(c.message.includes('建 1 条设定：预计 2 次调用，最多 6 次'), c.message);
+    assert.ok(c.message.includes('建 1 条设定：预计 1 次调用，最多 2 次'), c.message);
     assert.ok(c.call.fixed?.some((x) => x.startsWith('转写 · 整理成 JSON')), JSON.stringify(c.call));
   });
 
@@ -504,9 +504,9 @@ describe('按目录整理 · 「## 新目录」「## 搬家」写，转写成搬
     assert.ok(systemOf(1).includes(TRANSCRIBER) && userOf(1).includes('【搬家清单 JSON 合同】') && userOf(1).includes('- 路引 → 文书'), userOf(1));
   });
 
-  test('确认框报写 1 次、转写 1 次', () => {
+  test('确认框报写 1 次（转写不计）', () => {
     const go = h.confirms.find((c) => c.actions.includes('开始'));
-    assert.ok(go.message.includes('分 1 批，预计 2 次调用，最多 3 次'), go.message);
+    assert.ok(go.message.includes('分 1 批，预计 1 次调用（'), go.message);
   });
 
   test('照抄的清单照常校验、给作者看、搬', () => {

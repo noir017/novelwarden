@@ -4,7 +4,7 @@
  * | 断言 | 为什么 |
  * |---|---|
  * | 改动清单夹着【】、带前后文；两行回答认得出、认不出是 undefined | 交给模型的与读回来的都要确定 |
- * | 答「不影响」：1 次调用，细纲各节不动、标回已同步，不走细纲那一步 | 省下整章同步的 6–8 次 |
+ * | 答「不影响」：1 次调用，细纲各节不动、标回已同步，不走细纲那一步 | 省下整章同步的 3–4 次 |
  * | 答「影响」：接着完整同步，判断那 1 次算进总数 | 第 4 条：实际次数照记 |
  * | 答不出结论：当影响，完整同步 | 宁可多花，不把改了剧情的章当成没改 |
  * | 开关关掉、改动超过 30%、只有微改：都不问 | 不该问的不白花 |
@@ -250,7 +250,7 @@ describe('批量同步', () => {
     const used = await bundle.summarize.syncSummaries(project);
     const { message } = h.confirms.at(-1);
     assert.ok(message.includes('其中 1 章同步过、之后只改了一部分，先各问 1 次改动影不影响剧情'), message);
-    assert.ok(message.includes('预计 1–9 次调用，最多 13 次'), message);
+    assert.ok(message.includes('预计 1–5 次调用。'), message);
     assert.equal(used, 1);
     assert.equal(fake.calls.length, 1);
     assert.ok(await project.finalizedPlotOf(await chapter()));

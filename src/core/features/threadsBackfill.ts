@@ -1,10 +1,10 @@
 /**
  * 从已写正文补记叙事线：定稿过却还没有「叙事线」一节的章（拆书导入、定稿时没判成），**按章号串行**逐章走认事件 → 归并
- * （每章写 1–2 次、每次转写 1 次，`THREADS_JUDGE_CALLS`；finalizeSteps.ts 的 `judgeChapterThreads`）。判到哪看各章细纲有没有
+ * （每章写 1–2 次、转写不计，`THREADS_JUDGE_CALLS`；finalizeSteps.ts 的 `judgeChapterThreads`）。判到哪看各章细纲有没有
  * 「叙事线」一节。
  *
  * ```
- * （一条线都没有、有情节大纲：先排线，排 1 次、转写 1 次，没排成不挡补记）
+ * （一条线都没有、有情节大纲：先排线，排 1 次，没排成不挡补记）
  * 第 a 章 → 认事件 / 归并 → 写进细纲「叙事线」节 → 第 a+1 章 → …… → 定稿到的最后一章
  * ```
  *
@@ -254,12 +254,12 @@ export async function backfillThreads(project: NovelProject, run: TaskRunOptions
   const answer = await askCall({
     message:
       `从已写正文补记叙事线：${where}同步过、叙事线还没判，逐章认这一章在叙事线上发生了什么（每章 ${THREADS_JUDGE_CALLS.low}–${THREADS_JUDGE_CALLS.high} 次）` +
-      `${plan.planFirst ? '；还没有一条叙事线，先从情节大纲排一次（排 1 次、转写 1 次）' : ''}，${describeCalls(plan.calls)}。现在补记？`,
+      `${plan.planFirst ? '；还没有一条叙事线，先从情节大纲排一次（排 1 次）' : ''}，${describeCalls(plan.calls)}。现在补记？`,
     actions: ['开始补记'],
     detail: [
       `共 ${n} 章，按章号一章一章往后判（后一章要看前一章记下的事件与新认出的线），可以随时停下，已经判过的留着；一章没判成就停在那里，再点一次从那一章接着判。`,
       `每章：${THREADS_JUDGE_CALLS.why}。把带原文证据的事件记进各章细纲「叙事线」一节，正文里认出的新线与新伏笔放进 ${rel}/；已有的一个字不动。`,
-      plan.planFirst ? '还没有一条叙事线：先从情节大纲排一次（排 1 次、转写 1 次，算在上面的数里；没排成不挡补记，线照样能从正文里认出来）。' : '',
+      plan.planFirst ? '还没有一条叙事线：先从情节大纲排一次（排 1 次，算在上面的数里；没排成不挡补记，线照样能从正文里认出来）。' : '',
       plan.skipped.length > 0
         ? `${plan.skipped.map((s) => `第 ${s.no} 章${s.why}`).slice(0, 8).join('、')}${plan.skipped.length > 8 ? ` 等 ${plan.skipped.length} 章` : ''}，这一次不判——先同步，同步时会一并判。`
         : '',

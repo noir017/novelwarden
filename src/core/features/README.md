@@ -10,7 +10,8 @@
 |---|---|
 | [creation.ts](creation.ts) | 设置页连接测试（`testConnection`）与正文输出清洗 `cleanOutput`、`suggestTitle`。 |
 | [structuredJson.ts](structuredJson.ts) / [parse.ts](parse.ts) | 结构化 JSON 辅助、去代码围栏、去尾逗号与忠实度核对。 |
-| [transcribe.ts](transcribe.ts) | ★ 转写流水线 `transcribeJson`：照抄 → 「无」换空 → 核对出自原文 → 解码，不合格重转一次。 |
+| [transcribe.ts](transcribe.ts) | ★ 转写流水线 `transcribeJson`：程序按格式拆（`parse`）→ 拆不准才照抄转写 → 「无」换空 → 核对出自原文 → 解码，不合格重转一次；转写不计调用次数。 |
+| [formatParse.ts](formatParse.ts) | 按格式直接拆的通用件：切小节、取条目行、去「」，拆不准交回 undefined。 |
 | [askCall.ts](askCall.ts) | ★ 调模型前统一确认框：写明预计调用次数与模型/上下文详细度选择（第 4 条）。 |
 | [poolIO.ts](poolIO.ts) | 工程页任务的分档模型池调用封装与惰性转写器（按工作模型窗口切批、不带思考深度）。 |
 | [finalize.ts](finalize.ts) / [finalizeSteps.ts](finalizeSteps.ts) | ★ 定稿一章（反向更新细纲 → 叙事线 → 故事时间）及与「立即同步」共用的后置步骤。 |

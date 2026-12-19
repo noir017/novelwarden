@@ -94,6 +94,7 @@ import { readTextIfExists } from '../model/fs';
 import { pickSections } from '../model/markdown';
 import { PLOT_THREADS_KEY, PlotThreadLine, extractKeptThreadLines, renderPlotThreadLines, withPlannedLines } from '../model/plotThreads';
 import { extractJsonObject, jsonList, stripCodeFence, stripTrailingCommas } from './parse';
+import { formatSections, itemsOf } from './formatParse';
 import { poolTranscriber } from './poolIO';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import {
@@ -406,7 +407,7 @@ export function describePlanned(r: PlanThreadsOutcome, rel: string): string {
 
 /** {@link recordThreads} 的结果。 */
 export interface ThreadsOutcome {
-  /** 调了几次模型：认事件写 1 次、转写 0–2 次，归并 0–3 次（写 1 次、转写 0–2 次）。 */
+  /** 调了几次模型：认事件写 1 次，归并 0–1 次（转写不计）。 */
   calls: number;
   /** 记下的实际事件：落在哪条线上（缺席是「未归属的伏笔」）。 */
   recorded: FoundEvent[];
@@ -471,7 +472,7 @@ interface TranscribedStep<T> {
   /** 没成时那一句里怎么称呼它：「模型返回的叙事线事件解析不出来」「叙事线事件转写不合格（……）」。 */
   what: string;
   spec: ThreadSpec<T>;
-  /** 每调一次记一笔（写 1 次、转写 0–2 次）：写的那一次出错往外抛时，那一次也已经记上了。 */
+  /** 写的那一次记一笔（转写不计）：写的那一次出错往外抛时，那一次也已经记上了。 */
   tally(n: number): void;
 }
 
@@ -533,8 +534,8 @@ async function askTranscribed<T>(opts: StepOpts, step: TranscribedStep<T>): Prom
     const d = spec.decode(json);
     return d.ok && written && spec.items && spec.items(d.value) === 0 ? { ok: false, message: '原文写了，转写出来一条都没有' } : d;
   };
+  // 转写不计次数（features/transcribe.ts）：只记上面写的那 1 次，`r.calls` 只用来分辨没成的是哪一种。
   const r = await transcribeJson(raw, { ...spec, decode }, transcriberOf(opts));
-  step.tally(r.calls);
   if (r.notes.length > 0) {
     log.warn(`${spec.label}转写不合格`, r.notes.join('\n'));
   }
@@ -591,6 +592,7 @@ function findSpec(no: number): ThreadSpec<Record<string, unknown>> {
     decode: decodeObject,
     mapped: ['type', 'kind'],
     looksLike: (s) => /证据\s*[:：]/.test(s) || /^#*\s*(?:事件|新线|新伏笔)\s*[:：]?\s*$/m.test(s),
+    parse: parseFindFormat,
     written: /证据\s*[:：]/,
     items: (o) => listLength(o.events) + listLength(o.newThreads) + listLength(o.newForeshadowing),
     empty: { events: [], newThreads: [], newForeshadowing: [] },
@@ -604,13 +606,105 @@ function mergeSpec(no: number): ThreadSpec<Record<string, unknown>> {
     contract: threadMergeJsonContract(),
     decode: decodeObject,
     looksLike: (s) => /→|->/.test(s),
+    parse: parseMergeFormat,
     written: /→|->/,
     items: (o) => listLength(o.merges),
     empty: { merges: [] },
   };
 }
 
-/** 认事件没成（写了、却没解出来）：带上这一次实际调了几次（写 1 次、转写 0–2 次），调用方照实记账（第 4 条）。 */
+// ---------------------------------------------------------------- 程序按格式拆（2026-12-19 起，拆不准才转写）
+
+/** 「…。证据：「原句」」的后半截：说明与证据（最外面那一对「」里的，里头再有「」照收）。 */
+const WITH_EVIDENCE = /^(.*?)\s*证据\s*[:：]\s*「([\s\S]+)」\s*[。.]?$/u;
+
+/** 认事件的一行：「类型〈伏笔名〉｜线名：发生了什么。证据：「原句」」，〈〉与「｜线名」可缺。 */
+const EVENT_LINE = /^(推进|关系|收束|放弃|埋|强化|收|弃)\s*(?:〈([^〉]+)〉)?\s*(?:[｜|]\s*([^：:]+?)\s*)?[：:]\s*([\s\S]*)$/u;
+const FORESHADOW_TYPES = new Set(['埋', '强化', '收', '弃']);
+/** 新线的一行：「线名｜种类：是什么。证据：「原句」」。 */
+const NEW_THREAD_LINE = /^([^｜|：:]+?)\s*[｜|]\s*(主线|支线|感情线|人物线)\s*[：:]\s*([\s\S]*)$/u;
+/** 新伏笔的一行：「伏笔名｜线名：埋下的是什么。证据：「原句」」，「｜线名」可缺。 */
+const NEW_FORESHADOW_LINE = /^([^｜|：:]+?)\s*(?:[｜|]\s*([^：:]+?)\s*)?[：:]\s*([\s\S]*)$/u;
+
+/** 一段的条目行：「无」「本章没有新的伏笔」一类的行先去掉（带不带「- 」都认）；剩下有一行不是条目交回 undefined。 */
+function threadItems(text: string): string[] | undefined {
+  const kept = text.split(/\r?\n/).filter((l) => !NONE_LINE.test(l.trim().replace(/^[-*]\s*/, '')));
+  return itemsOf(kept.join('\n'));
+}
+
+/**
+ * 认事件：程序按三节直接拆成 {@link threadFindJsonContract} 那份 JSON（features/formatParse.ts）。三节之外的小节、
+ * 哪一行没照「A｜B：说明。证据：「原句」」写，都交回 undefined，交给转写。
+ */
+export function parseFindFormat(source: string): Record<string, unknown> | undefined {
+  const sections = formatSections(source);
+  if (!sections || [...sections.keys()].some((k) => !['事件', '新线', '新伏笔'].includes(k))) {
+    return undefined;
+  }
+  const eventLines = threadItems(sections.get('事件') ?? '');
+  const threadLines = threadItems(sections.get('新线') ?? '');
+  const foreLines = threadItems(sections.get('新伏笔') ?? '');
+  if (!eventLines || !threadLines || !foreLines) {
+    return undefined;
+  }
+  const events: Record<string, string>[] = [];
+  for (const line of eventLines) {
+    const m = EVENT_LINE.exec(line);
+    const e = m && WITH_EVIDENCE.exec(m[4]);
+    if (!m || !e) {
+      return undefined;
+    }
+    events.push({
+      type: m[1],
+      ...(m[2] && FORESHADOW_TYPES.has(m[1]) ? { foreshadowing: m[2].trim() } : {}),
+      ...(m[3] ? { line: m[3].trim() } : {}),
+      what: e[1].trim(),
+      evidence: e[2],
+    });
+  }
+  const newThreads: Record<string, string>[] = [];
+  for (const line of threadLines) {
+    const m = NEW_THREAD_LINE.exec(line);
+    const e = m && WITH_EVIDENCE.exec(m[3]);
+    if (!m || !e) {
+      return undefined;
+    }
+    newThreads.push({ title: m[1].trim(), kind: m[2], intent: e[1].trim(), evidence: e[2] });
+  }
+  const newForeshadowing: Record<string, string>[] = [];
+  for (const line of foreLines) {
+    const m = NEW_FORESHADOW_LINE.exec(line);
+    const e = m && WITH_EVIDENCE.exec(m[3]);
+    if (!m || !e) {
+      return undefined;
+    }
+    newForeshadowing.push({ title: m[1].trim(), ...(m[2] ? { line: m[2].trim() } : {}), what: e[1].trim(), evidence: e[2] });
+  }
+  return { events, newThreads, newForeshadowing };
+}
+
+/** 归并：程序按「新名字 → 已有名字：理由」一行一条直接拆（{@link threadMergeJsonContract}）；有一行拆不开交回 undefined。 */
+export function parseMergeFormat(source: string): Record<string, unknown> | undefined {
+  const text = stripCodeFence(source);
+  if (/^#{1,6}\s/mu.test(text)) {
+    return undefined;
+  }
+  const lines = threadItems(text);
+  if (!lines) {
+    return undefined;
+  }
+  const merges: Record<string, string>[] = [];
+  for (const line of lines) {
+    const m = /^(.+?)\s*(?:→|->)\s*(.+?)\s*[：:]\s*(.+)$/u.exec(line);
+    if (!m) {
+      return undefined;
+    }
+    merges.push({ new: m[1].trim(), into: m[2].trim(), reason: m[3].trim() });
+  }
+  return { merges };
+}
+
+/** 认事件没成（写了、却没解出来）：带上这一次实际调了几次（写的 1 次，转写不计），调用方照实记账（第 4 条）。 */
 export class ThreadsFindError extends Error {
   constructor(
     message: string,
@@ -647,7 +741,7 @@ function mergeCandidate(f: JudgedForeshadow): string {
 }
 
 /**
- * 定稿第三步（设计稿「三」）：叙事线写 1–2 次，2026-10-25 起每次写完转写 1 次（不合格重转 1 次；原文全是「无」不转）。
+ * 定稿第三步（设计稿「三」）：叙事线写 1–2 次；每次写完程序按格式拆，拆不准才转写（转写不计次数；原文全是「无」不转）。
  *
  * ```
  * a. 认事件（1 次，线是空的也跑）：正文 + 没收束的线 + 没收的伏笔 + 本章计划 → 实际事件、新线、新伏笔、关系变动

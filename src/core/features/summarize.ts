@@ -22,7 +22,7 @@ import { ModelPool, createModelPool } from '../llm/pool';
 import { resolveProvider } from '../llm/registry';
 import { runPool } from '../runtime/concurrency';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
-import { hasContent, pickSections } from '../model/markdown';
+import { hasContent, normalizeSectionKey, pickSections } from '../model/markdown';
 import { readConfig } from '../config';
 import { describeError, elapsed, formatDuration, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
@@ -45,6 +45,7 @@ import { THREADS_OP, ThreadsBefore } from './threads';
 import { checkpointBefore } from './checkpoint';
 import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context/tokenizer';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
+import { formatSections, itemsOf } from './formatParse';
 import { GLOBAL_SYSTEM, REFINE_SYSTEM, STAGE_SYSTEM, SUMMARY_JSON_CONTRACT, SUMMARY_SYSTEM } from './summarizePrompt';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
@@ -90,7 +91,7 @@ export interface SummaryOutcome extends SummaryData {
 }
 
 /**
- * 更新细纲没成（模型的回答读不出来）。带着这一步已经调了几次（写 1 次，加上转写的），批量那边照它记账——
+ * 更新细纲没成（模型的回答读不出来）。带着这一步已经调了几次（写的 1 次，转写不计），批量那边照它记账——
  * 请求发出去了钱就花了。
  */
 export class SummarizeError extends Error {
@@ -118,13 +119,81 @@ const SUMMARY_TRANSCRIBE: TranscribeSpec<SummaryData> = {
   },
   // 连「梗概」「关键事件」都没有的（「好的，这一章主要写了……」）不花转写那一次，按读不出来走。
   looksLike: (source) => /梗概|关键事件/.test(source),
+  parse: parseSummaryFormat,
 };
+
+/** 合同里按条目拆成数组的三节。 */
+const SUMMARY_LIST_KEYS = ['关键事件', '看点', '连续性事实'] as const;
+
+/**
+ * 程序按八个小标题直接拆成 {@link SUMMARY_JSON_CONTRACT} 那份 JSON（features/formatParse.ts）：小标题少一个、条目节里有一行
+ * 不是条目、出场人物一行写了好几个人、设定没照「名字〔分类〕：一句」写，都交回 undefined，交给转写。
+ * 姓名与称呼原样交出去，泛称、剧作称谓照转写那条路由 {@link parseSummaryJson} 去掉。
+ */
+export function parseSummaryFormat(source: string): Record<string, unknown> | undefined {
+  const sections = formatSections(source);
+  if (!sections) {
+    return undefined;
+  }
+  const keys = [...PLOT_SECTION_KEYS, PLOT_LORE_KEY];
+  const text = (key: string): string | undefined => sections.get(normalizeSectionKey(key));
+  if (keys.some((k) => text(k) === undefined)) {
+    return undefined;
+  }
+  const out: Record<string, unknown> = {
+    梗概: text('梗概'),
+    时间地点: text('时间地点'),
+    状态变更: text('状态变更'),
+  };
+  for (const key of SUMMARY_LIST_KEYS) {
+    const body = text(key) ?? '';
+    // 有计划时模型在计划区只写「（保留计划）」（REFINE_SYSTEM），不带「- 」：照字符串交出去，mergePlanSections 认得。
+    const items = isKeepPlanMark(body) ? body.trim() : itemsOf(body);
+    if (!items) {
+      return undefined;
+    }
+    out[key] = Array.isArray(items) && items.length === 1 && isKeepPlanMark(items[0]) ? items[0] : items;
+  }
+  // 出场人物、设定里误写的「（保留计划）」不是人名、不是设定：去掉（同 summarizeChapter 对转写结果的处理）。
+  const withoutKeep = (body: string): string =>
+    body
+      .split(/\r?\n/)
+      .filter((l) => !isKeepPlanMark(l.trim().replace(/^[-*]\s*/, '')))
+      .join('\n');
+  const castLines = itemsOf(withoutKeep(text('出场人物') ?? ''));
+  const loreLines = itemsOf(withoutKeep(text(PLOT_LORE_KEY) ?? ''));
+  if (!castLines || !loreLines) {
+    return undefined;
+  }
+  const cast: { name: string; aliases: string[] }[] = [];
+  for (const line of castLines) {
+    const m = /^([^（(]+?)\s*(?:[（(]([^）)]*)[）)])?$/u.exec(line);
+    // 括号外还有顿号、逗号的是一行写了好几个人（「林昭、沈青」），拆不准。
+    if (!m || /[、,，;；]/u.test(m[1])) {
+      return undefined;
+    }
+    const aliases = (m[2] ?? '').split(/[、,，/]/u).map((a) => a.trim()).filter(Boolean);
+    cast.push({ name: m[1].trim(), aliases });
+  }
+  const lore: { name: string; category: string; fact: string }[] = [];
+  for (const line of loreLines) {
+    const m = /^([^〔：:]+?)\s*(?:〔([^〕]*)〕)?\s*(?:[：:]\s*([\s\S]*))?$/u.exec(line);
+    if (!m) {
+      return undefined;
+    }
+    lore.push({ name: m[1].trim(), category: (m[2] ?? '').trim(), fact: (m[3] ?? '').trim() });
+  }
+  out.出场人物 = cast;
+  out[PLOT_LORE_KEY] = lore;
+  return out;
+}
 
 /**
  * 模型的回答 → 八节（2026-10-25 起改成转写）：
  *
  * 1. 模型自己给了 JSON（没照格式写、老会话、测试里的假模型）：照原来的解码，不转。
- * 2. 按小标题写的：转写模型照抄成 JSON（`SUMMARY_JSON_CONTRACT`），查过每段文字都出自原文。
+ * 2. 按小标题写的：程序先按格式拆（{@link parseSummaryFormat}，2026-12-19 起），拆不准才由转写模型照抄成 JSON
+ *    （`SUMMARY_JSON_CONTRACT`），两样都查过每段文字出自原文。
  * 3. 转写没成（调用失败、两次都改了字）：照原来的第二层按小节读原文（{@link parseSummaryResponse}）——原文就是按小节写的，
  *    七节读得出来，出场人物与设定从那两节的文字里认。说明里写清。
  *
@@ -151,7 +220,7 @@ async function readSummary(
 }
 
 /**
- * 照正文反向更新一章的细纲（定稿的第一步：写 1 次，2026-10-25 起再由转写模型照抄成 JSON 1–2 次）。返回写好的那一份；
+ * 照正文反向更新一章的细纲（定稿的第一步：写 1 次；程序按格式拆，拆不准才转写，转写不计次数）。返回写好的那一份；
  * 没有模型、正文是空的时返回 undefined（已经说过原因）。
  *
  * 读的是 `chapters/`：细纲定稿后描述的是写出来的那一章。**手上有细纲就拿它与正文对照着改**
@@ -250,7 +319,8 @@ export async function summarizeChapter(
   const transcriber =
     transcribe ?? poolTranscriber(signal ?? new AbortController().signal, { run: (_what, fn) => fn(llm), primaryBudget: window });
   const read = await readSummary(raw, transcriber, chapter.order);
-  const calls = 1 + read.calls;
+  // 只算写的那 1 次：转写不计（features/transcribe.ts），`read.calls` 只进日志。
+  const calls = 1;
   if (read.notes.length > 0) {
     log.warn(`第 ${chapter.order} 章细纲的转写不顺`, read.notes.join('\n'));
   }

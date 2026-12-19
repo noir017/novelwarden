@@ -5,7 +5,7 @@
 1. **容错优先**：作者会手改任何 Markdown，解析失败退化为忽略，绝不抛崩。[model](../src/core/model/README.md)
 2. **不静默截断**：装配器或工具丢掉的条目都要留在明细里并附原因。[context](../src/core/context/README.md)
 3. **不静默覆盖**：可能吞掉已有内容的动作，落盘前先给作者判断的机会（外部 agent 见第 25 条）。[workspace](../src/core/workspace/README.md)
-4. **不偷偷烧 token**：不自动补、不自动定稿；调模型前一律经 `features/askCall.ts` 写明预计调用次数（外部 agent 见第 25 条）。[features](../src/core/features/README.md)
+4. **不偷偷烧 token**：不自动补、不自动定稿；调模型前一律经 `features/askCall.ts` 写明预计调用次数（只算干活的模型，转写那一档不计；外部 agent 见第 25 条）。[features](../src/core/features/README.md)
 5. **模型引用只在第一个斜杠处切分**。[model](../src/core/model/README.md)
 6. **不真删**：删除一律搬进 `.novelwarden/.trash/`。[workspace](../src/core/workspace/README.md)
 7. **文件访问不越界**：所有工程写盘只经 `core/workspace/` 这一个网关。[workspace](../src/core/workspace/README.md)

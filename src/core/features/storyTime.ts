@@ -39,6 +39,7 @@ import { Workspace } from '../workspace';
 import type { ModelRunner } from './finalizeSteps';
 import type { StepOpts } from './threads';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
+import { NONE_ITEM, formatSections, unquoteCorner } from './formatParse';
 import { TIME_JSON_CONTRACT, TIME_SYSTEM } from './timePrompt';
 import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
@@ -163,7 +164,7 @@ export async function writeTimeEntry(
 }
 
 /**
- * 认时间没成（调用没成之外的：模型的回答读不出来、转写没成）。带着这一次已经调了几次（写 1 次，加上转写的），调用方照它记账。
+ * 认时间没成（调用没成之外的：模型的回答读不出来、转写没成）。带着这一次已经调了几次（写的 1 次，转写不计），调用方照它记账。
  */
 export class TimeJudgeError extends Error {
   constructor(
@@ -202,7 +203,122 @@ function timeSpec(chapters: readonly Chapter[]): TranscribeSpec<Record<string, u
     mapped: ['chapter', 'days', 'offset', 'part', 'endPart', 'flashback'],
     // 连一个「第N章」、一项都没有的（「今天不想判。」）不花转写那一次，按读不出来走。
     looksLike: (source) => source.includes('开头晚几天') || chapters.some((c) => source.includes(`第${c.order}章`)),
+    parse: parseTimeFormat,
   };
+}
+
+// ---------------------------------------------------------------- 程序按格式拆（2026-12-19 起，拆不准才转写）
+
+/** 一章九项，项名照 {@link TIME_SYSTEM}。 */
+const TIME_ITEMS = ['开头晚几天', '开头时段', '开头的依据', '判断理由', '章内往后跳', '结尾时段', '整章回忆', '写明的日子', '季节'];
+const TIME_ITEM_LINE = new RegExp(`^(?:[-*•]\\s*)?(${TIME_ITEMS.join('|')})\\s*[:：]\\s*(.*)$`, 'u');
+/** 「章内往后跳」下面的一行：「2 天：「依据」」。 */
+const JUMP_LINE = /^(?:[-*•]\s*)?(\d+)\s*天\s*[:：]\s*(.+)$/u;
+
+/**
+ * 程序按「## 第N章」与九项直接拆成 {@link TIME_JSON_CONTRACT} 那份 JSON（features/formatParse.ts）。不是「第N章」的小节、
+ * 少一项、多出认不得的行、天数不是整数、日子与季节没照格式写，都交回 undefined，交给转写。
+ */
+export function parseTimeFormat(source: string): Record<string, unknown> | undefined {
+  const sections = formatSections(source);
+  if (!sections || sections.size === 0) {
+    return undefined;
+  }
+  const times: Record<string, unknown>[] = [];
+  for (const [key, body] of sections) {
+    const no = /^第(\d+)章$/u.exec(key);
+    const items = no ? parseTimeItems(body) : undefined;
+    if (!no || !items) {
+      return undefined;
+    }
+    times.push({ chapter: Number(no[1]), ...items });
+  }
+  return { times };
+}
+
+function parseTimeItems(body: string): Record<string, unknown> | undefined {
+  const items = new Map<string, string>();
+  const jumps: { days: number; evidence: string }[] = [];
+  let current = '';
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      continue;
+    }
+    const item = TIME_ITEM_LINE.exec(line);
+    if (item) {
+      if (items.has(item[1])) {
+        return undefined;
+      }
+      current = item[1];
+      items.set(current, item[2].trim());
+      continue;
+    }
+    const jump = current === '章内往后跳' ? JUMP_LINE.exec(line) : null;
+    if (!jump) {
+      return undefined;
+    }
+    jumps.push({ days: Number(jump[1]), evidence: unquoteCorner(jump[2]) });
+  }
+  if (TIME_ITEMS.some((k) => !items.has(k))) {
+    return undefined;
+  }
+  const value = (k: string): string => items.get(k) ?? '';
+  const daysText = value('开头晚几天');
+  const d = /^(-?\d+)\s*天?$/u.exec(daysText);
+  if (!d && !/^(?:看不出|无|)$/u.test(daysText)) {
+    return undefined;
+  }
+  const inline = value('章内往后跳');
+  if (inline && !NONE_ITEM.test(inline)) {
+    const j = JUMP_LINE.exec(inline);
+    if (!j) {
+      return undefined;
+    }
+    jumps.unshift({ days: Number(j[1]), evidence: unquoteCorner(j[2]) });
+  }
+  const date = parseWrittenDate(value('写明的日子'));
+  const season = parseSeason(value('季节'));
+  if (date === undefined || season === undefined) {
+    return undefined;
+  }
+  return {
+    days: d ? Number(d[1]) : null,
+    part: value('开头时段'),
+    evidence: unquoteCorner(value('开头的依据')),
+    reason: value('判断理由'),
+    jumps,
+    endPart: value('结尾时段'),
+    flashback: value('整章回忆'),
+    date,
+    season,
+  };
+}
+
+/** 「写明的日子」：「八月十五（中秋），开头之后第 2 天：「依据」」；只写了节日的没有括号。「无」交回 null，认不出交回 undefined。 */
+function parseWrittenDate(text: string): Record<string, unknown> | null | undefined {
+  if (!text || NONE_ITEM.test(text)) {
+    return null;
+  }
+  const m = /^(.*?)\s*(?:[，,]\s*开头之后第\s*(\d+)\s*天)?\s*[：:]\s*(「[\s\S]+」)$/u.exec(text);
+  const head = m?.[1].trim();
+  if (!m || !head) {
+    return undefined;
+  }
+  const f = /^(.*?)\s*[（(]([^）)]+)[）)]$/u.exec(head);
+  // 没有括号时只有一样：带「月」或「初三」「二十一日」这样的是月日，别的是节日名。
+  const date = f ? f[1].trim() : /月|^[〇零一二三四五六七八九十廿卅初\d]+\s*[日号]$/u.test(head) ? head : '';
+  const festival = f ? f[2].trim() : date ? '' : head;
+  return { date, festival, offset: m[2] ? Number(m[2]) : 0, evidence: unquoteCorner(m[3]) };
+}
+
+/** 「季节」：「秋：「依据」」。「无」交回 null，认不出交回 undefined。 */
+function parseSeason(text: string): Record<string, unknown> | null | undefined {
+  if (!text || NONE_ITEM.test(text)) {
+    return null;
+  }
+  const m = /^(春|夏|秋|冬)[季天]?\s*(?:[：:]\s*(.+))?$/u.exec(text);
+  return m ? { season: m[1], evidence: m[2] ? unquoteCorner(m[2]) : '' } : undefined;
 }
 
 /** 原来的解码：剥围栏、抠对象、去尾逗号，是对象就收。 */
@@ -254,9 +370,10 @@ async function askTimes(
     log.warn(`${label}：转写不顺`, r.notes.join('\n'));
   }
   if (!r.ok) {
-    throw new TimeJudgeError(`模型返回的故事时间解析不出来（${r.calls > 0 ? `转写没成：${r.message}` : r.message}）`, 1 + r.calls);
+    throw new TimeJudgeError(`模型返回的故事时间解析不出来（${r.calls > 0 ? `转写没成：${r.message}` : r.message}）`, 1);
   }
-  return { answer: r.value, calls: 1 + r.calls };
+  // 只算写的那 1 次：转写不计（features/transcribe.ts）。
+  return { answer: r.value, calls: 1 };
 }
 
 /**
@@ -319,7 +436,7 @@ export async function judgeTimes(
 
 /** {@link recordChapterTime} 的结果。 */
 export interface TimeStep {
-  /** 实际调了几次模型（写 1 次加上转写的；没成也算发出去的那几次）。 */
+  /** 实际调了几次模型（写的那几次，转写不计；没成也算发出去的）。 */
   calls: number;
   time?: TimeResult;
   /** 没推成（时间线没动）。 */
@@ -327,7 +444,7 @@ export interface TimeStep {
 }
 
 /**
- * 同步一章时的「故事时间」那一步（单章定稿、立即同步、写完即定稿都经 finalizeSteps.ts）：写 1 次、转写 1–2 次，机器写的行照新推的换
+ * 同步一章时的「故事时间」那一步（单章定稿、立即同步、写完即定稿都经 finalizeSteps.ts）：写 1 次（转写不计），机器写的行照新推的换
  * （⚑7），作者的行不动。**不抛**（取消照样抛出去）：没成挂黄 ❗ 在章节上，成了清掉。
  */
 export async function recordChapterTime(

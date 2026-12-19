@@ -114,7 +114,7 @@ describe('sync：同步一章，动手的那一档', () => {
 
   // 第 4 条：这条路上没有确认框，预计次数写在工具条上。
   test('detail 写着预计调用次数', () => {
-    assert.ok(i().detail.includes('预计 6–8 次调用'), i().detail);
+    assert.ok(i().detail.includes('预计 3–4 次调用'), i().detail);
     assert.ok(i().detail.includes('第 3 章'), i().detail);
   });
 

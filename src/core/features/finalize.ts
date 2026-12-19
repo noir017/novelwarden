@@ -85,7 +85,7 @@ export interface FinalizeOptions {
 }
 
 export interface FinalizeOutcome extends ThreadsAndTimeOutcome {
-  /** 实际调了几次模型（三步合计，写 3–5 次，加上转写的；先判断过改动的再加那 1 次）。 */
+  /** 实际调了几次模型（三步合计，写 3–4 次，转写不计；先判断过改动的再加那 1 次）。 */
   calls: number;
   summary: SummaryOutcome;
   /** 同步前先问过「影不影响剧情」，答的是影响（所以接着完整同步了）。 */

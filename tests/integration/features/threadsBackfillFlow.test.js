@@ -192,11 +192,11 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
     assert.ok(overviewBefore.chapters.slice(5).every((c) => c.state === 'planned' && !c.unjudged), JSON.stringify(overviewBefore.chapters.slice(5)));
   });
 
-  // 2026-10-25 起含转写：排线 2 次（最多 3）+ 5 章 × 2–4 次（最多 6）。
-  test('确认框写明章数与次数：先排线 2 次 + 5 章 × 2–4 次', () => {
+  // 转写不计次数（2026-12-19）：排线 1 次 + 5 章 × 1–2 次。
+  test('确认框写明章数与次数：先排线 1 次 + 5 章 × 1–2 次', () => {
     assert.match(confirm.message, /^从已写正文补记叙事线：第 1–5 章同步过、叙事线还没判/);
     assert.ok(
-      confirm.message.includes('先从情节大纲排一次（排 1 次、转写 1 次）') && confirm.message.includes('预计 12–22 次调用，最多 33 次'),
+      confirm.message.includes('先从情节大纲排一次（排 1 次）') && confirm.message.includes('预计 6–11 次调用。'),
       confirm.message
     );
     assert.deepEqual(confirm.actions, ['开始补记']);

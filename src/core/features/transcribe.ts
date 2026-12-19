@@ -5,12 +5,15 @@
  *
  * 1. 原文本身就是 JSON（模型没照格式写、老会话、测试里的假模型）：**不转**，按这一步的解码直接判——与改之前逐字一样。
  * 2. 原文连这一步的样子都没有（`looksLike`，比如「我不太确定」）：不转，按不合格交回去，不花转写那一次。
- * 3. 转写：照抄成 JSON → 原文写「无」的换成空的（`withoutNone`）→ **每段文字都得出自原文**（`unfaithfulStrings`，
+ * 3. 程序按格式直接拆（2026-12-19 起，这一步给了 `parse`，拆法见 features/formatParse.ts）：拆出来的照下一步一样过查，
+ *    过了就收下、**不调转写模型**；拆不出或没过查才往下转写。照格式写的占绝大多数，转写只兜没照格式写的那几次。
+ * 4. 转写：照抄成 JSON → 原文写「无」的换成空的（`withoutNone`）→ **每段文字都得出自原文**（`unfaithfulStrings`，
  *    按对应关系填的键不比）→ 这一步的解码。哪一关没过就重转，说清上次哪里不对；缺省重转一次（`retries`）。
- * 4. 转写调用本身失败（池里同档换完了人、网关报错）不往外抛：交回 `failed`，写好的原文不能跟着丢（对话页留在气泡里，
+ * 5. 转写调用本身失败（池里同档换完了人、网关报错）不往外抛：交回 `failed`，写好的原文不能跟着丢（对话页留在气泡里，
  *    批量的照这一步原来解析失败的走法）。作者点了停止照旧往外抛。
  *
- * 调了几次、哪一次不合格都在结果里（`calls`、`notes`），调用方记进自己的账（第 2、4 条）。
+ * 转写了几次、哪一次不合格都在结果里（`calls`、`notes`），只写日志与说明：**转写不计进调用次数**（2026-12-19 作者定的，
+ * 第 4 条报的次数只算干活的模型），调用方别把 `calls` 加进自己的账。
  */
 import type { ChatMessage, StopSignal } from '../llm/provider';
 import { CancelledError } from '../llm/provider';
@@ -38,6 +41,8 @@ export interface TranscribeSpec<T> {
   mapped?: readonly string[];
   /** 原文有没有这一步的样子。缺席 = 都转。坏了语法的 JSON 一律转（转写顺带把它理顺）。 */
   looksLike?(source: string): boolean;
+  /** 程序按格式直接拆成合同那份 JSON 的样子；拆不准交回 undefined（交给转写）。缺席 = 都转。 */
+  parse?(source: string): unknown;
   /** 最多重转几次。缺省 1。 */
   retries?: number;
 }
@@ -75,6 +80,17 @@ export async function transcribeJson<T>(source: string, spec: TranscribeSpec<T>,
     return { ok: false, message: '没有按格式写', failed: false, calls: 0, notes };
   }
   const mapped = new Set(spec.mapped ?? []);
+  const parsed = spec.parse?.(text);
+  if (parsed !== undefined) {
+    const settled = settle(parsed, text, spec, mapped);
+    if (settled.ok) {
+      return { ok: true, value: settled.value, json: settled.json, direct: false, calls: 0, notes };
+    }
+    notes.push(`${spec.label}按格式拆出来没过（${settled.message}），交给转写`);
+  } else if (spec.parse) {
+    // 留一句进日志：上线后看得出干活的模型有多少次没照格式写、转写兜了几次。
+    notes.push(`${spec.label}没照格式写，程序拆不了，交给转写`);
+  }
   const retries = spec.retries ?? 1;
   let calls = 0;
   let feedback: string | undefined;
@@ -112,6 +128,16 @@ function judge<T>(
   if (raw === undefined) {
     return { ok: false, message: '转写出来的不是一个完整的 JSON 对象' };
   }
+  return settle(raw, source, spec, mapped);
+}
+
+/** 转写出来的与程序拆出来的过同一道查：「无」换空 → 每段文字都出自原文 → 这一步的解码。 */
+function settle<T>(
+  raw: unknown,
+  source: string,
+  spec: TranscribeSpec<T>,
+  mapped: ReadonlySet<string>
+): { ok: true; value: T; json: string } | { ok: false; message: string } {
   const value = withoutNone(raw);
   const off = unfaithfulStrings(source, value, mapped);
   if (off.length > 0) {

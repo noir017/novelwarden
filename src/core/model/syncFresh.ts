@@ -4,7 +4,7 @@
  * 细纲的 `sourceHash` 记的是同步那一刻正文的指纹。正文现在的指纹（`Chapter.contentHash`）与它
  * 对得上就是「已同步」；对不上，但正文相对同步那一版只是**微改**（第 18 条 (c)，见 {@link isMinorEdit}），
  * 也按已同步算，只多一个「有微改」的标记——改几个错字、顺几句话不该让一整章退回待同步、
- * 推着作者花 6–8 次调用重新同步一遍。微改是扫章节时现算的（`NovelProject.scanChapters` 把
+ * 推着作者花 3–4 次调用重新同步一遍。微改是扫章节时现算的（`NovelProject.scanChapters` 把
  * 结果记在 `Chapter.minorOf` 上），不落盘。
  *
  * 判据集中在这里：工程页、批量同步、MCP 的 check / catalog、叙事线与故事时间补记、设定记录、

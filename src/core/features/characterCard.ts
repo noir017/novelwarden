@@ -1,5 +1,5 @@
 /**
- * **单个角色**的档案更新编排。每批模型按十个小标题写档案、转写那一档照抄成 JSON（每批 2 次，最多 3 次，
+ * **单个角色**的档案更新编排。每批模型按十个小标题写档案、转写那一档照抄成 JSON（每批 1 次，转写不计，
  * `transcribedCalls`）；转写没成跳过这一批。建卡 `createCastCards` 交回实际调了几次。
  *
  * 解析在 characterCardParse.ts，控篇幅的提示词在 characterCardPrompt.ts（字数上限是第 15 条的锚点）。
@@ -412,7 +412,7 @@ export interface CastCardsPlan {
   skipped: { name: string; reason: string }[];
   /** 一共几批。 */
   batches: number;
-  /** 预计调用次数：每批写 1 次、转写 1 次（2026-10-25 起改成转写，`transcribedCalls`）。 */
+  /** 预计调用次数：每批写 1 次（转写不计，`transcribedCalls`）。 */
   calls: CallEstimate;
   /** 一共通读几章（同一章给几个人读算几次）。 */
   chapters: number;
@@ -456,7 +456,7 @@ export async function planCastCards(project: NovelProject, opts: { minAppearance
 /**
  * 按 {@link planCastCards} 排好的建卡：各人之间没有先后依赖，按 `lanes` 并发。每位先落一张空卡再让模型来填——
  * 即便调用失败或被取消，作者也拿到了一个可手写的档案；失败挂在那张卡上。不弹框、不开任务，调用方负责
- * 确认与进度条（工程页的「全部建卡」、批量写章开跑前的补卡）。`calls` 是实际调了几次（写的与转写的都算）。
+ * 确认与进度条（工程页的「全部建卡」、批量写章开跑前的补卡）。`calls` 是实际调了几次（只算写的，转写不计）。
  */
 export async function createCastCards(
   project: NovelProject,
@@ -784,7 +784,7 @@ async function runCardUpdate(
     pool: ModelPool;
     /** 转写那一档（features/poolIO.ts 的 `poolTranscriber`）。 */
     transcribe: TranscribeCall;
-    /** 每调一次模型记一下（写的与转写的都算）：建卡要报实际调了几次。 */
+    /** 每调一次模型记一下（只算写的，转写不计）：建卡要报实际调了几次。 */
     count?: (n: number) => void;
     config: { contextWindow: number; maxOutputTokens: number; requestTimeoutMs: number };
   }
@@ -1131,8 +1131,8 @@ async function analyzeBatch(
     )
   );
 
+  // 转写不计次数（features/transcribe.ts）：上面写的那 1 次已经记了。
   const r = await transcribeJson(raw, cardTranscribeSpec(label), ctx.transcribe);
-  ctx.count?.(r.calls);
   if (r.notes.length > 0) {
     log.info(`${label}：转写 ${r.calls} 次`, r.notes.join('\n'));
   }

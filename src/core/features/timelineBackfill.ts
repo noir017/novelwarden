@@ -3,7 +3,7 @@
  * docs/design/plans/2026-10-24-story-timeline-rework.md「四」）：同步时单独一次推的是那一章；这里一批一批补上、重来。
  *
  * ```
- * 第 a–a+4 章（一批，最多 5 章，按字数切）→ 写 1 次、转写 1–2 次（features/storyTime.ts 的 judgeTimes）→ 写进各章细纲的「故事时间」一节 → 下一批 → ……
+ * 第 a–a+4 章（一批，最多 5 章，按字数切）→ 写 1 次（转写不计；features/storyTime.ts 的 judgeTimes）→ 写进各章细纲的「故事时间」一节 → 下一批 → ……
  * ```
  *
  * - **补推**（`fill`）：同步过、正文没再改过、时间线里还没有这一行（或还是机器写的 `+?`〔推不出〕）的章。重做之后**不再要求叙事线
@@ -63,9 +63,9 @@ export interface TimelinePlan {
   calls: CallEstimate;
 }
 
-/** 推 `batches` 批：一批写 1 次、转写模型照抄成 JSON 1 次（2026-10-25 起），转写不合格重转 1 次。 */
+/** 推 `batches` 批：一批写 1 次（转写不计次数，features/transcribe.ts）。 */
 export function timelineBatchCalls(batches: number): CallEstimate {
-  return { low: 2 * batches, high: 2 * batches, max: 3 * batches, why: '每批写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次' };
+  return { low: batches, high: batches, max: batches, why: '每批写 1 次，写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）' };
 }
 
 /** 按章号切批：最多 {@link TIME_BATCH_CHAPTERS} 章、合计不超过 {@link TIME_BATCH_CHARS} 字（一章本身太长的单独一批）；不连号的地方断开。 */

@@ -37,7 +37,7 @@ export interface ModelRunner {
 }
 
 export interface ThreadsAndTimeOutcome {
-  /** 这两步实际调了几次模型（写 2–4 次：叙事线 1–3、故事时间 1；加上转写的）。 */
+  /** 这两步实际调了几次模型（写 2–3 次：叙事线 1–2、故事时间 1；转写不计）。 */
   calls: number;
   threads?: ThreadsOutcome;
   /** 叙事线那一步（认事件）没成（细纲照样算数）。 */

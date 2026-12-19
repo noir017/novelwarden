@@ -108,7 +108,7 @@ function renderRecords(records: readonly LoreFact[]): string {
  * 要一条 `{brief, keywords, body}`。2026-10-25 起改成转写：模型按「一句话 / 关键词 / ## 概要……」写，转写那一档照抄成 JSON
  * （原文本身就是 JSON 的不转），转写不合格重转一次。还整理不出来（没照格式写、重转仍不合格）就这一条重写一次
  * （{@link LORE_ENTRY_ROUNDS} 轮，`LORE_ENTRY_CALLS` 确认框里报过上限），还不行才算失败；转写调用本身失败直接算失败。
- * `onCall` 每调一次记一下（写的与转写的都算）：拆书补齐要报实际调了几次。
+ * `onCall` 写的那一次记一下（转写不计）：拆书补齐要报实际调了几次。
  */
 async function draftEntry(
   pool: ModelPool,
@@ -138,8 +138,8 @@ async function draftEntry(
         )
       )
     );
+    // 转写不计次数（features/transcribe.ts）：上面写的那 1 次已经记了。
     const r = await transcribeJson(raw, entrySpec(label), transcribe);
-    onCall?.(r.calls);
     if (r.notes.length > 0) {
       log.info(`${label}：转写 ${r.calls} 次`, r.notes.join('\n'));
     }

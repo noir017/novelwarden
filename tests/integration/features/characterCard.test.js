@@ -61,7 +61,7 @@ function expect(...values) {
  * 不转写，实际调用次数就是批数。
  */
 const batchCalls = (batches) =>
-  `分 ${batches} 批，预计 ${batches * 2} 次调用，最多 ${batches * 3} 次（${batches > 1 ? '每批' : ''}写 1 次、转写模型照抄成 JSON 1 次`;
+  `分 ${batches} 批，预计 ${batches} 次调用（${batches > 1 ? '每批' : ''}写 1 次，转写模型照抄成 JSON（转写不计次数））`;
 
 /** 对应原脚本的 `replies = [...]`；顺带把模型侧并发峰值归零。 */
 function setReplies(items) {
@@ -167,7 +167,7 @@ describe('分批与「预计调用次数」', () => {
     assert.ok(!!ask, JSON.stringify(confirmMessages));
   });
 
-  test('确认框写明预计调用次数：每批写 1 次、转写 1 次', () => {
+  test('确认框写明预计调用次数：每批写 1 次（转写不计）', () => {
     assert.ok(ask && ask.message.includes(batchCalls(callCount)), ask && ask.message);
   });
 

@@ -233,31 +233,31 @@ export function addCalls(a: CallEstimate, b: CallEstimate): CallEstimate {
 export const ONE_CALL: CallEstimate = { low: 1, high: 1, max: 1 };
 
 export const FINALIZE_CALLS: CallEstimate = {
-  low: 6,
-  high: 8,
-  max: 12,
-  why: '照正文更新细纲 1 次；叙事线认事件 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次——写 3–4 次，每次写完由转写模型照抄成 JSON 1 次（转写 3–4 次），转写不合格各重转 1 次',
+  low: 3,
+  high: 4,
+  max: 4,
+  why: '照正文更新细纲 1 次；叙事线认事件 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次。写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
 };
 
 export const SUMMARIZE_CALLS: CallEstimate = {
-  low: 2,
-  high: 2,
-  max: 3,
-  why: '写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次',
+  low: 1,
+  high: 1,
+  max: 1,
+  why: '写 1 次，写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
 };
 
 export const THREADS_JUDGE_CALLS: CallEstimate = {
-  low: 2,
-  high: 4,
-  max: 6,
-  why: '认事件写 1 次，认出新线或新伏笔时写归并 1 次；每写一次转写模型照抄成 JSON 1 次，转写不合格重转 1 次',
+  low: 1,
+  high: 2,
+  max: 2,
+  why: '认事件写 1 次，认出新线或新伏笔时写归并 1 次；写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
 };
 
 export const THREAD_PLAN_CALLS: CallEstimate = {
-  low: 2,
-  high: 2,
-  max: 3,
-  why: '排 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次',
+  low: 1,
+  high: 1,
+  max: 1,
+  why: '排 1 次，转写模型照抄成 JSON（转写不计次数）',
 };
 
 export function threadsBackfillCalls(n: number, planFirst: boolean): CallEstimate {
@@ -270,10 +270,10 @@ export function threadsBackfillCalls(n: number, planFirst: boolean): CallEstimat
 }
 
 export const TRANSCRIBED_CALLS: CallEstimate = {
-  low: 2,
-  high: 2,
-  max: 3,
-  why: '写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次',
+  low: 1,
+  high: 1,
+  max: 1,
+  why: '写 1 次，转写模型照抄成 JSON（转写不计次数）',
 };
 
 export function transcribedCalls(n: number, each: string): CallEstimate {
@@ -284,10 +284,10 @@ export function transcribedCalls(n: number, each: string): CallEstimate {
 export const LORE_ENTRY_ROUNDS = 2;
 
 export const LORE_ENTRY_CALLS: CallEstimate = {
-  low: 2,
-  high: 2,
-  max: LORE_ENTRY_ROUNDS * 3,
-  why: '写 1 次、转写模型照抄成 JSON 1 次；转写不合格重转 1 次，还整理不出来这一条重写 1 次、再转',
+  low: 1,
+  high: 1,
+  max: LORE_ENTRY_ROUNDS,
+  why: '写 1 次，转写模型照抄成 JSON（转写不计次数）；还整理不出来这一条重写 1 次',
 };
 
 export function loreEntryCalls(n: number): CallEstimate {
