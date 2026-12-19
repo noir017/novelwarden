@@ -52,7 +52,7 @@ import {
 import { LORE_ENTRY_SYSTEM, LORE_ORGANIZE_SYSTEM, loreEntryJsonContract, loreOrganizeJsonContract } from './lorePrompt';
 import { extractJsonObject, stringArray, stripCodeFence, stripTrailingCommas, unique } from './parse';
 import { poolTranscriber } from './poolIO';
-import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeCall, TranscribeSpec, transcribeJson, writerSystem } from './transcribe';
 import { checkpointBefore } from './checkpoint';
 
 const log = scoped('设定');
@@ -112,7 +112,7 @@ function renderRecords(records: readonly LoreFact[]): string {
  */
 async function draftEntry(
   pool: ModelPool,
-  transcribe: TranscribeCall,
+  transcribe: TranscribeCall | undefined,
   label: string,
   user: string,
   signal: AbortSignal,
@@ -131,7 +131,8 @@ async function draftEntry(
       collectText(
         llm.stream(
           [
-            { role: 'system', content: LORE_ENTRY_SYSTEM },
+            // 没配转写模型时直接要 JSON（features/transcribe.ts 的 writerSystem）。
+            { role: 'system', content: writerSystem(LORE_ENTRY_SYSTEM, entrySpec(label), transcribe) },
             { role: 'user', content: user },
           ],
           options
@@ -321,7 +322,7 @@ async function buildOne(
   plots: readonly Plot[],
   through: number,
   pool: ModelPool,
-  transcribe: TranscribeCall,
+  transcribe: TranscribeCall | undefined,
   signal: AbortSignal,
   recorded: readonly string[],
   onCall: (n: number) => void
@@ -489,7 +490,7 @@ async function integrateOne(
   through: number,
   autoApply: boolean,
   pool: ModelPool,
-  transcribe: TranscribeCall,
+  transcribe: TranscribeCall | undefined,
   signal: AbortSignal,
   recorded: readonly string[]
 ): Promise<boolean> {
@@ -640,11 +641,14 @@ export async function organizeLore(project: NovelProject, scope?: OrganizeScope)
           }
           report({ message: `第 ${i + 1}/${batches.length} 批`, current: i, total: batches.length });
           try {
+            const known = [...categories, ...folders];
+            const spec = organizeSpec(`整理设定第 ${i + 1} 批`, batch, known);
             const raw = await pool.run(`整理设定第 ${i + 1} 批`, (llm) =>
               collectText(
                 llm.stream(
                   [
-                    { role: 'system', content: LORE_ORGANIZE_SYSTEM },
+                    // 没配转写模型时直接要 JSON（features/transcribe.ts 的 writerSystem）。
+                    { role: 'system', content: writerSystem(LORE_ORGANIZE_SYSTEM, spec, transcribe) },
                     { role: 'user', content: organizePrompt([...categories, ...folders], batch) },
                   ],
                   { maxOutputTokens: pool.primaryBudget.maxOutputTokens, temperature: 0.2, timeoutMs: config.requestTimeoutMs, signal }
@@ -653,8 +657,7 @@ export async function organizeLore(project: NovelProject, scope?: OrganizeScope)
             );
             // 2026-10-25 起改成转写：按「## 新目录」「## 搬家」写的清单交给转写那一档照抄成 JSON（原文本身就是 JSON 的不转）。
             // 转写没成同从前解析不了：这一批算失败，别的批照常。
-            const known = [...categories, ...folders];
-            const r = await transcribeJson(raw, organizeSpec(`整理设定第 ${i + 1} 批`, batch, known), transcribe);
+            const r = await transcribeJson(raw, spec, transcribe);
             if (r.notes.length > 0) {
               log.info(`整理设定第 ${i + 1} 批：转写 ${r.calls} 次`, r.notes.join('\n'));
             }

@@ -232,32 +232,39 @@ export function addCalls(a: CallEstimate, b: CallEstimate): CallEstimate {
 
 export const ONE_CALL: CallEstimate = { low: 1, high: 1, max: 1 };
 
+/**
+ * 结构化产物的两种走法（features/transcribe.ts）写进确认框的那半句。有程序拆法的那几步：拆不了时配了转写模型由它照抄、
+ * 不计次数，没配就让干活的模型用 JSON 重写一次（算一次，所以上限翻倍）；没有拆法的：配了就转写，没配就直接出 JSON。
+ */
+const PARSED_NOTE = '写完由程序按格式拆，拆不了才补一步：配了转写模型由它照抄（不计次数），没配就用 JSON 重写 1 次';
+const COPIED_NOTE = '配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON';
+
 export const FINALIZE_CALLS: CallEstimate = {
   low: 3,
   high: 4,
-  max: 4,
-  why: '照正文更新细纲 1 次；叙事线认事件 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次。写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
+  max: 8,
+  why: `照正文更新细纲 1 次；叙事线认事件 1 次，认出新线或新伏笔时归并 1 次；故事时间 1 次。${PARSED_NOTE}`,
 };
 
 export const SUMMARIZE_CALLS: CallEstimate = {
   low: 1,
   high: 1,
-  max: 1,
-  why: '写 1 次，写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
+  max: 2,
+  why: `写 1 次，${PARSED_NOTE}`,
 };
 
 export const THREADS_JUDGE_CALLS: CallEstimate = {
   low: 1,
   high: 2,
-  max: 2,
-  why: '认事件写 1 次，认出新线或新伏笔时写归并 1 次；写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）',
+  max: 4,
+  why: `认事件写 1 次，认出新线或新伏笔时写归并 1 次；${PARSED_NOTE}`,
 };
 
 export const THREAD_PLAN_CALLS: CallEstimate = {
   low: 1,
   high: 1,
   max: 1,
-  why: '排 1 次，转写模型照抄成 JSON（转写不计次数）',
+  why: `排 1 次，${COPIED_NOTE}`,
 };
 
 export function threadsBackfillCalls(n: number, planFirst: boolean): CallEstimate {
@@ -273,7 +280,7 @@ export const TRANSCRIBED_CALLS: CallEstimate = {
   low: 1,
   high: 1,
   max: 1,
-  why: '写 1 次，转写模型照抄成 JSON（转写不计次数）',
+  why: `写 1 次，${COPIED_NOTE}`,
 };
 
 export function transcribedCalls(n: number, each: string): CallEstimate {
@@ -287,7 +294,7 @@ export const LORE_ENTRY_CALLS: CallEstimate = {
   low: 1,
   high: 1,
   max: LORE_ENTRY_ROUNDS,
-  why: '写 1 次，转写模型照抄成 JSON（转写不计次数）；还整理不出来这一条重写 1 次',
+  why: `写 1 次，${COPIED_NOTE}；还整理不出来这一条重写 1 次`,
 };
 
 export function loreEntryCalls(n: number): CallEstimate {

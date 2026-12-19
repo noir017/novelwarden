@@ -61,7 +61,7 @@ function expect(...values) {
  * 不转写，实际调用次数就是批数。
  */
 const batchCalls = (batches) =>
-  `分 ${batches} 批，预计 ${batches} 次调用（${batches > 1 ? '每批' : ''}写 1 次，转写模型照抄成 JSON（转写不计次数））`;
+  `分 ${batches} 批，预计 ${batches} 次调用（${batches > 1 ? '每批' : ''}写 1 次，配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON）`;
 
 /** 对应原脚本的 `replies = [...]`；顺带把模型侧并发峰值归零。 */
 function setReplies(items) {

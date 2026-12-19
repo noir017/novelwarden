@@ -202,11 +202,13 @@ describe('排叙事线', () => {
     user = call[call.length - 1].content;
   });
 
-  // 排线照抄成 JSON 要转写（不计次数），转写那一档单列一行。模型直接给了 JSON 就不转（这里只调 1 次）。
-  test('确认框报 1 次调用（转写不计）、哪一档、转写单列，已有的不动、主线已有就不再排', () => {
-    assert.ok(confirm.message.includes('要从全书走向与各章细纲梗概排出叙事线，预计 1 次调用（排 1 次，转写模型照抄成 JSON（转写不计次数））'), confirm.message);
+  // 这里没配转写模型（2026-12-19 起不选就不转写）：排线一开始就让模型直接出 JSON，确认框不列转写那一行；只调 1 次。
+  test('确认框报 1 次调用、哪一档，没配转写不列那一行，已有的不动、主线已有就不再排', () => {
+    assert.ok(confirm.message.includes('要从全书走向与各章细纲梗概排出叙事线，预计 1 次调用（排 1 次，配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON）'), confirm.message);
     assert.ok(confirm.call.tiers.join('\n').includes('同步 · 照正文更新细纲'), confirm.call.tiers.join('\n'));
-    assert.ok((confirm.call.fixed ?? []).join('\n').includes('不跟这一次挑的模型'), JSON.stringify(confirm.call));
+    assert.equal(confirm.call.fixed, undefined, JSON.stringify(confirm.call));
+    // 没配转写：系统提示末尾接上 JSON 合同，「不写 JSON」那几个字去掉了。
+    assert.ok(system.includes('【这一次直接输出 JSON】') && system.includes('【叙事线 JSON 合同】') && !system.includes('不写 JSON'), system.slice(-600));
     assert.ok(confirm.detail.includes('已有的 1 条不会改动') && confirm.detail.includes('主线已经有了'), confirm.detail);
     assert.equal(returned, 1);
     assert.equal(fake.callCount(), 1);

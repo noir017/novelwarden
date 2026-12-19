@@ -77,6 +77,37 @@ describe('features/transcribe.ts · transcribeJson', () => {
     assert.match(off.notes[0], /按格式拆出来没过（这几处不是原文里的字：「左臂重伤」），交给转写/);
   });
 
+  test('没配转写模型（call 是 undefined）：拆得出就收下；拆不了用 JSON 重写一次；重写还不行、没给重写都交回不合格', async () => {
+    const parse = (s) => (s.includes('当前状态') ? { name: '林昭', state: '左臂受伤，藏在后院' } : undefined);
+    let rewrites = 0;
+    const rewrite = async () => {
+      rewrites++;
+      return `好的：${GOOD}`;
+    };
+    const parsed = await T.transcribeJson(SOURCE, spec({ parse }), undefined, rewrite);
+    assert.deepEqual([parsed.ok, parsed.calls, rewrites], [true, 0, 0]);
+    const odd = SOURCE.replace('当前状态', '处境');
+    const rewrote = await T.transcribeJson(odd, spec({ parse }), undefined, rewrite);
+    assert.deepEqual([rewrote.ok, rewrote.direct, rewrote.calls, rewrites, rewrote.value.state], [true, true, 0, 1, '左臂受伤，藏在后院']);
+    assert.ok(rewrote.notes.some((n) => n.includes('让干活的模型用 JSON 重写了一次')), rewrote.notes.join('|'));
+    const still = await T.transcribeJson(odd, spec({ parse }), undefined, async () => '还是写成了文字');
+    assert.deepEqual([still.ok, still.message], [false, '用 JSON 重写了一次还是解析不出来']);
+    const none = await T.transcribeJson(odd, spec({ parse }), undefined);
+    assert.deepEqual([none.ok, none.message], [false, '没有按格式写，也没有配转写模型']);
+  });
+
+  test('jsonModeSystem 去掉「不写 JSON」、接上合同；writerSystem 只在没配转写、又没有拆法时才要 JSON', () => {
+    const system = '按下面的格式写，不写 JSON、不用代码围栏，不要开场白和解释：\n## 林昭\n只写档案本身，不写 JSON。';
+    const json = T.jsonModeSystem(system, '【合同】{"name":"…"}');
+    assert.ok(!json.includes('不写 JSON'), json);
+    assert.ok(json.includes('按下面的格式写，不用代码围栏') && json.includes('只写档案本身。'), json);
+    assert.ok(json.endsWith('【这一次直接输出 JSON】不要写成上面那种文字：照上面的要求把内容想好，按下面的合同直接输出 JSON。合同里说的「原文」，就是照上面的格式本该写出来的那段文字。\n\n【合同】{"name":"…"}'), json);
+    const call = async () => ({ text: GOOD });
+    assert.equal(T.writerSystem(system, spec(), call), system);
+    assert.equal(T.writerSystem(system, spec({ parse: () => undefined }), undefined), system);
+    assert.equal(T.writerSystem(system, spec(), undefined), T.jsonModeSystem(system, spec().contract));
+  });
+
   test('照抄：一次过，「无」换成空的，交回规范化的 JSON；转写只带合同与原文', async () => {
     const { call, seen } = scripted(`好的：${JSON.stringify({ name: '林昭', state: '左臂受伤，藏在后院', role: 'protagonist', note: '无' })}`);
     const r = await T.transcribeJson(SOURCE, spec(), call);

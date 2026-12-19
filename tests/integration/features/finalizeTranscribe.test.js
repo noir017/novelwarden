@@ -10,8 +10,9 @@
  * | 同步一章 · 照格式写 | 程序直接拆、一次转写都不调；细纲（八节、出场人物别名、状态变更一人一行、连续性事实证据、设定）、时间线都落盘，角色卡不动；次数 = 写 3 |
  * | 同步一章 · 多了开场白 | 程序拆不了交给转写：写的是对话页那个模型、转写的是转写那一档；转写只带合同与原文；次数只算写的 3 次 |
  * | 转写改了字 | 不收，重转一次，说清哪几处不是原文里的字；第二次照抄的落盘；重转不计次数 |
- * | 补推时间 · 一批两章 | 写一次、程序拆出两章；「看不出」转成推不出（+?）；确认框报「预计 1 次」、单列转写那一档 |
+ * | 补推时间 · 一批两章 | 写一次、程序拆出两章；「看不出」转成推不出（+?）；确认框报「预计 1 次、最多 2 次」、单列转写那一档 |
  * | 转写模型调用失败 | 原来的失败走法：细纲按小节读原文照样落盘（出场人物从文字里认）；故事时间挂黄 ❗；次数只算写的 |
+ * | 没配转写模型 | 照格式写的程序直接拆；拆不了的细纲、故事时间各让对话页那个模型用 JSON 重写一次（算次数），一次转写都不调 |
  * | 原文不像这一步的输出 | 「好的……」这种不花转写那一次，照原来报读不出来 |
  * | 提示词 | 两步都不再要 JSON；内容要求一条不少（字数、条数、照抄名字、证据用「」引原文） |
  */
@@ -28,6 +29,8 @@ let h;
 let fake;
 let t;
 let project;
+/** 设置（可在用例里临时改：去掉 taskTiers.transcribe 就是没配转写模型）。 */
+let settings;
 /** 按模型引用注入异常（fakeProvider 的 behavior）：建 provider 时现读。 */
 const behavior = {};
 
@@ -135,9 +138,19 @@ let unknownDays = new Set();
 let preamble = '';
 const PREAMBLE = '好的，下面按格式写：\n\n';
 
+const JSON_MODE = '【这一次直接输出 JSON】';
+
 function reply(messages) {
   const system = messages[0]?.content ?? '';
   const user = messages[messages.length - 1]?.content ?? '';
+  // 没配转写模型、程序又拆不了时，干活的模型用 JSON 模式重写那一次：直接给照抄出来的那份。
+  if (system.includes(JSON_MODE) && system.includes(SUMMARY_MARK)) {
+    return JSON.stringify(SUMMARY_COPY);
+  }
+  if (system.includes(JSON_MODE) && system.includes(TIME_MARK)) {
+    const nos = [...user.matchAll(/【第(\d+)章 /g)].map((m) => Number(m[1]));
+    return JSON.stringify({ times: nos.map((no) => timeCopy(no)) });
+  }
   if (system.includes(TRANSCRIBER)) {
     if (user.includes('【章节档案 JSON 合同】')) {
       return JSON.stringify(summaryCopies.shift() ?? SUMMARY_COPY);
@@ -193,10 +206,12 @@ before(async () => {
     db: './src/core/runtime/db.ts',
   });
   // 对话页选的是 big；转写那一档（缺省快速档）配的是 small。
-  const settings = {
+  settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'big', contextWindow: 100000 }, { name: 'small', contextWindow: 32000 }] }],
     models: ['p/big'],
     tierModels: { fast: ['p/small'] },
+    // 转写那一行选了快速档（2026-12-19 起不选就不转写）。
+    taskTiers: { transcribe: 'fast' },
     concurrency: 1,
   };
   h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
@@ -351,9 +366,9 @@ describe('补推时间 · 一批两章：写一次，程序拆出两章', () => 
     unknownDays = new Set();
   });
 
-  test('确认框报「预计 1 次」，单列转写那一档', () => {
+  test('确认框报「预计 1 次、最多 2 次」，单列转写那一档', () => {
     const c = h.confirms.at(-1);
-    assert.ok(c.message.includes('第 3–4 章') && c.message.includes('预计 1 次调用（'), c.message);
+    assert.ok(c.message.includes('第 3–4 章') && c.message.includes('预计 1 次调用，最多 2 次（'), c.message);
     assert.ok(c.call.fixed?.some((f) => f.startsWith('转写') && f.endsWith('（不跟这一次挑的模型）')), JSON.stringify(c.call));
   });
 
@@ -399,6 +414,57 @@ describe('转写模型调用失败：照这几步原来解析失败的走法', (
   test('写 3 次 + 转写 2 次（都失败了），转写不计次数', () => {
     assert.equal(fake.callCount(), 5);
     assert.equal(outcome.calls, 3);
+  });
+});
+
+describe('没配转写模型 · 照格式写：程序直接拆，一次转写都不调', () => {
+  let outcome;
+  before(async () => {
+    delete settings.taskTiers.transcribe;
+    fake.reset();
+    outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(3));
+    settings.taskTiers.transcribe = 'fast';
+  });
+
+  test('写 3 次，没有转写，也没有用 JSON 重写', () => {
+    assert.equal(fake.callCount(), 3);
+    assert.equal(outcome.calls, 3);
+    assert.equal(callsWith(TRANSCRIBER).length, 0);
+    assert.equal(callsWith(JSON_MODE).length, 0);
+    assert.ok(t.read(PLOT(3)).includes('林昭在客栈遇袭负伤'), t.read(PLOT(3)));
+  });
+});
+
+describe('没配转写模型 · 多了开场白：不转写，细纲、故事时间各用 JSON 重写一次', () => {
+  let outcome;
+  before(async () => {
+    delete settings.taskTiers.transcribe;
+    preamble = PREAMBLE;
+    fake.reset();
+    outcome = await bundle.finalize.finalizeChapter(project, await chapterNo(4));
+    preamble = '';
+    settings.taskTiers.transcribe = 'fast';
+  });
+
+  test('写 3 次 + 重写 2 次，都算进次数；一次转写都没调，重写的是对话页那个模型', () => {
+    assert.equal(fake.callCount(), 5);
+    assert.equal(outcome.calls, 5);
+    assert.equal(callsWith(TRANSCRIBER).length, 0);
+    const rewrites = callsWith(JSON_MODE);
+    assert.equal(rewrites.length, 2);
+    for (const i of rewrites) {
+      assert.equal(refOf(i), 'p/big');
+      assert.ok(!systemOf(i).includes('不写 JSON'), systemOf(i).slice(0, 300));
+    }
+    assert.ok(systemOf(rewrites[0]).includes('【章节档案 JSON 合同】') && systemOf(rewrites[1]).includes('【故事时间 JSON 合同】'));
+  });
+
+  test('细纲、时间线照样落盘', async () => {
+    const plot = t.read(PLOT(4));
+    assert.ok(plot.includes('林昭在客栈遇袭负伤') && !plot.includes('好的'), plot);
+    assert.match(plot, /^cast: \[林昭\(昭公子\), 沈氏\]$/m);
+    assert.deepEqual((await timelineOf()).entries.find((e) => e.chapter === 4)?.value, { kind: 'delta', days: 1 });
+    assert.ok(!outcome.timeError, JSON.stringify(outcome));
   });
 });
 

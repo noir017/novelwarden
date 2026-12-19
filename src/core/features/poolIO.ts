@@ -3,6 +3,7 @@ import { CollectResult, collect } from '../llm/collect';
 import { ModelPool, createModelPool } from '../llm/pool';
 import type { ChatMessage, LlmProvider } from '../llm/provider';
 import { TRANSCRIBE_TEMPERATURE } from '../model/transcribe';
+import { transcribeConfigured } from '../model/tiers';
 import { TranscribeCall } from './transcribe';
 import { scoped } from '../runtime/logger';
 
@@ -28,9 +29,13 @@ export interface TranscribeFallback {
  * 第一次用到时才建池。那一档一个可用的模型都没有时用 `fallback`（干活那个池或模型）并说一声；连它也没有就报错——
  * `transcribeJson` 把它当成转写调用失败，写好的原文照这一步原来解析失败的走法处理。
  * `fallback` 只要能 `run`、有窗口就行（{@link TranscribeFallback}）：单章同步缺省用对话页那一个模型（features/finalize.ts 的
- * `singleModel`），不是池。
+ * `singleModel`），不是池。没配转写模型交回 undefined。
  */
-export function poolTranscriber(signal: AbortSignal, fallback?: TranscribeFallback): TranscribeCall {
+export function poolTranscriber(signal: AbortSignal, fallback?: TranscribeFallback): TranscribeCall | undefined {
+  // 没配转写模型就不转写（model/tiers.ts 的 transcribeConfigured）：调用方照 features/transcribe.ts 走 JSON 那条路。
+  if (!transcribeConfigured(readConfig())) {
+    return undefined;
+  }
   const own = lazyTranscriber();
   const timeoutMs = readConfig().requestTimeoutMs;
   return async (messages, label) => {

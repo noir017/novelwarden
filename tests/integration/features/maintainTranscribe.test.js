@@ -79,7 +79,7 @@ before(async () => {
     models: ['p/big'],
     tierModels: { fast: ['p/small'] },
     // 记设定缺省也是快速档：挪到均衡档（没配，沿用 big），写的与转写的才分得开。
-    taskTiers: { loreScan: 'balanced' },
+    taskTiers: { loreScan: 'balanced', transcribe: 'fast' },
     contextWindow: 16000,
     maxOutputTokens: 1000,
     concurrency: 1,
@@ -190,7 +190,7 @@ describe('更新角色卡 · 按小标题写，转写照抄收下', () => {
 
   test('确认框报写 1 次（转写不计），单列转写交给谁', () => {
     const c = h.confirms.find((x) => x.message.includes('次调用'));
-    assert.ok(c.message.includes('分 1 批，预计 1 次调用（写 1 次，转写模型照抄成 JSON（转写不计次数））'), c.message);
+    assert.ok(c.message.includes('分 1 批，预计 1 次调用（写 1 次，配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON）'), c.message);
     assert.ok(c.call.fixed?.some((x) => x.startsWith('转写 · 整理成 JSON') && x.includes('不跟这一次挑的模型')), JSON.stringify(c.call));
   });
 });

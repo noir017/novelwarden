@@ -33,7 +33,7 @@ import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { TRANSCRIBED_CALLS, describeCalls } from '../model/pipeline';
 import { poolTranscriber } from './poolIO';
-import { TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeSpec, transcribeJson, writerSystem } from './transcribe';
 
 const log = scoped('角色卡');
 
@@ -125,11 +125,13 @@ async function runExtract(
         signal,
       };
       const modelStart = Date.now();
+      const transcribe = poolTranscriber(signal, pool);
       const raw = await pool.run('提取角色', (llm) =>
         collectText(
           llm.stream(
             [
-              { role: 'system', content: CHARACTER_SYSTEM },
+              // 没配转写模型时直接要 JSON（features/transcribe.ts 的 writerSystem）。
+              { role: 'system', content: writerSystem(CHARACTER_SYSTEM, CHARACTERS_SPEC, transcribe) },
               {
                 role: 'user',
                 content: `已有角色卡（同一人请沿用既有名字，不要另起新名）：\n${knownList}\n\n以下是正文：\n\n${corpus}`,
@@ -148,7 +150,7 @@ async function runExtract(
 
       // 2026-10-25 起改成转写：按人物、按小标题写的档案交给转写那一档照抄成 JSON（原文本身就是 JSON 的不转）。
       // 转写没成同从前解析不出来：一张卡都不动，说一声。
-      const r = await transcribeJson(raw, CHARACTERS_SPEC, poolTranscriber(signal, pool));
+      const r = await transcribeJson(raw, CHARACTERS_SPEC, transcribe);
       if (r.notes.length > 0) {
         log.info(`提取角色：转写 ${r.calls} 次`, r.notes.join('\n'));
       }

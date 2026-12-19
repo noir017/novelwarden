@@ -10,7 +10,7 @@
  * | 页面 | 底栏多「资料」「正文」「对话」「更多」四颗，是 `data-nav` 不是 `data-tab`；顶栏有「≡」；`body[data-phone-page]` 跟着露着的那一页 |
  * | 底栏 | 点「正文」翻上编辑区、不发 switchTab；点「章节」收下编辑区、切过去；「资料」切到角色（顶栏下面一行换设定、叙事线）；「对话」盖上对话；「更多」列文件、版本、存档点、长任务、Git 同步、日志、设置、使用说明，点「文件」切过去、点「日志」开底部面板；编辑器要在文件页定位时编辑区收下去 |
  * | 顶栏 | 章节页小字是书名与几章几字；对话页的会话历史、新对话点的就是对话栏头上那两颗 |
- * | 「≡」 | 弹底部面板：先列文件 / 编辑 / 视图 / 帮助 与命令面板、最近打开的书、主题；点「文件」进那一层、「‹」回来；勾选类的是拨动开关，拨了面板不收；手机、平板上不列「退出」「打开日志目录」 |
+ * | 「≡」 | 弹底部面板：先列文件 / 编辑 / 视图 / 帮助 与命令面板、主题，最后直接列出最近打开的书（不收进下一层）；点「文件」进那一层、「‹」回来；勾选类的是拨动开关，拨了面板不收；手机、平板上不列「退出」「打开日志目录」 |
  * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层，底部面板菜单与日志算）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
  * | 软键盘 | 焦点在输入框里、可视高度比没键盘时矮了一截：挂 kb-open；高度回来（按返回收了键盘）就摘掉；不在输入框里不算 |
  * | 正文页 | 顶栏写章名与「书名 · 第几章」，主按钮就是标题栏那颗；「⋯」弹底部面板，接着写、重写（带调用次数）最前面，还有补全名词；点「接着写」发 chapterAction、换到对话那一页；下面一行小字是状态栏那一格（搬过来、id 不变）与「↶」「↷」「保存」，亮灭照旧、按下不夺焦点 |
@@ -191,15 +191,13 @@ describe('手机：顶栏', { skip: JSDOM_SKIP }, () => {
 });
 
 describe('手机：「≡」是底部面板', { skip: JSDOM_SKIP }, () => {
-  test('先列文件 / 编辑 / 视图 / 帮助、命令面板、转到、全书查找替换、最近打开的书与主题；点「文件」进那一层、「‹」回来；点遮罩收起', () => {
+  test('先列文件 / 编辑 / 视图 / 帮助、命令面板、转到、全书查找替换与主题；点「文件」进那一层、「‹」回来；点遮罩收起', () => {
     const ui = phone(['view.js']);
     ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
     assert.equal(sheetTitle(ui), '菜单');
     const labels = sheetLabels(ui);
     assert.deepEqual(labels.slice(0, 7), ['文件', '编辑', '视图', '帮助', '命令面板…', '转到…', '全书查找替换…']);
-    assert.ok(labels.includes('最近打开的书'), labels.join(' / '));
-    assert.match(labels.at(-1), /主题/);
-    assert.equal(sheetRow(ui, '最近打开的书').querySelector('.wb-sheet-note').textContent, '青云剑录');
+    assert.match(labels[7], /主题/);
     pickSheet(ui, '文件');
     assert.equal(sheetTitle(ui), '文件');
     assert.ok(sheetLabels(ui).includes('新建文件'));
@@ -207,6 +205,41 @@ describe('手机：「≡」是底部面板', { skip: JSDOM_SKIP }, () => {
     assert.equal(sheetTitle(ui), '菜单');
     ui.clickEl(ui.doc.querySelector('.wb-sheet-back'));
     assert.equal(ui.doc.querySelector('.wb-sheet'), null);
+  });
+
+  test('最近打开的书直接列在「≡」那一层最后（不收进下一层），这本打 ✓；点别的一本在新窗口里开、面板收起', () => {
+    const ui = phone(['view.js']);
+    ui.post({
+      type: 'workspaces',
+      currentId: '/书/青云剑录',
+      items: [{ id: '/书/青云剑录', root: '/书/青云剑录', name: '青云剑录' }],
+      recents: [
+        { root: '/书/青云剑录', name: '青云剑录' },
+        { root: '/书/雪夜', name: '雪夜' },
+      ],
+    });
+    const opened = [];
+    ui.window.open = (url) => (opened.push(String(url)), {});
+    ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
+    const groups = [...ui.doc.querySelectorAll('.wb-sheet .wb-sheet-group')].map((g) => g.textContent);
+    assert.deepEqual(groups, ['最近打开的书']);
+    assert.deepEqual(sheetLabels(ui).slice(-2), ['青云剑录', '雪夜']);
+    assert.equal(sheetRow(ui, '青云剑录').getAttribute('aria-checked'), 'true');
+    assert.equal(sheetRow(ui, '雪夜').getAttribute('aria-checked'), 'false');
+    assert.equal(sheetRow(ui, '雪夜').querySelector('.wb-sheet-chev'), null, '不是再点进一层');
+    ui.sent.length = 0;
+    pickSheet(ui, '雪夜');
+    assert.equal(ui.doc.querySelector('.wb-sheet'), null);
+    assert.equal(opened.length, 1);
+    assert.equal(new URL(opened[0]).searchParams.get('project'), '/书/雪夜');
+    assert.equal(ui.last('openFolder'), undefined, '这个窗口不换书');
+  });
+
+  test('一本都没打开过：那一组只有一行「没有最近打开的工程」', () => {
+    const ui = phone(['view.js']);
+    ui.clickEl(ui.doc.getElementById('wbTopMenuBtn'));
+    assert.equal(sheetLabels(ui).at(-1), '没有最近打开的工程');
+    assert.equal(sheetRow(ui, '没有最近打开的工程').disabled, true);
   });
 
   test('勾选类的项是拨动开关：拨了面板不收、开关当场翻；子菜单里一组挑一个的画 ✓', () => {

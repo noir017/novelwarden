@@ -96,7 +96,7 @@ import { PLOT_THREADS_KEY, PlotThreadLine, extractKeptThreadLines, renderPlotThr
 import { extractJsonObject, jsonList, stripCodeFence, stripTrailingCommas } from './parse';
 import { formatSections, itemsOf } from './formatParse';
 import { poolTranscriber } from './poolIO';
-import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeCall, TranscribeSpec, jsonModeSystem, transcribeJson, writerSystem } from './transcribe';
 import {
   THREAD_FIND_SYSTEM,
   THREAD_MERGE_SYSTEM,
@@ -512,8 +512,8 @@ async function askText(opts: StepOpts, label: string, system: string, user: stri
   );
 }
 
-/** {@link StepOpts.transcribe} 缺席时的那一个：「转写」那一档，退回 `run` 那个。一章里几次共用一个（池只建一次）。 */
-function transcriberOf(opts: StepOpts): TranscribeCall {
+/** {@link StepOpts.transcribe} 缺席时的那一个：「转写」那一档，退回 `run` 那个；没配转写模型是 undefined。一章里几次共用一个（池只建一次）。 */
+function transcriberOf(opts: StepOpts): TranscribeCall | undefined {
   return opts.transcribe ?? poolTranscriber(opts.signal ?? new AbortController().signal, { run: opts.run, primaryBudget: opts.budget });
 }
 
@@ -523,9 +523,18 @@ function transcriberOf(opts: StepOpts): TranscribeCall {
  * 没解出来交回一句说清是哪种的话（转写调用失败 / 转写不合格 / 原文就解析不出来），走法归调用方——照这一步原来解析失败的走法。
  */
 async function askTranscribed<T>(opts: StepOpts, step: TranscribedStep<T>): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
-  step.tally(1);
-  const raw = await askText(opts, step.label, step.system, step.user, step.temperature);
   const { spec } = step;
+  const transcribe = transcriberOf(opts);
+  step.tally(1);
+  // 没配转写模型时：有程序拆法的照写格式文字，没有的（排线）一开始就要 JSON（features/transcribe.ts）。
+  const raw = await askText(opts, step.label, writerSystem(step.system, spec, transcribe), step.user, step.temperature);
+  // 拆不了又没配转写：用 JSON 重写一次，这一次照记。
+  const rewrite = spec.parse
+    ? (): Promise<string> => {
+        step.tally(1);
+        return askText(opts, step.label, jsonModeSystem(step.system, spec.contract), step.user, step.temperature);
+      }
+    : undefined;
   if (spec.empty !== undefined && nothingWritten(raw)) {
     return { ok: true, value: spec.empty };
   }
@@ -535,9 +544,9 @@ async function askTranscribed<T>(opts: StepOpts, step: TranscribedStep<T>): Prom
     return d.ok && written && spec.items && spec.items(d.value) === 0 ? { ok: false, message: '原文写了，转写出来一条都没有' } : d;
   };
   // 转写不计次数（features/transcribe.ts）：只记上面写的那 1 次，`r.calls` 只用来分辨没成的是哪一种。
-  const r = await transcribeJson(raw, { ...spec, decode }, transcriberOf(opts));
+  const r = await transcribeJson(raw, { ...spec, decode }, transcribe, rewrite);
   if (r.notes.length > 0) {
-    log.warn(`${spec.label}转写不合格`, r.notes.join('\n'));
+    log.warn(`${spec.label}没能一次拆出来`, r.notes.join('\n'));
   }
   if (r.ok) {
     return { ok: true, value: r.value };

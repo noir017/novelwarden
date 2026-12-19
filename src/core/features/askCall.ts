@@ -10,7 +10,7 @@ import { readConfig } from '../config';
 import { getHost } from '../host';
 import { CallAnswer, CallChoice, describeCallChoice } from '../model/callChoice';
 import { listModelChoices } from '../model/providers';
-import { describeTaskModels, LlmTask } from '../model/tiers';
+import { describeTaskModels, LlmTask, transcribeConfigured } from '../model/tiers';
 import { scoped } from '../runtime/logger';
 
 const log = scoped('确认框');
@@ -36,9 +36,11 @@ export async function askCall(ask: CallAsk): Promise<CallAnswer | undefined> {
   const config = readConfig();
   // 「按分档」那几行说的是不钉模型时谁干活：外面那一次钉了模型也照分档说。
   const tiered = { ...config, pinnedModel: undefined };
-  // 转写不跟这一次挑的模型走（model/tiers.ts），单列一行、一直显示。
+  // 转写不跟这一次挑的模型走（model/tiers.ts），单列一行；没配转写模型就不转写，这一行不列。
   const tasks = [...new Set(ask.tasks)];
-  const fixed = tasks.filter((task) => task === 'transcribe').map((task) => `${describeTaskModels(tiered, task)}（不跟这一次挑的模型）`);
+  const fixed = tasks
+    .filter((task) => task === 'transcribe' && transcribeConfigured(config))
+    .map((task) => `${describeTaskModels(tiered, task)}（不跟这一次挑的模型）`);
   const answer = await host.confirmCall(ask.message, ask.actions, {
     detail: ask.detail,
     call: {

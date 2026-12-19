@@ -89,7 +89,7 @@ before(async () => {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'big', contextWindow: 100000 }, { name: 'small', contextWindow: 32000 }] }],
     models: ['p/big'],
     tierModels: { fast: ['p/small'] },
-    taskTiers: { plotSummary: 'balanced' },
+    taskTiers: { plotSummary: 'balanced', transcribe: 'fast' },
     concurrency: 1,
   };
   h = makeFakeHost({ name: 'standalone', supportsVscodeLm: true, settings: () => settings });
@@ -183,7 +183,7 @@ describe('排线 · 按格式写，转写模型照抄成 JSON', () => {
   });
 
   test('确认框报排 1 次（转写不计）；转写单列一行、不跟这一次挑的模型', () => {
-    assert.ok(confirm.message.includes('预计 1 次调用（排 1 次') && confirm.message.includes('转写不计次数'), confirm.message);
+    assert.ok(confirm.message.includes('预计 1 次调用（排 1 次') && confirm.message.includes('（不计次数）'), confirm.message);
     assert.equal(confirm.call.fixed?.length, 1, JSON.stringify(confirm.call));
     assert.ok(confirm.call.fixed[0].includes('不跟这一次挑的模型'), confirm.call.fixed[0]);
   });
@@ -307,8 +307,8 @@ describe('补记一章 · 认事件、归并都照格式写：程序直接拆，
   });
 
   test('确认框：每章 1–2 次（转写不计），转写单列一行', () => {
-    assert.ok(confirm.message.includes('（每章 1–2 次）') && confirm.message.includes('预计 1–2 次调用。'), confirm.message);
-    assert.ok(confirm.detail.includes('拆不准才交给转写模型（转写不计次数）'), confirm.detail);
+    assert.ok(confirm.message.includes('（每章 1–2 次）') && confirm.message.includes('预计 1–2 次调用，最多 4 次。'), confirm.message);
+    assert.ok(confirm.detail.includes('拆不了才补一步：配了转写模型由它照抄（不计次数）'), confirm.detail);
     assert.equal(confirm.call.fixed?.length, 1, JSON.stringify(confirm.call));
   });
 

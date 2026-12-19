@@ -250,7 +250,7 @@ describe('批量同步', () => {
     const used = await bundle.summarize.syncSummaries(project);
     const { message } = h.confirms.at(-1);
     assert.ok(message.includes('其中 1 章同步过、之后只改了一部分，先各问 1 次改动影不影响剧情'), message);
-    assert.ok(message.includes('预计 1–5 次调用。'), message);
+    assert.ok(message.includes('预计 1–5 次调用，最多 9 次'), message);
     assert.equal(used, 1);
     assert.equal(fake.calls.length, 1);
     assert.ok(await project.finalizedPlotOf(await chapter()));

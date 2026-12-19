@@ -47,7 +47,7 @@ import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
 import { formatSections, itemsOf } from './formatParse';
 import { GLOBAL_SYSTEM, REFINE_SYSTEM, STAGE_SYSTEM, SUMMARY_JSON_CONTRACT, SUMMARY_SYSTEM } from './summarizePrompt';
-import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeCall, TranscribeSpec, jsonModeSystem, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
 import { Workspace } from '../workspace';
 import { JUDGE_CALLS, describeJudgeCall, judgeBeforeSync, planEditJudge } from './editJudge';
@@ -194,6 +194,7 @@ export function parseSummaryFormat(source: string): Record<string, unknown> | un
  * 1. 模型自己给了 JSON（没照格式写、老会话、测试里的假模型）：照原来的解码，不转。
  * 2. 按小标题写的：程序先按格式拆（{@link parseSummaryFormat}，2026-12-19 起），拆不准才由转写模型照抄成 JSON
  *    （`SUMMARY_JSON_CONTRACT`），两样都查过每段文字出自原文。
+ *    没配转写模型时拆不了就让写的模型用 JSON 重写一次（`rewrite`，features/transcribe.ts）。
  * 3. 转写没成（调用失败、两次都改了字）：照原来的第二层按小节读原文（{@link parseSummaryResponse}）——原文就是按小节写的，
  *    七节读得出来，出场人物与设定从那两节的文字里认。说明里写清。
  *
@@ -201,14 +202,15 @@ export function parseSummaryFormat(source: string): Record<string, unknown> | un
  */
 async function readSummary(
   raw: string,
-  transcribe: TranscribeCall,
-  no: number
+  transcribe: TranscribeCall | undefined,
+  no: number,
+  rewrite: () => Promise<string>
 ): Promise<{ data: SummaryData; calls: number; notes: string[] }> {
   const direct = parseSummaryJson(stripCodeFence(raw));
   if (direct) {
     return { data: direct, calls: 0, notes: [] };
   }
-  const r = await transcribeJson(raw, { ...SUMMARY_TRANSCRIBE, label: `第 ${no} 章细纲` }, transcribe);
+  const r = await transcribeJson(raw, { ...SUMMARY_TRANSCRIBE, label: `第 ${no} 章细纲` }, transcribe, rewrite);
   if (r.ok) {
     return { data: r.value, calls: r.calls, notes: r.notes };
   }
@@ -305,24 +307,32 @@ export async function summarizeChapter(
   // 否则这条样本会系统性地偏低，把 tokenCounter 的比值带歪。
   const estimated = estimateTokens(system) + estimateTokens(userPrompt);
 
-  const raw = await collectText(
-    llm.stream(
-      [
-        { role: 'system', content: system },
-        { role: 'user', content: userPrompt },
-      ],
-      options
-    ),
-    { onUsage: (u) => mergeUsage(usage, u) }
-  );
+  const write = (content: string): Promise<string> =>
+    collectText(
+      llm.stream(
+        [
+          { role: 'system', content },
+          { role: 'user', content: userPrompt },
+        ],
+        options
+      ),
+      { onUsage: (u) => mergeUsage(usage, u) }
+    );
+  const raw = await write(system);
 
   const transcriber =
     transcribe ?? poolTranscriber(signal ?? new AbortController().signal, { run: (_what, fn) => fn(llm), primaryBudget: window });
-  const read = await readSummary(raw, transcriber, chapter.order);
-  // 只算写的那 1 次：转写不计（features/transcribe.ts），`read.calls` 只进日志。
-  const calls = 1;
+  // 没配转写模型、程序又拆不了：用 JSON 重写一次，这一次是写的模型，照记（features/transcribe.ts）。
+  let rewrites = 0;
+  const rewrite = (): Promise<string> => {
+    rewrites++;
+    return write(jsonModeSystem(system, SUMMARY_JSON_CONTRACT));
+  };
+  const read = await readSummary(raw, transcriber, chapter.order, rewrite);
+  // 只算写的那几次：转写不计（features/transcribe.ts），`read.calls` 只进日志。
+  const calls = 1 + rewrites;
   if (read.notes.length > 0) {
-    log.warn(`第 ${chapter.order} 章细纲的转写不顺`, read.notes.join('\n'));
+    log.warn(`第 ${chapter.order} 章细纲没能一次拆出来`, read.notes.join('\n'));
   }
   const { sections, lore: rawLore } = read.data;
   // 模型照提示词在「出场人物」里写了「（保留计划）」时，转写会把它当成一个人名：去掉。

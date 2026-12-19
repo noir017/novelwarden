@@ -34,7 +34,7 @@ import { UPDATE_SYSTEM } from './characterCardPrompt';
 import { unique, uniqueNumbers } from './parse';
 import { CallEstimate, describeCalls, transcribedCalls } from '../model/pipeline';
 import { poolTranscriber } from './poolIO';
-import { TranscribeCall, transcribeJson } from './transcribe';
+import { TranscribeCall, transcribeJson, writerSystem } from './transcribe';
 
 export { parseCardResponse } from './characterCardParse';
 
@@ -783,7 +783,7 @@ async function runCardUpdate(
     report: (message: string, current?: number, total?: number) => void;
     pool: ModelPool;
     /** 转写那一档（features/poolIO.ts 的 `poolTranscriber`）。 */
-    transcribe: TranscribeCall;
+    transcribe: TranscribeCall | undefined;
     /** 每调一次模型记一下（只算写的，转写不计）：建卡要报实际调了几次。 */
     count?: (n: number) => void;
     config: { contextWindow: number; maxOutputTokens: number; requestTimeoutMs: number };
@@ -1083,7 +1083,7 @@ async function analyzeBatch(
     total: number;
     config: { requestTimeoutMs: number };
     signal: AbortSignal;
-    transcribe: TranscribeCall;
+    transcribe: TranscribeCall | undefined;
     count?: (n: number) => void;
   }
 ): Promise<{ ok: true; card: ParsedCard } | { ok: false; why: string }> {
@@ -1109,7 +1109,8 @@ async function analyzeBatch(
     collectText(
       llm.stream(
         [
-          { role: 'system', content: UPDATE_SYSTEM },
+          // 没配转写模型时直接要 JSON（features/transcribe.ts 的 writerSystem）。
+          { role: 'system', content: writerSystem(UPDATE_SYSTEM, cardTranscribeSpec(label), ctx.transcribe) },
           {
             role: 'user',
             content:

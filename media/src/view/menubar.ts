@@ -4,7 +4,7 @@
  * 点一下是把下拉换成它的、仍贴着「≡」（手指没有悬停，贴边的级联会盖住手指）。「最近打开的书」与状态栏左端的书名（`#wbTitle`）
  * 点开的是同一份「最近打开 / 换书」：开着「新窗口中打开项目」时点一本是在新窗口里开，多开几本书不必再进「打开文件夹…」。
  * 手机上（`../narrow.ts`）「≡」在顶栏（`#wbTopMenuBtn`），这几份菜单与别处借这套引擎弹的下拉都换成底部面板（`sheet.ts`），
- * 「≡」那一层另加「主题」一项、「最近打开的书」右边写着这本书的名字（状态栏在手机上不显示）。
+ * 「≡」那一层另加「主题」一项，最近打开的书不收进下一层、直接列在最后（一点开就看得到，状态栏在手机上不显示）。
  * 命令面板（`editor/quickOpen.ts`，Ctrl+K）要的命令也从这里的项现生成（`menuCommands`，经 `window.__nfMenuCommands`）。
  *
  * 不复用右键菜单引擎：缺悬停切菜单和子菜单。
@@ -12,7 +12,7 @@
 import { el as mk } from '../dom';
 import { flattenMenu } from '../editor/commandPaletteCore';
 import { matchesShortcut, shortcutLabel } from '../editor/shortcuts';
-import { bookName, commandEditor, queryEditor } from '../globals';
+import { commandEditor, queryEditor } from '../globals';
 import type { DropOptions, PaletteCommand } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
@@ -342,18 +342,12 @@ function entriesOf(key: string): MenuEntry[] {
       commandPaletteMenuEntry(),
       quickOpenMenuEntry(),
       bookFindMenuEntry(),
-      { label: 'sep' },
-      recentBooksEntry(),
-      ...phoneMainExtras(),
+      ...(phoneScreen() ? phoneMainExtras() : [{ label: 'sep' }, { label: MENU_TITLE[BOOK_KEY], menu: BOOK_KEY }]),
     ];
   }
   if (key === BOOK_KEY) {
-    const recents: MenuEntry[] =
-      store.recents.length === 0
-        ? [{ label: '没有最近打开的工程', disabled: true }]
-        : store.recents.map((r) => ({ label: r.name, detail: r.root, checked: r.root === store.currentId, radio: true, run: () => openRecent(r.root) }));
     return [
-      ...recents,
+      ...recentBookEntries(),
       { label: 'sep' },
       { label: '打开文件夹…', action: 'openFolder', kbd: shortcutLabel('openFolder') },
       { label: '新建一本书…', action: 'newProject' },
@@ -417,22 +411,27 @@ function entriesOf(key: string): MenuEntry[] {
   ];
 }
 
-/**
- * 「≡」那一层的「最近打开的书」：展开的就是状态栏书名那份下拉（`BOOK_KEY`）。
- * 手机上状态栏不显示，右边写着这本书的名字；宽屏上不写（状态栏上有），留着「›」。
- */
-function recentBooksEntry(): MenuEntry {
-  const book = phoneScreen() ? bookName() : '';
-  return { label: MENU_TITLE[BOOK_KEY], menu: BOOK_KEY, ...(book ? { note: book } : {}) };
+/** 最近打开的书，一本一项、这本打 ✓：状态栏书名那份下拉与手机「≡」那一层共用。 */
+function recentBookEntries(): MenuEntry[] {
+  if (store.recents.length === 0) {
+    return [{ label: '没有最近打开的工程', disabled: true }];
+  }
+  return store.recents.map((r) => ({ label: r.name, detail: r.root, checked: r.root === store.currentId, radio: true, run: () => openRecent(r.root) }));
 }
 
 /**
- * 手机上「≡」那一层多一项切换主题：状态栏在手机上不显示，状态栏右端那颗挪到这里。
- * 点的就是状态栏上那颗按钮（它藏着、照样能点），说法跟着它的提示走（「切换到浅色主题」）。
+ * 手机上「≡」那一层（状态栏在手机上不显示）：多一项切换主题（状态栏右端那颗），再把最近打开的书整组列在最后，不收进下一层。
+ * 主题那一项点的就是状态栏上那颗按钮（它藏着、照样能点），说法跟着它的提示走（「切换到浅色主题」）。
+ * 书多了面板自己往下滚；打开文件夹、新建、导入在「文件」里。
  */
 function phoneMainExtras(): MenuEntry[] {
-  const theme = phoneScreen() ? document.getElementById('wbThemeBtn') : null;
-  return theme ? [{ label: theme.title || '切换主题', run: () => theme.click() }] : [];
+  const theme = document.getElementById('wbThemeBtn');
+  return [
+    ...(theme ? [{ label: 'sep' }, { label: theme.title || '切换主题', run: () => theme.click() }] : []),
+    { label: 'sep' },
+    { label: MENU_TITLE[BOOK_KEY], heading: true },
+    ...recentBookEntries(),
+  ];
 }
 
 /**

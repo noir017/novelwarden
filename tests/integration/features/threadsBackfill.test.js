@@ -131,8 +131,8 @@ describe('要判哪几章（零调用）', () => {
     assert.deepEqual(plan.skipped, [{ no: 5, why: '同步之后正文又改过' }]);
     assert.equal(plan.planFirst, true);
     assert.equal(plan.current, 6);
-    // 每章写 1–2 次（转写不计）；先排线：排 1 次。
-    assert.deepEqual(plan.calls, { low: 4 + 1, high: 8 + 1, max: 8 + 1 });
+    // 每章写 1–2 次（转写不计；拆不了又没配转写时各用 JSON 重写 1 次，最多 4 次）；先排线：排 1 次。
+    assert.deepEqual(plan.calls, { low: 4 + 1, high: 8 + 1, max: 16 + 1 });
     // 收回去：后面的用例从干净的第 1–6 章起。
     t.write(PLOT(2), prev2);
     t.write(CH(5), text(5));
@@ -153,7 +153,7 @@ describe('要判哪几章（零调用）', () => {
     const plan = await bundle.backfill.planThreadsBackfill(project);
     assert.equal(plan.planFirst, false);
     assert.deepEqual(plan.skipped, [{ no: 3, why: '还没同步' }]);
-    assert.deepEqual(plan.calls, { low: 5, high: 10, max: 10 });
+    assert.deepEqual(plan.calls, { low: 5, high: 10, max: 20 });
     for (const [rel, text] of saved) {
       t.write(rel, text);
     }
@@ -178,12 +178,12 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
     const c = h.confirms.at(-1);
     assert.match(c.message, /^从已写正文补记叙事线：第 1–6 章同步过、叙事线还没判/);
     assert.ok(c.message.includes('先从情节大纲排一次（排 1 次）'), c.message);
-    assert.ok(c.message.includes('（每章 1–2 次）') && c.message.includes('预计 7–13 次调用。'), c.message);
+    assert.ok(c.message.includes('（每章 1–2 次）') && c.message.includes('预计 7–13 次调用，最多 25 次'), c.message);
     assert.deepEqual(c.actions, ['开始补记']);
     assert.ok(c.detail.includes('共 6 章，按章号一章一章往后判'), c.detail);
     assert.equal(c.call.tiers.length, 1);
-    // 转写不跟这一次挑的模型，单列一行（2026-10-25）。
-    assert.equal(c.call.fixed?.length, 1, JSON.stringify(c.call));
+    // 没配转写模型：不转写，确认框不列转写那一行（2026-12-19）。
+    assert.equal(c.call.fixed, undefined, JSON.stringify(c.call));
     assert.ok('contextDetail' in c.call);
   });
 

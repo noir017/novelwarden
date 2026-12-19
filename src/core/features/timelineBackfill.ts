@@ -23,7 +23,7 @@ import { ModelPool, createModelPool } from '../llm/pool';
 import { NovelProject } from '../model/project';
 import { Chapter } from '../model/types';
 import { isSynced } from '../model/syncFresh';
-import { CallEstimate, describeCalls } from '../model/pipeline';
+import { CallEstimate, SUMMARIZE_CALLS, describeCalls } from '../model/pipeline';
 import { describeChapterRuns } from '../model/threadFile';
 import { TimelineEntry, TimelineWriteMode, isMachineEntry } from '../model/timelineFile';
 import { withCallChoice } from '../runtime/callScope';
@@ -63,9 +63,10 @@ export interface TimelinePlan {
   calls: CallEstimate;
 }
 
-/** 推 `batches` 批：一批写 1 次（转写不计次数，features/transcribe.ts）。 */
+/** 推 `batches` 批：一批写 1 次，拆不了又没配转写时用 JSON 重写 1 次（`SUMMARIZE_CALLS` 那半句，features/transcribe.ts）。 */
 export function timelineBatchCalls(batches: number): CallEstimate {
-  return { low: batches, high: batches, max: batches, why: '每批写 1 次，写完由程序按格式拆，拆不准才交给转写模型（转写不计次数）' };
+  const each = SUMMARIZE_CALLS;
+  return { low: batches * each.low, high: batches * each.high, max: batches * each.max, why: `每批${each.why}` };
 }
 
 /** 按章号切批：最多 {@link TIME_BATCH_CHAPTERS} 章、合计不超过 {@link TIME_BATCH_CHARS} 字（一章本身太长的单独一批）；不连号的地方断开。 */

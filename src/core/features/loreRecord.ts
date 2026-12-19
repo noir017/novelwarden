@@ -35,7 +35,7 @@ import { LORE_RECORD_SYSTEM, loreRecordJsonContract } from './lorePrompt';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
 import { describeCalls, transcribedCalls } from '../model/pipeline';
 import { poolTranscriber } from './poolIO';
-import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeCall, TranscribeSpec, transcribeJson, writerSystem } from './transcribe';
 
 const log = scoped('设定');
 
@@ -141,7 +141,7 @@ export async function recordChapterLore(
   project: NovelProject,
   chapter: Chapter,
   pool: ModelPool,
-  transcribe: TranscribeCall,
+  transcribe: TranscribeCall | undefined,
   signal?: AbortSignal
 ): Promise<LoreLine[]> {
   const plot = await project.plotOfChapter(chapter);
@@ -169,7 +169,8 @@ export async function recordChapterLore(
     collectText(
       llm.stream(
         [
-          { role: 'system', content: LORE_RECORD_SYSTEM },
+          // 没配转写模型时直接要 JSON（features/transcribe.ts 的 writerSystem）。
+          { role: 'system', content: writerSystem(LORE_RECORD_SYSTEM, RECORD_SPEC, transcribe) },
           {
             role: 'user',
             content: `${hint}请记下这一章正文里出现的设定。\n\n【第${chapter.order}章 ${chapter.title}】\n\n${body}`,

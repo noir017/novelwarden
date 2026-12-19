@@ -21,7 +21,8 @@
  *
  * 唯一的例外是**转写**（`transcribe`，2026-10-25 起，细纲试点之后推到全部结构化产物）：干活的模型按格式写好自然语言
  * 之后，由它把原文照抄成程序要的 JSON（features/transcribe.ts）。它不写内容，对话页与工程页都走它这一档，作者在确认框上
- * 为这一次指定的模型也不管它（作者定的：固定的转写模型）。
+ * 为这一次指定的模型也不管它（作者定的：固定的转写模型）。2026-12-19 起它是可选的：设置里这一行没选（{@link transcribeConfigured}）
+ * 就不转写——能程序拆的照写格式文字、拆不了用 JSON 重写一次，拆不了的那几步一开始就让干活的模型直接出 JSON。
  */
 
 /** 三档智能水平。顺序即由省到贵。 */
@@ -97,7 +98,7 @@ export const TASK_HINT: Record<LlmTask, string> = {
   extractCharacters: '一次调用定「谁是谁」，判错会污染整个角色体系',
   extractStyle: '一次调用，产出的文风指南每次续写都注入',
   transcribe:
-    '干活的模型按格式写自然语言（细纲、同步、叙事线、角色卡、设定……），写完由这一档照抄成 JSON：只搬不写，每段文字都得出自原文。每一步多一次调用；对话页与工程页都用它，确认框上为这一次换的模型不管它',
+    '不选就不转写：能按格式拆的由程序直接拆，拆不了让干活的模型用 JSON 重写一次，其余几步直接让它输出 JSON。选了就由这一档把干活的模型写的文字照抄成 JSON（只搬不写，不计调用次数）；对话页与工程页都用它，确认框上为这一次换的模型不管它',
 };
 
 /**
@@ -155,6 +156,14 @@ export function normalizeTaskTarget(value: unknown): TaskTarget | undefined {
 
 export function isLlmTask(value: unknown): value is LlmTask {
   return typeof value === 'string' && (LLM_TASKS as string[]).includes(value);
+}
+
+/**
+ * 作者有没有配转写模型（2026-12-19 作者定的）：设置里「转写」那一行明确选了档位或模型才算；没选就不转写，
+ * `DEFAULT_TASK_TIERS.transcribe` 只在选了「按档位」之外的老配置里兜底，不再代表「缺省转写」。
+ */
+export function transcribeConfigured(config: Pick<TierConfig, 'taskTiers'>): boolean {
+  return normalizeTaskTarget(config.taskTiers?.transcribe) !== undefined;
 }
 
 /** 该任务归在哪一档：作者的覆盖优先，否则用内置默认。 */

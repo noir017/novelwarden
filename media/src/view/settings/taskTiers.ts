@@ -7,6 +7,8 @@
  *
  * 只有与内置默认不同的项才会写进配置：这样日后调整默认值时，用户没动过的
  * 任务会跟着新默认走，而不是被一份「当年抄下来的默认值」钉死。
+ *
+ * 「转写」那一行例外（2026-12-19，model/tiers.ts 的 `transcribeConfigured`）：缺省是「不转写」，选了哪一档都照写进配置。
  */
 import { el as mk, maybeById } from '../../dom';
 import {
@@ -80,9 +82,17 @@ function buildRow(task: LlmTask, available: string[]): HTMLElement {
   label.appendChild(mk('span', 'task-tier-hint', TASK_HINT[task]));
   row.appendChild(label);
 
-  const current = draft.taskTiers[task] ?? DEFAULT_TASK_TIERS[task];
+  // 转写可以不要：缺省「不转写」（空值），选了哪一档都算配了。
+  const optional = task === 'transcribe';
+  const current = draft.taskTiers[task] ?? (optional ? '' : DEFAULT_TASK_TIERS[task]);
   const sel = document.createElement('select');
   sel.className = 'task-tier-select';
+  if (optional) {
+    const off = document.createElement('option');
+    off.value = '';
+    off.textContent = '不转写（直接输出 JSON，默认）';
+    sel.appendChild(off);
+  }
 
   const tierGroup = document.createElement('optgroup');
   tierGroup.label = '按档位';
@@ -90,12 +100,12 @@ function buildRow(task: LlmTask, available: string[]): HTMLElement {
     const opt = document.createElement('option');
     opt.value = tier;
     // 标出哪个是内置默认，用户改乱了能找回来。
-    opt.textContent = tier === DEFAULT_TASK_TIERS[task] ? `${TIER_LABEL[tier]}（默认）` : TIER_LABEL[tier];
+    opt.textContent = !optional && tier === DEFAULT_TASK_TIERS[task] ? `${TIER_LABEL[tier]}（默认）` : TIER_LABEL[tier];
     tierGroup.appendChild(opt);
   }
   sel.appendChild(tierGroup);
 
-  const missingRef = !isModelTier(current) && !available.includes(current) ? current : '';
+  const missingRef = current && !isModelTier(current) && !available.includes(current) ? current : '';
   if (available.length > 0 || missingRef) {
     const modelGroup = document.createElement('optgroup');
     modelGroup.label = '指定模型';
@@ -116,7 +126,7 @@ function buildRow(task: LlmTask, available: string[]): HTMLElement {
   sel.value = current;
   sel.addEventListener('change', () => {
     const picked = sel.value as TaskTarget;
-    if (picked === DEFAULT_TASK_TIERS[task]) {
+    if (optional ? !picked : picked === DEFAULT_TASK_TIERS[task]) {
       // 选回默认就把覆盖删掉，配置里只留真正改过的项。
       delete draft.taskTiers[task];
     } else {

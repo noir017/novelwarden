@@ -41,7 +41,7 @@ import type { StepOpts } from './threads';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
 import { NONE_ITEM, formatSections, unquoteCorner } from './formatParse';
 import { TIME_JSON_CONTRACT, TIME_SYSTEM } from './timePrompt';
-import { TranscribeCall, TranscribeSpec, transcribeJson } from './transcribe';
+import { TranscribeCall, TranscribeSpec, jsonModeSystem, transcribeJson } from './transcribe';
 import { poolTranscriber } from './poolIO';
 
 const log = scoped('故事时间');
@@ -334,7 +334,7 @@ function parseTimeAnswer(raw: string): Record<string, unknown> | undefined {
 
 /**
  * 调一次模型认时间，取回 `{"times":[…]}`（2026-10-25 起改成转写）：模型自己给了 JSON（老会话、测试里的假模型）照原来的解码、
- * 不转；按格式写的交给转写模型照抄。读不出来、转写没成抛 {@link TimeJudgeError}（带着调了几次）；调用本身没成照样往外抛。
+ * 不转；按格式写的程序先拆，拆不了交给转写模型照抄，没配转写模型就用 JSON 重写一次（features/transcribe.ts）。读不出来、转写没成抛 {@link TimeJudgeError}（带着调了几次）；调用本身没成照样往外抛。
  */
 async function askTimes(
   opts: TimeStepOpts,
@@ -348,32 +348,40 @@ async function askTimes(
     timeoutMs: readConfig().requestTimeoutMs,
     signal: opts.signal,
   };
-  const raw = await opts.run(label, (llm) =>
-    collectText(
-      llm.stream(
-        [
-          { role: 'system', content: TIME_SYSTEM },
-          { role: 'user', content: user },
-        ],
-        options
+  const write = (system: string): Promise<string> =>
+    opts.run(label, (llm) =>
+      collectText(
+        llm.stream(
+          [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          options
+        )
       )
-    )
-  );
+    );
+  const raw = await write(TIME_SYSTEM);
   const direct = parseTimeAnswer(raw);
   if (direct) {
     return { answer: direct, calls: 1 };
   }
   const transcribe =
     opts.transcribe ?? poolTranscriber(opts.signal ?? new AbortController().signal, { run: opts.run, primaryBudget: opts.budget });
-  const r = await transcribeJson(raw, timeSpec(chapters), transcribe);
+  // 没配转写模型、程序又拆不了：用 JSON 重写一次，这一次照记（features/transcribe.ts）。
+  let rewrites = 0;
+  const rewrite = (): Promise<string> => {
+    rewrites++;
+    return write(jsonModeSystem(TIME_SYSTEM, TIME_JSON_CONTRACT));
+  };
+  const r = await transcribeJson(raw, timeSpec(chapters), transcribe, rewrite);
   if (r.notes.length > 0) {
-    log.warn(`${label}：转写不顺`, r.notes.join('\n'));
+    log.warn(`${label}：没能一次拆出来`, r.notes.join('\n'));
   }
+  // 只算写的那几次：转写不计（features/transcribe.ts）。
   if (!r.ok) {
-    throw new TimeJudgeError(`模型返回的故事时间解析不出来（${r.calls > 0 ? `转写没成：${r.message}` : r.message}）`, 1);
+    throw new TimeJudgeError(`模型返回的故事时间解析不出来（${r.calls > 0 ? `转写没成：${r.message}` : r.message}）`, 1 + rewrites);
   }
-  // 只算写的那 1 次：转写不计（features/transcribe.ts）。
-  return { answer: r.value, calls: 1 };
+  return { answer: r.value, calls: 1 + rewrites };
 }
 
 /**

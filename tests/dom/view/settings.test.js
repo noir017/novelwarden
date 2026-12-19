@@ -224,6 +224,23 @@ describe('设置页：模型分档', { skip: JSDOM_SKIP }, () => {
     assert.equal(sent.settings.taskTiers.transcribe, undefined, JSON.stringify(sent.settings.taskTiers));
   });
 
+  // 转写可以不要（2026-12-19）：缺省「不转写」；选了快速档也照写进配置，选回「不转写」就删掉。
+  test('转写那一行缺省「不转写」，选了哪一档都写进配置，选回不转写就删掉', () => {
+    ui.post({ type: 'settings', ack: 'saved', settings: settings({ taskTiers: {} }), keys: {} });
+    const trSel = selOf(taskNames().findIndex((n) => n.includes('转写')));
+    assert.equal(trSel.value, '', trSel.value);
+    assert.match(trSel.options[0].textContent, /^不转写/);
+    assert.ok(![...trSel.options].some((o) => o.textContent.includes('快速档（默认）')), [...trSel.options].map((o) => o.textContent).join('|'));
+    trSel.value = 'fast';
+    trSel.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    sent = save();
+    assert.equal(sent.settings.taskTiers.transcribe, 'fast', JSON.stringify(sent.settings.taskTiers));
+    trSel.value = '';
+    trSel.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    sent = save();
+    assert.equal(sent.settings.taskTiers.transcribe, undefined, JSON.stringify(sent.settings.taskTiers));
+  });
+
   // 档位里指向已删模型的引用：保存时摘掉，但**摘空了就让它空着**
   //（空档位是「沿用默认模型」，不该像默认模型那样兜底塞一个进去）。
   test('已删模型仍留在界面上并标出来', () => {

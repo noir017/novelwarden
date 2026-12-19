@@ -136,7 +136,7 @@ describe('建条目', () => {
     const c = h.confirms[h.confirms.length - 1];
     assert.match(
       c.message,
-      /^建 4 条设定：预计 4 次调用，最多 8 次（写 1 次，转写模型照抄成 JSON（转写不计次数）；还整理不出来这一条重写 1 次）。只读同步过的细纲里提到它们的那几行，不重读正文。/
+      /^建 4 条设定：预计 4 次调用，最多 8 次（写 1 次，配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON；还整理不出来这一条重写 1 次）。只读同步过的细纲里提到它们的那几行，不重读正文。/
     );
     assert.match(c.detail, /要建的：/);
     assert.equal(fake.callCount(), 4);
@@ -325,7 +325,7 @@ describe('按目录整理', () => {
     h.expect('开始', '照这样整理');
     await bundle.lore.organizeLore(project, 'unfiled');
     const [go, plan] = h.confirms.slice(-2);
-    assert.match(go.message, /整理 1 条设定：分 1 批，预计 1 次调用（写 1 次，转写模型照抄成 JSON（转写不计次数）/);
+    assert.match(go.message, /整理 1 条设定：分 1 批，预计 1 次调用（写 1 次，配了转写模型就写成文字、由它照抄成 JSON（不计次数），没配就直接输出 JSON/);
     assert.match(plan.message, /搬 1 条设定，新建 1 个目录。只搬文件，条目内容一个字不改。/);
     assert.match(plan.detail, /过所：未分类 → 制度/);
     assert.ok(!t.has('.novelwarden/lore/过所.md'));
