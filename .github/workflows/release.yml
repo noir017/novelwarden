@@ -36,7 +36,7 @@ jobs:
       version: ${{ steps.pick.outputs.version }}
       tag: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 核对版本号
         id: pick
@@ -63,9 +63,9 @@ jobs:
     needs: version
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -110,7 +110,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: bundles
           path: |
@@ -136,13 +136,13 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -178,7 +178,7 @@ jobs:
       #
       # 要恢复 AppImage 就得让 sidecar 不经 linuxdeploy 之手（例如改由 app
       # 运行时下载，或换成非单文件的分发形式），那是另一件事。
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         with:
           projectPath: src/shells/desktop
           args: ${{ matrix.name == 'linux' && '--bundles deb,rpm' || '' }}
@@ -188,7 +188,7 @@ jobs:
           # 弄坏。deb/rpm 这条路本来不 strip，留着它是防打包器换实现。
           NO_STRIP: true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.name }}
           # 只收安装包，不收 90 MB 的 sidecar 中间产物。各平台产出什么由
@@ -233,15 +233,15 @@ jobs:
       # 按名字只取 bundles 与 desktop-*，不能不带名字全拉：docker job 里的
       # build-push-action 会顺手传两个「<仓库>~XXXX.dockerbuild」构建记录，
       # download-artifact 解不开，整步失败（v0.2.0～v0.2.2 的 Release 都死在这）。
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: desktop-*
           path: artifacts
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: bundles
           path: artifacts/bundles
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: android
           path: artifacts/android
@@ -288,7 +288,7 @@ jobs:
           ls -lh out
 
       # 直接发布为正式 Release，并自动生成基于提交记录的发布说明。
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.version.outputs.tag }}
           name: Novelwarden ${{ needs.version.outputs.tag }}

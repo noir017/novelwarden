@@ -27,13 +27,13 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -67,7 +67,7 @@ jobs:
       # Linux 只出 deb + rpm：AppImage 由 linuxdeploy 打，而它会对包进去的每个
       # 可执行跑 patchelf 改 ELF 头——sidecar 是 Bun --compile 出来的单文件，
       # ELF 后面粘着 JS 运行时，一改就坏。详见 release.yml 里同一处的注释。
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         with:
           projectPath: src/shells/desktop
           args: ${{ matrix.name == 'linux' && '--bundles deb,rpm' || '' }}
@@ -75,7 +75,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NO_STRIP: true
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: novelwarden-${{ matrix.name }}
           # 只收安装包，不收 90 MB 的 sidecar 中间产物。各平台产出什么由 Tauri
