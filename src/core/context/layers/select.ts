@@ -80,6 +80,9 @@ export function pickCast(
     add(name, WHY_PLANNED);
   }
   for (const card of cards) {
+    if (card.archived) {
+      continue;
+    }
     const hit = o.ask ? matchesKeywords(o.ask, [card.name, ...card.aliases]) : undefined;
     if (hit) {
       add(card.name, `${WHY_ASK}「${hit}」`);
@@ -369,7 +372,9 @@ export async function relatedLoreOf(a: Assembly, exclude: ReadonlySet<string>, l
   if (!query.trim() || limit <= 0) {
     return [];
   }
-  const [{ entries }, visible] = await Promise.all([loreIndexOf(a), loreVisibleOf(a)]);
+  const [{ entries: allEntries }, visible] = await Promise.all([loreIndexOf(a), loreVisibleOf(a)]);
+  // 归档条目不参与兜底检索——同 R1/cascade，只走显式点名或手动引用（第 29 条同理：隐式路径一律躲开归档）。
+  const entries = allEntries.filter((e) => !e.archived);
   const index = createLexIndex(entries.map((e) => ({ id: e.slug, text: [e.title, ...e.keywords, visible.get(e.slug) ?? ''].join('\n') })));
   const bySlug = new Map(entries.map((e) => [e.slug, e]));
   return index

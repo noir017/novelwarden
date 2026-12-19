@@ -231,6 +231,19 @@ describe('rankLore：常驻底盘 → 细纲点名 → 关键词命中（brief �
     assert.deepEqual(lf.rankLore(entries).map((r) => r.entry.slug), ['寿命抽取']);
     assert.deepEqual(lf.rankLore([]), []);
   });
+
+  test('archived：跳过常驻底盘与关键词命中，但细纲点名照常生效（归档不是删除）', () => {
+    const archivedAlways = mk('退场配角', { alwaysInclude: true, archived: true, keywords: ['配角'] });
+    const archivedNamed = mk('旧阵营', { archived: true });
+    const withArchived = [...entries, archivedAlways, archivedNamed];
+    const ranked = lf.rankLore(withArchived, {
+      named: [{ name: '旧阵营', category: '', note: '闪回提到' }],
+      haystacks: [{ text: '他身边站着配角。', where: '本章细纲' }],
+    });
+    const slugs = ranked.map((r) => r.entry.slug);
+    assert.ok(!slugs.includes('退场配角'), 'archived 即使 alwaysInclude=true 也不常驻、关键词命中也跳过');
+    assert.equal(ranked.find((r) => r.entry.slug === '旧阵营')?.rank, 'named');
+  });
 });
 
 describe('cascadeLore：一层连带（brief 相关设定补一句话档）', () => {
@@ -274,6 +287,14 @@ describe('cascadeLore：一层连带（brief 相关设定补一句话档）', ()
     assert.equal(lf.loreVisibleText({ brief: '一句', body: '' }), '一句');
     assert.deepEqual(lf.cascadeLore([], []), []);
     assert.deepEqual(lf.cascadeLore(entries, [mk('空')]), []);
+  });
+
+  test('archived 条目不参与一层连带（同 R1，归档不是删除，不影响其余条目正常连带）', () => {
+    const archived = mk('旧龙套', { archived: true });
+    const withArchived = [...entries, archived];
+    const linked = lf.cascadeLore(withArchived, [mk('引子', { body: '路过旧龙套的摊子，又看见渡口。' })]);
+    assert.ok(!linked.some((x) => x.entry.slug === '旧龙套'), 'archived 不被隐式连带牵出来');
+    assert.ok(linked.some((x) => x.entry.slug === '渡口'), '没归档的照常连带');
   });
 });
 

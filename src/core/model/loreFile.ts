@@ -411,6 +411,8 @@ export interface RankedLore {
  * 2. R0 本章细纲「设定」一节点名、有条目的，按细纲里的顺序；
  * 3. R1 关键词命中：`haystacks` 依次找，最长匹配（{@link loreMentionsIn}，`names` 是另记着的名字）。
  *
+ * `archived: true`（归档）的条目跳过常驻底盘与 R1——不会被动躺枪；但 R0 细纲显式点名不受影响，作者点名就能把归档条目完整调回来。
+ *
  * 一条只出现一次，落在最高的那一档。近几章出现过的（R2）与其余条目（R3）由调用方各自排。
  */
 export function rankLore(
@@ -423,7 +425,7 @@ export function rankLore(
 ): RankedLore[] {
   const out = new Map<string, RankedLore>();
   for (const entry of entries) {
-    if (entry.alwaysInclude) {
+    if (entry.alwaysInclude && !entry.archived) {
       out.set(entry.slug, { entry, rank: 'always' });
     }
   }
@@ -442,9 +444,10 @@ export function rankLore(
   }
   for (const { text, where } of opts.haystacks ?? []) {
     for (const [entry, hit] of loreMentionsIn(text, entries, opts.names ?? [])) {
-      if (!out.has(entry.slug)) {
-        out.set(entry.slug, { entry, rank: 'mentioned', hit, ...(where ? { where } : {}) });
+      if (entry.archived || out.has(entry.slug)) {
+        continue;
       }
+      out.set(entry.slug, { entry, rank: 'mentioned', hit, ...(where ? { where } : {}) });
     }
   }
   // 按档登记，Map 的插入顺序就是档位顺序。
@@ -478,7 +481,7 @@ export function cascadeLore(
   const visibleOf = opts.visible ?? loreVisibleText;
   for (const via of sources) {
     for (const [entry, hit] of loreMentionsIn(visibleOf(via), entries, opts.names ?? [])) {
-      if (entry.slug !== via.slug && !opts.taken?.has(entry.slug) && !out.has(entry.slug)) {
+      if (!entry.archived && entry.slug !== via.slug && !opts.taken?.has(entry.slug) && !out.has(entry.slug)) {
         out.set(entry.slug, { entry, via, hit });
       }
     }

@@ -306,6 +306,7 @@ async function reviewCharacterUpdate(
     ...(baseChanged || existing.baseThrough !== undefined
       ? { baseThrough: baseChanged ? Math.max(existing.baseThrough ?? 0, range.lastNo) : existing.baseThrough }
       : {}),
+    archived: existing.archived,
     sections: merged,
   };
   const proposedText = renderCharacterCard(baseCard);

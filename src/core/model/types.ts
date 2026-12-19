@@ -75,6 +75,13 @@ export interface CharacterCard {
    * 最后一章（取大），作者与外部 agent 可改可删。写第 N 章且 N ≤ 它时提醒「底稿可能含第 N 章及之后的事」。
    */
   baseThrough?: number;
+  /**
+   * 归档（frontmatter `archived: true`）：退场角色的沉底开关，与 `alwaysInclude` 同一把尺子，只管「要不要参与自动装配」，
+   * 跟死没死、叛没叛无关——死而复生还会闪回出镜的不该归档，活着但彻底退场的该归档。归档后关键词命中（`ask` 隐式匹配）跳过它，
+   * 但 `extra` 点名、本章细纲 `plot.characters` 计划出场、主角标记、手动 @ 引用与全局搜索照常生效（见 context/layers/select.ts）。
+   * 缺省没有（= false）。
+   */
+  archived?: boolean;
   /** 除 frontmatter 外的正文全文。 */
   body: string;
   sections: CharacterSections;
@@ -166,6 +173,13 @@ export interface LoreEntry {
    * 缺省没有（= false）；认不出的写法当没写（第 1 条）。
    */
   alwaysInclude?: boolean;
+  /**
+   * 归档（frontmatter `archived: true`）：废弃设定的沉底开关，与 `alwaysInclude` 相反方向、同一把尺子——`alwaysInclude` 把条目
+   * 强行推到最前，`archived` 把条目从关键词命中（R1）、一层连带（{@link cascadeLore}）与词法检索兜底（R3，`relatedLoreOf`）里
+   * 摘出去，但本章细纲显式点名（R0）、手动 @ 引用与全局搜索不受影响——归档不是删除，随时能被显式找回。两个字段同时为 true 时
+   * 以 `archived` 为准（容错优先，不猜哪个是笔误）。缺省没有（= false）。
+   */
+  archived?: boolean;
   /** 机器最后一次写入正文时正文的指纹；与现在的正文对不上 = 作者改过。 */
   bodyHash?: string;
   body: string;

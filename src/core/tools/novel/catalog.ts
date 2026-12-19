@@ -21,6 +21,8 @@ import { looksTextual } from '../../workspace/search';
 import { isIgnoredDir } from '../../model/fs';
 import { loreBrief } from '../../model/loreFile';
 import type { NovelProject } from '../../model/project';
+import { parseChangeLine } from '../../model/slice';
+import type { ChangeLine } from '../../model/slice';
 import { foreshadowingOf, isForeshadowClosed, threadStatus } from '../../model/threadFile';
 import type { ThreadFileBase } from '../../model/threadFile';
 import { isLeadCard } from '../../context/layers/render';
@@ -420,7 +422,9 @@ async function characterList(project: NovelProject, limit: number): Promise<{ te
   if (members.length === 0) {
     return { text: '还没有角色卡（建一张：write target=character:名）。', count: 0 };
   }
-  const shown = members.slice(0, limit);
+  const active = members.filter((m) => !m.card?.archived);
+  const archived = members.filter((m) => m.card?.archived);
+  const shown = active.slice(0, limit);
   const lines = [`# 角色卡（${members.length}）`];
   for (const m of shown) {
     const card = m.card;
@@ -442,13 +446,29 @@ async function characterList(project: NovelProject, limit: number): Promise<{ te
     if (card.updatedThrough !== undefined) {
       parts.push(`卡片水位第 ${card.updatedThrough} 章`);
     }
+    const latest = latestChangeOf(card.sections.变化);
+    if (latest) {
+      parts.push(`最新：第 ${latest.chapter} 章 · ${latest.section || '其他'}：${latest.text}`);
+    }
     lines.push(parts.join(' · '));
   }
-  lines.push(...moreLine(members.length, shown.length, `调大 limit（最多 ${CATALOG_LIMIT_CAP}），或用 search kinds=character 找`));
+  lines.push(...moreLine(active.length, shown.length, `调大 limit（最多 ${CATALOG_LIMIT_CAP}），或用 search kinds=character 找`));
+  if (archived.length > 0) {
+    lines.push(`归档（${archived.length}）：${archived.map((m) => target(m)).join('、')}（照常能 read / search，只是不再参与自动装配）`);
+  }
   if (cast.unknown.length > 0) {
     lines.push(`另有 ${cast.unknown.length} 个人在同步过的细纲里出场、还没有角色卡（check 全书体检有清单）。`);
   }
   return { text: lines.join('\n'), count: shown.length };
+}
+
+/** 「变化」一节里章号最大的那一条（角色此刻最新的状态），解析不出或没写就是 undefined——不新增字段，只读现有数据。 */
+function latestChangeOf(section: string): ChangeLine | undefined {
+  const changes = (section ?? '')
+    .split(/\r?\n/)
+    .map(parseChangeLine)
+    .filter((c): c is ChangeLine => !!c);
+  return changes.length > 0 ? changes.reduce((a, b) => (b.chapter >= a.chapter ? b : a)) : undefined;
 }
 
 async function loreList(project: NovelProject, limit: number): Promise<{ text: string; count: number }> {
@@ -457,7 +477,9 @@ async function loreList(project: NovelProject, limit: number): Promise<{ text: s
   if (lore.known.length === 0) {
     lines.push('还没有设定条目（建一条：write target=lore:分类/名）。');
   } else {
-    const shown = lore.known.slice(0, limit);
+    const active = lore.known.filter((rec) => !rec.entry.archived);
+    const archived = lore.known.filter((rec) => rec.entry.archived);
+    const shown = active.slice(0, limit);
     lines.push(`# 设定（${lore.known.length}）`);
     for (const rec of shown) {
       const brief = clip(loreBrief(rec.entry), BRIEF_CHARS);
@@ -471,7 +493,12 @@ async function loreList(project: NovelProject, limit: number): Promise<{ text: s
       }
       lines.push(parts.join(' · '));
     }
-    lines.push(...moreLine(lore.known.length, shown.length, `调大 limit（最多 ${CATALOG_LIMIT_CAP}），或用 search kinds=lore 找`));
+    lines.push(...moreLine(active.length, shown.length, `调大 limit（最多 ${CATALOG_LIMIT_CAP}），或用 search kinds=lore 找`));
+    if (archived.length > 0) {
+      lines.push(
+        `归档（${archived.length}）：${archived.map((rec) => formatTarget(project, rec.entry.relPath)).join('、')}（照常能 read / search，只是不再参与自动装配）`
+      );
+    }
   }
   if (lore.unknown.length > 0) {
     lines.push(`另有 ${lore.unknown.length} 个设定名在已同步的细纲里出现、还没有条目（check 全书体检有清单）。`);
