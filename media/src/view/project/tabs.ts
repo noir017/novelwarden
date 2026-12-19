@@ -10,10 +10,14 @@
  * 当前页签与折叠开合同一个待遇：只在前端，重推树不换页。
  *
  * 五页共用 `#projectBody` 这一个滚动容器（它不随重画换掉，重推树时滚动位置才留得住），
- * 所以各页滚到哪由这里记：切走时记下，切回来放回去。
+ * 所以各页滚到哪由这里记：滚的时候记下，切回来放回去。
+ *
+ * 工程页整页藏着（宽屏停在「文件」页、侧栏收起，平板抽屉收着）时读 scrollTop 得 0、写进去不作数，再露出来浏览器还回去的
+ * 是藏起来之前那一页的偏移：所以只在排着版时记，藏着时切的页等露出来（这一下点击把侧栏打开之后）再放。
  */
 import { el as mk } from '../../dom';
 import { el } from '../refs';
+import { revealCurrentChapter } from './current';
 
 export type ProjectTab = 'overview' | 'chapters' | 'characters' | 'lore' | 'threads';
 
@@ -30,7 +34,23 @@ export const PROJECT_TAB_LABEL: Record<ProjectTab, string> = {
 
 let current: ProjectTab = 'overview';
 const scrollOf: Partial<Record<ProjectTab, number>> = {};
+/** 换了页、还没把那一页的位置放回去（切的时候工程页藏着）。 */
+let restorePending = false;
 const listeners: ((tab: ProjectTab) => void)[] = [];
+
+/** 排着版才算数；换了页还没放回去时，滚动事件是浏览器还回来的上一页的偏移，不记。 */
+function rememberScroll(): void {
+  if (el.projectBody.clientHeight > 0 && !restorePending) {
+    scrollOf[current] = el.projectBody.scrollTop;
+  }
+}
+
+function restoreScroll(): void {
+  if (restorePending && el.projectBody.clientHeight > 0) {
+    restorePending = false;
+    el.projectBody.scrollTop = scrollOf[current] ?? 0;
+  }
+}
 
 /**
  * 子页签摆在宿主的活动栏上（独立版工作台，`panes.ts` 的 `projectNav`）：工程页没有自己的页签条，
@@ -59,15 +79,19 @@ export function buildPanel(tab: ProjectTab): HTMLElement {
   return panel;
 }
 
-/** 切到某一页：记下这一页滚到哪，放回那一页上次的位置。 */
+/**
+ * 切到某一页，放回那一页上次的位置。本来就在这一页（手机底栏再点「章节」、活动栏点回亮着的那一颗）不碰滚动——
+ * 从前这时也「放回」，没记过就是 0，手机上从正文回到章节页，列表一下子跳回最顶上。
+ */
 export function showProjectTab(tab: ProjectTab, focus = false): void {
   // 活动栏形态没有「概览」：要它的地方落到「章节」（那几行在章节页顶上的「全书」组里）。
   if (tab === 'overview' && projectTabsInNav()) {
     tab = 'chapters';
   }
   if (tab !== current) {
-    scrollOf[current] = el.projectBody.scrollTop;
+    rememberScroll();
     current = tab;
+    restorePending = true;
   }
   for (const btn of el.projectTabs.querySelectorAll<HTMLButtonElement>('[data-project-tab]')) {
     const active = btn.dataset.projectTab === tab;
@@ -81,7 +105,14 @@ export function showProjectTab(tab: ProjectTab, focus = false): void {
   for (const panel of el.projectBody.querySelectorAll<HTMLElement>('[data-project-panel]')) {
     panel.hidden = panel.dataset.projectPanel !== tab;
   }
-  el.projectBody.scrollTop = scrollOf[tab] ?? 0;
+  restoreScroll();
+  // 这一下点击多半还要把侧栏 / 抽屉打开：排上版之后再放一次；列表藏着时编辑器换过章的，顺带补滚到那一章（current.ts）。
+  setTimeout(() => {
+    restoreScroll();
+    if (current === 'chapters') {
+      revealCurrentChapter();
+    }
+  }, 0);
   const title = document.getElementById('projectTitle');
   if (title) {
     title.textContent = PROJECT_TAB_LABEL[tab];
@@ -96,6 +127,7 @@ export function installProjectTabs(): void {
   if (projectTabsInNav()) {
     current = 'chapters';
   }
+  el.projectBody.addEventListener('scroll', rememberScroll, { passive: true });
   for (const btn of el.projectTabs.querySelectorAll<HTMLButtonElement>('[data-project-tab]')) {
     const tab = btn.dataset.projectTab as ProjectTab;
     btn.addEventListener('click', () => showProjectTab(tab));

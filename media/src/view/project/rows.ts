@@ -45,6 +45,7 @@ import {
 } from './actions';
 import type { Section } from './actions';
 import { SECTIONS } from './actions';
+import { isCurrentPlot } from './current';
 import { showProjectTab } from './tabs';
 import type { ProjectTab } from './tabs';
 import { foldedVolumes, indentOf, lastTree, loreView, openFolders, openGroups } from './treeState';
@@ -200,7 +201,7 @@ function openTargetOf(p: ProjectPlotNode): string {
 function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElement {
   // row-plot + data-plot 是悬停浮窗的抓手：事件委托在 projectBody 上，
   // 行被重渲染丢弃也不会留下失效的监听器。
-  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}`);
+  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}${isCurrentPlot(p) ? ' is-current' : ''}`);
   row.dataset.plot = p.relPath;
   row.style.paddingLeft = `${indentOf(depth)}px`;
 

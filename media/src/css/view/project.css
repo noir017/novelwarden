@@ -380,6 +380,13 @@ button.project-tab.active {
   font-weight: 600;
 }
 
+/* 编辑区当前开着的那一章（`project/current.ts`）：悬停时也不褪，左边一道竖线与「文件」页当前文件同一个样子。 */
+.row-plot.is-current,
+.row-plot.is-current:hover {
+  background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.15));
+  box-shadow: inset 2px 0 0 var(--vscode-focusBorder, #007fd4);
+}
+
 .row-go {
   flex: 0 0 auto;
   margin-left: 4px;

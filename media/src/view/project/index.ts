@@ -32,6 +32,7 @@ import {
   renderNodes,
 } from './rows';
 import { openCheckpoints } from '../checkpoints';
+import { installCurrentChapter, revealCurrentChapter } from './current';
 import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
 import { hideFailureTip, installFailureTip } from './errorTip';
@@ -59,6 +60,8 @@ export function renderProject(tree: ProjectTree): void {
   const focus = captureLoreFilterFocus();
   buildProjectPage(tree);
   restoreLoreFilterFocus(focus);
+  // 编辑器先换了章、这一章的行这会儿才画出来（刚连上树才到、新建的章、展开了那一卷）：补滚一次。
+  revealCurrentChapter();
 }
 
 function buildProjectPage(tree: ProjectTree): void {
@@ -297,6 +300,7 @@ export function installProject(): void {
   installDetailTip();
   installFailureTip();
   installProjectTabs();
+  installCurrentChapter();
 
   // 页签条上除了页签只剩「刷新」与存档点（⚑）。
   el.projectTabs.querySelector('[data-action="refresh"]')?.addEventListener('click', () => projectAction('refresh'));
