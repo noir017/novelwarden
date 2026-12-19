@@ -231,7 +231,7 @@ describe('手机：「≡」是底部面板', { skip: JSDOM_SKIP }, () => {
     pickSheet(ui, '雪夜');
     assert.equal(ui.doc.querySelector('.wb-sheet'), null);
     assert.equal(opened.length, 1);
-    assert.equal(new URL(opened[0]).searchParams.get('project'), '/书/雪夜');
+    assert.equal(new ui.window.URL(opened[0]).searchParams.get('project'), '/书/雪夜');
     assert.equal(ui.last('openFolder'), undefined, '这个窗口不换书');
   });
 
