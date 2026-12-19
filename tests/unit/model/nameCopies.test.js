@@ -6,6 +6,7 @@
  * |---|---|
  * | 角色卡、设定 | `name` / `title` 与 `# 名字` 一致就删；只删那几行，别的字段的写法与顺序不动 |
  * | 细纲 | `no` / `title` 与 `# 第N章 标题`（含更早的 `· 摘要`、`：` 分隔、纯序号）按文件名的章号与标题比 |
+ * | 空的 title | 无标题细纲的 `title: []` / `title:` 与纯序号名一致、照删；非空数组与有标题的章仍算对不上 |
  * | 对不上 | 一份不动、报出来；一致的那几份照删 |
  * | 删光了字段 | 空的 `---` `---` 一起去掉（解析器不认它，留着会被当成正文） |
  * | BOM、CRLF | 原样留着 |
@@ -16,8 +17,10 @@ const assert = require('node:assert/strict');
 const { loadModule } = require('../../helpers/load');
 
 let m;
+let md;
 before(() => {
   m = loadModule('src/core/model/nameCopies.ts');
+  md = loadModule('src/core/model/markdown.ts');
 });
 
 const scan = (kind, text, id) => m.scanNameCopies(kind, text, id);
@@ -95,6 +98,34 @@ describe('细纲', () => {
   test('frontmatter 的 no 写错（与文件名的章号不一样）算对不上', () => {
     const r = scan('plot', '---\nno: 13\n---\n\n## 梗概\n', { no: 12, name: '入宗' });
     assert.deepEqual(r.differ, [{ where: 'no', value: '13' }]);
+  });
+
+  test('无标题细纲的 title: [] 与空的 title: 与纯序号名一致：删掉', () => {
+    for (const line of ['title: []', 'title:']) {
+      const r = scan('plot', `---\n${line}\nupstreamHash: abc\n---\n\n## 梗概\n\n甲。\n`, { no: 30, name: '' });
+      assert.deepEqual(r.same, [{ where: 'title', value: '[]' }], line);
+      assert.deepEqual(r.differ, [], line);
+      assert.equal(r.stripped, '---\nupstreamHash: abc\n---\n\n## 梗概\n\n甲。\n', line);
+    }
+  });
+
+  test('旧文件空的 title: 经 rewriteFrontmatter 改指纹写回成 title: []，照样认得、删得掉', () => {
+    const rewritten = md.rewriteFrontmatter('---\ntitle:\nupstreamHash: abc\n---\n\n## 梗概\n\n甲。\n', { upstreamHash: 'def' });
+    assert.equal(rewritten, '---\ntitle: []\nupstreamHash: def\n---\n\n## 梗概\n\n甲。\n');
+    assert.equal(scan('plot', rewritten, { no: 30, name: '' }).stripped, '---\nupstreamHash: def\n---\n\n## 梗概\n\n甲。\n');
+  });
+
+  test('非空数组的 title、有标题的章里的 title: [] 仍算对不上', () => {
+    const r = scan('plot', '---\ntitle: [入宗]\n---\n\n## 梗概\n', { no: 30, name: '' });
+    assert.deepEqual(r.differ, [{ where: 'title', value: '[入宗]' }]);
+    assert.equal(r.stripped, undefined);
+    const titled = scan('plot', '---\ntitle: []\n---\n\n## 梗概\n', { no: 12, name: '入宗' });
+    assert.deepEqual(titled.differ, [{ where: 'title', value: '[]' }]);
+  });
+
+  test('no: [] 算对不上（章号不能是空的）', () => {
+    const r = scan('plot', '---\nno: []\n---\n\n## 梗概\n', { no: 30, name: '' });
+    assert.deepEqual(r.differ, [{ where: 'no', value: '[]' }]);
   });
 });
 

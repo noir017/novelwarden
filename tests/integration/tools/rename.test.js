@@ -5,7 +5,7 @@
  * | 用例 | 钉的是什么 |
  * |---|---|
  * | 一章 | 正文与细纲一起改名、内容一个字节不动、章号不变；回执列出全书还写着旧名字的地方；撤销 = 两份都改回原名 |
- * | 还没有正文的章 | `plot:N` 改的是细纲的文件名 |
+ * | 还没有正文的章 | `plot:N` 改的是细纲的文件名；无标题细纲留着 `title: []` 先拒，整理掉之后放行 |
  * | 角色卡 / 设定 / 叙事线 | 改文件名；设定可挪到已有的分类，不存在的分类拒 |
  * | 拒、什么都不动 | 撞别的卡的名字或别名、撞别的设定的关键词、名字不能原样当文件名、保留名、文件里还留着旧版本的名字副本、带 #小节 |
  */
@@ -21,6 +21,8 @@ const CH1_TEXT = '林昭在雪夜进了青崖镇。\n';
 const P1 = '.novelwarden/summaries/001-雪夜.md';
 const P1_TEXT = '---\ngeneratedBy: novelwarden\n---\n\n## 梗概\n\n林昭进镇。\n\n## 出场人物\n\n林昭\n';
 const P5 = '.novelwarden/summaries/005-北行.md';
+const P7 = '.novelwarden/summaries/007.md';
+const P7_TEXT = '---\ntitle: []\nupstreamHash: abc\n---\n\n## 梗概\n\n北归。\n';
 const CARD = '.novelwarden/characters/林昭.md';
 const CARD_TEXT = '---\naliases: [阿昭]\n---\n\n## 身份\n\n北地少年。\n';
 const LORE = '.novelwarden/lore/地点/青崖镇.md';
@@ -44,6 +46,7 @@ before(async () => {
     host: './src/core/host.ts',
     project: './src/core/model/project.ts',
     controller: './src/core/controller/index.ts',
+    ws: './src/core/workspace/index.ts',
     db: './src/core/runtime/db.ts',
   });
   const h = makeFakeHost({ name: 'standalone', settings: () => ({}) });
@@ -53,6 +56,7 @@ before(async () => {
   t.write(CH1, CH1_TEXT);
   t.write(P1, P1_TEXT);
   t.write(P5, '## 梗概\n\n北行。\n');
+  t.write(P7, P7_TEXT);
   t.write(CARD, CARD_TEXT);
   t.write('.novelwarden/characters/沈青.md', '---\naliases: []\n---\n\n## 身份\n\n剑客。\n');
   t.write('.novelwarden/characters/老周.md', '---\nname: 老周\n---\n\n# 老周\n\n## 身份\n\n掌柜。\n');
@@ -126,6 +130,18 @@ describe('还没有正文的章：plot:N 改细纲的文件名', () => {
     assert.equal(r.isError, false, r.text);
     assert.equal(t.has(P5), false);
     assert.equal(t.read('.novelwarden/summaries/005-远行.md'), '## 梗概\n\n北行。\n');
+  });
+
+  test('无标题细纲留着 title: []：先拒、指路整理；整理掉之后放行', async () => {
+    const r1 = await call('rename', { target: 'plot:7', name: '北归' });
+    assert.equal(r1.isError, true);
+    assert.ok(r1.text.includes('title: []') && r1.text.includes('整理名字副本'), r1.text);
+    assert.equal(t.read(P7), P7_TEXT);
+    assert.equal(await new bundle.ws.Workspace(project).dropNameCopies(P7, 'plot'), true);
+    const r2 = await call('rename', { target: 'plot:7', name: '北归' });
+    assert.equal(r2.isError, false, r2.text);
+    assert.equal(t.has(P7), false);
+    assert.equal(t.read('.novelwarden/summaries/007-北归.md'), P7_TEXT.replace('title: []\n', ''));
   });
 });
 

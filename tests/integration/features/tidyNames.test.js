@@ -10,6 +10,7 @@
  * | 存档点 | 动手之前先存一个 |
  * | 体检 | 全书 `check` 报「名字副本」一组；整理之后只剩对不上的那份 |
  * | 新版本照常读 | 整理之前名字也已经只认文件名：卡里的 `name` 写的另一个名字不生效 |
+ * | 无标题细纲的 `title: []` | 与纯序号名一致：体检不列成对不上，整理时删掉 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -182,5 +183,23 @@ describe('整理', () => {
 
   test('扫描时的指纹做乐观锁：没改的文件 hash 对得上', () => {
     assert.equal(hash(t.read(ODD)), hash(ODD_TEXT));
+  });
+});
+
+describe('无标题细纲的 title: []（旧版空的 title: 被改指纹时写回的样子）', () => {
+  const UNTITLED = '.novelwarden/summaries/007.md';
+  const UNTITLED_TEXT = '---\ntitle: []\nupstreamHash: eeee5555ffff6666\ngeneratedBy: novelwarden\n---\n\n## 梗概\n\n北归。\n';
+
+  test('体检算「与文件名一致」，整理时删掉那一行，别的字节不动', async () => {
+    t.write(UNTITLED, UNTITLED_TEXT);
+    project.invalidate();
+    const before_ = await check();
+    assert.ok(before_.includes('- 1 份与文件名一致：整理时直接删'), before_);
+    assert.ok(!before_.includes(`${UNTITLED}：`), before_);
+    h.expect('整理');
+    await bundle.tidy.tidyNameCopies(project);
+    assert.equal(t.read(UNTITLED), UNTITLED_TEXT.replace('title: []\n', ''));
+    const after_ = await check();
+    assert.ok(after_.includes('## 名字副本（1 份文件'), after_);
   });
 });
