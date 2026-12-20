@@ -26,6 +26,8 @@ interface BunServeOptions {
     open?(ws: BunServerWebSocket): void;
     message?(ws: BunServerWebSocket, data: string | Buffer): void | Promise<void>;
     close?(ws: BunServerWebSocket): void;
+    /** 协议层压缩（RFC 7692）：弱网下 WS 纯文本 JSON 这块流量收益最直接。 */
+    perMessageDeflate?: boolean;
   };
 }
 

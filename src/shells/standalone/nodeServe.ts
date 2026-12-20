@@ -29,7 +29,9 @@ export function serveNode(spec: ServeSpec): Promise<Served> {
   }
 
   const server = http.createServer();
-  const wss = new WebSocketServer({ noServer: true });
+  // threshold: 1024 —— 小包（绝大多数控制类消息）不压缩，省掉 deflate 的 CPU 开销；
+  // 大包（全量 state/project/pipeline）才值得压缩。
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: { threshold: 1024 } });
   let port = spec.port;
 
   // node 的 http 服务缺省没有空闲超时（`server.timeout` 为 0），一次跑几分钟的 MCP 调用不会被掐，

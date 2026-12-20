@@ -427,7 +427,8 @@ export async function setTarget(c: ChatController, target: CreationTarget, opts:
     c.post({ type: 'tab', tab: 'chat' });
   }
   c.post({ type: 'session', session: serializeSession(c.current) });
-  await pushPipeline(c);
+  // 用户主动切目标：强制旁路签名去重，哪怕流水线内容恰好与上次推送的一样也要推一份。
+  await pushPipeline(c, { force: true });
   await persist(c);
 }
 
@@ -450,7 +451,8 @@ export async function selectPlot(c: ChatController, plotRelPath: string, opts: {
     c.post({ type: 'tab', tab: 'chat' });
   }
   c.post({ type: 'session', session: serializeSession(c.current) });
-  await pushPipeline(c);
+  // 用户主动切章：强制旁路签名去重。
+  await pushPipeline(c, { force: true });
   await persist(c);
 }
 
@@ -462,7 +464,8 @@ export async function retargetPlot(c: ChatController, oldRel: string, newRel: st
       c.current.targetNo = no;
     }
     c.post({ type: 'session', session: serializeSession(c.current) });
-    await pushPipeline(c);
+    // 改名跟着目标走：路径变了，强制推一份，不依赖签名碰巧不同。
+    await pushPipeline(c, { force: true });
     await persist(c);
   }
 }
@@ -496,15 +499,29 @@ export async function describeTargetOf(
   return describeTarget(target, { no, title: plot?.title || chapter?.title });
 }
 
-export async function pushPipeline(c: ChatController): Promise<void> {
+/**
+ * 推一份当前目标的流水线视图。`pushState()` 每次存盘/`fs.watch` 都会自动调一次，
+ * 按签名去重；用户主动切章、切目标等场景传 `force: true` 旁路，绝不能被去重吞掉。
+ */
+export async function pushPipeline(c: ChatController, opts: { force?: boolean } = {}): Promise<void> {
   const target = c.current.target;
   const workbench = await buildWorkbench(c.project, target);
   const plotRelPath = plotOfTarget(target);
   if (!plotRelPath) {
+    const sig = JSON.stringify({ workbench });
+    if (!opts.force && sig === c.pipelineSig) {
+      return;
+    }
+    c.pipelineSig = sig;
     c.post({ type: 'pipeline', workbench });
     return;
   }
   const pipeline = await buildPlotPipelineView(c.project, plotRelPath);
+  const sig = JSON.stringify({ pipeline, workbench });
+  if (!opts.force && sig === c.pipelineSig) {
+    return;
+  }
+  c.pipelineSig = sig;
   c.post({ type: 'pipeline', pipeline, workbench });
 }
 

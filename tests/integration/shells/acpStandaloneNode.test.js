@@ -198,8 +198,11 @@ describe('独立版 nodeServe 托管 ACP agent 接线与收尾', { skip: ACP_SKI
       attachments: [],
       sessionId,
     });
-    const finished = await conn.waitFor((m) => m.type === 'agentSession' && m.session?.id === sessionId, 'turn finished');
-    const turn = [...(finished.session.turns ?? [])].reverse().find((t) => t.role === 'assistant');
+    const finished = await conn.waitFor(
+      (m) => m.type === 'turnDone' && m.sessionId === sessionId && m.turn.role === 'assistant' && Boolean(m.turn.content || m.turn.segments?.length || m.turn.error),
+      'turn finished'
+    );
+    const turn = finished.turn;
     assert.ok(turn && !turn.error, `不应报错：${turn?.error}`);
     const calls = (turn.segments ?? []).filter((s) => s.kind === 'tool').map((s) => s.call);
     assert.equal(calls[0]?.name, 'write');

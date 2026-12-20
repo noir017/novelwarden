@@ -123,6 +123,77 @@ describe('静态资源', () => {
 
 // ---------------------------------------------------------------------------
 
+describe('静态资源缓存与压缩（gzip + ETag/304，见 assets.ts）', () => {
+  test('/media/*：带 ETag、Cache-Control: no-cache，Accept-Encoding: gzip 时回 gzip 正文', async () => {
+    const res = await fetch(`${base}/media/view.css`, { headers: { 'accept-encoding': 'gzip' } });
+    assert.equal(res.status, 200);
+    assert.ok(res.headers.get('etag'), '应带 ETag');
+    assert.equal(res.headers.get('cache-control'), 'no-cache');
+    assert.equal(res.headers.get('vary'), 'accept-encoding');
+    assert.equal(res.headers.get('content-encoding'), 'gzip');
+    // fetch() 对 gzip 响应体是透明解压的，这里拿到的已经是解压后的文本——
+    // 跟不走 gzip 的那次比，解出来应该一字不差。
+    const decoded = await res.text();
+    const raw = await (await fetch(`${base}/media/view.css`, { headers: { 'accept-encoding': 'identity' } })).text();
+    assert.equal(decoded, raw);
+  });
+
+  test('/media/*：Accept-Encoding 不含 gzip 时回原始字节，不带 Content-Encoding', async () => {
+    const res = await fetch(`${base}/media/view.css`, { headers: { 'accept-encoding': 'identity' } });
+    assert.equal(res.headers.get('content-encoding'), null);
+    assert.ok(res.headers.get('etag'));
+  });
+
+  test('/media/*：带上一次的 ETag 复访，回 304 且无正文', async () => {
+    const first = await fetch(`${base}/media/standalone.css`);
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+    const second = await fetch(`${base}/media/standalone.css`, { headers: { 'if-none-match': etag } });
+    assert.equal(second.status, 304);
+    assert.equal(second.headers.get('etag'), etag);
+    const body = await second.arrayBuffer();
+    assert.equal(body.byteLength, 0, '304 不该带正文');
+  });
+
+  test('/media/*：逗号分隔的多个 ETag、弱校验前缀 W/ 都认', async () => {
+    const first = await fetch(`${base}/media/standalone.css`);
+    const etag = first.headers.get('etag');
+    const res = await fetch(`${base}/media/standalone.css`, {
+      headers: { 'if-none-match': `"stale-one", W/${etag}` },
+    });
+    assert.equal(res.status, 304);
+  });
+
+  test('/media/*：换一个不匹配的 ETag 复访，照常回 200', async () => {
+    const res = await fetch(`${base}/media/standalone.css`, { headers: { 'if-none-match': '"not-the-real-one"' } });
+    assert.equal(res.status, 200);
+  });
+
+  test('/favicon.ico：对替换过 currentColor 之后的内容算 ETag，不是原始 icon.svg 那份', async () => {
+    const favicon = await fetch(`${base}/favicon.ico`);
+    assert.equal(favicon.status, 200);
+    const svg = await favicon.text();
+    assert.ok(svg.includes('#4daafc'), '应已把 currentColor 换成品牌蓝');
+    assert.ok(!svg.includes('currentColor'), '不该再留着原始的 currentColor');
+    const faviconEtag = favicon.headers.get('etag');
+    const iconEtag = (await fetch(`${base}/media/icon.svg`)).headers.get('etag');
+    assert.notEqual(faviconEtag, iconEtag, 'favicon 与 icon.svg 的 ETag 应该不同（内容不同）');
+
+    const cached = await fetch(`${base}/favicon.ico`, { headers: { 'if-none-match': faviconEtag } });
+    assert.equal(cached.status, 304);
+  });
+
+  test('首屏 HTML：带 ETag 与 Cache-Control: no-cache，带上一次的 ETag 复访回 304', async () => {
+    const first = await fetch(`${base}/?project=${encodeURIComponent(root)}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.headers.get('cache-control'), 'no-cache');
+    const etag = first.headers.get('etag');
+    assert.ok(etag);
+    const second = await fetch(`${base}/?project=${encodeURIComponent(root)}`, { headers: { 'if-none-match': etag } });
+    assert.equal(second.status, 304);
+  });
+});
+
 describe('WebSocket 与 Origin 校验', () => {
   let first;
   let index;
@@ -1084,3 +1155,67 @@ describe('令牌鉴权', () => {
     assert.ok((await ok.json()).result.tools.length > 0);
   });
 });
+
+// ---------------------------------------------------------------------------
+
+describe('WS ?deferReady=1：首屏只推一次全量（第 3 项）', () => {
+  const DEFER_PORT = 3994;
+  const deferBase = `http://127.0.0.1:${DEFER_PORT}`;
+  let deferWin;
+  let deferRoot;
+
+  before(async () => {
+    // 用一份独立的临时工程，不借用前面各用例一直在改的 sample-novel——
+    // 那边还挂着别的测试触发的 fs.watch 事件，混进这个 300ms 的静默窗口里就会误判。
+    // 连 .novelwarden/project.json（isInitialized 认的就是它）都提前写好，避免
+    // 「这工程还没初始化过」在打开时触发一次自动建档的写盘，混进下面的静默窗口断言里。
+    deferRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-defer-root-'));
+    fs.mkdirSync(path.join(deferRoot, 'chapters'), { recursive: true });
+    fs.mkdirSync(path.join(deferRoot, '.novelwarden'), { recursive: true });
+    fs.writeFileSync(path.join(deferRoot, 'chapters', '001-开篇.md'), '# 开篇\n\n故事开始了。\n', 'utf8');
+    fs.writeFileSync(
+      path.join(deferRoot, '.novelwarden', 'project.json'),
+      JSON.stringify({ version: 1, title: 'defer-test', author: '', chapters: [] }, null, 2),
+      'utf8'
+    );
+    const deferWindowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-defer-'));
+    await startServer({ root: deferRoot, port: DEFER_PORT, windowDir: deferWindowDir });
+  });
+
+  after(() => {
+    deferWin?.ws.close();
+    try {
+      fs.rmSync(deferRoot, { recursive: true, force: true });
+    } catch {}
+  });
+
+  test('带 deferReady=1：连上之后不主动推，等客户端发 ready 才推一次 init', async () => {
+    deferWin = connect(DEFER_PORT, deferRoot, undefined, { deferReady: '1' });
+    await deferWin.ready;
+    // 给它一点时间：故意不发 ready，确认后端没有主动推 init（resendFullState 的全量状态）。
+    // 这里只认 init，不认 state——托管 ACP agent 在这个工程第一次打开时会异步扫一遍
+    // 本机装了哪些 harness，扫完会跑一次独立的 pushState()，那是另一件事，不该被这里
+    // 的断言误伤。
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok(!deferWin.has((m) => m.type === 'init'), '不该主动推');
+
+    deferWin.send({ type: 'ready' });
+    await deferWin.waitFor((m) => m.type === 'init', 'init after ready');
+
+    // 再等一下：确认没有被重复推第二遍 init（这正是要去掉的那个双推）。
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.ok(!deferWin.has((m) => m.type === 'init'), '只该推这一次');
+  });
+
+  test('不带 deferReady：裸连接维持老行为，连上就主动推一轮全量', async () => {
+    const bare = connect(DEFER_PORT, deferRoot);
+    await bare.ready;
+    await bare.waitFor((m) => m.type === 'init', 'init without ready');
+    bare.ws.close();
+  });
+
+  test('HTTP 侧照常可用（没动 fetch 路由）', async () => {
+    assert.equal((await fetch(`${deferBase}/media/view.js`)).status, 200);
+  });
+});
+

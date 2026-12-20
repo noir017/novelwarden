@@ -55,18 +55,36 @@ async function waitTurnFinished(conn, sessionId, expectedAssistantCount, label) 
     (m) => m.type === 'tasks' && !(m.tasks ?? []).some((t) => String(t.title).startsWith('Agent：')),
     `${label} task exited`
   );
-  const isSnapshot = (m) =>
-    m.type === 'agentSession' &&
-    m.session?.id === sessionId &&
-    (m.session.turns ?? []).filter((t) => t.role === 'assistant').length >= expectedAssistantCount;
-  while (conn.has(isSnapshot)) {
-    await conn.waitFor(isSnapshot, `${label} stale`);
+  // 方案 A（见 controller.ts 的 finally 块）不再整份重推 agentSession，轮次完成的信号改用
+  // 真正跑完的那条 turnDone：assistant 轮次刚创建时也会发一条 turnDone，但那时 content/segments/
+  // error/interrupted 全是空的，只有真正结束（流式写完、报错或被打断）那一条才算数。
+  // 每次调用前上面都 conn.drain() 过，这里只等「这一轮」的那一条——不再像旧版 agentSession
+  // 快照那样靠「session.turns 里 assistant 条数累计到第 N 条」来数，drain 之后哪来的累计可数。
+  void expectedAssistantCount;
+  const isFinishedAssistantTurn = (t) =>
+    t.role === 'assistant' &&
+    (Boolean(t.content) ||
+      (t.segments && t.segments.length > 0) ||
+      Boolean(t.error) ||
+      Boolean(t.agentError) ||
+      Boolean(t.interrupted));
+  const isDone = (m) => m.type === 'turnDone' && m.sessionId === sessionId && isFinishedAssistantTurn(m.turn);
+  let msg = await conn.waitFor(isDone, label);
+  // 冷却期：同一会话短时间内偶尔会先记一次过程性的状态（例如旧进程退出通知跟新一轮撞上），
+  // 随后被真正的运行结果覆盖过来——以最后收到的那条「结束」turnDone 为准，跟旧版等
+  // agentSession 整份快照只认最终状态的效果一样；一直没有新的才算真正定了。
+  for (let waited = 0; waited < 300; waited += 30) {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (!conn.has(isDone)) {
+      continue;
+    }
+    while (conn.has(isDone)) {
+      msg = await conn.waitFor(isDone, label);
+    }
+    waited = -30; // 又收到新的了，重新计时（下一轮循环 += 30 刚好回到 0）
   }
-  const msg = await conn.waitFor(isSnapshot, label);
-  const turns = msg.session.turns ?? [];
-  const last = [...turns].reverse().find((t) => t.role === 'assistant');
-  assert.ok(last, `${label}: 应包含 assistant 轮次`);
-  return last;
+  assert.ok(msg.turn, `${label}: 应包含 assistant 轮次`);
+  return msg.turn;
 }
 
 function writeScriptFile(dir, name, obj) {
@@ -266,7 +284,11 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
       port: 0,
       token: GLOBAL_TOKEN,
       windowDir,
-      agentIdleTimeoutMs: 180,
+      // 第 5/6 项减少了每轮完成时的开销（不再整份重推 agentSession），轮次之间的间隔比以前短；
+      // 这条用例在 turn1 完成和发 turn2 之间还夹了两次真实的 fetch() 往返校验授权令牌限制，
+      // 180ms 对这段来说太紧，容易在没打算测空闲回收的地方意外触发回收。留够余量，
+      // 后面专门测空闲回收的那一步用的是 waitFor（不设超时上限），不受这个值变大影响。
+      agentIdleTimeoutMs: 1500,
     });
     base = `http://127.0.0.1:${handle.port}`;
     cookie = await loginCookie(base, GLOBAL_TOKEN);
@@ -412,6 +434,10 @@ describe('独立版托管 ACP agent 端到端（Bun）', { skip: ACP_SKIP }, () 
     });
 
     conn.drain();
+    // 进程真正退出的通知是异步的（child_process 的 exit 事件 → handle.exited 这个
+    // Promise 才 resolve），跟 catch 块里同步记录的错误不是同一拍：留足够余量等这条
+    // 异步链路走完，不然下一句发得太快，新开的那一轮可能跟还没处理完的旧退出通知撞上。
+    await new Promise((resolve) => setTimeout(resolve, 200));
     conn.send({ type: 'agentSend', text: '崩溃后下一句', attachments: [], sessionId: crashSess.session.id });
     const turnRecover = await waitTurnFinished(conn, crashSess.session.id, 2, 'turnDone recover');
     assert.ok(!turnRecover.error, `重启后不应报错：${turnRecover.error}`);

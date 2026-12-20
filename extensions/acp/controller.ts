@@ -519,11 +519,13 @@ export class AgentSessionManager {
     } catch {
       // runTask 会重抛内部未捕获异常；上面已兜底记在 assistantTurn 上，这里不再上抛。
     } finally {
-      // 放在 runTask 退出之后再推最终 turnDone/session：此时 activeTasks 已清空，作者立刻点「撤销这一轮」不会撞上任务未退出。
+      // 放在 runTask 退出之后再推最终 turnDone：此时 activeTasks 已清空，作者立刻点「撤销这一轮」不会撞上任务未退出。
       await persistSession(this.c, session);
       if (this.currentId === session.id) {
+        // 方案 A：不再整份重推 agentSession（$O(N^2)$：每轮都把已有全部历史轮次搭进去）。
+        // 标题/会话下拉框已经由 persistSession → onPersistSession → pushAgentSessions() 独立同步，
+        // 前端 upsertAgentTurn 处理 turnDone 时也会原地更新 agentStore.agentSession.turns，不丢数据。
         this.c.post({ type: 'turnDone', turn: serializeTurn(assistantTurn), sessionId: session.id });
-        this.c.post({ type: 'agentSession', session: serializeSession(session) });
         this.pushStateForCurrent();
       }
     }

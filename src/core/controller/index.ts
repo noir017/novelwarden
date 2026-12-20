@@ -23,6 +23,7 @@ import { clearApiKey, promptForApiKey } from '../llm/registry';
 import { NovelProject } from '../model/project';
 import { Workspace } from '../workspace';
 import { GitSyncManager } from '../workspace/gitSync';
+import { DeltaBatcher } from './deltaBatcher';
 import {
   describeModelIssue,
   listModelChoices,
@@ -174,6 +175,16 @@ export class ChatController {
   /** @internal controller/ 同包用；壳不要读。 */
   readonly hosts = new Set<ViewHost>();
   /**
+   * `delta`/`reasoning`/`agentThought` 短窗合批：60ms 内同一 (type, turnId, sessionId) 的
+   * 连续文本块合成一条再广播。放在 `post()` 这一层拦截，任何非合批消息送到都会先同步
+   * flush——天然零遗漏，不用在每个 `toolCall`/`done`/`agentSession`/`error` 前手动记一遍。
+   */
+  private readonly deltaBatcher = new DeltaBatcher((message) => {
+    for (const host of this.hosts) {
+      host.post(message as OutMessage | AddonMessage);
+    }
+  });
+  /**
    * 等着作者点头的权限询问（agent 那条路的闸门，见 [gate.ts](gate.ts)）。
    *
    * 记在后端而不是前端，是因为**前端无状态**：网页刷新、webview 重建之后，
@@ -207,6 +218,16 @@ export class ChatController {
    * 内容没变就不推——作者每存一次盘就跑一次 `pushState`，绝大多数时候章节的顺序、状态、字数都没动。
    */
   private chapterIndexSig: string | undefined;
+  /** 上一次推出去的 `state` 快照（JSON）。只给 `pushState()` 的自动刷新去重用；`resendFullState()` 走 `init`，不经过这份签名判断。 */
+  private stateSig: string | undefined;
+  /** 上一次推出去的工程树（JSON）。保存/`fs.watch` 引发的自动刷新按它去重；新窗口接入、切到工程页等主动场景一律 `force` 旁路。 */
+  private projectSig: string | undefined;
+  /**
+   * 上一次推出去的流水线视图（JSON）。与 {@link chapterIndexSig} 同类去重，但 `pushPipeline` 是
+   * `chat.ts` 里的模块级函数（不是这个类的方法），字段不能标 `private`，否则那边读不到。
+   * @internal controller/ 同包用；壳不要读。
+   */
+  pipelineSig: string | undefined;
 
   constructor(project: NovelProject) {
     this.project = project;
@@ -349,6 +370,8 @@ export class ChatController {
 
   dispose(): void {
     this.disposed = true;
+    // 流式合批攒着的尾巴先发出去，别让它跟着 dispose 一起消失。
+    this.deltaBatcher.dispose();
     this.currentAbort?.abort(new CancelledError());
     this.disposeAddons();
     this.gitSync.dispose();
@@ -365,9 +388,7 @@ export class ChatController {
 
   /** 广播给所有已挂载的宿主，两个视图始终一致。@internal 同包用。 */
   post(message: OutMessage | AddonMessage): void {
-    for (const host of this.hosts) {
-      host.post(message);
-    }
+    this.deltaBatcher.push(message);
   }
 
   /** @internal controller/ 同包用；壳不要读。 */
@@ -413,6 +434,9 @@ export class ChatController {
   async resendFullState(): Promise<void> {
     await this.ensureSessionsRestored();
     const snap = await this.snapshot();
+    // 走 `init` 这条路，不经过 `pushState` 的去重判断；但把签名同步成这一份，
+    // 不然下一次自然刷新的 `pushState` 会拿旧签名跟新内容比，白推一次本该去重的更新。
+    this.stateSig = JSON.stringify(snap.state);
     this.post({ type: 'init', state: snap.state });
     // 新连上的前端手上什么都没有：章节索引与体检词表不论变没变都推一份。
     this.pushChapterIndex(snap.chapters, true);
@@ -430,7 +454,9 @@ export class ChatController {
       await addon.resendFullState?.();
     }
     this.post({ type: 'gitSync', status: this.gitSync.getStatus() });
-    await this.pushTabData();
+    // force=true：新/重连的前端一无所有，project/pipeline 等页签数据不论签名是否与
+    // 上次推给别的窗口的相同，都要强制推一份，不能被签名去重吞掉。
+    await this.pushTabData(undefined, true);
   }
 
   async dispatch(rawMsg: InMessage | AddonMessage): Promise<void> {
@@ -448,14 +474,19 @@ export class ChatController {
       case 'switchTab':
         this.tab = msg.tab;
         // 只补切过去的这一页：别的看得见的页数据本来就在前端手上。
-        await this.pushTabData([msg.tab]);
+        // force=true——这一页刚从不可见变可见，哪怕内容签名没变也要推一份，不能被去重吞掉。
+        await this.pushTabData([msg.tab], true);
         return;
 
       case 'visibleTabs': {
         const before = this.showingTabs();
         this.visibleTabs = [...new Set(msg.tabs)];
         // 新露出来的才补一份（日志全量、设置、工程树……），一直开着的不重推。
-        await this.pushTabData(this.showingTabs().filter((t) => !before.includes(t)));
+        // force=true，理由同 switchTab：这几页对这个窗口是第一次曝光。
+        await this.pushTabData(
+          this.showingTabs().filter((t) => !before.includes(t)),
+          true
+        );
         return;
       }
 
@@ -481,11 +512,11 @@ export class ChatController {
 
       case 'requestPipeline':
         // 指名要某一章的，就先切过去（那正是「点开另一章」的意思）；
-        // 不指名的是纯刷新，照当前目标推一份。
+        // 不指名的是纯刷新，照当前目标推一份——都是用户主动触发，强制旁路签名去重。
         if (msg.plotRelPath && msg.plotRelPath !== plotOfTarget(this.current.target)) {
           await selectPlot(this, msg.plotRelPath);
         } else {
-          await pushPipeline(this);
+          await pushPipeline(this, { force: true });
         }
         return;
 
@@ -639,8 +670,9 @@ export class ChatController {
           return;
         }
         const saved = await host.saveFromEditor(msg.path, msg.text, msg.baseHash, { recreate: msg.recreate === true });
-        // 保存的可能是章节正文，字数/定稿状态都会变。
-        await this.pushState();
+        // 保存的可能是章节正文，字数/定稿状态都会变；`fs.watch` 的 250ms 去抖多半紧接着
+        // 也会为这同一次改动触发一遍 pushState——按签名去重，省掉这一份重复下行。
+        await this.pushState({ dedupe: true });
         if (saved !== false) {
           this.notifyFileSaved(msg.path);
         }
@@ -1004,28 +1036,40 @@ export class ChatController {
    * 流水线条跟着一起推：写完正文、定稿完、在编辑器里手改了细纲，主按钮都得跟着
    * 变。从前这里只推 state，做完一步主按钮还挂着上一步，再点只会报错。
    * 它失败不该拖垮 state 那一份，所以单独兜住。
+   *
+   * @param opts.dedupe 仅给「自动刷新」路径用：保存一次、`fs.watch` 的 250ms 去抖又补一次，
+   * 这两次 `state`/`project`/`pipeline` 内容往往完全一样，按签名去重可以省掉一份不小的
+   * 重复下行。默认 `false`（不去重，原样推全部三样）——`pushState()` 调用点很多（全书替换、
+   * 段落格式、草稿新建、ACP 刷新 agent 列表……），这些都是「某个动作做完了，得让前端知道」
+   * 的场景，不能因为这次巧合内容没变，就把其中某一样完成信号吞掉（项目页组件、流水线条都
+   * 可能在等这一条，不止 UI 的事）。`chapterIndex` 不受这个开关影响：它的去重早就有、
+   * 一直是无条件的，没出过问题。
    */
-  async pushState(): Promise<void> {
+  async pushState(opts: { dedupe?: boolean } = {}): Promise<void> {
     this.project.invalidate();
+    const force = !opts.dedupe;
     if (this.hosts.size > 0) {
       // 一份快照发给所有宿主（从前每个宿主各建一遍，结果一样）；章节索引与体检词表跟着它，变了才推。
       const snap = await this.snapshot();
-      for (const host of this.hosts) {
-        host.post({ type: 'state', state: snap.state });
+      const stateSig = JSON.stringify(snap.state);
+      if (force || stateSig !== this.stateSig) {
+        this.stateSig = stateSig;
+        // 经 this.post()，不直接摸 this.hosts——否则会越过 DeltaBatcher，跟正缓着的流式文本块乱序。
+        this.post({ type: 'state', state: snap.state });
       }
       this.pushChapterIndex(snap.chapters);
       await pushCheckTerms(this, { book: snap.book });
     }
     if (await this.project.isInitialized()) {
       try {
-        await pushPipeline(this);
+        await pushPipeline(this, { force });
       } catch (err) {
         log.warn(`刷新流水线失败：${describeError(err)}`, err);
       }
     }
     // 磁盘上变了：重推的是跟着工程走的那几页。同时开着的设置、日志与工程无关，不跟着重推——
     // 设置页正改着的东西会被盖掉，日志全量重画会把滚动位置拽走（`switchTab` 那一页照旧，同从前）。
-    await this.pushTabData(this.showingTabs().filter((t) => t === this.tab || (t !== 'settings' && t !== 'logs')));
+    await this.pushTabData(this.showingTabs().filter((t) => t === this.tab || (t !== 'settings' && t !== 'logs')), force);
   }
 
   /**
@@ -1047,18 +1091,18 @@ export class ChatController {
    * 每保存一次正文都跑一遍没必要。
    * @internal controller/ 同包用；壳不要读。
    */
-  async pushTabData(tabs: Tab[] = this.showingTabs()): Promise<void> {
+  async pushTabData(tabs: Tab[] = this.showingTabs(), force = false): Promise<void> {
     for (const tab of tabs) {
-      await this.pushOneTab(tab);
+      await this.pushOneTab(tab, force);
     }
   }
 
-  private async pushOneTab(tab: Tab): Promise<void> {
+  private async pushOneTab(tab: Tab, force = false): Promise<void> {
     for (const addon of this.addons) {
       await addon.pushTabData?.(tab);
     }
     if (tab === 'project') {
-      await this.pushProject();
+      await this.pushProject(force);
     } else if (tab === 'files') {
       // 资源管理器只重推前端说过它关心的那些目录；一个都没登记（刚切过来、
       // 前端还没发 listDir）时什么也不做，等那条消息到了自然会推。
@@ -1074,8 +1118,16 @@ export class ChatController {
   }
 
   /** @internal controller/ 同包用；壳不要读。 */
-  async pushProject(): Promise<void> {
-    this.post({ type: 'project', tree: await buildProjectTree(this.project) });
+  async pushProject(force = false): Promise<void> {
+    const tree = await buildProjectTree(this.project);
+    // 保存/`fs.watch` 触发的自动刷新常见「工程树没变」：按签名去重；
+    // 新窗口接入、切到工程页等主动场景由调用方传 force=true 旁路，绝不能漏推。
+    const sig = JSON.stringify(tree);
+    if (!force && sig === this.projectSig) {
+      return;
+    }
+    this.projectSig = sig;
+    this.post({ type: 'project', tree });
   }
 
   /** @internal controller/ 同包用；壳不要读。 */

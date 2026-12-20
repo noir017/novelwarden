@@ -32,7 +32,7 @@ import {
   type McpCallOrigin,
 } from '../../core/mcp';
 import { FileConfigStore, FileSecretStore } from '../../core/stores';
-import { PRODUCT_VERSION, assetBytes } from './assets';
+import { CachedAsset, PRODUCT_VERSION, assetBytes, faviconAsset, packDynamicAsset, prewarmAssets } from './assets';
 import {
   LEGACY_TOKEN_ENV,
   LOGIN_PATH,
@@ -151,9 +151,12 @@ export function createStandaloneFetch(
         log.warn('拒绝了一个跨源 WebSocket 连接', `Origin: ${req.headers.get('origin')}`);
         return new Response('Forbidden origin', { status: 403 });
       }
-      // 窗口开的是哪个工程：页面把自己网址上的 `?project=` 原样带过来。
+      // 窗口开的是哪个工程：网址上的 `?project=` 原样带过来。
       const project = url.searchParams.get('project')?.trim() || undefined;
-      if (server.upgrade(req, { data: { project } })) {
+      // 前端告诉后端「先别急着推全量，等我发 ready」；裸 WS 客户端（e2e 测试等）不带这个参数，
+      // 维持「连上就主动推一轮全量」的老行为，向后 100% 兼容。
+      const deferReady = url.searchParams.get('deferReady') === '1';
+      if (server.upgrade(req, { data: { project, deferReady } })) {
         return undefined;
       }
       return new Response('WebSocket upgrade failed', { status: 400 });
@@ -170,28 +173,61 @@ export function createStandaloneFetch(
         target.searchParams.set('project', fallback);
         return new Response(null, { status: 302, headers: { location: target.pathname + target.search } });
       }
-      return new Response(standalonePage(project, PRODUCT_VERSION), {
-        headers: { 'content-type': 'text/html; charset=utf-8' },
-      });
+      const html = standalonePage(project, PRODUCT_VERSION);
+      return conditionalResponse(req, packDynamicAsset('text/html; charset=utf-8', html), 'no-cache');
     }
     if (url.pathname.startsWith('/media/')) {
       const asset = assetBytes(url.pathname.slice('/media/'.length));
       if (asset) {
-        return new Response(asset.bytes, { headers: { 'content-type': asset.mime } });
+        return conditionalResponse(req, asset, 'no-cache');
       }
     }
     // 浏览器会自动请求 /favicon.ico；不接住的话每次加载都在控制台留一条 404。
     // icon.svg 用 currentColor（活动栏里要跟随主题），单独当 favicon 时没有
     // 继承色可用，这里替换成品牌蓝，深浅色标签栏上都看得见。
     if (url.pathname === '/favicon.ico') {
-      const icon = assetBytes('icon.svg');
+      const icon = faviconAsset();
       if (icon) {
-        const svg = new TextDecoder().decode(icon.bytes).replaceAll('currentColor', '#4daafc');
-        return new Response(svg, { headers: { 'content-type': icon.mime } });
+        return conditionalResponse(req, icon, 'no-cache');
       }
     }
     return new Response('Not Found', { status: 404 });
   };
+}
+
+/**
+ * `/media/*`、`/favicon.ico`、首屏 HTML 统一走的条件缓存 + 压缩响应：
+ * `If-None-Match` 命中就回 304（省掉整个响应体，弱网下这一跳最值钱）；
+ * 没命中按 `Accept-Encoding` 决定发 gzip 还是原始字节。
+ * 统一用 `Cache-Control: no-cache`（不是不缓存，是每次都要带 ETag 回源校验一遍）——
+ * 开发期资源内容会变但版本号不一定变（见 page.ts 对 `PRODUCT_VERSION` 的注释），
+ * 没有强缓存就不会吃到脏内容，304 本身已经把重复下载的成本降到了响应头那几十字节。
+ */
+function conditionalResponse(req: Request, asset: CachedAsset, cacheControl: string): Response {
+  const ifNoneMatch = req.headers.get('if-none-match');
+  if (ifNoneMatch && etagMatches(ifNoneMatch, asset.etag)) {
+    return new Response(null, {
+      status: 304,
+      headers: { etag: asset.etag, 'cache-control': cacheControl, vary: 'accept-encoding' },
+    });
+  }
+  const acceptsGzip = (req.headers.get('accept-encoding') ?? '').includes('gzip');
+  const useGzip = acceptsGzip && asset.raw.byteLength > 512;
+  const headers: Record<string, string> = {
+    'content-type': asset.mime,
+    etag: asset.etag,
+    'cache-control': cacheControl,
+    vary: 'accept-encoding',
+  };
+  if (useGzip) {
+    headers['content-encoding'] = 'gzip';
+  }
+  return new Response(useGzip ? asset.gzip : asset.raw, { headers });
+}
+
+/** `If-None-Match` 可能是逗号分隔的多个 ETag，也可能带弱校验前缀 `W/`；两种都认。 */
+function etagMatches(header: string, etag: string): boolean {
+  return header.split(',').some((part) => part.trim().replace(/^W\//, '') === etag);
 }
 
 export interface ServeOptions {
@@ -233,6 +269,9 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
     consoleSinkAttached = true;
     addLogSink((entry) => console.log(formatLogEntry(entry)));
   }
+
+  // 预热静态资源缓存：弱网下第一个请求也不该现算 gzip/sha256。
+  prewarmAssets();
 
   const clients = new Map<ServerSocket, WindowConn>();
 
@@ -288,9 +327,10 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
     websocket: {
       open(ws) {
         // 重连时 view.js 不会再发 ready，connect 里主动推一遍全量状态；
-        // 首次加载时前端还没挂监听，view.js 加载完会发 ready 再推一遍。
-        const project = (ws.data as { project?: string } | undefined)?.project;
-        clients.set(ws, hub.connect((msg) => ws.send(JSON.stringify(msg)), project));
+        // 首次加载时前端还没挂监听，view.js 加载完会发 ready 再推一遍——
+        // 带 deferReady=1 时这一步交给前端用 ready 触发，不在这里重复推。
+        const data = ws.data as { project?: string; deferReady?: boolean } | undefined;
+        clients.set(ws, hub.connect((msg) => ws.send(JSON.stringify(msg)), data?.project, { deferReady: data?.deferReady }));
         log.debug(`网页已连接（当前 ${clients.size} 个客户端）`);
       },
       async message(ws, raw) {

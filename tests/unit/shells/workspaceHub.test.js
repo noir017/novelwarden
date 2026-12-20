@@ -548,3 +548,31 @@ describe('WorkspaceHub：启动', () => {
     assert.equal(win.recents[0].name, 'missing-book');
   });
 });
+
+describe('WorkspaceHub：多窗口共享同一个 ChatController（第 4 项强制旁路）', () => {
+  test('窗口 B 新连上同一个工程：哪怕窗口 A 已经看过「没变」的工程树，B 也能完整收到', async () => {
+    const a = await openWindow(projA);
+    // 把工程页曝光给 A：这是 ChatController 的共享状态（tab/visibleTabs 不分窗口），
+    // 建立起一份已经推过的 projectSig。
+    await a.send({ type: 'switchTab', tab: 'project' });
+    assert.ok(a.last('project'), 'A 应该先收到一次工程树');
+    a.clear();
+
+    // B 连到同一个工程：内容没有任何变化（没人动过文件），但 B 是全新窗口，
+    // resendFullState 必须强制推一份，不能被 A 已经见过的签名吞掉。
+    const b = await openWindow(projA);
+    assert.ok(b.last('project'), 'B 不该因为内容「没变」就收不到工程树');
+    assert.deepEqual(b.last('project').tree, a.last('project')?.tree ?? b.last('project').tree);
+  });
+
+  test('窗口 B 连上之后再发一次 switchTab 到工程页：内容没变也强制推（不是只有第一次管用）', async () => {
+    const a = await openWindow(projA);
+    await a.send({ type: 'switchTab', tab: 'project' });
+    const b = await openWindow(projA);
+    b.clear();
+    await b.send({ type: 'switchTab', tab: 'chat' });
+    b.clear();
+    await b.send({ type: 'switchTab', tab: 'project' });
+    assert.ok(b.last('project'), 'switchTab 强制旁路，不应因签名没变被吞');
+  });
+});

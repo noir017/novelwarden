@@ -19,13 +19,21 @@ export function connect(): Socket {
   /** 连接未就绪时暂存的消息。 */
   const outbox: unknown[] = [];
   const banner = offlineBanner();
+  /** 第一次 onopen 之后置 true：之后的 onopen 都算断线重连，不会再有 view.js 发的 ready。 */
+  let hasOpened = false;
 
   const open = () => {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     // 窗口开的是哪个工程：网址上的 `?project=` 原样带进握手。每次重连现读，网址跟着工程换过之后连回新的那个。
     const project = new URLSearchParams(location.search).get('project');
-    const query = project ? `?project=${encodeURIComponent(project)}` : '';
-    ws = new WebSocket(`${proto}://${location.host}/ws${query}`);
+    const params = new URLSearchParams();
+    if (project) {
+      params.set('project', project);
+    }
+    // 告诉后端「先只绑定工程、别急着推全量」，等这边真正 ready 了再推——
+    // 否则 connect() 落地一次、view.js 的 ready 到了又推一次，首屏整份状态发两遍。
+    params.set('deferReady', '1');
+    ws = new WebSocket(`${proto}://${location.host}/ws?${params.toString()}`);
 
     ws.onopen = () => {
       banner.hide();
@@ -33,7 +41,15 @@ export function connect(): Socket {
       if (!socket) {
         return;
       }
-      for (const msg of outbox.splice(0)) {
+      const pending = outbox.splice(0);
+      // 首次连接：view.js 加载时发的 ready 这会儿几乎必然已经躺在 outbox 里，原样 flush 即可。
+      // 断线重连：view.js 不会再发第二次 ready（它只在页面加载时发一次），这里补发一条——
+      // 否则后端带着 deferReady=1 连上后会一直等不到 ready，重连完界面卡在空状态。
+      if (hasOpened && !pending.some(isReadyMessage)) {
+        pending.push({ type: 'ready' });
+      }
+      hasOpened = true;
+      for (const msg of pending) {
         socket.send(JSON.stringify(msg));
       }
     };
@@ -61,6 +77,11 @@ export function connect(): Socket {
       }
     },
   };
+}
+
+/** 消息是不是 `{ type: 'ready' }`；outbox 里的消息未经类型收窄，这里只认形状。 */
+function isReadyMessage(message: unknown): boolean {
+  return typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'ready';
 }
 
 /**

@@ -105,7 +105,8 @@ export async function openSession(c: ChatController, id: string): Promise<void> 
   c.post({ type: 'tab', tab: 'chat' });
   c.post({ type: 'session', session: serializeSession(c.current) });
   c.post({ type: 'attachments', items: [] });
-  await pushPipeline(c);
+  // 用户主动打开另一个会话：强制旁路签名去重。
+  await pushPipeline(c, { force: true });
 }
 
 export async function deleteSession(c: ChatController, id: string): Promise<void> {

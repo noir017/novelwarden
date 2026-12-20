@@ -136,7 +136,11 @@ export class WorkspaceHub {
    * 一个窗口连上来。`requested` 是它网址上的 `?project=`：给了就开那个工程（已经开着就共用），
    * 没给就落到最近操作的那个工程上；都没有是空窗口。
    */
-  connect(send: (msg: OutMessage | AddonMessage) => void, requested?: string): WindowConn {
+  connect(
+    send: (msg: OutMessage | AddonMessage) => void,
+    requested?: string,
+    opts?: { deferReady?: boolean }
+  ): WindowConn {
     const host = new FileHost(this.config, send);
     const conn: WindowConn = { send, host, scope: { host }, ready: Promise.resolve() };
     this.conns.add(conn);
@@ -146,7 +150,11 @@ export class WorkspaceHub {
       } else if (this.lastActive) {
         this.attach(conn, this.lastActive);
       }
-      await this.pushReady(conn);
+      // 带 deferReady 时只完成工程绑定，全量状态等前端发 ready 再推——
+      // 避免 connect() 推一遍、紧跟着前端的 ready 又推一遍，首屏整份状态发两次。
+      if (!opts?.deferReady) {
+        await this.pushReady(conn);
+      }
     })().catch((err) => log.error(`窗口连接失败：${describeError(err)}`, err));
     return conn;
   }
@@ -646,7 +654,9 @@ export class WorkspaceHub {
         watch = host.watch(project, () =>
           runInScope(scope, () => {
             project.invalidate();
-            void controller.pushState();
+            // 磁盘自己变的（没经过 saveFile）：这条路跟保存那条一样可能在 250ms 内双触发，
+            // 按签名去重。
+            void controller.pushState({ dedupe: true });
           })
         );
       } catch (err) {

@@ -56,6 +56,8 @@ export async function serve(spec: ServeSpec): Promise<Served> {
         open: spec.websocket.open,
         message: (ws, raw) => spec.websocket.message(ws, String(raw)),
         close: spec.websocket.close,
+        // WS 走纯文本 JSON、无内置压缩：弱网下这块流量收益最直接，开销在 CPU 不在带宽。
+        perMessageDeflate: true,
       },
     });
   }
