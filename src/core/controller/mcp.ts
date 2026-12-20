@@ -293,6 +293,22 @@ async function callTool(
     await persistSession(c, session);
     // write / edit / sync 会真的改磁盘，流水线必须刷。
     await pushPipeline(c);
+    // 有实际落盘变动时通知工程级 Git 自动同步（未开启时内部直接忽略，开启后按节流合并提交推送）。
+    if (settled && hasChanges(settled)) {
+      const paths = settled.files.map((f) => f.path);
+      if (name === 'sync') {
+        for (const p of paths.slice(1)) {
+          c.notifyFileSaved(p);
+        }
+        c.notifyChapterFinalized(paths[0]);
+      } else if (paths.length > 0) {
+        for (const p of paths) {
+          c.notifyFileSaved(p);
+        }
+      } else {
+        c.notifyFileSaved();
+      }
+    }
     if (isVisible()) {
       if (managed) {
         managed.onSessionUpdated?.(session);
@@ -376,6 +392,9 @@ export async function undoAgentStepFor(
     c.post({ type: 'turnDone', turn: serializeTurn(turn), ...(sid ? { sessionId: sid } : {}) });
     await persistSession(c, found.session);
     await c.pushState();
+    if (outcome.restored.length + outcome.trashed.length > 0) {
+      c.notifyFileSaved();
+    }
   } finally {
     lease?.release();
   }
@@ -457,6 +476,9 @@ export async function undoAgentTurnFor(
     await persistSession(c, found.session);
     c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
     await c.pushState();
+    if (restored + trashed > 0) {
+      c.notifyFileSaved();
+    }
   } finally {
     lease?.release();
   }

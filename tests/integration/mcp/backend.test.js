@@ -580,3 +580,40 @@ describe('写前简报：同一会话不重发文风指南', () => {
     assert.ok(bare.text.includes('## 文风指南') && !bare.text.includes('同本会话第'), bare.text);
   });
 });
+
+describe('Git 自动同步触发', () => {
+  test('MCP 写盘、同步与撤销触发 gitSync.notifyChange，只读查询不触发', async () => {
+    const events = [];
+    const orig = controller.gitSync.notifyChange.bind(controller.gitSync);
+    controller.gitSync.notifyChange = (trigger, relPath) => {
+      events.push({ trigger, relPath });
+    };
+    try {
+      // 只读查询不触发
+      const rd = await call('read', { target: 'config' });
+      assert.equal(rd.isError, false, rd.text);
+      assert.equal(events.length, 0);
+
+      // 写盘触发 save 且带上文件路径
+      const wr = await call('write', { target: 'lore:地点/青云塔', content: '## 概要\n\n七层石塔。\n' });
+      assert.equal(wr.isError, false, wr.text);
+      assert.ok(events.some((e) => e.trigger === 'save' && e.relPath && e.relPath.includes('青云塔')), JSON.stringify(events));
+
+      // 撤销上一步也触发 save
+      const mcpTurn = [...controller.current.turns].reverse().find((x) => x.mcp);
+      const lastCall = [...(mcpTurn?.segments ?? [])].reverse().find((s) => s.kind === 'tool' && s.call.name === 'write')?.call;
+      assert.ok(mcpTurn && lastCall);
+      events.length = 0;
+      await controller.handle({ type: 'undoAgentStep', turnId: mcpTurn.id, callId: lastCall.callId });
+      assert.ok(events.some((e) => e.trigger === 'save'), JSON.stringify(events));
+
+      // sync(markSynced=true) 触发 finalize（第 8 章在前面已同时建好细纲和正文）
+      events.length = 0;
+      const sy = await call('sync', { chapter: 8, markSynced: true });
+      assert.equal(sy.isError, false, sy.text);
+      assert.ok(events.some((e) => e.trigger === 'finalize'), JSON.stringify(events));
+    } finally {
+      controller.gitSync.notifyChange = orig;
+    }
+  });
+});
