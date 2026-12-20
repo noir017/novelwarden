@@ -16,7 +16,7 @@ export function checkMenuEntries(): MenuEntry[] {
       checked: status.highlight,
       disabled: !status.available,
       detail:
-        '在正文（章节与草稿）里标出敏感词、禁用词（文风指南的禁用词表、全局要求里禁止的词、古代题材的现代说法）、' +
+        '在正文（章节与草稿）里标出敏感词、禁用词（文风指南的禁用词表、古代题材的现代说法）、' +
         '超出上限的比喻词与英文缩写。不调模型，也不会替你改字。',
       run: () => commandCheck('toggleHighlight'),
     },

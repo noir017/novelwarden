@@ -20,7 +20,7 @@ export interface CheckSensitiveTerm {
 
 export interface CheckTermsView {
   /**
-   * 这本书写正文时不该用的词：`style.md` 的「禁用词表」、小说配置「全局要求」里禁止的词、古代题材的现代说法。
+   * 这本书写正文时不该用的词：`style.md` 的「禁用词表」、古代题材的现代说法（「全局要求」不抽词）。
    * **与写正文时写完数一遍的是同一份**（`views/checkTerms.ts` 的 `readBannedTerms`，`generate.ts` 也调它）。
    */
   banned: string[];

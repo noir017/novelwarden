@@ -242,9 +242,10 @@ describe('manuscriptCheck · 禁用词', () => {
     assert.deepEqual(m.bannedTerms({ styleBanList: '不使用「不禁」「顿时」“仿佛整个世界”这类套话' }), ['不禁', '顿时', '仿佛整个世界']);
   });
 
-  test('全局要求：只收表禁止的那一个分句里括起来的词，要用的词不收', () => {
-    const guidance = '严禁使用“系统”“面板”一类词，情绪须用“惊悸”、“心病”表达；不要写「众所周知」。';
-    assert.deepEqual(m.bannedTerms({ guidance }), ['系统', '面板', '众所周知']);
+  // 全局要求是带条件的散文：「严禁把赐福写成『异能』；异能仅指野生异能者……」禁的是叫法，抽成全书禁用词就误报。
+  test('全局要求不抽词（只认禁用词表与题材内置词）', () => {
+    const guidance = '眷属用的是邪神赐福，严禁写成「异能」；异能仅指野生异能者独立觉醒的能力。';
+    assert.deepEqual(m.bannedTerms({ guidance }), []);
   });
 
   test('古代、修真一类题材带上内置的现代说法；都市不带', () => {

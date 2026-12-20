@@ -17,13 +17,12 @@ import type { CheckTermsView } from '../protocol/check';
 
 /**
  * 这本书写正文时不该用的词（`model/manuscriptCheck.ts` 的 `bannedTerms`）：`style.md` 的「禁用词表」一节、
- * 小说配置的「全局要求」、`config.md` 的类型与子类型。**生成链与编辑器的体检都从这里取**。
+ * `config.md` 的类型与子类型（「全局要求」不抽词，理由见 `bannedTerms`）。**生成链与编辑器的体检都从这里取**。
  */
 export async function readBannedTerms(project: NovelProject, known: { book?: BookConfig } = {}): Promise<string[]> {
   const book = known.book ?? (await project.readBookConfig());
   return bannedTerms({
     styleBanList: pickSections(await project.readStyleGuide(), ['禁用词表']).禁用词表,
-    guidance: book.sections.全局要求,
     genre: `${book.genre} ${book.subGenre}`,
   });
 }

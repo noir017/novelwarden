@@ -83,12 +83,14 @@ describe('checkTerms：连上就推，与生成链同一份禁用词', () => {
     assert.ok(types.indexOf('init') < types.indexOf('checkTerms'), types.join(','));
   });
 
-  test('禁用词：文风禁用词表、全局要求里禁止的那一个分句、古代题材的现代说法', () => {
+  test('禁用词：文风禁用词表、古代题材的现代说法；全局要求不抽词', () => {
     const banned = lastOf('checkTerms').terms.banned;
-    assert.deepEqual(banned.slice(0, 4), ['不禁', '顿时', '手机', '电脑']);
+    assert.deepEqual(banned.slice(0, 2), ['不禁', '顿时']);
     assert.ok(banned.includes('能量'), banned.join('、'));
-    // 「须用『玉简』」是要用的词，不收。
-    assert.equal(banned.includes('玉简'), false);
+    // 全局要求是带条件的散文，里面括起来的词（禁的、要用的）都不收。
+    for (const t of ['手机', '电脑', '玉简']) {
+      assert.equal(banned.includes(t), false, t);
+    }
   });
 
   test('与写正文时 planWriting 用的一模一样（同一个函数、同一份输入）', async () => {

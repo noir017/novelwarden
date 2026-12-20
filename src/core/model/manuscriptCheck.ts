@@ -216,20 +216,21 @@ const ANCIENT_GENRE = /仙侠|玄幻|修真|修仙|武侠|奇幻|历史|古言|�
 
 /** 一个禁用词最长几个字：再长就是一句话，不是一个词。 */
 const BANNED_MAX_CHARS = 8;
-/** 「这一句是在禁止什么」的说法。 */
-const BANNING = /禁|不得|不许|不准|不要|不用|不使用|避免|杜绝|别用/;
 /** 括起来的词：「」、『』、“”、""。 */
 const QUOTED = /[「『“"]([^」』”"\n]{1,16})[」』”"]/g;
 
 /**
- * 这一本书写正文时不该用的词，三个来源，去重、按出现顺序：
+ * 这一本书写正文时不该用的词，只认两处明说的来源，去重、按出现顺序：
  *
  * - `style.md` 的「禁用词表」一节里括起来的词（那一节整节都是禁令）；
- * - 小说配置「全局要求」里**表禁止的那一个分句**里括起来的词——同一句后半句往往是「须用『惊悸』『心病』」，
- *   那是要用的词，不能连着收进来；
  * - 题材是古代、修真一类时，内置的现代说法 {@link MODERN_TERMS}。
+ *
+ * 小说配置「全局要求」**不抽词**：那是带条件的散文（「严禁把赐福写成『异能』；异能仅指野生异能者……」禁的是
+ * 一种叫法、不是这个词），按「含禁字的分句里括起来的都算」去抽，会把书里正当要用的词当全书禁令——写章提示词里
+ * 多一句「『异能』一个都不用」、体检把对的正文标红、外部 agent 照着改错。全局要求原文本来就整段进写章提示词
+ * 与写前简报，模型看得到带条件的原话；真要机械地数，作者把词挪进禁用词表。
  */
-export function bannedTerms(input: { styleBanList?: string; guidance?: string; genre?: string }): string[] {
+export function bannedTerms(input: { styleBanList?: string; genre?: string }): string[] {
   const out: string[] = [];
   const add = (term: string) => {
     const t = term.trim();
@@ -239,13 +240,6 @@ export function bannedTerms(input: { styleBanList?: string; guidance?: string; g
   };
   for (const m of (input.styleBanList ?? '').matchAll(QUOTED)) {
     add(m[1]);
-  }
-  for (const clause of (input.guidance ?? '').split(/[，,。；;！!？?\n]/u)) {
-    if (BANNING.test(clause)) {
-      for (const m of clause.matchAll(QUOTED)) {
-        add(m[1]);
-      }
-    }
   }
   if (ANCIENT_GENRE.test(input.genre ?? '')) {
     MODERN_TERMS.forEach(add);
