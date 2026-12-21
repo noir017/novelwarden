@@ -503,6 +503,12 @@ ${opts.hostedAgents ? '    <button class="settings-subtab" id="settingsTabAgents
     <div class="grid">
       <label class="field"><span>每批章数</span><input type="number" id="setSummaryBatchSize" min="3"></label>
     </div>
+
+    <div class="pane-head"><span>写前简报</span></div>
+    <div class="hint">外部 agent 写章前调 brief 拿简报，<code>maxChars</code> 最多能要多少字（1000–100000，缺省 24000）；超了按这个上限算。不传 <code>maxChars</code> 时按 12000（上限更小时按上限）。</div>
+    <div class="grid">
+      <label class="field"><span>字数上限</span><input type="number" id="setBriefCharsCap" min="1000" max="100000" step="1000"></label>
+    </div>
   </div>${generalPanel}
 
 ${opts.hostedAgents ? `

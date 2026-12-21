@@ -32,11 +32,12 @@ import { BRIEF_PREV_CHARS, briefConfig } from '../../context/recipes';
 import { PipelineIndex, buildPipelineIndex } from '../../views/pipeline';
 import { GLOBAL_LAG_HINT, globalCoverage, parseGlobalSummary } from '../../model/globalSummary';
 import { hash } from '../../model/fs';
+import { BRIEF_CHARS_CAP_RANGE, readBriefCharsCap } from '../../config';
 
-/** 字数预算：缺省、上限、下限。 */
+/** 字数预算：缺省、上限的缺省值（作者在设置页可调，见 `readBriefCharsCap`）、下限。设置的上限比缺省还小时缺省跟着降。 */
 export const BRIEF_MAX_CHARS = 12000;
-export const BRIEF_CHARS_CAP = 24000;
-export const BRIEF_CHARS_FLOOR = 1000;
+export const BRIEF_CHARS_CAP = BRIEF_CHARS_CAP_RANGE.def;
+export const BRIEF_CHARS_FLOOR = BRIEF_CHARS_CAP_RANGE.min;
 /** 前文正文几章共享的独立上限（不占 maxChars）：先保最新一章，超了从最早那一章开头略。 */
 export const BRIEF_PREV_CHAPTER_CHARS = BRIEF_PREV_CHARS;
 /** 前文正文缺省附几章、最多几章。 */
@@ -124,7 +125,8 @@ export const briefTool: ToolDef = {
     `prevChapters 附前几章有字的正文（0–${BRIEF_PREV_CHAPTERS_MAX}；不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0；` +
     `几章共享独立预算最多 ${BRIEF_PREV_CHAPTER_CHARS} 字、不占 maxChars，先保最新一章，超了从最早那章开头略）；` +
     'includePrevChapter 是旧参数（false 等于 prevChapters=0，true 且没传 prevChapters 时附上一章 1 章）；' +
-    `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}），放不下的自动降级或在末尾写明省略了什么、怎么补查。` +
+    `maxChars 字数预算（缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}，作者可在设置页调这个上限，超了按上限算并在「省略」里说明），` +
+    '放不下的自动降级或在末尾写明省略了什么、怎么补查。' +
     `同一 MCP 会话里文风指南与全局要求整份给过、之后没改时，接下来最多 ${BRIEF_STYLE_REUSE} 次不传 sections 的调用只给一行说明（再下一次照旧整份）；` +
     '上下文里找不到那份了就 sections=style 补看。',
   parameters: objectSchema(
@@ -137,7 +139,7 @@ export const briefTool: ToolDef = {
         `附前几章有字的正文，0–${BRIEF_PREV_CHAPTERS_MAX}（不传 sections 时缺省 ${BRIEF_PREV_CHAPTERS}，传了 sections 时缺省 0）。`
       ),
       includePrevChapter: bool('旧参数，建议用 prevChapters：false 等于 prevChapters=0；true 且没传 prevChapters 时附上一章（1 章）。'),
-      maxChars: int(`字数预算，缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}。`),
+      maxChars: int(`字数预算，缺省 ${BRIEF_MAX_CHARS}，最多 ${BRIEF_CHARS_CAP}（上限以设置页为准，超了按上限算）。`),
     },
     ['chapter']
   ),
@@ -179,8 +181,10 @@ export interface BriefOptions {
 
 /** 工具参数 → 选项（工具体与作者端预览同一套缺省）。`partial`：传了 `sections`。 */
 function briefOptions(args: Record<string, unknown>): BriefOptions & { partial: boolean } {
-  const asked = typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : BRIEF_MAX_CHARS;
-  const maxChars = Math.min(BRIEF_CHARS_CAP, Math.max(BRIEF_CHARS_FLOOR, asked));
+  const cap = readBriefCharsCap();
+  const asked =
+    typeof args.maxChars === 'number' && Number.isFinite(args.maxChars) ? Math.trunc(args.maxChars) : Math.min(BRIEF_MAX_CHARS, cap);
+  const maxChars = Math.min(cap, Math.max(BRIEF_CHARS_FLOOR, asked));
   const partial = typeof args.sections === 'string' && args.sections.trim() !== '';
   return {
     partial,
@@ -189,7 +193,7 @@ function briefOptions(args: Record<string, unknown>): BriefOptions & { partial: 
     evidence: args.includeEvidence === true,
     prevChapters: resolvePrevChapters(args.prevChapters, args.includePrevChapter, partial),
     maxChars,
-    ...(maxChars !== asked ? { clamped: `maxChars=${asked} 超出范围，按 ${maxChars} 算` } : {}),
+    ...(maxChars !== asked ? { clamped: `maxChars=${asked} 超出范围（${BRIEF_CHARS_FLOOR}–${cap}），按 ${maxChars} 算` } : {}),
   };
 }
 

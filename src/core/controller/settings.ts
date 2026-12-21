@@ -58,6 +58,7 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
       requestTimeoutMs: cfg.requestTimeoutMs,
       concurrency: cfg.concurrency,
       fallbackAttempts: cfg.fallbackAttempts,
+      briefCharsCap: cfg.briefCharsCap,
       openInNewWindow: cfg.openInNewWindow,
       ...readAddonSettings(),
     },
@@ -106,6 +107,8 @@ export async function saveSettingsFrom(
     requestTimeoutMs: s.requestTimeoutMs,
     concurrency: s.concurrency,
     fallbackAttempts: s.fallbackAttempts,
+    // 输入框清空会送来 0：不当成「上限设成最小」，保持原值。
+    ...(typeof s.briefCharsCap === 'number' && s.briefCharsCap > 0 ? { briefCharsCap: s.briefCharsCap } : {}),
     ...(typeof s.openInNewWindow === 'boolean' ? { openInNewWindow: s.openInNewWindow } : {}),
     ...normalizeAddonSettings(s as unknown as Record<string, unknown>),
   });
@@ -119,7 +122,7 @@ export async function saveSettingsFrom(
       `${describeTierConfig(tierModels, taskTiers)}｜` +
       `决策模型 ${readConfig().decisionModel || '（不用）'}｜` +
       `温度 ${s.temperature}｜上下文详细度 ${CONTEXT_DETAIL_LABEL[contextDetail]}｜超时 ${s.requestTimeoutMs}ms｜` +
-      `并发 ${s.concurrency}｜换模型重试 ${s.fallbackAttempts} 次`
+      `并发 ${s.concurrency}｜换模型重试 ${s.fallbackAttempts} 次｜写前简报上限 ${readConfig().briefCharsCap} 字`
   );
   await pushSettingsTo(sink, 'saved');
   if (afterSave) {

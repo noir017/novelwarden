@@ -20,6 +20,7 @@ const settings = (extra) =>
       requestTimeoutMs: 300000,
       concurrency: 3,
       fallbackAttempts: 2,
+      briefCharsCap: 24000,
     },
     extra
   );
@@ -91,6 +92,7 @@ describe('设置页：模型分档', { skip: JSDOM_SKIP }, () => {
   test('上下文参数各自回显：详细度按推来的级别选中', () => {
     assert.equal(ui.doc.getElementById('setContextDetail').value, '2');
     assert.equal(ui.doc.getElementById('setSummaryBatchSize').value, '15');
+    assert.equal(ui.doc.getElementById('setBriefCharsCap').value, '24000');
   });
 
   test('详细度下拉：四级，标签来自 contextDetail.ts，第 3 级标默认', () => {
@@ -114,9 +116,11 @@ describe('设置页：模型分档', { skip: JSDOM_SKIP }, () => {
 
   test('上下文参数独立提交：详细度是数字，负载里没有旧的两个键', () => {
     ui.doc.getElementById('setSummaryBatchSize').value = '12';
+    ui.doc.getElementById('setBriefCharsCap').value = '30000';
     sent = save();
     assert.equal(sent.settings.contextDetail, 1, JSON.stringify(sent.settings));
     assert.equal(sent.settings.summaryBatchSize, 12, JSON.stringify(sent.settings));
+    assert.equal(sent.settings.briefCharsCap, 30000, JSON.stringify(sent.settings));
     assert.ok(
       !Object.hasOwn(sent.settings, 'recentChaptersFullText') && !Object.hasOwn(sent.settings, 'prevChapterTailChars'),
       JSON.stringify(sent.settings)

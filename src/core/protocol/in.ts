@@ -450,6 +450,8 @@ export interface SettingsPayload {
   requestTimeoutMs: number;
   concurrency: number;
   fallbackAttempts: number;
+  /** 外部 agent 写前简报 `maxChars` 的上限。不带或不是正数就保持原值。 */
+  briefCharsCap?: number;
   /** 新窗口中打开项目（独立版）。插件的设置页没有这一项，不带就保持原值。 */
   openInNewWindow?: boolean;
   /** 可选扩展设置载荷（由对应扩展清洗与解释，不带则保持原值）。 */

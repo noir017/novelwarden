@@ -558,10 +558,10 @@ describe('默认模型列表', () => {
     settings = { providers };
     defaults = configMod.readConfig();
 
-    settings = { providers, concurrency: 99, fallbackAttempts: 99 };
+    settings = { providers, concurrency: 99, fallbackAttempts: 99, briefCharsCap: 999999 };
     high = configMod.readConfig();
 
-    settings = { providers, concurrency: 0, fallbackAttempts: -3 };
+    settings = { providers, concurrency: 0, fallbackAttempts: -3, briefCharsCap: 10 };
     low = configMod.readConfig();
 
     settings = { providers, concurrency: 2.7, fallbackAttempts: '3' };
@@ -629,6 +629,12 @@ describe('默认模型列表', () => {
 
   test('换模型重试默认 2 次', () => {
     assert.equal(defaults.fallbackAttempts, 2, String(defaults.fallbackAttempts));
+  });
+
+  test('写前简报字数上限默认 24000，越界收进 1000–100000', () => {
+    assert.equal(defaults.briefCharsCap, 24000, String(defaults.briefCharsCap));
+    assert.equal(high.briefCharsCap, 100000, String(high.briefCharsCap));
+    assert.equal(low.briefCharsCap, 1000, String(low.briefCharsCap));
   });
 
   test('并发超上限被收到 16', () => {

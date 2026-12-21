@@ -9,7 +9,7 @@
  * | brief 连续性事实近 3 章全列、更早按出场角色筛；与别的块同出时一块最多占预算的四成，超出的写进「省略」 | 长篇里事实一块吃光预算 |
  * | brief 末尾「相关对象」只列没完整内联的：本章与后几章细纲、上一章正文、角色卡（后文才登场的不列、底稿含到本章或更晚的标提醒）、设定、叙事线、伏笔种子章；总是给，与「省略」一起算在 maxChars 之内 | 一轮并发 read 的索引 |
  * | brief 缺省附前 1 章正文（prevChapters 0–3，跳号认实际存在的章）：按章号正序，上一章标「上一章全文」、更早的标「前文正文」；共享独立预算 20000 字、不占 maxChars，先保最新一章、超了从最早那章开头略并写进「省略」；附了就不在相关对象里再列；传 sections 或 includePrevChapter=false 不附，includePrevChapter=true 附 1 章 | 少几轮 read、不挤简报 |
- * | brief 字数预算缺省 12000、最多 24000 | |
+ * | brief 字数预算缺省 12000、上限缺省 24000，上限按设置页 `briefCharsCap` 现读（比 12000 小时缺省跟着降） | |
  * | brief 相关设定：常驻底盘置顶 → 细纲点名 → 细纲、出场角色卡明面与上一章正文末尾提到的（整条）→ 最近 2 份已同步细纲出现过的（一句话）；不附全书索引；暗设不出也不召回 | 外部 agent 别撞底层设定 |
  * | brief 内联的 Markdown 标题整体下移两级 | 不和简报的 `##` 撞级，层级照旧 |
  * | impact 只认 chapter / plot / character / lore；输出全用对象名：计划区 plot:N、已写区 chapter:N、档案 character: / lore: | 设计稿 3.4 |
@@ -40,6 +40,9 @@ const brief = async (args) => {
   return r.text;
 };
 
+/** 设置页那份配置（`config.read()` 每次现读），个别测试临时改。 */
+let settingsNow = {};
+
 before(async () => {
   bundle = loadBundle({
     host: './src/core/host.ts',
@@ -48,7 +51,7 @@ before(async () => {
     tools: './src/core/tools/novel/index.ts',
     db: './src/core/runtime/db.ts',
   });
-  bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
+  bundle.host.initHost(makeFakeHost({ settings: () => settingsNow }).host);
   t = await makeTempProject(bundle.project, { prefix: 'querytools' });
   project = t.project;
   writeQueryNovel(t, t);
@@ -231,7 +234,22 @@ describe('brief 边界', () => {
 
   test('maxChars 超出上限：按上限算并说出来', async () => {
     const text = await brief({ chapter: 7, maxChars: 50000 });
-    assert.ok(text.includes('maxChars=50000 超出范围，按 24000 算'));
+    assert.ok(text.includes('maxChars=50000 超出范围（1000–24000），按 24000 算'));
+  });
+
+  test('上限按设置页现读：调到 30000 能要 30000；调到 8000 时缺省也降到 8000', async () => {
+    try {
+      settingsNow = { briefCharsCap: 30000 };
+      assert.ok(!(await brief({ chapter: 7, maxChars: 30000 })).includes('超出范围'));
+      assert.ok((await brief({ chapter: 7, maxChars: 50000 })).includes('maxChars=50000 超出范围（1000–30000），按 30000 算'));
+      settingsNow = { briefCharsCap: 8000 };
+      const text = await brief({ chapter: 7, prevChapters: 0 });
+      assert.ok(!text.includes('超出范围'), text);
+      assert.ok(text.length <= 8000, `${text.length} 字`);
+      assert.ok((await brief({ chapter: 7, maxChars: 12000 })).includes('maxChars=12000 超出范围（1000–8000），按 8000 算'));
+    } finally {
+      settingsNow = {};
+    }
   });
 
   test('新预算上限：缺省 12000、最多 24000，范围内不提示', async () => {
@@ -1026,7 +1044,7 @@ describe('brief 预算：硬上限、省略压成一行、块的优先级、标�
 
   test('压成一行时：越界提示单独一行，按设计没列的事实不当成超预算的块', async () => {
     const clamped = omittedLines(await briefIn({ chapter: 1, maxChars: 10 }));
-    assert.ok(clamped.includes('- maxChars=10 超出范围，按 1000 算'), clamped.join('\n'));
+    assert.ok(clamped.includes('- maxChars=10 超出范围（1000–24000），按 1000 算'), clamped.join('\n'));
     assert.ok(!clamped.some((l) => l.includes('maxChars=10') && l.includes('超出字数预算')), clamped.join('\n'));
     // 第 15 章：第 1 章的事实落在「更早」之外（按设计没列）。
     const text = await briefIn({ chapter: 15, maxChars: 1000 });

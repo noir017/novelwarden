@@ -16,6 +16,11 @@ const log = scoped('配置');
 /** 并发与 fallback 的取值范围。超出一律 clamp，并说明一次。 */
 export const CONCURRENCY_RANGE = { min: 1, max: 16, def: 3 };
 export const FALLBACK_RANGE = { min: 0, max: 5, def: 2 };
+/**
+ * 外部 agent 写前简报（`brief`）`maxChars` 的上限与下限：作者在设置页调上限，下限即 brief 能接受的最小预算。
+ * 缺省 24000 是装箱实测的稳妥值；上限再大也只是允许 agent 要更多，不传 `maxChars` 的缺省预算照旧（不超上限）。
+ */
+export const BRIEF_CHARS_CAP_RANGE = { min: 1000, max: 100000, def: 24000 };
 
 /**
  * 配置读取层。数据源由宿主注入（ConfigStore），core 不再直接碰
@@ -65,6 +70,8 @@ export interface PersistedSettings {
   draftsDir?: string;
   summaryBatchSize?: number;
   requestTimeoutMs?: number;
+  /** 外部 agent 写前简报 `maxChars` 的上限（{@link BRIEF_CHARS_CAP_RANGE}）。 */
+  briefCharsCap?: number;
   /** 托管 ACP agent 的命令行覆盖、自定义项、超时、回收上限与额外 MCP 服务。 */
   agents?: unknown;
 }
@@ -153,8 +160,14 @@ export function readConfig(): NovelConfig {
     requestTimeoutMs: c.requestTimeoutMs ?? 300000,
     concurrency: clamp('并发请求数', c.concurrency, CONCURRENCY_RANGE),
     fallbackAttempts: clamp('换模型重试次数', c.fallbackAttempts, FALLBACK_RANGE),
+    briefCharsCap: readBriefCharsCap(),
     openInNewWindow: c.openInNewWindow !== false,
   };
+}
+
+/** 写前简报 `maxChars` 的上限：`brief` 每次调用现读，设置页改了立刻生效，不必重开工程。 */
+export function readBriefCharsCap(): number {
+  return clamp('写前简报字数上限', raw().briefCharsCap, BRIEF_CHARS_CAP_RANGE);
 }
 
 /**

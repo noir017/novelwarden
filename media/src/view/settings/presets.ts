@@ -29,6 +29,7 @@ export const NUMERIC_FIELDS = {
   requestTimeoutMs: 'setRequestTimeoutMs',
   concurrency: 'setConcurrency',
   fallbackAttempts: 'setFallbackAttempts',
+  briefCharsCap: 'setBriefCharsCap',
 } as const;
 
 export type NumericField = keyof typeof NUMERIC_FIELDS;

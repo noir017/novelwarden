@@ -290,6 +290,8 @@ export interface NovelConfig {
   concurrency: number;
   /** 一次调用失败后，换用列表里其它模型重试的次数上限。0 表示不重试。 */
   fallbackAttempts: number;
+  /** 外部 agent 写前简报 `maxChars` 的上限（core/config.ts 的 `BRIEF_CHARS_CAP_RANGE`）。 */
+  briefCharsCap: number;
   /** 独立版：已经开着工程时，打开另一个工程用新的浏览器窗口，而不是换掉当前窗口里的那个。 */
   openInNewWindow: boolean;
 }
