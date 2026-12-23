@@ -97,6 +97,8 @@ function installFakeProvider(registry, opts = {}) {
   /** 并发观察：同一时刻在跑的请求数与峰值。 */
   let inFlight = 0;
   let peak = 0;
+  /** `holdUntilOverlap`：同时在路上的不够数就先别答。 */
+  let hold;
 
   registry.registerProviderFactory((active) => {
     const spec = behavior[active && active.ref];
@@ -117,6 +119,8 @@ function installFakeProvider(registry, opts = {}) {
           if (spec === 'cancel') {
             throw new errors.CancelledError();
           }
+          if (hold && inFlight >= hold.n) hold.release();
+          if (hold) await hold.overlapped;
           if (delayMs) await sleep(delayMs);
           if (reply) {
             yield* emit(reply(messages, calls.length - 1));
@@ -141,6 +145,24 @@ function installFakeProvider(registry, opts = {}) {
       queue.push(...items);
       calls.length = 0;
       peak = 0;
+      hold = undefined;
+    },
+    /**
+     * 接下来的请求先不答，等到同时有 `n` 个在路上再一起放行（最多等 3 秒，真是串行的话照样跑完、峰值照实）。
+     * 断言「确实重叠了」用它：靠 `delayMs` 赌几毫秒的窗口，磁盘慢一点几个请求就错开了。
+     */
+    holdUntilOverlap(n) {
+      let release;
+      const overlapped = new Promise((resolve) => (release = resolve));
+      const timer = setTimeout(release, 3000);
+      hold = {
+        n,
+        overlapped,
+        release: () => {
+          clearTimeout(timer);
+          release();
+        },
+      };
     },
     peak: () => peak,
     callCount: () => calls.length,

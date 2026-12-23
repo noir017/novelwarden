@@ -701,6 +701,7 @@ describe('批量更新：并发与审阅排队', () => {
       // 同时弹三个 diff，用户根本不知道自己在看谁。
       expect('逐张确认后开始');
       setReplies([cardJson({ 性格: '并发审阅' })]);
+      fake.holdUntilOverlap(2);
       await cardMod.updateAllCharacterCards(project, 'full');
 
       callsPeak = fake.peak();
@@ -793,6 +794,7 @@ describe('给未建卡的人全部建卡', () => {
     try {
       expect('开始建卡');
       setReplies([cardJson({ 身份: '批量建出来的' })]);
+      fake.holdUntilOverlap(2);
       await cardMod.createCardsForAllCast(project);
 
       bothCreated =
