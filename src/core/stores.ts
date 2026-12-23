@@ -87,13 +87,21 @@ async function keepBroken(file: string, raw: string): Promise<void> {
 export class FileConfigStore implements ConfigStore {
   readonly filePath = path.join(homeDir(), 'config.json');
 
+  /** 上一次读到的（这个进程里）。 */
+  private last: PersistedSettings | undefined;
+
   read(): PersistedSettings | undefined {
     // read() 是同步接口（readConfig 到处同步调用）；文件极小，同步读可接受。
     try {
-      return JSON.parse(fsSync.readFileSync(this.filePath, 'utf8')) as PersistedSettings;
-    } catch {
-      return undefined;
+      this.last = JSON.parse(fsSync.readFileSync(this.filePath, 'utf8')) as PersistedSettings;
+    } catch (err) {
+      // 文件不在就是没有设置。读不到、读不懂（Windows 上正被改名盖过去的那一瞬、手改到一半）用上一次读到的：
+      // 当成没有的话，这一刻发起的生成会用上缺省模型与缺省设置。
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        this.last = undefined;
+      }
     }
+    return this.last;
   }
 
   async write(settings: PersistedSettings): Promise<void> {

@@ -78,6 +78,38 @@ describe('writeFileAtomic', () => {
     }
   });
 
+  // v0.12.11 的 Windows 流水线：目标正被读着时改名报 EPERM，马上退回直接写，读的那一方就读到半截。
+  test('改名被占用几次：等一等再试，不退回直接写；一直占着才直接写', async () => {
+    const fsp = require('node:fs/promises');
+    const { rename, writeFile } = fsp;
+    const busy = (times) => {
+      let left = times;
+      fsp.rename = async (...args) => {
+        if (left-- > 0) throw Object.assign(new Error('占用'), { code: 'EPERM' });
+        return rename(...args);
+      };
+    };
+    let direct = 0;
+    fsp.writeFile = async (...args) => {
+      direct++;
+      return writeFile(...args);
+    };
+    try {
+      t.write('a.txt', '旧');
+      busy(3);
+      await writeFileAtomic(t.rel('a.txt'), '新一');
+      assert.equal(t.read('a.txt'), '新一');
+      assert.equal(direct, 0);
+      busy(Infinity);
+      await writeFileAtomic(t.rel('a.txt'), '新二');
+      assert.equal(t.read('a.txt'), '新二');
+      assert.equal(direct, 1);
+      assert.deepEqual(leftovers(), []);
+    } finally {
+      Object.assign(fsp, { rename, writeFile });
+    }
+  });
+
   test('临时文件名：监听不认它，正文文件名照认', () => {
     assert.equal(TMP_FILE_RE.test('chapters/.0a1b2c.nwtmp'), true);
     assert.equal(shouldIgnoreChange('chapters/.0a1b2c.nwtmp'), true);

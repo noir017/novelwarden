@@ -104,6 +104,16 @@ describe('写坏了的 JSON 与同时写', () => {
     assert.equal(broken('config.json').length, 1);
   });
 
+  test('config.json 一时读不懂：用上一次读到的；文件删了才算没有设置', () => {
+    const store = new FileConfigStore();
+    put('config.json', '{ "model": "x" }');
+    assert.equal(store.read().model, 'x');
+    put('config.json', '{ "model": ');
+    assert.equal(store.read().model, 'x');
+    fs.rmSync(file('config.json'));
+    assert.equal(store.read(), undefined);
+  });
+
   test('几把 Key 同时存（几个实例）：一把不丢，不另存', async () => {
     await Promise.all(Array.from({ length: 20 }, (_, i) => new FileSecretStore().set(`k${i}`, `v${i}`)));
     assert.equal(Object.keys(JSON.parse(fs.readFileSync(file('secrets.json'), 'utf8'))).length, 20);

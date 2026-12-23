@@ -118,7 +118,7 @@ export const TMP_FILE_RE = /(^|[\\/])\.[^\\/]*\.nwtmp$/;
  * 直接 `writeFile` 是先截断再写，磁盘写满、断电、进程被杀都会把旧稿变成半截新稿。
  *
  * - 目标是符号链接：写到它指着的那份，链接留着。原来的权限位照旧（新文件用 `mode`，不给就是系统缺省）。
- * - 临时文件建不了、或改名换不过去（目录只读而文件可写、单个文件挂载进容器、Windows 上正被别的程序打开）：
+ * - 临时文件建不了、或改名换不过去（目录只读而文件可写、单个文件挂载进容器、Windows 上一直被别的程序占着）：
  *   退回直接写——那几种情况从前写得成，不能因为要更稳反而存不下。**空间不够不退回**，那正是要保住旧稿的时候。
  */
 export async function writeFileAtomic(absPath: string, data: string | Buffer, opts: { mode?: number } = {}): Promise<void> {
@@ -139,13 +139,35 @@ export async function writeFileAtomic(absPath: string, data: string | Buffer, op
     } finally {
       await handle.close();
     }
-    await fs.rename(tmp, target);
+    await renameOver(tmp, target);
   } catch (err) {
     await fs.unlink(tmp).catch(() => undefined);
     if (!CANNOT_SWAP.has((err as NodeJS.ErrnoException)?.code ?? '')) {
       throw err;
     }
     await direct();
+  }
+}
+
+/** 改名被占用时每次等多久再试（毫秒），一共约半秒。 */
+const RENAME_RETRY_MS = [10, 20, 40, 80, 160, 200];
+
+/**
+ * 改名盖过去。Windows 上目标正被谁读着（自己的另一次读、杀毒软件、同步盘）时会报「没有权限 / 被占用」，多半几毫秒就放开：
+ * 先等一等再试。马上退回直接写的话，正在读的那一方就会读到半截。
+ */
+async function renameOver(from: string, to: string): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      await fs.rename(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException)?.code ?? '';
+      if (i >= RENAME_RETRY_MS.length || !['EPERM', 'EACCES', 'EBUSY'].includes(code)) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, RENAME_RETRY_MS[i]));
+    }
   }
 }
 
