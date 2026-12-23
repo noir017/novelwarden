@@ -251,7 +251,13 @@ function attachAgents(controller, deps) {
 
 const agentsOf = (controller) => controller.addon('acp').manager;
 
+// 卡片超时、空闲回收的定时器都是 `unref` 的（不拖住服务退出）。真服务一直监听着端口，这里没有：等它们到点的那一会儿，撑着
+// 事件循环的只剩日志落库那 200 毫秒，机器一慢就先到期，Node 22 上整组报「事件循环已经空了」。
+let keepAlive;
+after(() => clearInterval(keepAlive));
+
 before(() => {
+  keepAlive = setInterval(() => {}, 1000);
   if (!hasAcpAddon) return;
   bundle = loadBundle({
     host: './src/core/host.ts',
