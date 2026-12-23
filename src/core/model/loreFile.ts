@@ -322,6 +322,24 @@ export function createLoreLookup(entries: readonly LoreEntry[]): LoreLookup {
 }
 
 /**
+ * 词 → 小写。名录要拿每一章的每条连续性事实去对每一条设定的每个词，几百章的书是几十万次，而词总共只有几百个：
+ * 带地区的大小写转换每次都算一遍，占到刷新工程页的六七成。
+ */
+const lowerWords = new Map<string, string>();
+
+function lowerWord(word: string): string {
+  let lower = lowerWords.get(word);
+  if (lower === undefined) {
+    if (lowerWords.size >= 20_000) {
+      lowerWords.clear();
+    }
+    lower = word.toLocaleLowerCase('zh-Hans-CN');
+    lowerWords.set(word, lower);
+  }
+  return lower;
+}
+
+/**
  * 一段文字有没有提到这个条目：标题或任一关键词（至少两个字）作为子串出现，不分大小写。
  * 返回命中的那个词，没提到是 undefined。展开一条设定找用到它的句子、记设定时挑已有条目用它；连续性事实认条目、
  * 上下文关键词命中要看别的名字，用 {@link loreMentionsIn}。
@@ -330,7 +348,7 @@ export function loreMentionIn(text: string, entry: Pick<LoreEntry, 'title' | 'ke
   const haystack = (text ?? '').toLocaleLowerCase('zh-Hans-CN');
   for (const word of [entry.title, ...entry.keywords]) {
     const w = (word ?? '').trim();
-    if (w.length >= 2 && haystack.includes(w.toLocaleLowerCase('zh-Hans-CN'))) {
+    if (w.length >= 2 && haystack.includes(lowerWord(w))) {
       return w;
     }
   }
@@ -364,7 +382,7 @@ export function loreMentionsIn<T extends Pick<LoreEntry, 'title' | 'keywords'>>(
     if (w.length < 2) {
       return;
     }
-    const key = w.toLocaleLowerCase('zh-Hans-CN');
+    const key = lowerWord(w);
     for (let at = haystack.indexOf(key); at >= 0; at = haystack.indexOf(key, at + 1)) {
       spans.push({ start: at, end: at + key.length, owner, word: w });
     }

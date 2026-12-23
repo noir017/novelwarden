@@ -8,12 +8,14 @@
  */
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { writeFileAtomic } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { writeFollowingAnnotations } from './annotationFollow';
 import { noteChange, noteMove } from './journal';
 
 /**
- * 写一份文件（字符串按 utf8）。`mkdir`：父目录不在就补齐。`flag` 原样交给 `writeFile`（`wx`：已经有了就失败）。
+ * 写一份文件（字符串按 utf8），写到一半失败时原来那份不动（`writeFileAtomic`）。`mkdir`：父目录不在就补齐。
+ * `flag` 原样交给 `writeFile`（`wx`：已经有了就失败；本来就没有旧稿可毁，不走临时文件）。
  * 这份有批注的话，批注跟着改动挪（`annotationFollow.ts`）。
  */
 export async function writeOnDisk(
@@ -31,7 +33,11 @@ export async function writeOnDisk(
       if (opts.mkdir) {
         await fs.mkdir(path.dirname(abs), { recursive: true });
       }
-      await fs.writeFile(abs, data, typeof data === 'string' ? { encoding: 'utf8', flag: opts.flag } : { flag: opts.flag });
+      if (opts.flag) {
+        await fs.writeFile(abs, data, { encoding: 'utf8', flag: opts.flag });
+      } else {
+        await writeFileAtomic(abs, data);
+      }
     },
     (annAbs, text) => writeOnDisk(project, annAbs, text, { mkdir: true })
   );

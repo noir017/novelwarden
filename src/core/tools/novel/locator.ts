@@ -184,6 +184,7 @@ export const MACHINE_FIELDS: readonly string[] = [
   'sourceHash',
   'writtenFrom',
   'upstreamHash',
+  'threadsPending',
   'cast',
   'updatedThrough',
   'bodyHash',

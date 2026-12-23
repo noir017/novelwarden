@@ -191,12 +191,28 @@ export interface Plot {
    * 空数组 = 记过、没有设定。
    */
   lore?: LoreLine[];
-  /** 「叙事线」一节：这一章在各条线上的事（见文件头）。undefined = 没有这一节（还没判）；空数组 = 判过、没有事。 */
+  /**
+   * 「叙事线」一节：这一章在各条线上的事（见文件头）。undefined = 还没判（没有这一节，或这一节是待判的，见
+   * {@link threadsPending}）；空数组 = 判过、没有事。
+   */
   threads?: PlotThreadLine[];
+  /**
+   * 同步的第一步（更新细纲）写完了、叙事线那一步还没写成：「叙事线」一节还是同步之前的原文，等那一步重判。
+   * frontmatter 记 `threadsPending`。有它时 `threads` 是 undefined——旧内容不能当成这一版正文实际发生的事。
+   */
+  threadsPending?: PendingThreads;
   /** 「故事时间」一节那一行（不带「第 N 章：」，格式在 model/timelineFile.ts）。undefined = 没有这一节（还没推）。 */
   storyTime?: string;
   /** frontmatter 之外的正文全文。作者可能加了自定义小节，读回来时保留。 */
   body: string;
+}
+
+/** 待判的「叙事线」一节（{@link Plot.threadsPending}）。 */
+export interface PendingThreads {
+  /** 原文是哪来的：`plan` = 第一次同步之前的计划；`synced` = 上一次同步写下的（带着作者手写的行与〔未发生〕）。 */
+  from: 'plan' | 'synced';
+  /** 那一节的原文，一字不动。 */
+  text: string;
 }
 
 /** 预检永久放行的一条：谁、为什么（作者没写理由时是空串）。 */
@@ -446,9 +462,11 @@ export function parsePlotFile(text: string, relPath: string): Plot {
   const lore = LORE_HEADING.test(body)
     ? parseLoreLines(pickSections(body, [PLOT_LORE_KEY])[PLOT_LORE_KEY])
     : undefined;
-  const threads = THREADS_HEADING.test(body)
-    ? parsePlotThreadLines(pickSections(body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY])
-    : undefined;
+  const threadsText = THREADS_HEADING.test(body) ? pickSections(body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY] : undefined;
+  const pendingFrom = asString(frontmatter[THREADS_PENDING_KEY]);
+  const threadsPending: PendingThreads | undefined =
+    threadsText !== undefined && (pendingFrom === 'plan' || pendingFrom === 'synced') ? { from: pendingFrom, text: threadsText } : undefined;
+  const threads = threadsText !== undefined && !threadsPending ? parsePlotThreadLines(threadsText) : undefined;
   const timeText = TIME_HEADING.test(body) ? pickSections(body, [PLOT_TIME_KEY])[PLOT_TIME_KEY] : undefined;
   const storyTime = timeText === undefined ? undefined : firstLine(timeText);
   return {
@@ -467,6 +485,7 @@ export function parsePlotFile(text: string, relPath: string): Plot {
     sections,
     ...(lore ? { lore } : {}),
     ...(threads ? { threads } : {}),
+    ...(threadsPending ? { threadsPending } : {}),
     ...(storyTime !== undefined ? { storyTime } : {}),
     body,
   };
@@ -480,6 +499,9 @@ function firstLine(text: string): string {
     .find((l) => l && hasContent(l));
   return line ?? '';
 }
+
+/** 「叙事线」一节还没重判的记号（{@link Plot.threadsPending}）：frontmatter 里的键。 */
+export const THREADS_PENDING_KEY = 'threadsPending';
 
 /** 「故事时间」一节的小节名。 */
 export const PLOT_TIME_KEY = '故事时间';
@@ -509,13 +531,15 @@ export function renderPlotFile(plot: WritablePlot): string {
     status: plot.done ? 'done' : undefined,
     preflightOk: plot.preflightOk?.length ? renderPreflightOk(plot.preflightOk) : undefined,
     factCheckOk: plot.factCheckOk ? 'true' : undefined,
+    [THREADS_PENDING_KEY]: plot.threadsPending?.from,
     generatedBy: 'novelwarden',
   });
   const body = stringifySections(plot.sections as unknown as Record<string, string>, PLOT_SECTION_KEYS, {
     keepEmpty: true,
   });
   const lore = plot.lore ? `\n\n## ${PLOT_LORE_KEY}\n\n${renderLoreLines(plot.lore)}` : '';
-  const threads = plot.threads ? `\n\n## ${PLOT_THREADS_KEY}\n\n${renderPlotThreadLines(plot.threads)}` : '';
+  const threadsText = plot.threadsPending?.text.trim() ?? (plot.threads ? renderPlotThreadLines(plot.threads) : undefined);
+  const threads = threadsText !== undefined ? `\n\n## ${PLOT_THREADS_KEY}\n\n${threadsText}` : '';
   const time = plot.storyTime !== undefined ? `\n\n## ${PLOT_TIME_KEY}\n\n${plot.storyTime.trim() || SECTION_PLACEHOLDER}` : '';
   return `${fm}\n\n${body}${lore}${threads}${time}\n`;
 }

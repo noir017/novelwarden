@@ -1,4 +1,5 @@
 import * as crypto from 'crypto';
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
@@ -106,8 +107,50 @@ export async function readTextIfExists(absPath: string): Promise<string | undefi
 
 export async function writeText(absPath: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await fs.writeFile(absPath, text, 'utf8');
+  await writeFileAtomic(absPath, text);
 }
+
+/** {@link writeFileAtomic} 的临时文件名：`.` 开头、`.nwtmp` 结尾，章节扫描、角色卡扫描与文件监听都不认它。 */
+export const TMP_FILE_RE = /(^|[\\/])\.[^\\/]*\.nwtmp$/;
+
+/**
+ * 整份覆盖一个文件，**写到一半失败时原来那份一个字节不动**：先写同目录的临时文件、落盘，再改名盖过去。
+ * 直接 `writeFile` 是先截断再写，磁盘写满、断电、进程被杀都会把旧稿变成半截新稿。
+ *
+ * - 目标是符号链接：写到它指着的那份，链接留着。原来的权限位照旧（新文件用 `mode`，不给就是系统缺省）。
+ * - 临时文件建不了、或改名换不过去（目录只读而文件可写、单个文件挂载进容器、Windows 上正被别的程序打开）：
+ *   退回直接写——那几种情况从前写得成，不能因为要更稳反而存不下。**空间不够不退回**，那正是要保住旧稿的时候。
+ */
+export async function writeFileAtomic(absPath: string, data: string | Buffer, opts: { mode?: number } = {}): Promise<void> {
+  const target = await fs.realpath(absPath).catch(() => absPath);
+  const before: Stats | undefined = await fs.stat(target).catch(() => undefined);
+  const mode = before ? before.mode & 0o777 : opts.mode;
+  const direct = () => fs.writeFile(target, data, { encoding: 'utf8', ...(mode !== undefined ? { mode } : {}) });
+  const tmp = path.join(path.dirname(target), `.${crypto.randomBytes(6).toString('hex')}.nwtmp`);
+  try {
+    const handle = await fs.open(tmp, 'wx', mode);
+    try {
+      await handle.writeFile(data, 'utf8');
+      // `open` 的 mode 会被 umask 削掉几位：原来是 0664 的别悄悄变成 0644。
+      if (before) {
+        await handle.chmod(mode!).catch(() => undefined);
+      }
+      await handle.datasync().catch(() => undefined);
+    } finally {
+      await handle.close();
+    }
+    await fs.rename(tmp, target);
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => undefined);
+    if (!CANNOT_SWAP.has((err as NodeJS.ErrnoException)?.code ?? '')) {
+      throw err;
+    }
+    await direct();
+  }
+}
+
+/** 换不过去、但直接写多半写得成的那几种错（见 {@link writeFileAtomic}）。 */
+const CANNOT_SWAP: ReadonlySet<string> = new Set(['EACCES', 'EPERM', 'EBUSY', 'EXDEV', 'EROFS', 'ENOTSUP', 'EINVAL']);
 
 /** 扫描时跳过的目录名。 */
 export function isIgnoredDir(name: string): boolean {

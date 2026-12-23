@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { NON_CHAPTER_EXTENSIONS } from './model/chapterFile';
+import { TMP_FILE_RE } from './model/fs';
 import { LEGACY_NOVEL_DIRS, NOVEL_DIR } from './model/project';
 import { NovelConfig } from './model/types';
 
@@ -66,6 +67,10 @@ export function shouldIgnoreChange(name: string): boolean {
   // 依赖目录与回收站里的动静与工程内容无关。回收站尤其要挡：删除是「搬进
   // .trash/」，不挡的话每次删除都会多触发一轮重扫。
   if (name.includes('node_modules') || name.includes('.trash')) {
+    return true;
+  }
+  // 覆盖写用的临时文件（`writeFileAtomic`）：改名盖过去那一下会另报目标文件，临时名自己不算改动。
+  if (TMP_FILE_RE.test(name)) {
     return true;
   }
   // 历史版本同理：网关每覆盖一份产物就先往 `<元数据目录>/history/` 存一版（workspace/history.ts），

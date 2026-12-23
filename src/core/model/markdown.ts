@@ -79,10 +79,6 @@ export function inspectFrontmatter(text: string): FrontmatterInspection {
   };
 }
 
-function parseFrontmatter(raw: string): Record<string, string | string[]> {
-  return parseFrontmatterRaw(raw).frontmatter;
-}
-
 function parseFrontmatterRaw(raw: string): {
   frontmatter: Record<string, string | string[]>;
   invalidLines: string[];
@@ -148,7 +144,12 @@ function parseFrontmatterRaw(raw: string): {
 }
 
 function stripQuotes(s: string): string {
-  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+  if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+    // `quoteIfNeeded` 写的时候转义过引号与反斜杠，这里要还原，否则每写一次就多一层。别的转义（`\n`）不认：手写的
+    // `"C:\new"` 不该读出一个换行来。
+    return s.slice(1, -1).replace(/\\(["\\])/g, '$1');
+  }
+  if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
     return s.slice(1, -1);
   }
   return s;
@@ -177,12 +178,12 @@ function quoteIfNeeded(value: string): string {
 }
 
 /**
- * 只改 frontmatter，正文一个字节都不动。
+ * 只改 frontmatter 里给出的那几个键，正文与别的行一个字节都不动。
  *
  * 维护类动作（清理别名、合并重复角色卡）改的全是元数据，但作者的正文可能
  * 被手工排过版、加过自定义小节。用 `renderCharacterCard` 整卡重渲染会把这些
- * 悄悄抹平——那是「不静默覆盖」的反面。所以这里只重写 `---` 之间那一段，
- * 后面的内容原样接回去。
+ * 悄悄抹平——那是「不静默覆盖」的反面。所以这里只换 `---` 之间那几行（逐键 {@link setFrontmatterField}）：
+ * 作者写的 `# 注释`、认不出的行、别的键的写法都留着，后面的内容原样接回去。
  *
  * `patch` 里值为 `undefined` 的键表示**删除**该字段。原有字段的顺序保留，
  * 新字段追加在末尾。没有 frontmatter 的文件返回 undefined（调用方跳过）。
@@ -199,20 +200,15 @@ export function rewriteFrontmatter(
     return undefined;
   }
 
-  const current = parseFrontmatter(match[1]);
-  const merged: Record<string, string | number | boolean | string[] | undefined> = {};
-  for (const [key, value] of Object.entries(current)) {
-    merged[key] = key in patch ? patch[key] : value;
-  }
+  let fence = match[0];
   for (const [key, value] of Object.entries(patch)) {
-    if (!(key in merged)) {
-      merged[key] = value;
+    // 同一个键手写了两行时解析器认最后一行：先把前面的去掉，剩下那一行才是要换的。
+    for (let rest = setFrontmatterField(fence, key, undefined); frontmatterFieldSpan(rest, key); rest = setFrontmatterField(fence, key, undefined)) {
+      fence = rest;
     }
+    fence = setFrontmatterField(fence, key, value);
   }
-
-  const eol = rest.includes('\r\n') ? '\r\n' : '\n';
-  const fence = stringifyFrontmatter(merged).split('\n').join(eol);
-  return `${bom}${fence}${eol}${rest.slice(match[0].length)}`;
+  return `${bom}${fence}${rest.slice(match[0].length)}`;
 }
 
 /**
@@ -592,7 +588,7 @@ export function setFrontmatterField(
 
 // ---------------------------------------------------------------- frontmatter 取值
 //
-// 解析器只产出 `string | string[]`（见 parseFrontmatter），而调用方要的是
+// 解析器只产出 `string | string[]`（见 parseFrontmatterRaw），而调用方要的是
 // 字符串/数组/数字。这四个转换函数放在这里而不是各数据模块里，是因为
 // **作者会手改 frontmatter**：`targetWords: 三千`、`characters: 林昭`
 // （本该是数组）这类写法必须在同一个地方按同一套规则兜住，否则角色卡认

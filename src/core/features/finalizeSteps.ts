@@ -151,7 +151,7 @@ export async function judgeChapterThreads(
             severity: 'warn',
             op: THREADS_OP,
             message: `细纲已照正文更新，但叙事线没认成：${threadsError}`,
-            detail: '叙事线没有改动。重新同步这一章会再判一遍。',
+            detail: '这一章原来的叙事线计划与你手写的行还留在细纲里，等着重判。重新同步这一章会接着判。',
           }
         : {
             scope: '叙事线',

@@ -40,6 +40,7 @@ export const MACHINE_FRONTMATTER_KEYS: ReadonlySet<string> = new Set([
   'writtenFrom',
   'sourceHash',
   'bodyHash',
+  'threadsPending',
   // 章号、字数、水位、出场
   'no',
   'targetWords',

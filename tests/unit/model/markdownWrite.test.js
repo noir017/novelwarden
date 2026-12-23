@@ -94,3 +94,36 @@ describe('setFrontmatterField', () => {
     assert.equal(md.parseMarkdown(out).frontmatter.brief, '北境: 苦寒之地');
   });
 });
+
+// 2026-12-23：从前整段解析再重写，作者的注释与认不出的行直接没了，带引号的值每写一次多一层反斜杠。
+describe('rewriteFrontmatter 只动给出的键', () => {
+  const TEXT = '---\n# 作者的注释\ntargetWords: 3000\nmemo: "他说\\"走\\": 立刻"\n这一行认不出来\naliases:\n  - 阿默\nupstreamHash: a\n---\n\n正文\n';
+
+  test('注释、认不出的行、别的键的写法一字不动，写几次都一样', () => {
+    let text = TEXT;
+    for (const v of ['b', 'c', 'd']) {
+      text = md.rewriteFrontmatter(text, { upstreamHash: v });
+      assert.equal(text, TEXT.replace('upstreamHash: a', `upstreamHash: ${v}`));
+    }
+  });
+
+  test('带引号与反斜杠的值：读回来与写之前一样，反复读写不变长', () => {
+    const value = '他说"走": C:\\new';
+    let text = md.rewriteFrontmatter('---\na: 1\n---\n', { memo: value });
+    for (let i = 0; i < 3; i++) {
+      const read = md.parseMarkdown(text).frontmatter.memo;
+      assert.equal(read, value);
+      text = md.rewriteFrontmatter(text, { memo: read });
+    }
+  });
+
+  test('同一个键写了两行：改完只剩一行，读到的是新值', () => {
+    const out = md.rewriteFrontmatter('---\nsourceHash: 旧1\nno: 3\nsourceHash: 旧2\n---\n正文\n', { sourceHash: '新' });
+    assert.equal(out, '---\nno: 3\nsourceHash: 新\n---\n正文\n');
+  });
+
+  test('正文里混着 CRLF 与 LF：正文一个字节不动', () => {
+    const body = '第一行\r\n第二行\n第三行\r\n';
+    assert.ok(md.rewriteFrontmatter(`---\na: 1\n---\n${body}`, { a: 2 }).endsWith(body));
+  });
+});

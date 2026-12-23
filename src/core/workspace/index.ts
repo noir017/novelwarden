@@ -67,6 +67,7 @@ import {
 import {
   PlotSections,
   PreflightOk,
+  THREADS_PENDING_KEY,
   WritablePlot,
   parsePlotFile,
   parsePlotFileName,
@@ -74,6 +75,7 @@ import {
   renderPlotFile,
   renderPreflightOk,
 } from '../model/plotFile';
+import { PLOT_THREADS_KEY } from '../model/plotThreads';
 import {
   ArtifactKind,
   PathKind,
@@ -1061,6 +1063,14 @@ export class Workspace {
         await writeOnDisk(this.project, abs, setFrontmatterField(raw, 'sourceHash', now));
       }
     }
+    // 「标为已同步」是明说这份细纲（含「叙事线」一节）已经照正文改好了：不再等着重判。「标为未改剧情」没说这个，留着。
+    if (opts.firstTime && plot.threadsPending) {
+      const abs = this.project.pathOf(plot.relPath);
+      const raw = await readTextIfExists(abs).catch(() => undefined);
+      if (raw !== undefined) {
+        await writeOnDisk(this.project, abs, setFrontmatterField(raw, THREADS_PENDING_KEY, undefined));
+      }
+    }
     await storeSyncBase(this.project, body);
     this.project.invalidate();
     return plot.relPath;
@@ -1131,9 +1141,9 @@ export class Workspace {
     const fm = stringifyFrontmatter({ through, generatedBy: 'novelwarden' });
     await this.overwrite(rel, `${fm}\n\n# 全文大纲\n\n${content.trim()}\n`);
     await noteMarks(this.project);
-    const manifest = await this.project.readManifest();
-    manifest.globalSummaryThrough = through;
-    await this.project.writeManifest(manifest);
+    await this.project.updateManifest((manifest) => {
+      manifest.globalSummaryThrough = through;
+    });
     return rel;
   }
 
@@ -1142,15 +1152,15 @@ export class Workspace {
    * 改之前先 `noteMarks`，这一步撤销时一并放回去（第 25 条）。返回记下之后的值。
    */
   async raiseGlobalSummaryThrough(through: number): Promise<number> {
-    const manifest = await this.project.readManifest();
-    const current = manifest.globalSummaryThrough ?? 0;
+    const current = (await this.project.readManifest()).globalSummaryThrough ?? 0;
     if (!(through > current)) {
       return current;
     }
     await noteMarks(this.project);
-    manifest.globalSummaryThrough = through;
-    await this.project.writeManifest(manifest);
-    return through;
+    const saved = await this.project.updateManifest((manifest) => {
+      manifest.globalSummaryThrough = Math.max(through, manifest.globalSummaryThrough ?? 0);
+    });
+    return saved?.globalSummaryThrough ?? current;
   }
 
   /**
@@ -1158,21 +1168,25 @@ export class Workspace {
    * `expect` 是那一步结束时的值，现在已经不是它（之后又推过）就不动，返回 false。
    */
   async restoreMarks(marks: ProgressMarks, expect: ProgressMarks): Promise<boolean> {
-    const manifest = await this.project.readManifest();
-    const now: ProgressMarks = { globalSummaryThrough: manifest.globalSummaryThrough };
-    if (!sameMarks(now, expect)) {
+    const marksOf = (m: { globalSummaryThrough?: number }): ProgressMarks => ({ globalSummaryThrough: m.globalSummaryThrough });
+    if (!sameMarks(marksOf(await this.project.readManifest()), expect)) {
       return false;
     }
     await noteMarks(this.project);
-    for (const key of ['globalSummaryThrough'] as const) {
-      if (marks[key] === undefined) {
-        delete manifest[key];
-      } else {
-        (manifest as unknown as Record<string, unknown>)[key] = marks[key];
+    let restored = false;
+    await this.project.updateManifest((manifest) => {
+      // 排队等着的那一会儿又推过：照样不动。
+      if (!sameMarks(marksOf(manifest), expect)) {
+        return;
       }
-    }
-    await this.project.writeManifest(manifest);
-    return true;
+      restored = true;
+      if (marks.globalSummaryThrough === undefined) {
+        delete manifest.globalSummaryThrough;
+      } else {
+        manifest.globalSummaryThrough = marks.globalSummaryThrough;
+      }
+    });
+    return restored;
   }
 
   /**
@@ -1232,7 +1246,11 @@ export class Workspace {
     if (raw === undefined) {
       return undefined;
     }
-    const next = content === undefined ? removeSection(raw, key) : replaceSection(raw, key, content);
+    let next = content === undefined ? removeSection(raw, key) : replaceSection(raw, key, content);
+    // 「叙事线」一节写成了：它不再是等着重判的旧内容。
+    if (key === PLOT_THREADS_KEY) {
+      next = setFrontmatterField(next, THREADS_PENDING_KEY, undefined);
+    }
     if (next === raw) {
       return undefined;
     }

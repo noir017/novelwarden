@@ -109,9 +109,9 @@ describe('细纲', () => {
     }
   });
 
-  test('旧文件空的 title: 经 rewriteFrontmatter 改指纹写回成 title: []，照样认得、删得掉', () => {
+  test('旧文件空的 title: 经 rewriteFrontmatter 改指纹之后原样留着，照样认得、删得掉', () => {
     const rewritten = md.rewriteFrontmatter('---\ntitle:\nupstreamHash: abc\n---\n\n## 梗概\n\n甲。\n', { upstreamHash: 'def' });
-    assert.equal(rewritten, '---\ntitle: []\nupstreamHash: def\n---\n\n## 梗概\n\n甲。\n');
+    assert.equal(rewritten, '---\ntitle:\nupstreamHash: def\n---\n\n## 梗概\n\n甲。\n');
     assert.equal(scan('plot', rewritten, { no: 30, name: '' }).stripped, '---\nupstreamHash: def\n---\n\n## 梗概\n\n甲。\n');
   });
 

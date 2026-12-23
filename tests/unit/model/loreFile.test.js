@@ -198,6 +198,24 @@ describe('条目的一句话与认名字（含暗设与待完善：完善设定�
   });
 });
 
+test('认名字：每个词只转一次小写（几百章 × 几百条设定时这一步占大头）', () => {
+  const entries = Array.from({ length: 50 }, (_, i) => ({ title: `小写缓存${i}`, keywords: [`词${i}Ab`] }));
+  const real = String.prototype.toLocaleLowerCase;
+  let calls = 0;
+  String.prototype.toLocaleLowerCase = function (...args) {
+    calls++;
+    return real.apply(this, args);
+  };
+  try {
+    for (let i = 0; i < 40; i++) {
+      assert.equal([...lf.loreMentionsIn(`第 ${i} 句提到词7ab`, entries).keys()][0], entries[7]);
+    }
+  } finally {
+    String.prototype.toLocaleLowerCase = real;
+  }
+  assert.ok(calls <= 100 + 40, `转了 ${calls} 次`);
+});
+
 describe('rankLore：常驻底盘 → 细纲点名 → 关键词命中（brief 与装配器共用）', () => {
   const mk = (slug, extra = {}) => ({ slug, relPath: `${slug}.md`, title: slug, keywords: [], brief: '', category: '', body: '', ...extra });
   const entries = [

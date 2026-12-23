@@ -137,6 +137,13 @@ export function renderPlotThreadLines(lines: readonly PlotThreadLine[], kept: re
   return rows.length > 0 ? rows.join('\n') : '无';
 }
 
+/** 在一节原文末尾接一行，前面的一字不动。原来没有字、只有占位或「无」的，换成只有这一行。 */
+export function appendPlotThreadLine(section: string | undefined, line: PlotThreadLine): string {
+  const text = (section ?? '').trim();
+  const row = `- ${renderPlotThreadLine(line)}`;
+  return text && text !== '无' && hasContent(text) ? `${text}\n${row}` : row;
+}
+
 /** 细纲里拼叙事线要用的那一点。 */
 export interface PlotThreadsSource {
   no: number;

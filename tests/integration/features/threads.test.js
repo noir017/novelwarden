@@ -569,6 +569,39 @@ describe('定稿 · 叙事线：认事件、归并、当前进度', () => {
     assert.ok(bundle.finalize.describeFinalize(4, ok).includes('叙事线没有新进展'));
   });
 
+  // 2026-12-23：从前第一步重写细纲时就把「叙事线」一节去掉、只留在内存里，认事件一失败，计划与手写的行就从细纲里没了。
+  test('认事件失败：这一章的计划与手写备注还在细纲里，当没判过；重新同步接着用它', async () => {
+    const PLOT4 = (await project.plotOfChapter(await chapter4())).relPath;
+    const planned = '- 作者的备注：这里别写破\n- 林昭与沈青 · 关系：两人在渡口翻脸';
+    for (const [from, source, section] of [
+      ['plan', '', planned],
+      ['synced', 'sourceHash: 旧的\n', `${planned} 〔未发生〕`],
+    ]) {
+      t.write(PLOT4, `---\ntargetWords: 3000\n${source}---\n\n## 梗概\n\n交手。\n\n## 关键事件\n\n- 交手\n\n## 叙事线\n\n${section}\n`);
+      project.invalidate();
+      findReply = () => '这一章没什么好说的。';
+      const failed = await bundle.finalize.finalizeChapter(project, await chapter4());
+      assert.match(failed.threadsError, /解析不出来/);
+      const left = t.read(PLOT4);
+      assert.ok(left.includes(`## 叙事线\n\n${section}\n`), `${from}：${left}`);
+      assert.match(left, new RegExp(`^threadsPending: ${from}$`, 'm'));
+      project.invalidate();
+      const plot = await project.plotOfChapter(await chapter4());
+      assert.equal(plot.threads, undefined, '待判的一节不能当成已经判过');
+      assert.ok((await failuresOf(CH4))[0].detail.includes('还留在细纲里'));
+
+      findReply = () => JSON.stringify({ events: [], newThreads: [], newForeshadowing: [] });
+      const ok = await bundle.finalize.finalizeChapter(project, await chapter4());
+      assert.equal(ok.threadsError, undefined);
+      const done = t.read(PLOT4);
+      assert.ok(!done.includes('threadsPending'), done);
+      assert.ok(done.includes('- 作者的备注：这里别写破'), done);
+      assert.ok(done.includes('- 林昭与沈青 · 关系：两人在渡口翻脸 〔未发生〕'), done);
+      project.invalidate();
+      assert.equal((await project.plotOfChapter(await chapter4())).threads.length, 1);
+    }
+  });
+
   test('一条线都没有也认（正文里长出来的线只能在这里认出来）：定稿最少 3 次（加故事时间）', async () => {
     t.remove(THREADS);
     project.invalidate();
@@ -615,7 +648,7 @@ describe('工程页：作者标为收束 / 放弃', () => {
       t.write(`.novelwarden/summaries/00${no}-第${no}章.md`, `---\nno: ${no}\ntitle: 第${no}章\nsourceHash: h${no}\n---\n\n# 第${no}章\n\n## 叙事线\n\n无\n`);
     }
     t.write('.novelwarden/summaries/002-第2章.md', '---\nno: 2\ntitle: 第2章\nsourceHash: h2\n---\n\n# 第2章\n\n## 叙事线\n\n- 埋〈目力的来历〉：雪地里看见脚印 〔证据：「他看见了雪下的脚印」〕\n');
-    t.write('.novelwarden/summaries/007-第7章.md', '---\nno: 7\ntitle: 第7章\nsourceHash: h7\n---\n\n# 第7章\n\n## 叙事线\n\n- 异样的目力 · 推进：师父说这是正常的 〔证据：「这本是常事」〕\n- 收〈目力的来历〉：师父说破了来历 〔证据：「你娘也是这样」〕\n');
+    t.write('.novelwarden/summaries/007-第7章.md', '---\nno: 7\ntitle: 第7章\nsourceHash: h7\n---\n\n# 第7章\n\n## 叙事线\n\n- 异样的目力 · 推进：师父说这是正常的 〔证据：「这本是常事」〕\n- 收〈目力的来历〉：师父说破了来历 〔证据：「你娘也是这样」〕\n- 作者的备注：师父以后还要出场\n');
     project.invalidate();
   });
 
@@ -632,6 +665,7 @@ describe('工程页：作者标为收束 / 放弃', () => {
     await bundle.threads.markThreadEnded(project, file('异样的目力'), '收束');
     const p7 = t.read('.novelwarden/summaries/007-第7章.md');
     assert.ok(p7.includes('- 异样的目力 · 收束：作者标为收束'), p7);
+    assert.ok(p7.includes('- 作者的备注：师父以后还要出场'), `手写的备注丢了：${p7}`);
     assert.equal(await statusOf('异样的目力'), '已收束');
 
     h.toasts.length = 0;

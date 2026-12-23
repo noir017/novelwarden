@@ -28,7 +28,6 @@ import { describeError, elapsed, formatDuration, scoped } from '../runtime/logge
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
-import { PLOT_THREADS_KEY, extractKeptThreadLines } from '../model/plotThreads';
 import { BLUEPRINT_LIMITS, PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
 import { GlobalSegment, appendGlobalSegment, cleanStageText, globalCoverage, parseGlobalSummary, rangeLabel, renderGlobalSegment } from '../model/globalSummary';
 import { CallChoice } from '../model/callChoice';
@@ -41,7 +40,7 @@ import { sanitizeAliases } from '../model/naming';
 import { LoreLine, PLOT_LORE_KEY, loreLinesFromJson, parseLoreLines, renderLoreLines } from '../model/loreFile';
 import { checkLore, loreHint } from './loreRecord';
 import { ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
-import { THREADS_OP, ThreadsBefore } from './threads';
+import { THREADS_OP, ThreadsBefore, threadsBeforeOf } from './threads';
 import { checkpointBefore } from './checkpoint';
 import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context/tokenizer';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
@@ -382,12 +381,7 @@ export async function summarizeChapter(
   // 「设定」一节：名字要逐字出现在正文里、说明要找得到依据、人名不算（不调模型）。
   const lore = await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
   const current = await project.plotOfChapter(chapter);
-  const was = current?.threads ?? [];
-  const rawThreads = current ? pickSections(current.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY] : undefined;
-  const kept = extractKeptThreadLines(rawThreads, !!current?.sourceHash);
-  const threadsBefore: ThreadsBefore = current?.sourceHash
-    ? { plan: was.filter((l) => l.missed), kept }
-    : { plan: was, kept };
+  const threadsBefore = threadsBeforeOf(current);
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
   await clearFailures(project, 'chapter', chapter.relPath, 'summarize');

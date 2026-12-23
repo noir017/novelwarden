@@ -81,8 +81,8 @@ export function scanNameCopies(kind: NameCopyKind, text: string, id: FileIdentit
 
 /**
  * frontmatter 字段里的副本与文件名一致吗。写成数组的一律算对不上（不猜哪一项才是名字），只有空数组例外：
- * 旧版本无标题细纲写过空的 `title:`，解析器把空值占位成空数组，`rewriteFrontmatter` 改别的字段（`upstreamHash`、
- * `sourceHash`）时再把它写回成 `title: []`。它什么都没记，与空标题（纯序号名）一致，删了不丢东西。
+ * 旧版本无标题细纲写过空的 `title:`，解析器把空值占位成空数组，旧版本改别的字段（`upstreamHash`、`sourceHash`）时
+ * 又把它写回成 `title: []`。它什么都没记，与空标题（纯序号名）一致，删了不丢东西。
  */
 function fieldMatches(key: 'name' | 'title' | 'no', raw: string | string[], id: FileIdentity): boolean {
   if (key === 'no') {

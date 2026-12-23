@@ -24,11 +24,13 @@
  */
 import * as path from 'node:path';
 import { readTextIfExists } from '../../model/fs';
-import { parseMarkdown, rewriteFrontmatter } from '../../model/markdown';
+import { hasContent, parseMarkdown, pickSections, rewriteFrontmatter } from '../../model/markdown';
 import { NovelProject } from '../../model/project';
 import {
+  PendingThreads,
   Plot,
   PlotSections,
+  THREADS_PENDING_KEY,
   WritablePlot,
   parsePlotFile,
   parsePlotFileName,
@@ -36,6 +38,7 @@ import {
   plotSynopsisHash,
   renderPlotFile,
 } from '../../model/plotFile';
+import { PLOT_THREADS_KEY } from '../../model/plotThreads';
 import { SummaryCast } from '../../model/types';
 import type { LoreLine } from '../../model/loreFile';
 import { Handler, HandlerCtx } from './types';
@@ -74,11 +77,16 @@ export const plotHandler: Handler = {
     }
     const sameNo =
       parsePlotFileName(path.posix.basename(from))?.no === parsePlotFileName(path.posix.basename(ctx.rel))?.no;
-    const patch: Record<string, undefined> = { writtenFrom: undefined, sourceHash: undefined, cast: undefined };
+    const patch: Record<string, undefined> = {
+      writtenFrom: undefined,
+      sourceHash: undefined,
+      cast: undefined,
+      [THREADS_PENDING_KEY]: undefined,
+    };
     if (!sameNo) {
       patch.upstreamHash = undefined;
     }
-    // 一个要去掉的键都没有（手写的、没写过的计划）就一个字节不碰：`rewriteFrontmatter` 会把整段 frontmatter 重新排一遍。
+    // 一个要去掉的键都没有（手写的、没写过的计划）就一个字节不碰。
     const keys = Object.keys(parseMarkdown(raw).frontmatter);
     const dropped = Object.keys(patch).filter((key) => keys.includes(key));
     if (dropped.length === 0) {
@@ -94,6 +102,15 @@ export const plotHandler: Handler = {
   },
 };
 
+/** 这份细纲里「叙事线」一节的原文，留给下一步重判。本来就待判的接着待判；没有字、只写了「无」的不留（没有可丢的）。 */
+function pendingThreadsOf(current: Plot): PendingThreads | undefined {
+  if (current.threadsPending) {
+    return current.threadsPending;
+  }
+  const text = pickSections(current.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY];
+  return hasContent(text) && text.trim() !== '无' ? { from: current.sourceHash ? 'synced' : 'plan', text } : undefined;
+}
+
 /**
  * 定稿反向更新之后的细纲全文。
  *
@@ -104,6 +121,9 @@ export const plotHandler: Handler = {
  * - 写入 `sourceHash`（正文的 contentHash）与 `cast`（实际出场），并把 **`writtenFrom` 刷成更新之后的
  *   内容指纹**：不刷的话，定稿刚改完细纲，正文立刻挂 ⟳（「细纲在正文之后改过」）；刷了之后，作者
  *   定稿后再改细纲，正文才挂 ⟳，提醒它可能没跟上（作者定案）。
+ *
+ * 「叙事线」一节原样带着、标成待判（`threadsPending`）：它由同步的下一步重写，那一步没成（超时、限流、取消、进程没了）时
+ * 这一章的计划与作者手写的行还在，重新同步接着用。
  *
  * 还没有细纲的章（拆书导入、作者手写的正文）落一份新的：标题取章节的（回落标题不算），其余为空。
  * 指纹按**读回来的样子**算（占位文字读回来是空串），与流水线判脏时同一个口径。
@@ -119,6 +139,7 @@ export function renderFinalizedPlot(input: {
   lore?: LoreLine[];
 }): string {
   const { current } = input;
+  const pending = current ? pendingThreadsOf(current) : undefined;
   const plot: WritablePlot = {
     no: current?.no ?? input.no,
     title: current ? current.title : input.title,
@@ -133,6 +154,7 @@ export function renderFinalizedPlot(input: {
     // 「设定」一节：定稿记下的实际出现；没给（老调用）就沿用磁盘那份。
     lore: input.lore ?? current?.lore,
     ...(current?.storyTime !== undefined ? { storyTime: current.storyTime } : {}),
+    ...(pending ? { threadsPending: pending } : {}),
   };
   const writtenFrom = plotContentHash(parsePlotFile(renderPlotFile(plot), input.rel));
   return renderPlotFile({ ...plot, writtenFrom });

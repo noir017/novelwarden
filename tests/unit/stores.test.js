@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { loadModule } = require('../helpers/load');
 
-const { homeDir, FileConfigStore } = loadModule('src/core/stores.ts');
+const { homeDir, FileConfigStore, FileSecretStore } = loadModule('src/core/stores.ts');
 
 const ENV_KEYS = ['HOME', 'USERPROFILE', 'NOVELWARDEN_HOME', 'NOVELFORGE_HOME'];
 let home;
@@ -76,5 +76,51 @@ describe('homeDir', () => {
     fs.mkdirSync(path.join(home, '.novelforge'));
     fs.mkdirSync(path.join(home, '.novelwarden'));
     assert.equal(homeDir(), path.join(home, '.novelwarden'));
+  });
+});
+
+describe('写坏了的 JSON 与同时写', () => {
+  const file = (name) => path.join(home, '.novelwarden', name);
+  const broken = (name) => fs.readdirSync(path.join(home, '.novelwarden')).filter((n) => n.startsWith(`${name}.broken-`));
+  const put = (name, text) => {
+    fs.mkdirSync(path.join(home, '.novelwarden'), { recursive: true });
+    fs.writeFileSync(file(name), text, 'utf8');
+  };
+
+  test('secrets.json 是半截的：存新 Key 之前把原来那份另存，不直接冲掉', async () => {
+    const half = '{\n  "a": "sk-old-1",\n  "b": "sk-ol';
+    put('secrets.json', half);
+    await new FileSecretStore().set('c', 'sk-new');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file('secrets.json'), 'utf8')), { c: 'sk-new' });
+    const [kept] = broken('secrets.json');
+    assert.ok(kept, '没有另存读不懂的那份');
+    assert.equal(fs.readFileSync(file(kept), 'utf8'), half);
+  });
+
+  test('config.json 读不懂：同样另存一份再盖', async () => {
+    put('config.json', '{ "model": "x", ');
+    await new FileConfigStore().write({ model: 'y' });
+    assert.equal(new FileConfigStore().read().model, 'y');
+    assert.equal(broken('config.json').length, 1);
+  });
+
+  test('几把 Key 同时存（几个实例）：一把不丢，不另存', async () => {
+    await Promise.all(Array.from({ length: 20 }, (_, i) => new FileSecretStore().set(`k${i}`, `v${i}`)));
+    assert.equal(Object.keys(JSON.parse(fs.readFileSync(file('secrets.json'), 'utf8'))).length, 20);
+    assert.deepEqual(broken('secrets.json'), []);
+  });
+
+  test('config.json 同时写几十次：任何时候读到的都是完整的 JSON', async () => {
+    const store = new FileConfigStore();
+    await store.write({ model: '起' });
+    let bad = 0;
+    const writes = Promise.all(Array.from({ length: 40 }, (_, i) => new FileConfigStore().write({ model: 'm'.repeat((i % 7) * 900 + 1) })));
+    let done = false;
+    void writes.then(() => (done = true));
+    while (!done) {
+      if (store.read() === undefined) bad++;
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(bad, 0);
   });
 });

@@ -92,7 +92,16 @@ import {
 import { Workspace } from '../workspace';
 import { readTextIfExists } from '../model/fs';
 import { pickSections } from '../model/markdown';
-import { PLOT_THREADS_KEY, PlotThreadLine, extractKeptThreadLines, renderPlotThreadLines, withPlannedLines } from '../model/plotThreads';
+import type { Plot } from '../model/plotFile';
+import {
+  PLOT_THREADS_KEY,
+  PlotThreadLine,
+  appendPlotThreadLine,
+  extractKeptThreadLines,
+  parsePlotThreadLines,
+  renderPlotThreadLines,
+  withPlannedLines,
+} from '../model/plotThreads';
 import { extractJsonObject, jsonList, stripCodeFence, stripTrailingCommas } from './parse';
 import { formatSections, itemsOf } from './formatParse';
 import { poolTranscriber } from './poolIO';
@@ -437,6 +446,18 @@ export interface ThreadsBefore {
   plan: PlotThreadLine[];
   /** 原样保留的作者手写行（认得出类型但无证据非〔未发生〕，或认不出类型的备注行）。 */
   kept: string[];
+}
+
+/** 从手上这份细纲里拿出 {@link ThreadsBefore}。上一次同步停在叙事线那一步的（`threadsPending`），按那一节当初的身份拿。 */
+export function threadsBeforeOf(plot: Plot | undefined): ThreadsBefore {
+  if (!plot) {
+    return { plan: [], kept: [] };
+  }
+  const pending = plot.threadsPending;
+  const text = pending?.text ?? pickSections(plot.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY];
+  const synced = pending ? pending.from === 'synced' : !!plot.sourceHash;
+  const lines = pending ? parsePlotThreadLines(pending.text) : (plot.threads ?? []);
+  return { plan: synced ? lines.filter((l) => l.missed) : lines, kept: extractKeptThreadLines(text, synced) };
 }
 
 export interface StepOpts {
@@ -784,10 +805,7 @@ export async function recordThreads(
   };
   const no = chapter.order;
   const plot = await project.plotOfChapter(chapter);
-  const before: ThreadsBefore = opts.before ?? {
-    plan: plot?.sourceHash ? (plot.threads ?? []).filter((l) => l.missed) : (plot?.threads ?? []),
-    kept: plot ? extractKeptThreadLines(pickSections(plot.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY], !!plot.sourceHash) : [],
-  };
+  const before = opts.before ?? threadsBeforeOf(plot);
   const book = withPlannedLines(await project.readThreads(), no, before.plan);
   const limits = contextLimitsOf(readConfig());
   const plotText = plot ? [plot.title, ...Object.values(plot.sections)].join('\n') : chapter.title;
@@ -1140,12 +1158,20 @@ export async function markThreadEnded(project: NovelProject, relPath: string, ty
     return;
   }
   const plot = await project.getPlot(chapter);
-  const lines = plot?.threads ?? [];
+  if (plot?.threadsPending) {
+    host.toast(`第 ${chapter} 章上次同步停在叙事线那一步，先重新同步这一章，再${verb}。`, 'error');
+    return;
+  }
   const mark: PlotThreadLine = { line: t.name, type, what: `作者${verb}` };
+  // 接在这一节原文后面，不整节重排：作者手写的备注认不出类型，重排会把它们丢掉。
   const added =
     !!plot &&
-    !lines.some((l) => sameKind(l, mark) && l.what === mark.what) &&
-    !!(await new Workspace(project).updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...lines, mark])));
+    !(plot.threads ?? []).some((l) => sameKind(l, mark) && l.what === mark.what) &&
+    !!(await new Workspace(project).updatePlotSection(
+      plot.relPath,
+      PLOT_THREADS_KEY,
+      appendPlotThreadLine(pickSections(plot.body, [PLOT_THREADS_KEY])[PLOT_THREADS_KEY], mark)
+    ));
   if (added) {
     log.info(`〈${t.name}〉作者${verb}`, `记在第 ${chapter} 章`);
     host.toast(`〈${t.name}〉已${verb}（记在第 ${chapter} 章）。`);

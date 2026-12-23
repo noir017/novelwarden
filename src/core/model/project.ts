@@ -109,6 +109,37 @@ export interface VolumeLayout {
   last: number;
 }
 
+/** 每份 `project.json` 一条队（`NovelProject.updateManifest`）：键是绝对路径，几个实例开着同一个工程也排在一起。 */
+const manifestQueue = new Map<string, Promise<unknown>>();
+
+/** 程序认识的键。其余的（作者或别的工具加的）写回时原样留着。 */
+const MANIFEST_KEYS = ['version', 'title', 'author', 'chapters', 'globalSummaryThrough', 'gitAutoSync', 'syncJudge'] as const satisfies readonly (keyof ProjectManifest)[];
+
+const manifestText = (manifest: object): string => `${JSON.stringify(manifest, null, 2)}\n`;
+
+/** 不是一个 JSON 对象就是 undefined。 */
+function parseManifestJson(raw: string): Partial<ProjectManifest> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Partial<ProjectManifest>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 缺的键补上缺省。`chapters` 读不出就是空数组：`syncManifest()` 每次都从磁盘重算。 */
+function manifestOf(parsed: Partial<ProjectManifest> = {}): ProjectManifest {
+  return {
+    version: parsed.version ?? MANIFEST_VERSION,
+    title: parsed.title ?? '未命名',
+    author: parsed.author ?? '',
+    chapters: parsed.chapters ?? [],
+    globalSummaryThrough: parsed.globalSummaryThrough,
+    ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
+    ...(parsed.syncJudge === false ? { syncJudge: false as const } : {}),
+  };
+}
+
 /**
  * 小说工程的数据访问层。
  *
@@ -993,27 +1024,55 @@ export class NovelProject {
   // ---------------------------------------------------------------- manifest
 
   async readManifest(): Promise<ProjectManifest> {
+    const raw = await readText(this.manifestPath).catch(() => undefined);
+    return manifestOf(raw === undefined ? undefined : parseManifestJson(raw));
+  }
+
+  /**
+   * 改 `project.json` 的唯一入口（新建工程那一次除外）：排队读、改、写，两处同时改不会互相盖掉；程序不认识的键原样留着；
+   * 改完一字不差就不写。
+   *
+   * **读不懂就不写**，返回 undefined：里面是冲突标记或半截 JSON 时，按缺省值写回去会把书名、水位、自动同步这些开关一起
+   * 冲掉，留着原样作者还能手工修。
+   */
+  async updateManifest(edit: (manifest: ProjectManifest) => void): Promise<ProjectManifest | undefined> {
+    const file = this.manifestPath;
+    const run = (manifestQueue.get(file) ?? Promise.resolve()).then(async () => {
+      const raw = await readTextIfExists(file);
+      const parsed = raw === undefined ? {} : parseManifestJson(raw);
+      if (!parsed) {
+        return undefined;
+      }
+      const manifest = manifestOf(parsed);
+      edit(manifest);
+      const known = new Set<string>(MANIFEST_KEYS);
+      const extra = Object.fromEntries(Object.entries(parsed).filter(([key]) => !known.has(key)));
+      const next = manifestText({ ...manifest, ...extra });
+      if (next !== raw) {
+        await writeText(file, next);
+      }
+      return manifest;
+    });
+    const settled = run.catch(() => undefined);
+    manifestQueue.set(file, settled);
     try {
-      const raw = await readText(this.manifestPath);
-      const parsed = JSON.parse(raw) as Partial<ProjectManifest>;
-      return {
-        version: parsed.version ?? MANIFEST_VERSION,
-        title: parsed.title ?? '未命名',
-        author: parsed.author ?? '',
-        // 读不出就是空数组。`syncManifest()` 每次都从磁盘重算，
-        // 所以哪怕整份索引丢了，也只是这一次刷新多读几个文件。
-        chapters: parsed.chapters ?? [],
-        globalSummaryThrough: parsed.globalSummaryThrough,
-        ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
-        ...(parsed.syncJudge === false ? { syncJudge: false as const } : {}),
-      };
-    } catch {
-      return { version: MANIFEST_VERSION, title: '未命名', author: '', chapters: [] };
+      return await run;
+    } finally {
+      if (manifestQueue.get(file) === settled) {
+        manifestQueue.delete(file);
+      }
+    }
+  }
+
+  /** 作者在界面上拨的开关：没存下要说出来（{@link updateManifest} 读不懂时返回 undefined）。 */
+  private async setManifestSwitch(edit: (manifest: ProjectManifest) => void): Promise<void> {
+    if (!(await this.updateManifest(edit))) {
+      throw new Error(`${this.relPath(this.manifestPath)} 里的内容读不懂（不是合法的 JSON，可能留着 Git 冲突标记），这次没有保存。请先把它修好。`);
     }
   }
 
   async writeManifest(manifest: ProjectManifest): Promise<void> {
-    await writeText(this.manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    await writeText(this.manifestPath, manifestText(manifest));
   }
 
   /** 读工程级「Git 自动同步」开关（`project.json` 的 `gitAutoSync`），默认关闭。 */
@@ -1023,13 +1082,13 @@ export class NovelProject {
 
   /** 写工程级「Git 自动同步」开关（`project.json` 的 `gitAutoSync`）。关闭时省略该键，保持文件干净。 */
   async setGitAutoSync(enabled: boolean): Promise<void> {
-    const manifest = await this.readManifest();
-    if (enabled) {
-      manifest.gitAutoSync = true;
-    } else {
-      delete manifest.gitAutoSync;
-    }
-    await this.writeManifest(manifest);
+    await this.setManifestSwitch((manifest) => {
+      if (enabled) {
+        manifest.gitAutoSync = true;
+      } else {
+        delete manifest.gitAutoSync;
+      }
+    });
   }
 
   /** 读工程级「同步前先判断改动」开关（`project.json` 的 `syncJudge`），缺省开。 */
@@ -1039,29 +1098,31 @@ export class NovelProject {
 
   /** 写工程级「同步前先判断改动」开关。开着时省略该键（缺省就是开）。 */
   async setSyncJudge(enabled: boolean): Promise<void> {
-    const manifest = await this.readManifest();
-    if (enabled) {
-      delete manifest.syncJudge;
-    } else {
-      manifest.syncJudge = false;
-    }
-    await this.writeManifest(manifest);
+    await this.setManifestSwitch((manifest) => {
+      if (enabled) {
+        delete manifest.syncJudge;
+      } else {
+        manifest.syncJudge = false;
+      }
+    });
   }
 
   /**
-   * 用磁盘上的实际章节刷新 manifest 索引。返回刷新后的 manifest。
+   * 用磁盘上的实际章节刷新 manifest 索引，返回刷新后的 manifest。扫全书在排队之前做：扫的那一会儿别处改了水位、开关，
+   * 不会被这里写回旧值。
    */
   async syncManifest(): Promise<ProjectManifest> {
-    const manifest = await this.readManifest();
-    manifest.chapters = (await this.listChapters()).map((chapter) => ({
+    const chapters = (await this.listChapters()).map((chapter) => ({
       file: chapter.relPath,
       order: chapter.order,
       title: chapter.title,
       wordCount: chapter.wordCount,
       contentHash: chapter.contentHash,
     }));
-    await this.writeManifest(manifest);
-    return manifest;
+    const saved = await this.updateManifest((manifest) => {
+      manifest.chapters = chapters;
+    });
+    return saved ?? (await this.readManifest());
   }
 
   /**

@@ -22,10 +22,10 @@ const CORE = path.join(ROOT, 'src', 'core');
 
 /** 按设计不走网关的写盘：文件 → [处数, 理由]。 */
 const ALLOWED = {
-  'src/core/model/fs.ts': [2, '`writeText` 的实现本身（补父目录 + 写）'],
-  'src/core/model/project.ts': [3, '元数据与脚手架：旧目录（`.novel/`、`.novelforge/`）→ `.novelwarden/` 迁移、新工程建固定目录、写 manifest（`project.json`）'],
+  'src/core/model/fs.ts': [4, '`writeText` 与 `writeFileAtomic` 的实现本身（补父目录；临时文件改名、失败清掉、换不过去时直接写）'],
+  'src/core/model/project.ts': [4, '元数据与脚手架：旧目录（`.novel/`、`.novelforge/`）→ `.novelwarden/` 迁移、新工程建固定目录、写 manifest（`project.json`：新建一处、`updateManifest` 一处）'],
   'src/core/model/session.ts': [3, '会话文件（内部文件，网关拒写 `sessions/`）：落盘、删会话搬进回收站（共用 `trashPathFor` 落点）'],
-  'src/core/stores.ts': [5, '工程外：`~/.novelwarden/` 的设置与 API Key'],
+  'src/core/stores.ts': [3, '工程外：`~/.novelwarden/` 的设置与 API Key'],
 };
 
 /**
