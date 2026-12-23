@@ -402,12 +402,10 @@ export class ChatController {
     try {
       await this.dispatch(msg);
     } catch (err) {
-      // 兜底解锁：`runTurn` 自己有 finally，走到这里说明是它之外的地方炸了。
-      // 不解的话这个面板从此发不出第二条消息，界面上只剩一句莫名其妙的
-      // 「已有一个生成任务在进行中」。
-      this.currentAbort = undefined;
-      this.holder = undefined;
-      this.post({ type: 'busy', value: false });
+      // 生成位不在这里放：出错的是这一条消息，占着生成位的可能是另一条（写到一半时点开一个读不到的文件）。替它放了，
+      // 那一次就停不下来，外部 agent 也能同时写盘。每个占位方都在自己的 finally 里放（{@link beginGeneration}）。
+      // 忙不忙照实说一遍：前端点了发送就先自己标成忙，这一条要是还没占上位就炸了，得有人告诉它。
+      this.post({ type: 'busy', value: this.busy });
       // 未被下层接住的异常一律进日志：toast 五秒就没了，日志页留得住。
       log.error(`处理消息 ${msg.type} 时出错：${describeError(err)}`, err);
       this.toast(describeError(err), 'error');
@@ -669,7 +667,10 @@ export class ChatController {
           this.toast('当前环境没有内置编辑器。', 'error');
           return;
         }
-        const saved = await host.saveFromEditor(msg.path, msg.text, msg.baseHash, { recreate: msg.recreate === true });
+        const saved = await host.saveFromEditor(msg.path, msg.text, msg.baseHash, {
+          recreate: msg.recreate === true,
+          ...(typeof msg.requestId === 'string' ? { requestId: msg.requestId } : {}),
+        });
         // 保存的可能是章节正文，字数/定稿状态都会变；`fs.watch` 的 250ms 去抖多半紧接着
         // 也会为这同一次改动触发一遍 pushState——按签名去重，省掉这一份重复下行。
         await this.pushState({ dedupe: true });
@@ -689,9 +690,12 @@ export class ChatController {
         return;
       }
 
-      case 'openExternal':
-        await (getHost().openExternal ?? getHost().openFile)(msg.path);
+      case 'openExternal': {
+        // 按对象调，不把方法摘下来：独立版的宿主要用 `this` 找到这条消息是哪个窗口发的。
+        const host = getHost();
+        await (host.openExternal ? host.openExternal(msg.path) : host.openFile(msg.path));
         return;
+      }
 
       // 冲突时的对比合并与历史版本（controller/versions.ts）。都不写盘，结果经 editorReplace 换进编辑区。
       case 'mergeWithDisk':

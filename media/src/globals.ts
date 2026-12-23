@@ -126,6 +126,8 @@ declare global {
     'nf-editor-query': CustomEvent<EditorStatus>;
     'nf-editor-command': CustomEvent<{ name: EditorCommandName }>;
     'nf-workspace-reset': Event;
+    /** 独立版的 WebSocket 断了 / 重连上了（`bridge/socket.ts` 发）。断开之前发出去的消息可能没人处理，要紧的那几样据此重发。 */
+    'nf-connection': CustomEvent<{ state: 'lost' | 'restored' }>;
     'nf-paragraph-query': CustomEvent<ParagraphStatus>;
     'nf-paragraph-command': CustomEvent<{ name: ParagraphCommandName }>;
     'nf-versions-query': CustomEvent<VersionsStatus>;

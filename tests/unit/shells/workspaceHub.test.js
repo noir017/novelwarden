@@ -576,3 +576,82 @@ describe('WorkspaceHub：多窗口共享同一个 ChatController（第 4 项强�
     assert.ok(b.last('project'), 'switchTab 强制旁路，不应因签名没变被吞');
   });
 });
+
+describe('WorkspaceHub：同一本书开着两个窗口', () => {
+  test('一个窗口打开一份，只在它自己那里打开；外部 agent 打开的两边都收到', async () => {
+    const pc = await openWindow(projA);
+    const phone = await openWindow(projA);
+    pc.clear();
+    phone.clear();
+    await phone.send({ type: 'openEditor', path: 'note-a.txt' });
+    assert.equal(phone.ofType('editorOpen').length, 1);
+    assert.equal(pc.ofType('editorOpen').length, 0, '另一个窗口正写着的标签被切走了');
+    await phone.send({ type: 'openEditor', path: 'no-such.txt' });
+    assert.equal(phone.ofType('editorError').length, 1);
+    assert.equal(pc.ofType('editorError').length, 0);
+
+    const rt = pc.conn.runtime;
+    await runInScope(rt.scope, () => rt.host.openInEditor('note-a.txt'));
+    assert.equal(phone.ofType('editorOpen').length, 2);
+    assert.equal(pc.ofType('editorOpen').length, 1);
+  });
+
+  test('保存的回执两边都收到（另一边要知道磁盘变了），带着发起方的号', async () => {
+    const pc = await openWindow(projA);
+    const phone = await openWindow(projA);
+    fs.writeFileSync(path.join(projA, 'note-s.txt'), '旧', 'utf8');
+    await phone.send({ type: 'openEditor', path: 'note-s.txt' });
+    const base = phone.last('editorOpen').file.hash;
+    await phone.send({ type: 'saveFile', path: 'note-s.txt', text: '新', baseHash: base, requestId: 'p-1' });
+    assert.equal(phone.last('editorSaved').requestId, 'p-1');
+    assert.equal(pc.last('editorSaved').requestId, 'p-1');
+    await pc.send({ type: 'saveFile', path: 'note-s.txt', text: '另一份', baseHash: base, requestId: 'c-1' });
+    assert.equal(pc.last('editorConflict').requestId, 'c-1');
+  });
+
+  test('写盘出了系统错误也有回执：编辑器不会一直等', async () => {
+    const w = await openWindow(projA);
+    fs.mkdirSync(path.join(projA, 'dir.txt', 'x'), { recursive: true });
+    await w.send({ type: 'saveFile', path: 'dir.txt', text: '新', requestId: 'e-1' });
+    assert.equal(w.last('editorError')?.requestId, 'e-1');
+    fs.rmSync(path.join(projA, 'dir.txt'), { recursive: true });
+  });
+});
+
+describe('在系统中打开', { skip: process.platform !== 'linux' ? '靠假的 xdg-open 看打开了什么' : false }, () => {
+  let bin;
+  let pathEnv;
+  beforeEach(() => {
+    bin = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-hub-bin-'));
+    pathEnv = process.env.PATH;
+  });
+  afterEach(() => {
+    process.env.PATH = pathEnv;
+    fs.rmSync(bin, { recursive: true, force: true });
+  });
+
+  test('打开的是工程里那一份；出了工程的不开', async () => {
+    const out = path.join(bin, 'out');
+    fs.writeFileSync(path.join(bin, 'xdg-open'), `#!/bin/sh\nprintf %s "$1" > '${out}'\n`, { mode: 0o755 });
+    process.env.PATH = `${bin}:${pathEnv}`;
+    const w = await openWindow(projA);
+    await w.send({ type: 'openExternal', path: 'note-a.txt' });
+    assert.match(w.last('toast').message, /已用系统程序打开/);
+    for (let i = 0; i < 50 && !fs.existsSync(out); i++) await sleep(20);
+    await sleep(20);
+    assert.equal(fs.readFileSync(out, 'utf8'), path.join(real(projA), 'note-a.txt'));
+    fs.rmSync(out);
+    await w.send({ type: 'openExternal', path: '../etc/passwd' });
+    assert.match(w.last('toast').message, /超出工程目录/);
+    await sleep(60);
+    assert.equal(fs.existsSync(out), false);
+  });
+
+  test('没有系统程序（容器里）：如实说，不说「已打开」', async () => {
+    process.env.PATH = bin;
+    const w = await openWindow(projA);
+    await w.send({ type: 'openExternal', path: 'note-a.txt' });
+    assert.equal(w.last('toast').level, 'error');
+    assert.match(w.last('toast').message, /没有能打开文件的系统程序/);
+  });
+});

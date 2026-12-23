@@ -4,7 +4,8 @@
  */
 
 interface BunServerWebSocket {
-  send(text: string): void;
+  /** `compress` 不给就不压，协商了 permessage-deflate 也一样。 */
+  send(text: string, compress?: boolean): number;
   close(): void;
   /** upgrade 时给的 `data`。 */
   readonly data: unknown;

@@ -261,6 +261,13 @@ export interface StandaloneServerHandle {
   stop(): Promise<void>;
 }
 
+/** 超过这个长度的才压：短消息压了省不下几个字节，流式的一小段一小段白费 CPU。 */
+const COMPRESS_FROM = 1024;
+
+function sendText(ws: ServerSocket, text: string): void {
+  ws.send(text, text.length >= COMPRESS_FROM);
+}
+
 export async function startStandaloneServer(opts: ServeOptions): Promise<StandaloneServerHandle> {
   // 终端只转 info 及以上（--verbose 时放开 debug）：debug 里有逐章进度，
   // 跑一次同步会刷屏，而网页的日志页本来就看得到那些。
@@ -278,7 +285,7 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
   const broadcast = (msg: OutMessage | AddonMessage) => {
     const text = JSON.stringify(msg);
     for (const ws of clients.keys()) {
-      ws.send(text);
+      sendText(ws, text);
     }
   };
 
@@ -330,7 +337,7 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
         // 首次加载时前端还没挂监听，view.js 加载完会发 ready 再推一遍——
         // 带 deferReady=1 时这一步交给前端用 ready 触发，不在这里重复推。
         const data = ws.data as { project?: string; deferReady?: boolean } | undefined;
-        clients.set(ws, hub.connect((msg) => ws.send(JSON.stringify(msg)), data?.project, { deferReady: data?.deferReady }));
+        clients.set(ws, hub.connect((msg) => sendText(ws, JSON.stringify(msg)), data?.project, { deferReady: data?.deferReady }));
         log.debug(`网页已连接（当前 ${clients.size} 个客户端）`);
       },
       async message(ws, raw) {

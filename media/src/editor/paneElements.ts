@@ -110,9 +110,8 @@ export interface Conflict {
 /**
  * 从另一块编辑区（或刷新前的 localStorage）带过来的未保存内容。
  *
- * `moved` 表示文件刚改名/搬家——那时 hash 基线必然变了，草稿照贴；
- * 其余情况（刷新恢复）仍要求磁盘没变过，否则拿旧内容盖新内容就是
- * 另一种静默覆盖。
+ * 草稿一律照贴。`moved` 表示文件刚改名/搬家——那时 hash 基线必然变了，不算冲突；其余情况（刷新恢复）磁盘变过的
+ * 挂冲突条，基线留着旧的，盖不掉磁盘上的新版。
  *
  * `history` / `historyText`：搬家时连撤销历史一起带上（刷新恢复没有）。只有接上之后的内容与
  * 搬走时（`historyText`）一字不差才接——否则那份差异对不上位置。
@@ -135,6 +134,8 @@ export interface CarriedDraft {
   conflict?: { text: string; hash: string; reopen?: boolean };
   diskSeen?: string;
   view?: FileView;
+  /** 等哪一块编辑区收它（`pendingDrafts` 里的：备份时记回那一块，文件没了时也开在那一块）。 */
+  pane?: PaneId;
 }
 
 /** 从页面上固定的 id 收集主区的节点引用。 */

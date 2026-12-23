@@ -110,8 +110,9 @@ export interface Pane {
    * 校验引文同一个归一化。找不到返回 false。
    */
   reveal(path: string, quote: string): boolean;
-  applySaved(incoming: EditorFileView): void;
-  applyConflict(path: string, diskText: string, diskHash: string): void;
+  /** 三种保存回执都带着 `requestId`：不是这边在路上的那一次，就只当磁盘变了（`saving.ts` 的 `isMySave`）。 */
+  applySaved(incoming: EditorFileView, requestId?: string): void;
+  applyConflict(path: string, diskText: string, diskHash: string, requestId?: string): void;
   /**
    * 磁盘上这一份变了（`editorDiskChanged`；或别的窗口存了它，那条 `editorSaved` 不是这边要的）。
    * 没改过的标签就地换成新内容（记一步撤销、光标与滚动夹进新长度、正看着的在状态栏说一句），
@@ -119,7 +120,7 @@ export interface Pane {
    */
   applyDiskChange(incoming: EditorFileView): void;
   /** 磁盘上已经没有这一份了（`editorDiskGone`）：标签标成已删除，正在路上的那次保存就此作罢。 */
-  markGone(path: string): void;
+  markGone(path: string, requestId?: string): void;
   /**
    * 编辑器知道的这一份在磁盘上的 hash，核对磁盘时带给后端：标成已删除的给空串（磁盘上又出现了就会回话），
    * 见过一份还没载入的磁盘新版就给那一份的（同一个新版不必再报一次），否则是保存基线。
@@ -409,12 +410,11 @@ let splitAnnounced = false;
  * 存的是草稿与基线 hash，重连后重新拉一次文件再比对。
  */
 export function persist(): void {
+  cancelScheduledPersist();
   try {
     const data = {
       v: 2,
-      panes: Object.fromEntries(
-        Object.entries(panes).map(([id, pane]) => [id, pane.snapshot()])
-      ),
+      panes: withPending(Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.snapshot()]))),
       activePane: activePane?.id,
     };
     localStorage.setItem(projectStorageKey(STORE_KEY), JSON.stringify(data));
@@ -423,26 +423,68 @@ export function persist(): void {
   }
 }
 
-let persistTimer: ReturnType<typeof setTimeout> | undefined;
+/**
+ * 恢复到一半的那几份也算进去：文件一份一份地回来，每回来一份就存一次，只存已经回来的话，这时再刷新一次、断一次线，
+ * 没回来的草稿就从备份里没了。
+ */
+function withPending(data: Record<string, PaneSnapshot>): Record<string, PaneSnapshot> {
+  for (const [path, waiting] of pendingDrafts) {
+    if (!waiting.pane) {
+      continue;
+    }
+    const pane = (data[waiting.pane] ??= { open: [], active: null });
+    if (!pane.open.some((o) => o.path === path)) {
+      pane.open.push({
+        path,
+        hash: waiting.hash ?? '',
+        draft: waiting.draft,
+        preview: waiting.preview || undefined,
+        markdownPreview: waiting.markdownPreview || undefined,
+      });
+    }
+    if (pendingActive.get(waiting.pane) === path) {
+      pane.active = path;
+    }
+  }
+  return data;
+}
 
-/** 敲字时每次都写 localStorage 太浪费，攒一下。 */
+/** 停笔就写的那一个；敲一下字重来一次。 */
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
+/** 一直不停笔时兜底的那一个：从这一批的第一下算起，不重来。 */
+let persistMaxTimer: ReturnType<typeof setTimeout> | undefined;
+/** 停笔多久写一次备份；一直不停笔的话最多攒多久。 */
+const PERSIST_IDLE_MS = 400;
+const PERSIST_MAX_MS = 2000;
+
+/** 敲字时每次都写 localStorage 太浪费，攒一下。连着打字也最多攒 {@link PERSIST_MAX_MS}：这份备份是没存盘时唯一的保底。 */
 export function schedulePersist(): void {
   clearTimeout(persistTimer);
-  persistTimer = setTimeout(persist, 400);
+  persistTimer = setTimeout(persist, PERSIST_IDLE_MS);
+  persistMaxTimer ??= setTimeout(persist, PERSIST_MAX_MS);
+}
+
+/** 攒着的立刻写：页面要藏起来、要关了（手机切走之后随时可能被杀，等不到那 400 毫秒）。 */
+export function flushPersist(): void {
+  if (persistTimer !== undefined) {
+    persist();
+  }
 }
 
 /** 换工程时：攒着的那一次不写了——它记的是上一个工程的标签页，写下去会落到新工程的键上。 */
 export function cancelScheduledPersist(): void {
   clearTimeout(persistTimer);
+  clearTimeout(persistMaxTimer);
   persistTimer = undefined;
+  persistMaxTimer = undefined;
 }
 
 /**
  * 刷新后重开上次的标签页。
  *
  * 这里只发 `openEditor`、把草稿记进 `pendingDrafts`；真正贴回去由
- * `upsertFile` 在文件到达时做，并且要比对 hash——磁盘变过就丢弃草稿，
- * 不拿旧内容盖新内容。
+ * `upsertFile` 在文件到达时做。磁盘变过的草稿照样贴回去、挂冲突条；文件没了的开成「磁盘上已没有」的标签
+ * （index.ts 收 `editorError`）。
  */
 export function restore(): void {
   if (document.body.classList.contains('no-workspace')) {
@@ -501,6 +543,7 @@ export function restore(): void {
         draft: typeof item.draft === 'string' ? item.draft : undefined,
         preview: item.preview === true,
         markdownPreview: item.markdownPreview === true,
+        pane: paneId,
       });
       post({ type: 'openEditor', path: item.path, pane: paneId });
     }

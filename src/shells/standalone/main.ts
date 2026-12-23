@@ -92,7 +92,7 @@ async function main(): Promise<void> {
   process.once('SIGTERM', () => shutdown('SIGTERM'));
 
   if (opts.open) {
-    openWithSystem(`http://127.0.0.1:${port}/`);
+    void openWithSystem(`http://127.0.0.1:${port}/`);
   }
 }
 

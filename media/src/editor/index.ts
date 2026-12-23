@@ -62,6 +62,7 @@ import {
   announceActive,
   bindStore,
   cancelScheduledPersist,
+  flushPersist,
   clearClosed,
   paneOwning,
   panes,
@@ -295,9 +296,32 @@ function start(stage: HTMLElement): void {
     pane.closeSilently(from);
     rekeyStorage(from, to);
     // 撤销历史也跟着搬：新路径的那份文件到了、内容对得上就接上。
-    pendingDrafts.set(to, carry);
+    pendingDrafts.set(to, { ...carry, pane: pane.id });
     pendingActive.set(pane.id, to);
     post({ type: 'openEditor', path: to, pane: pane.id });
+  });
+
+  // ---------------------------------------------------------------- 断线、切走
+
+  /** 断开时还没回来的那几份。断开之后才要的在 bridge 里排着，不重复要。 */
+  let awaited: string[] = [];
+  window.addEventListener('nf-connection', (e) => {
+    if (e.detail.state === 'lost') {
+      awaited = [...pendingDrafts.keys()];
+      return;
+    }
+    for (const path of awaited.splice(0)) {
+      const waiting = pendingDrafts.get(path);
+      if (waiting) {
+        post({ type: 'openEditor', path, ...(waiting.pane ? { pane: waiting.pane } : {}) });
+      }
+    }
+  });
+  window.addEventListener('pagehide', flushPersist);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPersist();
+    }
   });
 
   // ---------------------------------------------------------------- 收消息
@@ -332,11 +356,11 @@ function start(stage: HTMLElement): void {
       }
 
       case 'editorSaved':
-        (paneOwning(msg.file.path) ?? panes.main!).applySaved(msg.file);
+        (paneOwning(msg.file.path) ?? panes.main!).applySaved(msg.file, msg.requestId);
         break;
 
       case 'editorConflict':
-        paneOwning(msg.path)?.applyConflict(msg.path, msg.diskText, msg.diskHash);
+        paneOwning(msg.path)?.applyConflict(msg.path, msg.diskText, msg.diskHash, msg.requestId);
         break;
 
       // 点审稿报告上的引文（五期）：后端先推了那一份的 editorOpen，这里选中那一句。
@@ -351,11 +375,21 @@ function start(stage: HTMLElement): void {
         break;
       }
 
-      case 'editorError':
+      case 'editorError': {
         toast(msg.message, true);
-        // 恢复时文件可能已被删/改名，别让它卡在待恢复列表里。
+        // 恢复时文件可能已被删/改名，别让它卡在待恢复列表里。带着没保存的修改的照样开出来，标成「磁盘上已没有」：
+        // 作者能看到、能复制走，按保存会先问要不要在原路径重建。
+        const kept = pendingDrafts.get(msg.path);
         pendingDrafts.delete(msg.path);
+        if (kept?.draft) {
+          const target = kept.pane === 'draft' && !singleEditor() ? ensureDraftPane() : panes.main!;
+          const name = msg.path.slice(msg.path.lastIndexOf('/') + 1);
+          target.upsertFile({ path: msg.path, name, text: '', hash: kept.hash || 'unknown', bytes: 0 }, { ...kept, moved: true, local: true, gone: true });
+          syncDraftVisibility();
+          toast(`「${name}」在磁盘上已经没有了，你没保存的修改还在标签里。`, true);
+        }
         break;
+      }
     }
   });
 

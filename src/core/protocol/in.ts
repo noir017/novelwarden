@@ -131,8 +131,11 @@ export type InMessage =
   /**
    * 内置编辑器保存。`baseHash` 是乐观锁基线（不带 = 作者明确选了强制保存）。带了基线而磁盘上已经没有这个
    * 文件（被删、被改名）时**不在原路径重建**，回 `editorDiskGone`；作者答应重建之后才带 `recreate: true` 再发一次。
+   *
+   * `requestId` 原样带在回执（`editorSaved` / `editorConflict` / `editorDiskGone` / `editorError`）上：回执是广播的，
+   * 同一份开在两个窗口里时各认各的。断线时没收到回执的，连上之后带同一个号重发。
    */
-  | { type: 'saveFile'; path: string; text: string; baseHash?: string; recreate?: boolean }
+  | { type: 'saveFile'; path: string; text: string; baseHash?: string; recreate?: boolean; requestId?: string }
   | { type: 'reloadFile'; path: string }
   /**
    * 内置编辑器核对磁盘：两块编辑区里打开着的每份文件，带编辑器知道的那份磁盘版本的 hash（已经标成

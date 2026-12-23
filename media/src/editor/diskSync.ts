@@ -38,7 +38,7 @@ export function installDiskSync(): void {
         paneOwning(msg.file.path)?.applyDiskChange(msg.file);
       }
     } else if (msg.type === 'editorDiskGone') {
-      paneOwning(msg.path)?.markGone(msg.path);
+      paneOwning(msg.path)?.markGone(msg.path, msg.requestId);
     }
   });
 

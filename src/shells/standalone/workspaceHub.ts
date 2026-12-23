@@ -24,7 +24,7 @@ import { homeDir } from '../../core/stores';
 import { FileHost } from './fileHost';
 import { createHostDir, listHostDir } from './hostFs';
 import type { McpEndpoint } from './mcpEndpoint';
-import { runInScope, WindowScope } from './scopedHost';
+import { currentScope, runInScope, WindowScope } from './scopedHost';
 import { openWithSystem } from './systemOpen';
 import {
   readWindowState,
@@ -37,6 +37,13 @@ const log = scoped('工作区');
 
 /** 最后一个窗口离开之后，工程再留多久才关（刷新页面、断线重连都在这段时间里回来）。 */
 const IDLE_MS = 60_000;
+
+/**
+ * 只回给发起的那个窗口的消息：在编辑区里打开一份、跳到一句、打不开的说明。同一本书开着两个窗口（电脑与手机）时，
+ * 广播出去会把另一个窗口正写着的标签切走，接着打的字进了别的章。不是窗口发起的（外部 agent、监听）照旧发给每个窗口；
+ * 发起的那个窗口已经断开就不发。保存的回执不在此列：别的窗口要靠它知道磁盘变了（带着 `requestId`，不会认错）。
+ */
+const REQUESTER_ONLY: ReadonlySet<string> = new Set(['editorOpen', 'editorError', 'editorReveal']);
 
 export interface WorkspaceHubOptions {
   /** 所有窗口共用的设置读写。 */
@@ -174,7 +181,7 @@ export class WorkspaceHub {
       return;
     }
     this.touch(conn);
-    const scope = conn.runtime?.scope ?? conn.scope;
+    const scope: WindowScope = { ...(conn.runtime?.scope ?? conn.scope), requester: conn };
     await runInScope(scope, async () => {
       try {
         if (await this.handle(conn, msg)) {
@@ -393,7 +400,7 @@ export class WorkspaceHub {
         // touch() 已经记下了。
         return true;
       case 'openLogDir':
-        openWithSystem(homeDir());
+        void openWithSystem(homeDir());
         return true;
       case 'createFile':
         await this.createFile(conn, msg.relPath, msg.text);
@@ -638,8 +645,11 @@ export class WorkspaceHub {
     }
     const clients = new Set<WindowConn>();
     const broadcast = (msg: OutMessage | AddonMessage): void => {
+      const requester = REQUESTER_ONLY.has(msg.type) ? currentScope()?.requester : undefined;
       for (const c of clients) {
-        c.send(msg);
+        if (!requester || c === requester) {
+          c.send(msg);
+        }
       }
     };
     const host = new FileHost(this.config, broadcast);
@@ -857,7 +867,7 @@ export class WorkspaceHub {
     }
     const product = findProductReadme();
     if (product) {
-      openWithSystem(product);
+      void openWithSystem(product);
       return;
     }
     conn.host.toast('找不到使用说明', 'error');

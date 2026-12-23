@@ -15,7 +15,8 @@ import { serveNode } from './nodeServe';
 
 /** 一条 WebSocket 连接。`data` 是升级时给的那份。 */
 export interface ServerSocket {
-  send(text: string): void;
+  /** `compress`：压了再发。Bun 只有说了才压（光开 `perMessageDeflate` 不够）；node 那边 `ws` 自己按大小决定，不看它。 */
+  send(text: string, compress?: boolean): void;
   close(): void;
   readonly data: unknown;
 }
@@ -56,7 +57,7 @@ export async function serve(spec: ServeSpec): Promise<Served> {
         open: spec.websocket.open,
         message: (ws, raw) => spec.websocket.message(ws, String(raw)),
         close: spec.websocket.close,
-        // WS 走纯文本 JSON、无内置压缩：弱网下这块流量收益最直接，开销在 CPU 不在带宽。
+        // WS 走纯文本 JSON：弱网下这块流量收益最直接，开销在 CPU 不在带宽。这里只是协商，压不压看每次 `send` 的第二个参数。
         perMessageDeflate: true,
       },
     });

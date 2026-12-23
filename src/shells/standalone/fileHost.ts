@@ -19,10 +19,14 @@ import { locateQuote } from '../../core/model/quote';
 import { Attachment } from '../../core/model/session';
 import { EditorFileCheck, EditorFileView, EditorOpenIntent, EditorPane, OutMessage } from '../../core/protocol';
 import { describeEditorFile } from '../../core/views/editorLabel';
+import { describeError, scoped } from '../../core/runtime/logger';
 import { shouldIgnoreChange } from '../../core/watchPolicy';
+import { resolveInRoot } from '../../core/workspace/guard';
 import { ArtifactKind, kindOfPath } from '../../core/workspace/kind';
 import { PromptHub } from './promptHub';
 import { openWithSystem } from './systemOpen';
+
+const log = scoped('编辑器');
 
 /**
  * 独立 Web 服务壳的 Host 实现。
@@ -282,20 +286,21 @@ export class FileHost implements Host {
    * 保存编辑器内容。冲突不覆盖，改为把磁盘版本回给前端让用户取舍；带了基线而文件已经不在时
    * 也不重建（`FileGoneError` → `editorDiskGone`），作者答应了才带 `recreate` 再来。
    */
-  async saveFromEditor(relPath: string, text: string, baseHash?: string, opts?: { recreate?: boolean }): Promise<boolean> {
+  async saveFromEditor(relPath: string, text: string, baseHash?: string, opts?: { recreate?: boolean; requestId?: string }): Promise<boolean> {
+    const reply = opts?.requestId !== undefined ? { requestId: opts.requestId } : {};
     if (!this.root) {
-      this.broadcastMsg({ type: 'editorError', path: relPath, message: '请先打开文件夹' });
+      this.broadcastMsg({ type: 'editorError', path: relPath, message: '请先打开文件夹', ...reply });
       return false;
     }
     try {
       const file = await writeFileFromEditor(this.root, relPath, text, baseHash, opts);
       // draftPath、kind 与 label 要一并带回：前端的保存分支只更新 text/hash，
       // 这里漏掉 draftPath 的话工具栏上的「草稿」按钮会在首次保存后消失。
-      this.broadcastMsg({ type: 'editorSaved', file: this.viewOf(file) });
+      this.broadcastMsg({ type: 'editorSaved', file: this.viewOf(file), ...reply });
       return true;
     } catch (err) {
       if (err instanceof FileGoneError) {
-        this.broadcastMsg({ type: 'editorDiskGone', path: relPath });
+        this.broadcastMsg({ type: 'editorDiskGone', path: relPath, ...reply });
         return false;
       }
       if (err instanceof FileConflictError) {
@@ -304,14 +309,14 @@ export class FileHost implements Host {
           path: relPath,
           diskText: err.diskText,
           diskHash: err.diskHash,
+          ...reply,
         });
         return false;
       }
-      if (err instanceof FileEditError) {
-        this.broadcastMsg({ type: 'editorError', path: relPath, message: err.message });
-        return false;
-      }
-      throw err;
+      // 别的错（磁盘满、没有权限）也要有回执：编辑器等不到回执，这一份之后的保存就全排在它后头。
+      log.error(`保存失败：${relPath}`, err);
+      this.broadcastMsg({ type: 'editorError', path: relPath, message: describeError(err), ...reply });
+      return false;
     }
   }
 
@@ -334,15 +339,21 @@ export class FileHost implements Host {
 
   /** 用系统默认程序打开（用户自己的编辑器 / 图片查看器）。 */
   async openExternal(relPath: string): Promise<void> {
+    if (!this.root) {
+      this.toast('请先打开文件夹', 'error');
+      return;
+    }
+    let abs: string;
     try {
-      if (!this.root) {
-        this.toast('请先打开文件夹', 'error');
-        return;
-      }
-      openWithSystem(path.resolve(this.root, relPath));
+      abs = resolveInRoot(this.root, relPath);
+    } catch (err) {
+      this.toast(describeError(err), 'error');
+      return;
+    }
+    if (await openWithSystem(abs)) {
       this.toast(`已用系统程序打开：${relPath}`);
-    } catch {
-      this.toast(`无法打开：${relPath}，请手动打开。`);
+    } else {
+      this.toast(`这台机器上没有能打开文件的系统程序（服务跑在容器或服务器上时就是这样）：${relPath}`, 'error');
     }
   }
 

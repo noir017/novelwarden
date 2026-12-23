@@ -14,6 +14,8 @@ import { FileHost } from './fileHost';
 export interface WindowScope {
   host: FileHost;
   owner?: string;
+  /** 正在处理的那条消息是哪个窗口发来的。监听、MCP 调用这些不是窗口发起的没有它。 */
+  requester?: object;
 }
 
 const scopes = new AsyncLocalStorage<WindowScope>();
@@ -100,7 +102,7 @@ export class ScopedHost implements Host {
     return this.target.openBeside(relPath, intent);
   }
 
-  saveFromEditor(relPath: string, text: string, baseHash?: string, opts?: { recreate?: boolean }): Promise<boolean | void> {
+  saveFromEditor(relPath: string, text: string, baseHash?: string, opts?: { recreate?: boolean; requestId?: string }): Promise<boolean | void> {
     return this.target.saveFromEditor(relPath, text, baseHash, opts);
   }
 

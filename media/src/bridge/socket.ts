@@ -48,9 +48,14 @@ export function connect(): Socket {
       if (hasOpened && !pending.some(isReadyMessage)) {
         pending.push({ type: 'ready' });
       }
+      const again = hasOpened;
       hasOpened = true;
       for (const msg of pending) {
         socket.send(JSON.stringify(msg));
+      }
+      // 攒着的先发完再说：断开之前发出去、没等到回音的，由发的那一方自己重发（保存、恢复标签）。
+      if (again) {
+        announce('restored');
       }
     };
 
@@ -62,6 +67,7 @@ export function connect(): Socket {
 
     ws.onclose = () => {
       banner.show();
+      announce('lost');
       setTimeout(open, RETRY_DELAY_MS);
     };
   };
@@ -77,6 +83,10 @@ export function connect(): Socket {
       }
     },
   };
+}
+
+function announce(state: 'lost' | 'restored'): void {
+  window.dispatchEvent(new CustomEvent('nf-connection', { detail: { state } }));
 }
 
 /** 消息是不是 `{ type: 'ready' }`；outbox 里的消息未经类型收窄，这里只认形状。 */

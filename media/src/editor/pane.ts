@@ -62,11 +62,12 @@ import {
   blockAutoSave,
   holdSave,
   isAutoSaving,
-  isSaving,
+  isMySave,
   noteStatus,
   releaseSave,
   renderSaveState,
   requestSave,
+  resentText,
   settleSave,
   unblockAutoSave,
 } from './saving';
@@ -126,6 +127,9 @@ const TYPING_INPUT = new Set([
 function viewText(text: string): string {
   return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 }
+
+/** 不知道草稿是照哪一版写的（旧版本存下的备份没记）：给一个对不上任何内容的基线。空串不行，那是「强制保存」。 */
+const UNKNOWN_BASE = 'unknown';
 
 /**
  * 这个节点此刻排没排版。自己或祖先藏着（`display: none`：窄屏上编辑区那一层翻下去时整层藏着）时读到的 `scrollTop` 是 0、
@@ -1275,15 +1279,19 @@ export function createPane(
     return true;
   }
 
-  function applySaved(incoming: EditorFileView): void {
+  function applySaved(incoming: EditorFileView, requestId?: string): void {
+    const mine = isMySave(incoming.path, requestId);
     const file = files.get(incoming.path);
     if (!file) {
-      settleSave(incoming.path, 'saved');
+      if (mine) {
+        settleSave(incoming.path, 'saved');
+      }
       return;
     }
-    // 这边没有保存在路上：是别的窗口存了同一份（回执是广播的）。对这边来说那是磁盘变了，不是存成了——
-    // 照「磁盘上变了」处理。从前这里直接把基线换成别人存的那一份，下一次保存就把别人的改动盖掉了。
-    if (!isSaving(incoming.path)) {
+    // 不是这边在路上的那一次：是别的窗口存了同一份（回执是广播的）。对这边来说那是磁盘变了，不是存成了——
+    // 照「磁盘上变了」处理。直接把基线换成别人存的那一份的话，下一次保存就把别人的改动盖掉了；这边自己也有一次
+    // 在路上时照样如此，它的回执带着自己的号另来。
+    if (!mine) {
       applyDiskChange(incoming);
       return;
     }
@@ -1310,13 +1318,22 @@ export function createPane(
     settleSave(file.path, 'saved');
   }
 
-  function applyConflict(path: string, diskText: string, diskHash: string): void {
+  function applyConflict(path: string, diskText: string, diskHash: string, requestId?: string): void {
+    const mine = isMySave(path, requestId);
     const file = files.get(path);
     if (!file) {
-      settleSave(path, 'conflict');
+      if (mine) {
+        settleSave(path, 'conflict');
+      }
       return;
     }
-    if (!isSaving(path)) {
+    // 断线之后重发的那一次撞上冲突，而磁盘上正是它要写的那段字：断线前那一次其实写下去了，只是回执丢了。
+    const sent = resentText(path);
+    if (mine && sent !== undefined && viewText(sent) === viewText(diskText)) {
+      applySaved({ path, name: file.name, text: diskText, hash: diskHash, bytes: diskText.length }, requestId);
+      return;
+    }
+    if (!mine) {
       // 不是这边那一次（别的窗口的保存撞了冲突，回执是广播的）：只当它带来了一份磁盘版本。
       applyDiskChange({ path, name: file.name, text: diskText, hash: diskHash, bytes: diskText.length });
       return;
@@ -1396,10 +1413,12 @@ export function createPane(
     persist();
   }
 
-  function markGone(path: string): void {
+  function markGone(path: string, requestId?: string): void {
     const file = files.get(path);
-    const saving = isSaving(path);
-    settleSave(path, 'gone');
+    const saving = isMySave(path, requestId);
+    if (saving) {
+      settleSave(path, 'gone');
+    }
     if (!file) {
       return;
     }
@@ -1721,13 +1740,16 @@ export function createPane(
       history: new EditHistory(),
     };
     if (restore?.draft !== undefined) {
-      // 刷新前的未保存草稿（或从另一块编辑区搬过来的）：仅当磁盘内容未变
-      // （hash 一致）才贴回去，否则拿旧内容盖新内容就是另一种静默覆盖。
-      // moved 是例外——文件刚改名/搬家，hash 基线必然变了，草稿照贴。
-      if (restore.moved || restore.hash === incoming.hash) {
-        file.draft = restore.draft;
-      } else {
-        toast(`「${file.name}」在离开期间被改过，已放弃未保存的草稿。`, true);
+      // 刷新前的未保存草稿（或从另一块编辑区搬过来的）一律贴回去：那是作者写的字，磁盘变没变都不能丢。
+      file.draft = restore.draft;
+      if (!restore.moved && restore.hash !== incoming.hash && viewText(restore.draft) !== viewText(incoming.text)) {
+        // 离开期间磁盘上被改过：同「页面开着时磁盘变了」一样挂冲突条让作者选。基线留着旧的那个，这时点保存会撞冲突、
+        // 盖不掉磁盘上的新版；自动保存停下。（moved 是例外：文件刚改名/搬家，基线必然变了。）
+        file.hash = restore.hash || UNKNOWN_BASE;
+        conflicts.set(file.path, { text: incoming.text, hash: incoming.hash, reopen: true });
+        diskSeen.set(file.path, incoming.hash);
+        blockAutoSave(file.path, file.hash);
+        toast(`「${file.name}」在离开期间被改过。你没保存的修改还在，在冲突条上选用哪一份。`, true);
       }
     }
     // 预览还是编辑：搬家、刷新恢复都照原样（⚑ 刷新恢复也记着）。
@@ -1762,6 +1784,10 @@ export function createPane(
         specialReturn = path;
         pendingActive.delete(pane.id);
       }
+      return;
+    }
+    // 该当前的那一份已经回来了：后面陆续回来的只放上标签条，不把它顶下去。
+    if (!wanted && restoring && pane.activePath) {
       return;
     }
     if (!wanted || wanted === path) {

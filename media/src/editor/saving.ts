@@ -6,6 +6,9 @@
  * - **同一份同一时刻只有一个保存在路上**。回执（`editorSaved` / `editorConflict` / `editorDiskGone` /
  *   `editorError`）回来之前又要存（又按了 Ctrl+S、自动保存又到点了），只记一笔；回执是「存成了」而那一份
  *   还有没存上的修改，再存一次。撞上冲突、出错就不再接着存。
+ * - **断线**（`nf-connection`）：断开之前发出去、还没收到回执的，重连之后原样重发（同一段文字、同一个基线、同一个
+ *   `requestId`）。它其实已经写下去、只是回执丢了的话，重发会撞上冲突，而磁盘上正是这段文字——那就是存成了
+ *   （{@link resentText}）。断开之后才点的保存在 bridge 里排着，不归这里重发。
  * - **状态栏那一格**（{@link renderSaveState}）：「● 未保存」→ 发出去「保存中…」→ 回执到了「已保存 14:32」
  *   （本次会话里最后一次存成的时刻；这次会话还没存过就只写「已保存」）；发出去 {@link SLOW_SAVE_MS} 还没回音，
  *   说一句（断线时消息在 bridge 的 outbox 里排着，连上才发）。**存成了不弹 toast**；冲突、出错照样弹（pane 弹）。
@@ -16,12 +19,13 @@
  *   记下当时的基线，基线没动之前（作者还没在冲突条上选）不碰它；「还原」正等着磁盘版回来的那一份不碰；
  *   有对话框开着不碰。
  *
- * **回执谁来结**：pane 收到回执时调 {@link settleSave}——它得先看「这条是不是我要的」（别的窗口存了同一份，
- * 那条 `editorSaved` 也会广播过来，那是磁盘变了，不是这边存成了，见 `pane.applySaved`）。回执落到一份已经不开着
+ * **回执谁来结**：pane 收到回执时调 {@link settleSave}——它得先看「这条是不是我要的」（{@link isMySave}：别的窗口存了
+ * 同一份，那条 `editorSaved` 也会广播过来，那是磁盘变了，不是这边存成了，见 `pane.applySaved`）。回执落到一份已经不开着
  * 的文件上、没有 pane 接的，这里兜底结掉，免得它从此永远「保存中」、后面的保存全排在它后头。
  */
 import { el } from '../dom';
 import { touchDevice } from '../touch';
+import type { InMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { askDialog, isDialogOpen } from './dialog';
 import type { OpenFile } from './paneElements';
@@ -45,10 +49,18 @@ export interface SaveRequest {
   auto?: boolean;
 }
 
+type SaveFile = Extract<InMessage, { type: 'saveFile' }>;
+
 interface Flight {
   auto: boolean;
   slow: boolean;
   timer: ReturnType<typeof setTimeout>;
+  /** 发出去的那一条，重发时原样再发。 */
+  request: SaveFile;
+  /** 发出去之后连接断过：它可能没到，重连之后要重发。 */
+  lost: boolean;
+  /** 重发过。 */
+  resent: boolean;
 }
 
 interface Track {
@@ -82,6 +94,20 @@ function track(path: string): Track {
 /** 这一份有一个保存在路上（还没收到回执）。 */
 export function isSaving(path: string): boolean {
   return !!tracks.get(path)?.flight;
+}
+
+/**
+ * 这条回执是不是这边在路上的那一次的。没带 `requestId` 的当是（后端总会原样带回，只有不带号的旧发法才没有）。
+ */
+export function isMySave(path: string, requestId: string | undefined): boolean {
+  const flight = tracks.get(path)?.flight;
+  return !!flight && (requestId === undefined || requestId === flight.request.requestId);
+}
+
+/** 在路上的那一次断线之后重发过：它发的是哪段文字。没重发过是 undefined。 */
+export function resentText(path: string): string | undefined {
+  const flight = tracks.get(path)?.flight;
+  return flight?.resent ? flight.request.text : undefined;
 }
 
 /** 在路上的那一次是自动保存发起的。 */
@@ -131,22 +157,38 @@ function send(file: OpenFile, t: Track, req: SaveRequest): void {
   const flight: Flight = {
     auto: !!req.auto,
     slow: false,
-    timer: setTimeout(() => {
-      flight.slow = true;
-      paneOwning(file.path)?.refresh();
-    }, SLOW_SAVE_MS),
+    timer: slowTimer(file.path),
+    request: {
+      type: 'saveFile',
+      path: file.path,
+      text: file.draft,
+      // 重建一律带着基线：期间原路径又有人放了一份的话，乐观锁照样拦下来。
+      baseHash: req.force && !req.recreate ? undefined : file.hash,
+      ...(req.recreate ? { recreate: true } : {}),
+      requestId: nextRequestId(),
+    },
+    lost: false,
+    resent: false,
   };
   t.flight = flight;
   clearNote(t);
-  postToHost({
-    type: 'saveFile',
-    path: file.path,
-    text: file.draft,
-    // 重建一律带着基线：期间原路径又有人放了一份的话，乐观锁照样拦下来。
-    baseHash: req.force && !req.recreate ? undefined : file.hash,
-    ...(req.recreate ? { recreate: true } : {}),
-  });
+  postToHost(flight.request);
 }
+
+function slowTimer(path: string): ReturnType<typeof setTimeout> {
+  return setTimeout(() => {
+    const flight = tracks.get(path)?.flight;
+    if (flight) {
+      flight.slow = true;
+      paneOwning(path)?.refresh();
+    }
+  }, SLOW_SAVE_MS);
+}
+
+/** 几个窗口之间也不能撞号，所以带一段随机的（`crypto.randomUUID` 在局域网的 http 页面上没有）。 */
+const windowTag = Math.random().toString(36).slice(2, 10);
+let requestSeq = 0;
+const nextRequestId = (): string => `${windowTag}-${++requestSeq}`;
 
 /**
  * 这一份的保存有了回执。pane 收到回执、认定是这边那一次的之后调；不在路上就什么都不做。
@@ -255,7 +297,7 @@ export function renderSaveState(cell: HTMLElement, file: OpenFile | undefined): 
       text = '还没收到回音，连上后会自动发出';
       tone = 'slow';
       title =
-        `保存请求发出 ${SLOW_SAVE_MS / 1000} 秒还没有回执。连接断了的话，它在页面里排着队，连上之后自动发出；` +
+        `保存请求发出 ${SLOW_SAVE_MS / 1000} 秒还没有回执。连接断了的话，连上之后会自动再发一次；` +
         '编辑器里的内容一直都在。';
     } else if (t?.flight) {
       text = '保存中…';
@@ -336,7 +378,9 @@ export function installSaving(): void {
   onMessage((msg) => {
     if (msg.type === 'editorError') {
       releaseSave(msg.path);
-      settleSave(msg.path, 'error');
+      if (isMySave(msg.path, msg.requestId)) {
+        settleSave(msg.path, 'error');
+      }
       return;
     }
     const path =
@@ -345,8 +389,37 @@ export function installSaving(): void {
         : msg.type === 'editorConflict' || msg.type === 'editorDiskGone'
           ? msg.path
           : undefined;
-    if (path !== undefined && !paneOwning(path)) {
+    if (path !== undefined && !paneOwning(path) && isMySave(path, (msg as { requestId?: string }).requestId)) {
       settleSave(path, msg.type === 'editorSaved' ? 'saved' : msg.type === 'editorConflict' ? 'conflict' : 'gone');
+    }
+  });
+
+  /** 断开时正等着磁盘版回来的「还原」。 */
+  let reverting: string[] = [];
+  window.addEventListener('nf-connection', (e) => {
+    if (e.detail.state === 'lost') {
+      reverting = [...held];
+      for (const t of tracks.values()) {
+        if (t.flight) {
+          t.flight.lost = true;
+        }
+      }
+      return;
+    }
+    for (const path of reverting.splice(0)) {
+      if (held.has(path)) {
+        postToHost({ type: 'reloadFile', path });
+      }
+    }
+    for (const [path, t] of tracks) {
+      const flight = t.flight;
+      if (!flight?.lost) {
+        continue;
+      }
+      clearTimeout(flight.timer);
+      Object.assign(flight, { lost: false, resent: true, slow: false, timer: slowTimer(path) });
+      postToHost(flight.request);
+      paneOwning(path)?.refresh();
     }
   });
 

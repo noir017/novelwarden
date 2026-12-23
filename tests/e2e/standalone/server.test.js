@@ -33,6 +33,7 @@
  * 空窗口（3997）必须再排在临时工程 after 之后。
  * describe 按源码顺序执行，setup 放各自的 before()，这条约束自然成立。
  */
+import net from 'node:net';
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -1212,6 +1213,37 @@ describe('WS ?deferReady=1：首屏只推一次全量（第 3 项）', () => {
     await bare.ready;
     await bare.waitFor((m) => m.type === 'init', 'init without ready');
     bare.ws.close();
+  });
+
+  // 2026-12-23：Bun 光开 perMessageDeflate 只是协商，`send` 不说压就不压，握手头看不出来——只能量线上字节。
+  test('大消息在线上是压过的', async () => {
+    let wire = 0;
+    const relay = net.createServer((client) => {
+      const upstream = net.connect(DEFER_PORT, '127.0.0.1');
+      client.pipe(upstream);
+      upstream.on('data', (d) => {
+        wire += d.length;
+        client.write(d);
+      });
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.on('close', () => upstream.destroy());
+    });
+    await new Promise((resolve) => relay.listen(0, '127.0.0.1', resolve));
+    fs.writeFileSync(path.join(deferRoot, '长文.txt'), '雨下了三天，他背着藤箱进了青崖镇。\n'.repeat(3000), 'utf8');
+    const win = connect(relay.address().port, deferRoot);
+    try {
+      await win.ready;
+      await win.waitFor((m) => m.type === 'init', 'init');
+      win.send({ type: 'openEditor', path: '长文.txt' });
+      const { file } = await win.waitFor((m) => m.type === 'editorOpen', 'editorOpen');
+      const plain = Buffer.byteLength(file.text, 'utf8');
+      assert.ok(plain > 100_000, String(plain));
+      assert.ok(wire < plain / 2, `正文 ${plain} 字节，线上走了 ${wire} 字节`);
+    } finally {
+      win.ws.close();
+      relay.close();
+    }
   });
 
   test('HTTP 侧照常可用（没动 fetch 路由）', async () => {

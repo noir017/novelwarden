@@ -7,14 +7,20 @@ import { spawn } from 'node:child_process';
  * `fileHost.ts` 的「在外部打开」。属于平台机制，所以留在壳里，但只留一份。
  *
  * `detached + unref`：起完就不管，别让子进程拖着服务不退出。
- * 抛不抛异常由调用方决定要不要接——`spawn` 在找不到命令时是**异步**报错
- * （ENOENT 走 error 事件，不是抛出来），所以这里挂一个空 handler，
- * 免得它冒成 unhandled error 把整个服务带崩。
+ * `spawn` 在找不到命令时是**异步**报错（ENOENT 走 error 事件；Bun 下直接抛），两种都接住：
+ * 免得冒成 unhandled error 把整个服务带崩。返回起没起来——容器里没有 `xdg-open`，要如实告诉作者。
  */
-export function openWithSystem(target: string): void {
+export function openWithSystem(target: string): Promise<boolean> {
   const cmd =
     process.platform === 'win32' ? 'explorer' : process.platform === 'darwin' ? 'open' : 'xdg-open';
-  const child = spawn(cmd, [target], { detached: true, stdio: 'ignore' });
-  child.on('error', () => undefined);
-  child.unref();
+  return new Promise((resolve) => {
+    try {
+      const child = spawn(cmd, [target], { detached: true, stdio: 'ignore' });
+      child.on('error', () => resolve(false));
+      child.on('spawn', () => resolve(true));
+      child.unref();
+    } catch {
+      resolve(false);
+    }
+  });
 }
