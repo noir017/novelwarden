@@ -23,7 +23,7 @@
 
 运行边界：
 
-- 推 main 不触发任何 CI，**本机 `npm test` 是唯一闸门**；CI 只在手动触发或推 `v*` tag 时跑，每条流水线出包前都先跑 `npm test`。
+- 推 main 触发 `docker.yml`：先跑 `npm test`，过了才出镜像；其余流水线只在手动触发或推 `v*` tag 时跑，出包前也都先跑 `npm test`。
 - `tests/e2e/standalone/server.test.js` 写死监听 3995–3999，被占用时 e2e 会挂；别在这段端口上起手工服务，也别并行跑两份 e2e。
 - 本机与 CI 的 Node / Bun 版本不同，本机全绿不保证 CI 绿，发版后要盯 `release.yml`。
 - 生成文件（`dist/`、`src/shells/standalone/mediaAssets.ts`、`src/core/addons/generated.ts`、`media/src/addons/generated.ts`）都不入库，靠脚本钩子现生成，见第 3 节假阳性。

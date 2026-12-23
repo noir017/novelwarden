@@ -7,9 +7,30 @@
 7. 【P2】MCP 调「合并重复角色卡」时跳过只是名字像的弱证据组：mergeDuplicateCharacterCards 里用 currentAgentCall() 判断，返回文本说明跳过了哪些；core 里 19 处 .confirm( 人工过一遍首按钮是否安全——代答一律选第一颗按钮，弱证据组也会被合并（可撤销，但与「绝不自动决定」矛盾）（src/core/host.ts:218,223、src/core/features/characterMaintenance.ts:284,349、src/core/tools/novel/characters.ts:107）（12-19 核对：合并这半条不再成立——7eff2b55 删了 MCP 的角色卡工具，现在 12 个工具里没有合并入口，合并只能作者在界面上点；剩下「代答一律选第一颗按钮」的复核，只需过 MCP 能走到的确认框，core 里 .confirm( 现有 21 处，代答逻辑在 src/core/host.ts:205-235）
 8. 【P2】清 12-03 重构死代码：误提交的 src/core/skills/builtin/embedded.ts、recordPreflightOk、gate remember、revealQuote、mcp adopt/draftIds、loreEntryAt/expansionMaterial、settings.css 的 skill-install 样式、settingFile 的 structure——都没有调用方（盘点 2026-12-12）（12-19 核对：未做，embedded.ts 等仍在）
 9. 【P2】清注释和文档里的旧说法：threadFile.ts 头注 plan: 写法、「推迟到第 N 章」文案、测试里的 threads/时间线.md、src/core/workspace/README.md:25 的 world.md、约 20 处指向已删模块的注释、51 处 docs/design/plans/ 断链、AGENTS.md:35 的 manuscriptCheck 位置、tests/README.md helpers 表、Dockerfile:6 的章节名——重构后残留，误导后来的 agent（盘点 2026-12-12）（12-19 核对：未做；world.md 现在 src/core/workspace/README.md:27，AGENTS.md 那条现在第 38 行，manuscriptCheck 实际在 src/core/model/manuscriptCheck.ts）
-10. 【P2】去掉 project.json 的 chapters 数组和对应的 syncManifest 写入——没有生产代码读它，每次写章都重写，开了 Git 自动同步还每次多一份 diff；chapters 是 ProjectManifest 必填字段，算数据格式变动，要同步改 src/core/model/README.md，旧工程里的过期数组下次写入时顺手去掉（src/core/model/project.ts:809-811、src/core/model/types.ts:151）（12-19 核对：未做；行号现为 src/core/model/project.ts:1054-1056、types.ts:181）
+10. 【P2】去掉 project.json 的 chapters 数组和对应的 syncManifest 写入——没有生产代码读它，每次写章都重写，开了 Git 自动同步还每次多一份 diff；chapters 是 ProjectManifest 必填字段，算数据格式变动，要同步改 src/core/model/README.md，旧工程里的过期数组下次写入时顺手去掉（src/core/model/project.ts:809-811、src/core/model/types.ts:151）（12-19 核对：未做；行号现为 src/core/model/project.ts:1054-1056、types.ts:181）（12-23 核对：未做，建议提到 P1——它让每次存章多扫一遍全书；读坏时清空设置、并发丢更新两个后果已修，写入改走 updateManifest、没变化不写）
 11. 【P2】加一个 push/PR 时跑 npm test 的 CI——现在只有打 tag 才跑测试，历史上本机过、CI 挂，v0.3.0–v0.3.3 连发了四版（.github/workflows/）（12-19 核对：已完成——c879db5e 起推 main 先跑 npm test 再出镜像，测试挂了不出镜像；PR 不触发，目前没有外部 PR，暂不另做）
 12. 【P2】远端分支 backup/main-pre-refactor（09-01，比 main 多 27 个提交）和已合并的 git-sync / history-diff / tab-scroll 是否删除【需你定】（git branch -r）（12-19 核对：未动，4 个分支仍在）
-13. 【P2】MCP 会话加空闲回收——McpHttpHandler 的会话只在客户端发 DELETE 或关服时清，不发 DELETE 的客户端每连一次就留下一个会话对象（连同简报去重的记账），长跑实例只增不减；加空闲超时清理（src/core/mcp/http.ts:56,101,201）
-14. 【P2】章节扫描遇到刚被删的正文不再抛错——scanChapters 先列目录再逐个 readText，中间文件被删就报 ENOENT、整次扫描失败，不符合第 1 条容错优先；e2e 的 tests/e2e/standalone/server.test.js 因此偶发红，会卡住发版前 preversion 的全量测试；改用 readTextIfExists 读不到就跳过（src/core/model/project.ts:807）
+13. 【P2】MCP 会话加空闲回收——McpHttpHandler 的会话只在客户端发 DELETE 或关服时清，不发 DELETE 的客户端每连一次就留下一个会话对象（连同简报去重的记账），长跑实例只增不减；加空闲超时清理（src/core/mcp/http.ts:56,101,201）（12-23 核对：未做；可与第 27 条一起做）
+14. 【P2】章节扫描遇到刚被删的正文不再抛错——scanChapters 先列目录再逐个 readText，中间文件被删就报 ENOENT、整次扫描失败，不符合第 1 条容错优先；e2e 的 tests/e2e/standalone/server.test.js 因此偶发红，会卡住发版前 preversion 的全量测试；改用 readTextIfExists 读不到就跳过（src/core/model/project.ts:807）（12-23 核对：未做；listCharacters、listLore、readThreads 有同样的「先列后读」，一并改）
 15. 【P2】使用手册「目录结构」补上审核指南 review.md——527cae90 新增，界面与 MCP 都已支持，手册的目录树漏了它（docs/guide/configuration.md:76-92）
+16. 【P1】开启 Git 自动同步时自动补忽略规则——gitSync 直接 git add -A，新书没写 .gitignore 就会把 novelwarden.db* 一起提交，提交后数据库又变脏，pull --rebase 每次都失败、一直推不上去；开启时把 *.db*、.*.nwtmp 写进 .novelwarden/.gitignore，已跟踪的 git rm --cached；sessions/、.trash/ 入不入库【需你定】（src/core/workspace/gitSync.ts:603-613）
+17. 【P1】等模型那几十秒里别处改过的内容会被旧版本盖掉——同步合并用的是调用前读的细纲，角色卡与设定「全部直接采纳」写盘不带 baseHash；合并改用刚重读的那份，写盘带指纹、变过就转对比（src/core/features/summarize.ts:287,362、lore.ts:558、characterCard.ts:946,1186）
+18. 【P1】模型输出被截断也照单全收——collectText 丢掉收尾原因，全文大纲收到半截照样写盘并推水位；遇到 maxTokens 抛错交给模型池换人（src/core/llm/collect.ts:93、features/summarize.ts:998）
+19. 【P1】更新角色卡会丢掉作者自己加的字段与小节——解析再渲染只写认识的；改成在原文上用 replaceSection / setFrontmatterField 逐处换（src/core/features/characterCard.ts:945）
+20. 【P1】弹窗开着时断一下线，之后点「确定」没反应——最后一个连接断开就把未决弹窗全按取消处理；留 30–60 秒宽限、重连时重推，认不出的回答说一句已失效；两个弹窗前后脚到时要排队（src/shells/standalone/workspaceHub.ts 的 detach、promptHub.ts、media/src/view/prompt.ts）
+21. 【P2】每存一次盘就把全书重读好几遍，批量标记是平方级——照 checkpoints.ts 的 scanCache（大小 + mtime + ctime）给章节、细纲、角色卡、设定加解析缓存；一次保存触发的两次刷新合成一次（src/core/model/project.ts 的 scanChapters / scanPlots、workspace/syncBase.ts:46）
+22. 【P2】每存一次盘整树重建工程页，手机上编辑区盖着也推三份大消息——被盖住的页不算可见，翻回来再补；章节行按 relPath 增量更新（media/src/view/layout.ts:348、view/project/index.ts:68）
+23. 【P2】编辑器连续改细纲梗概会跟自己撞冲突——保存后网关又往 frontmatter 写 upstreamHash，回给编辑器的是写之前的指纹；回执改成磁盘上的最终文字与指纹（src/core/files/fileEditing.ts、workspace/handlers/plot.ts 的 after）
+24. 【P2】重连认不出登录失效与假连接——固定 1.5 秒重试，401 也一直写「正在重连」；连续失败几次后探一下、提示重新登录，加应用层心跳，online 与页面重新可见时立即重试（media/src/bridge/socket.ts）
+25. 【P2】第二个窗口连上来时，init / tab / session 仍会推给已开着的窗口——打开文件那几条已改成只回发起的窗口，全量状态没动：它顺带更新去重签名，要一起改（src/core/controller/index.ts 的 resendFullState）
+26. 【P2】直接放进 chapters/ 的 GBK 正文只支持了一半——读取认得、写回按 UTF-8，「接着写」会把旧文写成乱码；读作者文件统一走 decodeFileText（src/core/workspace/guard.ts:303、model/project.ts）
+27. 【P2】没有窗口的工程大多不回收——MCP 带 project 打开的书从不安排回收，「最近操作」的那本到点后不再重排；换成一个定时清扫（src/shells/standalone/workspaceHub.ts 的 ensureMcpBackend / scheduleIdle）
+28. 【P2】发版流水线提速——Rust 缓存键在 app.yml 与 release.yml 对不上、每次都没命中；同一提交在 release 里跑 5 遍 npm test，Linux 只留一遍（.github/workflows/release.yml）
+29. 【P2】发布流水线收紧——顶层改 contents: read、只给 release 写权限；第三方 Action、Bun、vsce 钉版本，提交 Cargo.lock；VSIX 改白名单打包（现在夹带 todo、skills、.mcp.json 等）（.github/workflows/release.yml、.vscodeignore）
+30. 【P2】dom 测试跑完还空等约 9 秒——mount() 从不关 jsdom 窗口；记下窗口、文件级 after 里 close，别用 --test-force-exit（会少报用例）；e2e 偶发红改等待条件，临时目录在 after 里删（tests/helpers/dom.js、tests/e2e/standalone/server.test.js:498）
+31. 【P2】重开工程会把内存里的日志再写一遍进库——记住已落库的最大 seq，只补写更大的；过期清理改成每天一次（src/core/runtime/db.ts 的 installLogPersistence）
+32. 【P2】再清一批死代码——threadFile.ts 里「拆细纲时排叙事线」的旧链约 450 行，importText.ts、tokenCounter.ts 各几十行，连测试一起删，删前逐个 grep；与第 8 条一起做
+33. 【P2】壳层小加固——托管 agent 的权限判断只认结构化字段；本机无令牌模式只认回环 Host、页面加 frame-ancestors；Android 备份排除密钥；config.json 权限改 0600；npm audit fix；mcpStdio.ts 补单测
+34. 【P2】服务跑在容器里时不显示「在系统中打开」——现在点了会如实说没有系统程序，最好一开始就不给（按宿主能力探测）（media/src/explorer/rows.ts:106,150）
+35. 【P2】对话页连续讨论吃不到前缀缓存——历史排在大块上下文前面，历史一变长后面全部失配；稳定内容提到历史之前，挪之前先对比回答质量（src/core/context/builder.ts:218）
+36. 【P2】前端小整理——工程页的行加 tabIndex 与回车打开；toolKindIcon 等三个函数、checkPanel 与 statsPanel 的浮层定位各有两份，抽成一份；pane.ts 的收文件与恢复拆出去
