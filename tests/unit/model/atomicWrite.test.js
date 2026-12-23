@@ -116,3 +116,26 @@ describe('writeFileAtomic', () => {
     assert.equal(shouldIgnoreChange('chapters/001-雨夜.txt'), false);
   });
 });
+
+test('durable: false 不强制落盘（对话记录说一句存一次），缺省强制', async () => {
+  const fsp = require('node:fs/promises');
+  const { open } = fsp;
+  let synced = 0;
+  fsp.open = async (...args) => {
+    const handle = await open(...args);
+    const datasync = handle.datasync.bind(handle);
+    handle.datasync = () => {
+      synced++;
+      return datasync();
+    };
+    return handle;
+  };
+  try {
+    await writeText(t.rel('会话.json'), '{}', { durable: false });
+    assert.equal(synced, 0);
+    await writeText(t.rel('正文.txt'), '雨下了三天。');
+    assert.equal(synced, 1);
+  } finally {
+    fsp.open = open;
+  }
+});

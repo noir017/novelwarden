@@ -105,9 +105,9 @@ export async function readTextIfExists(absPath: string): Promise<string | undefi
   }
 }
 
-export async function writeText(absPath: string, text: string): Promise<void> {
+export async function writeText(absPath: string, text: string, opts: { durable?: boolean } = {}): Promise<void> {
   await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await writeFileAtomic(absPath, text);
+  await writeFileAtomic(absPath, text, opts);
 }
 
 /** {@link writeFileAtomic} 的临时文件名：`.` 开头、`.nwtmp` 结尾，章节扫描、角色卡扫描与文件监听都不认它。 */
@@ -120,8 +120,10 @@ export const TMP_FILE_RE = /(^|[\\/])\.[^\\/]*\.nwtmp$/;
  * - 目标是符号链接：写到它指着的那份，链接留着。原来的权限位照旧（新文件用 `mode`，不给就是系统缺省）。
  * - 临时文件建不了、或改名换不过去（目录只读而文件可写、单个文件挂载进容器、Windows 上一直被别的程序占着）：
  *   退回直接写——那几种情况从前写得成，不能因为要更稳反而存不下。**空间不够不退回**，那正是要保住旧稿的时候。
+ * - `durable`（缺省是）：改名之前先强制落盘，断电也不会只剩一个空文件。每次几毫秒，Windows 上几十毫秒；写得勤、丢掉最后
+ *   一瞬也无妨的（对话记录）传 `false`——照样不会留半截，只是断电时可能退回上一次存的。
  */
-export async function writeFileAtomic(absPath: string, data: string | Buffer, opts: { mode?: number } = {}): Promise<void> {
+export async function writeFileAtomic(absPath: string, data: string | Buffer, opts: { mode?: number; durable?: boolean } = {}): Promise<void> {
   const target = await fs.realpath(absPath).catch(() => absPath);
   const before: Stats | undefined = await fs.stat(target).catch(() => undefined);
   const mode = before ? before.mode & 0o777 : opts.mode;
@@ -135,7 +137,9 @@ export async function writeFileAtomic(absPath: string, data: string | Buffer, op
       if (before) {
         await handle.chmod(mode!).catch(() => undefined);
       }
-      await handle.datasync().catch(() => undefined);
+      if (opts.durable !== false) {
+        await handle.datasync().catch(() => undefined);
+      }
     } finally {
       await handle.close();
     }

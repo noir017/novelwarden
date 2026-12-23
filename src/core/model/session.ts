@@ -405,7 +405,8 @@ export class SessionStore {
   }
 
   async write(session: ChatSession): Promise<void> {
-    await writeText(this.filePath(session.id), `${JSON.stringify(session, null, 2)}\n`);
+    // 说一句存一次，不强制落盘：会拖慢每一步，托管 agent 空闲回收这类按毫秒算的也会被它挤歪。
+    await writeText(this.filePath(session.id), `${JSON.stringify(session, null, 2)}\n`, { durable: false });
   }
 
   /**
