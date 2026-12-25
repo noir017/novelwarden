@@ -15,12 +15,12 @@
 | [mcpEndpoint.ts](mcpEndpoint.ts) | 为托管 ACP 会话拼装本机 `/mcp` 端点（HTTP + stdio 自调用命令行）与授权令牌回收。 |
 | [mcpStdio.ts](mcpStdio.ts) | `novelwarden mcp stdio` 桥接器：stdin NDJSON 转 `POST /mcp`（含 SSE 进度转发与退出 `DELETE` 会话）。 |
 | [mcpCli.ts](mcpCli.ts) | `novelwarden mcp` 子命令入口：经 `/api/*` 查状态与调工具，或经 `mcpStdio.ts` 启动 stdio 桥。 |
-| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`；服务监听就绪后为每个工程控制器经可选扩展槽注入本机 `/mcp` 端点（未监听时不注入）；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
+| [workspaceHub.ts](workspaceHub.ts) | 工作区登记处：同时开几个工程，每个窗口各绑一个（或空着），同一个工程的几个窗口共用一份 `ChatController`，窗口连上来时的全量状态只推给它自己、不惊动别的窗口；服务监听就绪后为每个工程控制器经可选扩展槽注入本机 `/mcp` 端点（未监听时不注入）；吃掉打开/关闭文件夹与设置类消息；没有窗口的工程空闲一分钟后关（最近操作的那个留着给 MCP）。欢迎页的「新建一本书」「导入写好的书」也在这里：`createProject` 经 `core/actions.ts` 的 `createBookAt` 建文件夹并初始化、回 `projectCreated`（真实路径，打开由前端照常发 `openFolder`），`inspectBook` 回那本 txt 切得出几章；`workspaces` 另带「放在」的缺省值 `newProjectParent`（最近那本书所在的目录，没有就是家目录）。 |
 | [scopedHost.ts](scopedHost.ts) | 注册给 core 的全局 Host：按 `AsyncLocalStorage` 里的窗口上下文把 `getHost()` 转给那个窗口自己的 `FileHost`，弹窗、toast、打开编辑器只落到对应的网页上。 |
 | [windowState.ts](windowState.ts) | `~/.novelwarden/window.json`：上次打开的目录与最近打开列表。 |
 | [hostFs.ts](hostFs.ts) | 本机一层目录列举与选择器「新建文件夹」。不进 core，agent 拿不到。 |
 | [fileHost.ts](fileHost.ts) | `Host` 的实现：弹窗经 `PromptHub` 变成网页 modal（确认框一个 action 一颗按钮，回的是按钮上的字；`confirmCall` 同一个确认框带 `call`，回答另带 `choice`——作者为这一次挑的模型与详细度）；`fs.watch` 监听工程（失败退化为轮询，带 250ms 去抖）；`openFile` 走内置编辑器；`openBeside` 开在第二块编辑区。`progress` 只提供 signal——进度由 `core/runtime/progress.ts` 结构化推给网页。`bind` / `unbind` 随 Hub 热换工程根。 |
-| [promptHub.ts](promptHub.ts) | 未决网页弹窗的登记与回执匹配。WS 全部断开时一律按取消处理。 |
+| [promptHub.ts](promptHub.ts) | 未决网页弹窗的排队与回执匹配：一次只推一个，窗口连上来时把没答的那个再推一遍；没有窗口满一分钟才按取消处理，之后再点的回一句「已经失效」。 |
 | [terminalHost.ts](terminalHost.ts) | `Host` 的终端实现，只给 `novelwarden init` 用：问答走 readline，`openFile` 报一句路径。有了它，CLI 只是「第三个宿主」，「初始化工程」这条流程仍然只有一份实现。 |
 | [page.ts](page.ts) | **布局**：标题栏（文件 / 编辑 / 视图 / 帮助）+ 活动栏 + 侧栏 + 内置编辑器；无工程时编辑器区是欢迎页（开始三条路——新建一本书、导入写好的书、打开文件夹——、最近、怎么上手，「帮助 → 欢迎页面」随时再打开）。六个 pane 的 DOM 全部取自 [../shared/panes.ts](../shared/panes.ts)（含只有这里装配的「文件」页），这里没有第二份。 |
 | [serve.ts](serve.ts) | 起 HTTP + WebSocket 服务、与运行时无关的那一面：形状照 `Bun.serve` 摆（`fetch(req, ctl)` + `websocket` 三个回调），有 `Bun` 这个全局就原样交给 `Bun.serve`，没有就交给 `nodeServe.ts`。 |

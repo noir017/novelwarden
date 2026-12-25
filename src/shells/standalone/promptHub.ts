@@ -4,38 +4,56 @@ type PromptRequest = Extract<OutMessage, { type: 'prompt' }>;
 /** 前端的回答：`value`，确认框带下拉框时另有 `choice`。 */
 export type PromptReply = Pick<Extract<InMessage, { type: 'promptResult' }>, 'value' | 'choice'>;
 
+interface Pending {
+  msg: PromptRequest;
+  done: (reply: PromptReply) => void;
+}
+
 /**
- * 管理未决的网页弹窗：ask() 经广播函数发一条 prompt 消息，
- * 等前端回 promptResult 后 resolve。页面全部断开时统一按取消处理。
+ * 管理未决的网页弹窗：ask() 经广播函数发一条 prompt 消息，等前端回 promptResult 后 resolve。
+ *
+ * **一次只推一个**，前一个有了结果才推下一个：网页上只画得下一个，后到的会把先到的顶掉，先到的那一问就再也等不到回答。
+ * 页面断开不立刻取消（手机熄屏、切网络断一下就回来），重连时由 {@link resend} 再推一遍；
+ * 等多久、什么时候 {@link cancelAll} 由 `WorkspaceHub` 定。
  */
 export class PromptHub {
   private seq = 0;
-  private pending = new Map<string, (reply: PromptReply) => void>();
+  /** 排着队的弹窗，第一个是推出去了、正等回答的。 */
+  private readonly queue: Pending[] = [];
 
   constructor(private readonly broadcast: (msg: OutMessage) => void) {}
 
   ask(req: Omit<PromptRequest, 'type' | 'requestId'>): Promise<PromptReply> {
-    const requestId = `p${++this.seq}-${Date.now().toString(36)}`;
+    const msg: PromptRequest = { type: 'prompt', requestId: `p${++this.seq}-${Date.now().toString(36)}`, ...req };
     return new Promise((resolve) => {
-      this.pending.set(requestId, resolve);
-      this.broadcast({ type: 'prompt', requestId, ...req });
+      this.queue.push({ msg, done: resolve });
+      if (this.queue.length === 1) {
+        this.broadcast(msg);
+      }
     });
   }
 
-  resolve(requestId: string, reply: PromptReply): void {
-    const done = this.pending.get(requestId);
-    if (!done) {
-      return;
+  /** 前端的一个回答。false = 没有在等它：断线太久已经取消了，或者别的窗口先答过。 */
+  resolve(requestId: string, reply: PromptReply): boolean {
+    if (this.queue[0]?.msg.requestId !== requestId) {
+      return false;
     }
-    this.pending.delete(requestId);
-    done(reply);
+    this.queue.shift()!.done(reply);
+    this.resend(this.broadcast);
+    return true;
   }
 
-  /** WS 全部断开时，未决弹窗一律按取消处理。 */
-  cancelAll(): void {
-    for (const done of this.pending.values()) {
-      done({});
+  /** 把正等回答的那一个推给 `send`（刚连上的窗口）。没有就什么都不做。 */
+  resend(send: (msg: OutMessage) => void): void {
+    if (this.queue.length > 0) {
+      send(this.queue[0].msg);
     }
-    this.pending.clear();
+  }
+
+  /** 没人答得了了：排着的一律按取消处理。 */
+  cancelAll(): void {
+    for (const p of this.queue.splice(0)) {
+      p.done({});
+    }
   }
 }

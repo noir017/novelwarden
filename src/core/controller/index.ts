@@ -153,11 +153,11 @@ export class ChatController {
   /** @internal controller/ 同包用；壳不要读。 */
   tab: Tab = 'chat';
   /**
-   * 前端说过「此刻同时看得见」的那几页（`visibleTabs`，独立版工作台）。插件形态从不发，一直是空的，
+   * 前端说过「此刻同时看得见」的那几页（`visibleTabs`，独立版工作台）。插件形态从不发，一直没有，
    * 一切照旧只看 {@link tab}。
    * @internal controller/ 同包用；壳不要读。
    */
-  visibleTabs: Tab[] = [];
+  visibleTabs: Tab[] | undefined;
   /**
    * 正在跑的那次生成。
    *
@@ -386,8 +386,16 @@ export class ChatController {
     closeDatabase(this.project);
   }
 
-  /** 广播给所有已挂载的宿主，两个视图始终一致。@internal 同包用。 */
-  post(message: OutMessage | AddonMessage): void {
+  /**
+   * 广播给所有已挂载的宿主，两个视图始终一致。给了 `to` 就只发给它（{@link resendFullState}），攒着的流式文本先照常发给
+   * 所有人：那一截已经算在快照里，晚到会在 `to` 那边重复一遍。@internal 同包用。
+   */
+  post(message: OutMessage | AddonMessage, to?: ViewHost['post']): void {
+    if (to) {
+      this.deltaBatcher.flush();
+      to(message);
+      return;
+    }
     this.deltaBatcher.push(message);
   }
 
@@ -428,33 +436,38 @@ export class ChatController {
   /**
    * 重放当前页签的全部数据。新前端连接挂上来时调用——
    * webview 被销毁重建或网页刷新/重连后，靠这一套消息即可恢复。
+   *
+   * `to`：还有别的窗口开着时，只推给刚连上的那一个——广播出去会把别的窗口正看着的页切走、对话重画一遍。
+   * 这时**不动去重签名**：别的窗口没收到这一份，动了的话，磁盘上刚变的那一次它们就再也等不到了。
    */
-  async resendFullState(): Promise<void> {
+  async resendFullState(to?: ViewHost['post']): Promise<void> {
     await this.ensureSessionsRestored();
     const snap = await this.snapshot();
     // 走 `init` 这条路，不经过 `pushState` 的去重判断；但把签名同步成这一份，
     // 不然下一次自然刷新的 `pushState` 会拿旧签名跟新内容比，白推一次本该去重的更新。
-    this.stateSig = JSON.stringify(snap.state);
-    this.post({ type: 'init', state: snap.state });
+    if (!to) {
+      this.stateSig = JSON.stringify(snap.state);
+    }
+    this.post({ type: 'init', state: snap.state }, to);
     // 新连上的前端手上什么都没有：章节索引与体检词表不论变没变都推一份。
-    this.pushChapterIndex(snap.chapters, true);
-    await pushCheckTerms(this, { force: true, book: snap.book });
-    this.post({ type: 'tab', tab: this.tab });
-    this.post({ type: 'session', session: serializeSession(this.current) });
-    this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) });
-    this.post({ type: 'busy', value: this.busy });
+    this.pushChapterIndex(snap.chapters, true, to);
+    await pushCheckTerms(this, { force: true, book: snap.book, to });
+    this.post({ type: 'tab', tab: this.tab }, to);
+    this.post({ type: 'session', session: serializeSession(this.current) }, to);
+    this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) }, to);
+    this.post({ type: 'busy', value: this.busy }, to);
     // 刷新页面时长任务多半还在跑，进度条必须立刻接上，别让人以为任务没了。
-    this.post({ type: 'tasks', tasks: activeTasks(this.project.root) });
+    this.post({ type: 'tasks', tasks: activeTasks(this.project.root) }, to);
     // 还没答的权限卡片也要跟着回来：它挂在会话的气泡上（上面那条 session 已经
     // 把气泡带回来了），循环这会儿正卡在那里等回答。
-    resendGates(this);
+    resendGates(this, to);
     for (const addon of this.addons) {
-      await addon.resendFullState?.();
+      await addon.resendFullState?.(to);
     }
-    this.post({ type: 'gitSync', status: this.gitSync.getStatus() });
+    this.post({ type: 'gitSync', status: this.gitSync.getStatus() }, to);
     // force=true：新/重连的前端一无所有，project/pipeline 等页签数据不论签名是否与
     // 上次推给别的窗口的相同，都要强制推一份，不能被签名去重吞掉。
-    await this.pushTabData(undefined, true);
+    await this.pushTabData(undefined, true, to);
   }
 
   async dispatch(rawMsg: InMessage | AddonMessage): Promise<void> {
@@ -471,6 +484,10 @@ export class ChatController {
 
       case 'switchTab':
         this.tab = msg.tab;
+        // 紧跟着的那条 `visibleTabs` 会带上它：先记下，不然同一页补两遍。
+        if (this.visibleTabs && !this.visibleTabs.includes(msg.tab)) {
+          this.visibleTabs = [...this.visibleTabs, msg.tab];
+        }
         // 只补切过去的这一页：别的看得见的页数据本来就在前端手上。
         // force=true——这一页刚从不可见变可见，哪怕内容签名没变也要推一份，不能被去重吞掉。
         await this.pushTabData([msg.tab], true);
@@ -927,6 +944,7 @@ export class ChatController {
       case 'closeFolder':
       case 'activateWorkspace':
       case 'windowFocus':
+      case 'ping':
       case 'openLogDir':
       case 'createFile':
       case 'openReadme':
@@ -1020,18 +1038,20 @@ export class ChatController {
   }
 
   /**
-   * 推章节索引（`chapterIndex`）。内容与上一次推的一样就不推；`force` 给新连上的前端。
+   * 推章节索引（`chapterIndex`）。内容与上一次推的一样就不推；`force` 给新连上的前端，`to` 见 {@link resendFullState}。
    *
    * 为什么单独一条、不塞进 `ViewState`：`state` 每次 `pushState` 都整份推，而章节索引绝大多数时候没变；
    * 为什么不复用工程树：那棵树要额外读角色卡、设定、草稿、叙事线、出场索引，只在「工程」页签开着时才推。
    */
-  private pushChapterIndex(chapters: ChapterIndexEntry[], force = false): void {
+  private pushChapterIndex(chapters: ChapterIndexEntry[], force = false, to?: ViewHost['post']): void {
     const sig = JSON.stringify(chapters);
     if (!force && sig === this.chapterIndexSig) {
       return;
     }
-    this.chapterIndexSig = sig;
-    this.post({ type: 'chapterIndex', chapters });
+    if (!to) {
+      this.chapterIndexSig = sig;
+    }
+    this.post({ type: 'chapterIndex', chapters }, to);
   }
 
   /**
@@ -1077,52 +1097,53 @@ export class ChatController {
   }
 
   /**
-   * 此刻看得见的页签：`switchTab` 的那一页，加上前端用 `visibleTabs` 说过的那几页。
+   * 此刻看得见的页签：前端用 `visibleTabs` 说过的那几页；没说过（插件形态、刚连上）就是 `switchTab` 的那一页。
+   * 说过之后不再硬算上 `switchTab` 那一页：它可能正被盖着（手机上翻到正文），每存一次盘都推一棵没人看的工程树。
    * @internal controller/ 同包用；壳不要读。
    */
   showingTabs(): Tab[] {
-    return [...new Set<Tab>([this.tab, ...this.visibleTabs])];
+    return this.visibleTabs ?? [this.tab];
   }
 
   /** 这一页此刻看得见没有（{@link showingTabs}）。@internal controller/ 同包用；壳不要读。 */
   isShowing(tab: Tab): boolean {
-    return this.tab === tab || this.visibleTabs.includes(tab);
+    return this.showingTabs().includes(tab);
   }
 
   /**
    * 补齐页签需要的数据，缺省是此刻看得见的全部（{@link showingTabs}）。
    * 只推可见页签的——工程页要遍历全部章节算定稿状态，
-   * 每保存一次正文都跑一遍没必要。
+   * 每保存一次正文都跑一遍没必要。`to` 见 {@link resendFullState}。
    * @internal controller/ 同包用；壳不要读。
    */
-  async pushTabData(tabs: Tab[] = this.showingTabs(), force = false): Promise<void> {
+  async pushTabData(tabs: Tab[] = this.showingTabs(), force = false, to?: ViewHost['post']): Promise<void> {
     for (const tab of tabs) {
-      await this.pushOneTab(tab, force);
+      await this.pushOneTab(tab, force, to);
     }
   }
 
-  private async pushOneTab(tab: Tab, force = false): Promise<void> {
+  private async pushOneTab(tab: Tab, force: boolean, to?: ViewHost['post']): Promise<void> {
     for (const addon of this.addons) {
-      await addon.pushTabData?.(tab);
+      await addon.pushTabData?.(tab, to);
     }
     if (tab === 'project') {
-      await this.pushProject(force);
+      await this.pushProject(force, to);
     } else if (tab === 'files') {
       // 资源管理器只重推前端说过它关心的那些目录；一个都没登记（刚切过来、
       // 前端还没发 listDir）时什么也不做，等那条消息到了自然会推。
-      await pushDirListings(this, this.watchedDirs);
+      await pushDirListings(this, this.watchedDirs, false, to);
     } else if (tab === 'history') {
-      await this.pushSessions();
+      await this.pushSessions(to);
     } else if (tab === 'settings') {
-      await pushSettings(this);
+      await pushSettings(this, undefined, to);
     } else if (tab === 'logs') {
       // 切到日志页时补一份全量；此后靠 sink 增量追加。
-      this.post({ type: 'logs', entries: recentLogs() });
+      this.post({ type: 'logs', entries: recentLogs() }, to);
     }
   }
 
   /** @internal controller/ 同包用；壳不要读。 */
-  async pushProject(force = false): Promise<void> {
+  async pushProject(force = false, to?: ViewHost['post']): Promise<void> {
     const tree = await buildProjectTree(this.project);
     // 保存/`fs.watch` 触发的自动刷新常见「工程树没变」：按签名去重；
     // 新窗口接入、切到工程页等主动场景由调用方传 force=true 旁路，绝不能漏推。
@@ -1130,24 +1151,29 @@ export class ChatController {
     if (!force && sig === this.projectSig) {
       return;
     }
-    this.projectSig = sig;
-    this.post({ type: 'project', tree });
+    if (!to) {
+      this.projectSig = sig;
+    }
+    this.post({ type: 'project', tree }, to);
   }
 
   /** @internal controller/ 同包用；壳不要读。 */
-  async pushSessions(): Promise<void> {
+  async pushSessions(to?: ViewHost['post']): Promise<void> {
     const list = (await this.store.list()).filter((s) => !s.agent);
-    this.post({
-      type: 'sessions',
-      list: list.map((s) => ({
-        id: s.id,
-        title: s.title,
-        updatedAt: s.updatedAt,
-        turnCount: s.turnCount,
-        preview: s.preview,
-        active: s.id === this.current.id,
-      })),
-    });
+    this.post(
+      {
+        type: 'sessions',
+        list: list.map((s) => ({
+          id: s.id,
+          title: s.title,
+          updatedAt: s.updatedAt,
+          turnCount: s.turnCount,
+          preview: s.preview,
+          active: s.id === this.current.id,
+        })),
+      },
+      to
+    );
   }
 
   // ---------------------------------------------------------------- 附件

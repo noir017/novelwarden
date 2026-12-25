@@ -27,7 +27,7 @@ npm run typecheck      # 含 media/tsconfig.json，前端与协议对不上会�
 | `src/addons/` | 并入 `view.js` | 两者 | 前端可选扩展槽契约（`MediaAddon`）与构建期探测注册表（如 `extensions/acp/media/` 托管 Agent 页签与设置面板） |
 | [`src/editor/`](src/editor/README.md) | `editor.js` | 仅独立版 | 内置编辑器：双编辑区、标签与乐观锁保存、撤销/重做、高亮镜像层、查找替换与段落排版；专题见 [总览页](src/editor/overviews.md)、[快捷键/预览/外观专注](src/editor/shortcuts-and-preview.md)、[写作辅助工具](src/editor/tools.md) |
 | [`src/explorer/`](src/explorer/README.md) | `explorer.js` | 仅独立版 | 侧栏「文件」页的真实目录树懒加载资源管理器 |
-| `src/bridge/` | `bridge.js` | 仅独立版 | 把 WebSocket 伪装成 webview API（含断线 outbox） |
+| `src/bridge/` | `bridge.js` | 仅独立版 | 把 WebSocket 伪装成 webview API（含断线 outbox、自动重连、心跳与「登录已失效」提示） |
 | `src/css/view/` | `view.css` | 两者 | 面板样式，全部走 `--vscode-*` 变量 |
 | `src/css/standalone/` | `standalone.css` | 仅独立版 | 深 / 浅 / 护眼三套主题变量、工作台布局与正文排版变量（`look.css`） |
 | `src/protocol.ts` | — | — | 从 `core/protocol` 转出全部前后端消息类型（纯类型，零运行时代码） |

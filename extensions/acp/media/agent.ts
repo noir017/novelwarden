@@ -26,7 +26,6 @@ import type {
   SessionListItem,
   TurnPlanEntry,
 } from '../../../media/src/protocol';
-import { fmt } from '../../../media/src/view/format';
 import { toggleButtonMenu } from '../../../media/src/view/menu';
 import { placeAtPoint, visibleArea } from '../../../media/src/view/menuPlace';
 import {
@@ -39,8 +38,10 @@ import {
   buildToolRow,
   buildTurn,
   dropEmptyText,
+  formatAgentUsage,
   lastSegment,
   segmentAnchor,
+  toolKindLabel,
   toolStripOf,
   updateAgentPlan as updatePlanInBubble,
   updateAgentUsage as updateUsageInBubble,
@@ -51,7 +52,7 @@ import { revealTab, showTab } from '../../../media/src/view/tabs';
 import { toast } from '../../../media/src/view/toast';
 import { agentDisplayName, agentStore, isAgentBusy, stateAgents } from './state';
 
-// ---------------------------------------------------------------- 标签与格式化
+// ---------------------------------------------------------------- 标签
 
 const PHASE_LABEL: Record<AgentSessionPhase, string> = {
   closed: '未启动',
@@ -71,60 +72,6 @@ const CATEGORY_LABEL: Record<string, string> = {
   mode: '模式',
   thought_level: '思考深度',
 };
-
-const TOOL_KIND_META: Record<string, { icon: string; label: string }> = {
-  read: { icon: '📄', label: '读取' },
-  search: { icon: '🔍', label: '搜索' },
-  fetch: { icon: '🌐', label: '联网' },
-  web: { icon: '🌐', label: '联网' },
-  think: { icon: '💭', label: '思考' },
-  edit: { icon: '✏️', label: '编辑' },
-  write: { icon: '✏️', label: '写入' },
-  delete: { icon: '🗑️', label: '删除' },
-  move: { icon: '📦', label: '移动' },
-  execute: { icon: '⚙️', label: '执行' },
-};
-
-export function toolKindIcon(toolKind?: string): string {
-  return (toolKind && TOOL_KIND_META[toolKind]?.icon) || '🔧';
-}
-
-export function toolKindLabel(toolKind?: string): string {
-  return (toolKind && TOOL_KIND_META[toolKind]?.label) || toolKind || '原生工具';
-}
-
-/** 格式化托管 agent 用量（token、上下文占比与费用）。无有效字段时返回空串。 */
-export function formatAgentUsage(usage?: AgentTurnUsage): string {
-  if (!usage) {
-    return '';
-  }
-  const parts: string[] = [];
-  if (usage.inputTokens !== undefined || usage.outputTokens !== undefined) {
-    const segs: string[] = [];
-    if (usage.inputTokens !== undefined) {
-      segs.push(`输入 ${fmt(usage.inputTokens)}`);
-    }
-    if (usage.outputTokens !== undefined) {
-      segs.push(`输出 ${fmt(usage.outputTokens)}`);
-    }
-    if (usage.totalTokens !== undefined) {
-      segs.push(`共 ${fmt(usage.totalTokens)}`);
-    }
-    parts.push(segs.join(' / '));
-  } else if (usage.totalTokens !== undefined) {
-    parts.push(`${fmt(usage.totalTokens)} token`);
-  }
-  if (usage.usedTokens !== undefined && usage.contextSize !== undefined && usage.contextSize > 0) {
-    parts.push(`上下文 ${fmt(usage.usedTokens)} / ${fmt(usage.contextSize)}`);
-  } else if (usage.usedTokens !== undefined) {
-    parts.push(`已用 ${fmt(usage.usedTokens)} token`);
-  }
-  if (usage.cost && Number.isFinite(usage.cost.amount)) {
-    const symbol = usage.cost.currency === 'USD' ? '$' : `${usage.cost.currency} `;
-    parts.push(`${symbol}${usage.cost.amount.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`);
-  }
-  return parts.join(' · ');
-}
 
 // ---------------------------------------------------------------- DOM 探测（能力式）
 

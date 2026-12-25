@@ -6,6 +6,7 @@
  * | 「● 未保存」→「保存中…」→「已保存 14:32」，存成了不弹 toast，冲突照样弹 | 从前每次 Ctrl+S 都弹「已保存 路径」 |
  * | 发出去 10 秒没回音说一句 | 断线时消息在 bridge 的 outbox 里等重连，作者得知道还没存上 |
  * | 同一份同一时刻只有一个保存在路上，期间又改了等回执后再存一次 | 两个保存同时在路上，后一个带的是过期的基线，必撞假冲突 |
+ * | 回执的文字比发出去的多了一笔（细纲的梗概指纹）：编辑器跟着换，仍是「已保存」，光标不串位、一次撤销退干净 | 基线换了而编辑区没换，就会一直显示「未保存」 |
  * | 自动保存缺省关，「文件 → 自动保存」打 ✓，状态栏标出来 | 正文一保存，定稿过的章就回到「待定稿」，得是作者自己选的 |
  * | 停笔 2 秒（组字中不算）、切走标签、窗口失焦 / 页面藏起来时保存 | 三个时机 |
  * | 撞上冲突就停止自动保存这一份，直到冲突解决；磁盘上没了的不存；对话框开着不存 | 绝不强制保存、绝不静默重建、不抢在作者决定之前 |
@@ -109,6 +110,47 @@ describe('保存状态', { skip: JSDOM_SKIP }, () => {
     t.type('甲，改了，又打了几个字');
     t.saved('a.md', '甲，改了', 'h1');
     assert.match(t.status(), /^● 未保存/);
+  });
+});
+
+describe('回执的文字与发出去的不一样：后端落盘之后又记了一笔账（细纲的梗概指纹）', { skip: JSDOM_SKIP }, () => {
+  const head = '---\ntargetWords: 3000\n---\n\n## 梗概\n\n';
+  const booked = '---\ntargetWords: 3000\nupstreamHash: 0123456789abcdef\n---\n\n## 梗概\n\n';
+  const open = () => {
+    const s = setup();
+    s.ui.post({ type: 'editorOpen', file: file('a.md', `${head}甲`, { hash: 'h0' }) });
+    s.type(`${head}甲，改了`);
+    s.area().setSelectionRange(head.length + 1, head.length + 3);
+    s.key('s', { ctrlKey: true });
+    return s;
+  };
+
+  test('没有接着打字：编辑区换成落盘的那一份，「已保存」，光标还在原来那几个字上', () => {
+    const s = open();
+    s.saved('a.md', `${booked}甲，改了`, 'h1');
+    assert.equal(s.area().value, `${booked}甲，改了`);
+    assert.match(s.status(), /^已保存/);
+    assert.equal(s.area().value.slice(s.area().selectionStart, s.area().selectionEnd), '，改');
+    assert.equal(s.toasts.length, 0);
+  });
+
+  test('撤销一次连这笔账一起退掉，不多出一步', () => {
+    const s = open();
+    s.saved('a.md', `${booked}甲，改了`, 'h1');
+    s.key('z', { ctrlKey: true });
+    assert.equal(s.area().value, `${head}甲`);
+  });
+
+  test('保存期间又打了字：编辑区一个字不动，下一次带着新基线存', () => {
+    const s = open();
+    s.type(`${head}甲，改了，又改`);
+    s.saved('a.md', `${booked}甲，改了`, 'h1');
+    assert.equal(s.area().value, `${head}甲，改了，又改`);
+    assert.match(s.status(), /^● 未保存/);
+    s.key('s', { ctrlKey: true });
+    assert.equal(s.saves().at(-1).baseHash, 'h1');
+    s.saved('a.md', `${booked}甲，改了，又改`, 'h2');
+    assert.match(s.status(), /^已保存/);
   });
 });
 

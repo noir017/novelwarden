@@ -35,7 +35,7 @@ export const chapterHandler: Handler = {
   /** 章节没有上游指纹，只同步 manifest。 */
   async after(ctx: HandlerCtx) {
     await ctx.project.syncManifest();
-    return [];
+    return { side: [] };
   },
 
   async companions(ctx: HandlerCtx, from: string, to: string) {

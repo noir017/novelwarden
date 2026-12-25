@@ -46,6 +46,7 @@ import {
 import type { Section } from './actions';
 import { SECTIONS } from './actions';
 import { isCurrentPlot } from './current';
+import { openable } from './rowKeys';
 import { showProjectTab } from './tabs';
 import type { ProjectTab } from './tabs';
 import { foldedVolumes, indentOf, lastTree, loreView, openFolders, openGroups } from './treeState';
@@ -165,7 +166,7 @@ function buildFolderRow(node: ProjectDirNode, depth: number, section: Section, f
   };
   if (!forced) {
     caret.addEventListener('click', toggle);
-    label.addEventListener('click', toggle);
+    openable(row, label, node.relPath, toggle);
   }
 
   onContextMenu(row, () => {
@@ -201,7 +202,7 @@ function openTargetOf(p: ProjectPlotNode): string {
 function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElement {
   // row-plot + data-plot 是悬停浮窗的抓手：事件委托在 projectBody 上，
   // 行被重渲染丢弃也不会留下失效的监听器。
-  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}${isCurrentPlot(p) ? ' is-current' : ''}`);
+  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}`);
   row.dataset.plot = p.relPath;
   row.style.paddingLeft = `${indentOf(depth)}px`;
 
@@ -234,9 +235,7 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   // 章节列表时，想看的多半就是这一章写成了什么样、对不对得上细纲。并排是宿主的能力，
   // 由后端按能力决定开几份、旁边开细纲还是草稿（跟上一次走，细纲没有就按模板建）；「进入这一章」在右键菜单与行尾那颗按钮里。
   // 单击开成临时标签（下一次单击别的章换掉它），双击（第二下点击）开成正常标签——转正。
-  label.addEventListener('click', (e) =>
-    vscode.postMessage(openChapterMessage(p.relPath, e.detail < 2))
-  );
+  openable(row, label, p.relPath, (preview) => vscode.postMessage(openChapterMessage(p.relPath, preview)));
   row.appendChild(label);
 
   // 状态徽章：这一章现在的状态。**已同步的不挂**——一列「已同步」只是噪声。
@@ -336,16 +335,40 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   return row;
 }
 
-/** 章节组的全部行。扁平列表——顺序即章号。 */
-export function buildPlotRows(plots: ProjectPlotNode[], nextNo: number): HTMLElement[] {
-  return plots.map((p) => buildPlotRow(p, nextNo));
+/** 画着的章节行：relPath → 那一行，与它是照什么画的。 */
+let drawnPlots = new Map<string, { from: string; row: HTMLElement }>();
+
+/**
+ * 章节组的全部行。没分卷就是扁平列表，顺序即章号。
+ *
+ * 每存一次盘后端就推一棵新树，几百章里通常只变了一章：没变的章接着用原来那个节点，不重建。
+ */
+export function buildChapterRows(tree: ProjectTree): HTMLElement[] {
+  const old = drawnPlots;
+  drawnPlots = new Map();
+  const rowOf = (p: ProjectPlotNode, depth = 0): HTMLElement => {
+    // buildPlotRow 用到的全在这里：多画一样别的东西，这里也要跟着加。
+    const from = JSON.stringify([
+      p,
+      p.no === tree.nextChapterNo,
+      depth,
+      tree.failures?.[p.chapterPath],
+      tree.failures?.[p.plotPath],
+    ]);
+    const was = old.get(p.relPath);
+    const row = was?.from === from ? was.row : buildPlotRow(p, tree.nextChapterNo, depth);
+    row.classList.toggle('is-current', isCurrentPlot(p));
+    drawnPlots.set(p.relPath, { from, row });
+    return row;
+  };
+  return tree.volumes.length > 0 ? buildVolumeRows(tree, rowOf) : tree.plots.map((p) => rowOf(p));
 }
 
 /**
  * 分了卷的书（2026-10-23）：一卷一个可折叠的标题行，下面是这一卷的章，卷里照旧按章号。
  * 卷的先后、哪一卷是新章的落点都是后端排好的（`ProjectTree.volumes`）。
  */
-export function buildVolumeRows(tree: ProjectTree): HTMLElement[] {
+function buildVolumeRows(tree: ProjectTree, rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement): HTMLElement[] {
   const rows: HTMLElement[] = [];
   for (const v of tree.volumes) {
     rows.push(buildVolumeRow(v, tree.chaptersRoot));
@@ -356,7 +379,7 @@ export function buildVolumeRows(tree: ProjectTree): HTMLElement[] {
     rows.push(
       ...(plots.length === 0
         ? [emptyRow(v.latest ? '（空卷：接下来新建的章落在这里）' : '（空卷）', 1)]
-        : plots.map((p) => buildPlotRow(p, tree.nextChapterNo, 1)))
+        : plots.map((p) => rowOf(p, 1)))
     );
   }
   return rows;
@@ -395,7 +418,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
     rerender();
   };
   caret.addEventListener('click', toggle);
-  label.addEventListener('click', toggle);
+  openable(row, label, v.relPath, toggle);
 
   onContextMenu(row, () => [
     { label: open ? '折叠' : '展开', run: toggle },
@@ -448,9 +471,9 @@ function buildArchitectureRow(a: ArchitectureRow): HTMLElement {
   label.title = !group
     ? a.relPath
     : `切到「${group.label}」页签`;
-  label.addEventListener('click', (e) => {
+  openable(row, label, a.key, (preview) => {
     if (!group) {
-      openPath(a.relPath, { preview: e.detail < 2 });
+      openPath(a.relPath, { preview });
     } else {
       revealGroup(group);
     }
@@ -525,7 +548,7 @@ export function buildFileRow(f: ProjectFile, icon: string, depth?: number): HTML
   const label = mk('span', 'row-label', f.label);
   label.title = f.relPath;
   // 单击开成临时标签，双击转正（见章节那一行）。
-  label.addEventListener('click', (e) => openPath(f.relPath, { preview: e.detail < 2 }));
+  openable(row, label, f.relPath, (preview) => openPath(f.relPath, { preview }));
   row.appendChild(label);
 
   if (f.detail) {
@@ -685,7 +708,7 @@ function buildLoreThinRow(t: LoreThinEntry): HTMLElement {
   label.title = `第 ${t.chapters.join('、')} 章要用到\n右键「展开…」把它往前想细`;
   if (t.relPath) {
     const relPath = t.relPath;
-    label.addEventListener('click', (e) => openPath(relPath, { preview: e.detail < 2 }));
+    openable(row, label, relPath, (preview) => openPath(relPath, { preview }));
   }
   row.appendChild(label);
 

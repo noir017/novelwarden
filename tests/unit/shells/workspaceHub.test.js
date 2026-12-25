@@ -596,6 +596,46 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
     assert.equal(pc.ofType('editorOpen').length, 1);
   });
 
+  test('手机连上来：全量状态只推给它，电脑上正开着的页、对话不动', async () => {
+    const pc = await openWindow(projA);
+    await pc.send({ type: 'switchTab', tab: 'project' });
+    pc.clear();
+    const phone = await openWindow(projA);
+    // 最近打开的列表、日志本来就是给所有窗口的。
+    const others = pc.messages.map((m) => m.type).filter((t) => t !== 'workspaces' && t !== 'log');
+    assert.deepEqual(others, []);
+    for (const type of ['init', 'tab', 'session', 'attachments', 'busy', 'tasks', 'project']) {
+      assert.equal(phone.ofType(type).length, 1, `手机没收到 ${type}`);
+    }
+
+    phone.clear();
+    await phone.send({ type: 'ready' });
+    assert.equal(phone.ofType('init').length, 1);
+    assert.equal(pc.ofType('init').length, 0, '重连后发的 ready 也一样');
+  });
+
+  test('看得见哪几页按窗口各记各的：手机翻到正文盖住工程页，电脑上开着的那一份照样跟着磁盘变', async () => {
+    const pc = await openWindow(projA);
+    await pc.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    const phone = await openWindow(projA);
+    await phone.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    await phone.send({ type: 'visibleTabs', tabs: ['chat'] });
+    const rt = pc.conn.runtime;
+    const diskChanged = () => runInScope(rt.scope, () => rt.controller.pushState());
+    pc.clear();
+    await diskChanged();
+    assert.equal(pc.ofType('project').length, 1, '手机盖住了自己的，电脑也跟着收不到了');
+
+    // 电脑走了：只剩盖着的手机，不用再推；手机翻回来补一份。
+    hub.disconnect(pc.conn);
+    phone.clear();
+    await diskChanged();
+    assert.equal(phone.ofType('state').length, 1);
+    assert.equal(phone.ofType('project').length, 0);
+    await phone.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    assert.equal(phone.ofType('project').length, 1);
+  });
+
   test('保存的回执两边都收到（另一边要知道磁盘变了），带着发起方的号', async () => {
     const pc = await openWindow(projA);
     const phone = await openWindow(projA);
@@ -615,6 +655,97 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
     await w.send({ type: 'saveFile', path: 'dir.txt', text: '新', requestId: 'e-1' });
     assert.equal(w.last('editorError')?.requestId, 'e-1');
     fs.rmSync(path.join(projA, 'dir.txt'), { recursive: true });
+  });
+});
+
+describe('WorkspaceHub：弹窗开着时断线', () => {
+  const ask = (rt, message) => runInScope(rt.scope, () => rt.host.confirm(message, ['开始', '跳过']));
+  const answer = (w, prompt, value) => w.send({ type: 'promptResult', requestId: prompt.requestId, value });
+
+  test('一会儿就重连上：没答的那个再推一遍，点了算数', async () => {
+    hub = new WorkspaceHub({ config, windowDir, idleMs: 60_000 });
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+
+    const back = await openWindow(projA);
+    assert.equal(back.ofType('prompt').length, 1, '重连后弹窗没有再推');
+    assert.deepEqual(back.last('prompt'), shown);
+    await answer(back, shown, '跳过');
+    assert.equal(await pending, '跳过');
+    assert.equal(back.ofType('toast').length, 0);
+  });
+
+  test('断开期间点的，连上先到的就是这个回答：同样算数，不再推一遍', async () => {
+    hub = new WorkspaceHub({ config, windowDir, idleMs: 60_000 });
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+
+    const messages = [];
+    const conn = hub.connect((m) => messages.push(m), projA, { deferReady: true });
+    windows.push(conn);
+    await hub.receive(conn, { type: 'promptResult', requestId: shown.requestId, value: '开始' });
+    await hub.receive(conn, { type: 'ready' });
+    assert.equal(await pending, '开始');
+    assert.equal(messages.filter((m) => m.type === 'prompt').length, 0);
+  });
+
+  test('断太久：按取消处理；回来再点，说一句已经失效', async () => {
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+    assert.equal(await pending, undefined);
+
+    const back = await openWindow(projA);
+    assert.equal(back.ofType('prompt').length, 0);
+    await answer(back, shown, '开始');
+    assert.match(back.last('toast')?.message ?? '', /弹窗已经失效/);
+  });
+
+  test('别的窗口答过了：这边再点说一句已经失效；点取消不说', async () => {
+    const pc = await openWindow(projA);
+    const phone = await openWindow(projA);
+    const pending = ask(pc.conn.runtime, '要开始吗？');
+    await answer(pc, pc.last('prompt'), '开始');
+    assert.equal(await pending, '开始');
+    await answer(phone, phone.last('prompt'), undefined);
+    assert.equal(phone.ofType('toast').length, 0);
+    await answer(phone, phone.last('prompt'), '跳过');
+    assert.match(phone.last('toast')?.message ?? '', /弹窗已经失效/);
+    assert.equal(pc.ofType('toast').length, 0, '提示只给点的那个窗口');
+  });
+
+  test('两个弹窗前后脚到：一次只出一个，答完第一个再出第二个，两个都等得到回答', async () => {
+    const w = await openWindow(projA);
+    const first = ask(w.conn.runtime, '第一问');
+    const second = ask(w.conn.runtime, '第二问');
+    assert.deepEqual(w.ofType('prompt').map((m) => m.message), ['第一问'], '后到的把先到的顶掉了');
+    await answer(w, w.last('prompt'), '开始');
+    assert.equal(await first, '开始');
+    assert.deepEqual(w.ofType('prompt').map((m) => m.message), ['第一问', '第二问']);
+    await answer(w, w.last('prompt'), '跳过');
+    assert.equal(await second, '跳过');
+  });
+});
+
+describe('WorkspaceHub：心跳', () => {
+  test('马上回 pong：不等工程开好，也不算在操作这个窗口', async () => {
+    const a = await openWindow(projA);
+    await openWindow(projB);
+    assert.equal(hub.defaultRoot(), real(projB));
+    a.clear();
+    let opened;
+    a.conn.ready = new Promise((r) => (opened = r));
+    const sent = a.send({ type: 'ping' });
+    const early = [...a.messages];
+    opened();
+    await sent;
+    assert.deepEqual(early, [{ type: 'pong' }]);
+    assert.equal(hub.defaultRoot(), real(projB), '后台标签的心跳不能把「最近操作」抢过去');
   });
 });
 

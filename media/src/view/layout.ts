@@ -344,9 +344,19 @@ function closeSessionDrop(): void {
 
 // ---------------------------------------------------------------- 后端要知道的：此刻看得见哪几页
 
-/** 此刻看得见的几页（收起来的栏、没开的设置标签不算）。 */
+/** 手机上左侧栏那一页是底子：编辑区、对话、「更多」任何一层翻上来都把它整页盖住。 */
+function sideCovered(): boolean {
+  const body = document.body.classList;
+  return mode === 'phone' && ['editor-open', 'narrow-chat', 'phone-more'].some((c) => body.contains(c));
+}
+
+/**
+ * 此刻看得见的几页（收起来的栏、没开的设置标签、手机上被盖住的左侧栏不算）。对话栏被编辑区盖住时照旧算：它的数据不按页推，
+ * 后端靠它认「加入选区」加到对话还是 Agent。
+ */
 export function visibleTabs(): Tab[] {
-  return DATA_TABS.filter((t) => isTabActive(t));
+  const covered = sideCovered();
+  return DATA_TABS.filter((t) => isTabActive(t) && !(covered && SIDE_TABS.includes(t)));
 }
 
 /** 看得见的几页变了就告诉后端一声（新露出来的那几页它会补一份数据）。`force`：重连之后后端什么都不记得，再说一遍。 */
@@ -429,9 +439,10 @@ function click(btn: HTMLElement, tab: string): boolean {
       showProjectTab(sub);
       prefs.projectTab = sub;
     }
+    // 先说切到哪一页，再由 showTab 报「看得见哪几页」：反过来后端会把这一页的数据推两遍。
+    vscode.postMessage({ type: 'switchTab', tab: t });
     showTab(t);
     setSideOpen(true);
-    vscode.postMessage({ type: 'switchTab', tab: t });
     return true;
   }
   if (t === 'settings') {
@@ -601,6 +612,8 @@ export function installLayout(): void {
     syncVisibleTabs();
   });
   window.addEventListener('nf-editor-split', (e) => onSplit(e.detail.split));
+  // 手机上哪一层盖在左侧栏上面只记在 body 的类上，翻层的地方有好几处（编辑器、底栏、返回键）：盯着它，变了就再报一次。
+  new MutationObserver(() => syncVisibleTabs()).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   onMessage((msg) => {
     if (msg.type === 'init') {

@@ -3,7 +3,7 @@
  * 构建期由 `scripts/detect-addons.js` 生成 `generated.ts` 装配当前存在的扩展；
  * 扩展目录被删掉时生成空注册表，主工程照常编译与运行。
  */
-import type { ChatController } from '../controller';
+import type { ChatController, ViewHost } from '../controller';
 import type { Attachment, ChatSession, ChatTurn } from '../model/session';
 import type { InMessage, OutMessage, Tab, ViewState } from '../protocol';
 
@@ -62,10 +62,10 @@ export interface ControllerAddon {
   handleMessage?(msg: InMessage | AddonMessage): Promise<boolean> | boolean;
   /** 首次连接/刷新前归页与恢复会话。 */
   restoreSessions?(): Promise<void>;
-  /** `resendFullState` 时补推本扩展的会话、附件与运行态。 */
-  resendFullState?(): Promise<void>;
-  /** 切页或刷新当前页签数据时回调。 */
-  pushTabData?(tab: Tab): Promise<void>;
+  /** `resendFullState` 时补推本扩展的会话、附件与运行态。给了 `to` 就只推给它（`c.post(msg, to)`）。 */
+  resendFullState?(to?: ViewHost['post']): Promise<void>;
+  /** 切页或刷新当前页签数据时回调。`to` 同上。 */
+  pushTabData?(tab: Tab, to?: ViewHost['post']): Promise<void>;
   /** 往 `ViewState` 合并本扩展字段。 */
   enrichViewState?(state: ViewState): Promise<void>;
   /** 刷新外部探测状态（如设置保存后）。 */

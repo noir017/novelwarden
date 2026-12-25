@@ -7,6 +7,7 @@
  * | 磁盘变了（`pushState`）重推工程树，不重推同时开着的设置与日志 | 设置页正改着的东西会被盖掉，日志全量重画会把滚动拽走 |
  * | `switchTab` 只补切过去的那一页 | 别的看得见的页数据本来就在前端手上 |
  * | 会话下拉开着（history 看得见）时存一轮就推会话列表 | 从前只认 `tab === 'history'` |
+ * | 报过 `visibleTabs` 之后只认它：没报上来的页（手机上被正文盖住的工程页）磁盘变了也不推，翻回来补一份 | 从前 `switchTab` 那一页总算看得见，手机上写正文每存一次都推整棵树 |
  * | 不发 `visibleTabs`（插件形态）时一切照旧只看 `switchTab` 那一页 | 插件壳不受影响 |
  */
 const { describe, test, before, after } = require('node:test');
@@ -89,5 +90,29 @@ describe('visibleTabs：同时看得见的几页各推各的', () => {
     assert.equal(controller.isShowing('history'), false);
     assert.equal(controller.isShowing('logs'), false);
     assert.equal(controller.isShowing('project'), true, 'switchTab 的那一页总算');
+  });
+
+  test('工程页被盖住（手机上翻到正文）：磁盘变了不推工程树，state 照推', async () => {
+    await controller.handle({ type: 'visibleTabs', tabs: ['chat'] });
+    posted = [];
+    t.write('chapters/001-雨夜.md', '# 雨夜\n\n他推开门，雨停了。\n');
+    await controller.pushState();
+    assert.equal(count('project'), 0);
+    assert.equal(count('state'), 1);
+  });
+
+  test('翻回来：补一份工程树，而且只有一份（先 switchTab 后 visibleTabs）', async () => {
+    posted = [];
+    await controller.handle({ type: 'switchTab', tab: 'project' });
+    await controller.handle({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    assert.equal(count('project'), 1);
+    assert.ok(posted.find((m) => m.type === 'project').tree.totalWords > 5);
+  });
+
+  test('没经 switchTab 露出来的（按返回收下正文）也补一份', async () => {
+    await controller.handle({ type: 'visibleTabs', tabs: ['chat'] });
+    posted = [];
+    await controller.handle({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    assert.equal(count('project'), 1);
   });
 });

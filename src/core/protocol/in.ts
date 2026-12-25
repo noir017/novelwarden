@@ -68,7 +68,7 @@ export type InMessage =
   | { type: 'switchTab'; tab: Tab }
   /**
    * 前端同时摆着好几页（独立版工作台：左侧栏一页、右侧对话栏一页、底部日志、设置标签、会话下拉）：
-   * 此刻看得见的全部页签。后端按它推数据，与 `switchTab` 的那一页取并集；不发就只认 `switchTab`。
+   * 此刻看得见的全部页签（手机上被盖住的左侧栏那一页不算）。后端按它推数据；不发就只认 `switchTab` 的那一页。
    */
   | { type: 'visibleTabs'; tabs: Tab[] }
   | { type: 'send'; payload: SendPayload }
@@ -333,6 +333,8 @@ export type InMessage =
   | { type: 'activateWorkspace'; id: string }
   /** 独立版：这个窗口拿到了焦点。没指定工程的 MCP 调用落到最近操作的窗口上。 */
   | { type: 'windowFocus' }
+  /** 独立版：连接还通不通（`bridge/socket.ts` 隔一会儿问一次）。马上回 `pong`，不算在操作这个窗口。 */
+  | { type: 'ping' }
   | { type: 'openLogDir' }
   /** 有工程时经 workspace 写文件；已存在拒绝。`text` 缺省为空。 */
   | { type: 'createFile'; relPath: string; text?: string }

@@ -1,4 +1,4 @@
-import type { ChatController } from './index';
+import type { ChatController, ViewHost } from './index';
 import {
   deleteEntry,
   deletePlot,
@@ -33,7 +33,8 @@ const log = scoped('面板');
 export async function pushDirListings(
   c: ChatController,
   dirs: string[],
-  ephemeral?: boolean
+  ephemeral?: boolean,
+  to?: ViewHost['post']
 ): Promise<void> {
   // 选择器一次性列举不能改掉资源管理器的关注集合，否则展开着的树会被冲掉。
   if (!ephemeral) {
@@ -42,7 +43,7 @@ export async function pushDirListings(
   if (dirs.length === 0) {
     return;
   }
-  c.post({ type: 'dirListings', listings: await listDirs(c.project.root, dirs) });
+  c.post({ type: 'dirListings', listings: await listDirs(c.project.root, dirs) }, to);
 }
 
 /**

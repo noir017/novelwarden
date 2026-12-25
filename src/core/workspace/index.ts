@@ -159,6 +159,8 @@ export interface WriteResult {
   message: string;
   /** 这次写入连带做了什么（记了哪个 hash、搬了哪个伴生目录）。进日志用。 */
   side?: string[];
+  /** `write` 写完、记完账之后磁盘上的全文。接着还要改这一份的调用方拿它当基线，别拿自己交进来的那份。 */
+  text?: string;
 }
 
 export interface TextEdit {
@@ -322,11 +324,12 @@ export class Workspace {
     await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
     this.project.invalidate();
 
-    const side = handler.after && !(opts.deferAfter && ctx.path.kind === 'chapter') ? await handler.after(ctx, final) : [];
+    const booked = handler.after && !(opts.deferAfter && ctx.path.kind === 'chapter') ? await handler.after(ctx, final) : undefined;
+    const side = booked?.side ?? [];
     if (side.length > 0) {
       log.debug(`写入 ${target} 时连带`, side.join('｜'));
     }
-    return { rel: target, message: `已写入 ${target}`, side };
+    return { rel: target, message: `已写入 ${target}`, side, text: booked?.text ?? final };
   }
 
   // ---------------------------------------------------------------- edit

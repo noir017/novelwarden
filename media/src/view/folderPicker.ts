@@ -24,8 +24,9 @@ interface PickerState {
   truncated: number;
   error?: string;
   selected?: string;
-  /** 选本机文件：后端在等的那个弹窗，与允许的扩展名（小写、不带点）。 */
-  requestId?: string;
+  /** 选本机文件：后端在等的那个回答。 */
+  answer?: (path?: string) => void;
+  /** 允许的扩展名（小写、不带点）。 */
   extensions?: string[];
   title?: string;
   onPick?: (path: string) => void;
@@ -87,6 +88,9 @@ export function openPicker(intent: Intent): void {
   if (intent === 'file' && !hasWorkspace()) {
     return;
   }
+  if (state?.intent === 'hostFile') {
+    closePicker();
+  }
   state = { intent, path: '', entries: [], truncated: 0 };
   wrap.classList.add('open');
   titleEl.textContent = titleOf(intent);
@@ -104,25 +108,28 @@ export function openPicker(intent: Intent): void {
 
 /**
  * 选本机文件：后端那头的 `pickHostFile` 在等，选定之外的一切关法（取消、×、Esc）都回一个
- * undefined，不能只把遮罩藏起来。
+ * undefined，不能只把遮罩藏起来。返回「不回话地收起」。
  */
-export function openHostFilePicker(requestId: string, title: string, startDir: string, extensions: string[]): void {
+export function openHostFilePicker(
+  title: string,
+  startDir: string,
+  extensions: string[],
+  answer: (path?: string) => void
+): () => void {
   if (!wrap || !titleEl || !pathInput) {
-    vscode.postMessage({ type: 'promptResult', requestId, value: undefined });
-    return;
+    answer(undefined);
+    return () => undefined;
   }
-  if (state?.intent === 'hostFile') {
-    closePicker();
-  }
-  state = {
+  const mine: PickerState = {
     intent: 'hostFile',
     path: '',
     entries: [],
     truncated: 0,
-    requestId,
+    answer,
     title,
     extensions: extensions.map((e) => e.replace(/^\./, '').toLowerCase()),
   };
+  state = mine;
   wrap.classList.add('open');
   titleEl.textContent = titleOf('hostFile');
   if (mkdirBtn) {
@@ -130,6 +137,12 @@ export function openHostFilePicker(requestId: string, title: string, startDir: s
   }
   vscode.postMessage({ type: 'listHostDir', path: startDir || '~' });
   pathInput.focus();
+  return () => {
+    if (state === mine) {
+      mine.answer = undefined;
+      closePicker();
+    }
+  };
 }
 
 /**
@@ -174,11 +187,10 @@ function picksFile(intent: Intent): boolean {
 }
 
 function closePicker(answer?: string): void {
-  if (state?.intent === 'hostFile' && state.requestId) {
-    vscode.postMessage({ type: 'promptResult', requestId: state.requestId, value: answer });
-  }
+  const reply = state?.answer;
   wrap?.classList.remove('open');
   state = undefined;
+  reply?.(answer);
 }
 
 function allowed(name: string): boolean {

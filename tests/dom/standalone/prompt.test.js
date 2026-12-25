@@ -10,9 +10,12 @@
  * | 确认框写出补充说明 | `Host.confirm` 的 detail（调几次、看哪几章、会覆盖什么）原来在网页上整段丢了 |
  * | 确认框一个 action 一颗按钮 | 回的是按钮上的字。从前只画「确定 / 取消」，第二个 action（「全部直接采纳并开始」「保留原样」……）点不到 |
  * | 调模型之前的那一问（`call`） | 两个下拉框（按分档 + 各模型；四级详细度），按分档时列出各项活交给谁；回答带 `choice`；不看详细度时只有模型那一个 |
+ * | 同一个弹窗又推来一遍（重连） | 开着的那个不重画，填了一半的字还在 |
+ * | 开着时又来一个新的 | 后端一次只问一个，来了新的就是旧的已经有了结果：旧的收起、不回话，不会两层叠着 |
+ * | 开着时被别的面板占了遮罩 | 按取消回话——不回的话后端一直等，之后的弹窗全排在它后头 |
  * | 选本机文件（`kind: 'file'`） | 从给的目录起步；只列目录与允许的扩展名；确定回绝对路径，Esc / 取消回 undefined；粘完整路径回车直接选定 |
  */
-const { describe, test, before } = require('node:test');
+const { describe, test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP } = require('../../helpers/dom');
 
@@ -86,6 +89,73 @@ describe('小弹窗的关闭', { skip: JSDOM_SKIP }, () => {
     ui.clickEl([...modal().querySelectorAll('.actions button')][1]);
     assert.deepEqual(answer(), ['c3', '全部直接采纳并开始']);
     assert.equal(ui.last('promptResult').choice, undefined);
+  });
+});
+
+describe('重推与顶替', { skip: JSDOM_SKIP }, () => {
+  let ui;
+  const modal = () => ui.doc.getElementById('providerModal');
+  const merge = () => ui.doc.getElementById('mergeModal');
+  const picker = () => ui.doc.querySelector('.nf-picker');
+  const shown = (node) => !node.classList.contains('hidden');
+  const results = () => ui.sent.filter((m) => m.type === 'promptResult');
+  const MERGE = { type: 'prompt', kind: 'merge', title: '对比', current: '甲。', proposed: '乙。', mergeable: true };
+
+  beforeEach(() => {
+    ui = mount({ body: 'standalone', scripts: ['view.js'] });
+  });
+
+  test('重连后同一个又推来：填了一半的字还在，答一次只回一条', () => {
+    const ask = { type: 'prompt', requestId: 'r1', kind: 'input', title: '改名', value: '旧名' };
+    ui.post(ask);
+    modal().querySelector('input').value = '新名字写到一半';
+    ui.post(ask);
+    assert.equal(modal().querySelector('input').value, '新名字写到一半');
+    ui.clickEl(modal().querySelector('.actions button.primary'));
+    assert.deepEqual(results().map((m) => [m.requestId, m.value]), [['r1', '新名字写到一半']]);
+    ui.post(ask);
+    assert.ok(shown(modal()), '答过的又推来，说明回答没送到：要再问一遍');
+  });
+
+  test('合并视图、选文件同样不重画', () => {
+    ui.post({ ...MERGE, requestId: 'm1' });
+    merge().querySelector('.merge-result').value = '手改到一半';
+    ui.post({ ...MERGE, requestId: 'm1' });
+    assert.equal(merge().querySelector('.merge-result').value, '手改到一半');
+    ui.clickEl(ui.doc.getElementById('mergeDiscard'));
+
+    const file = { type: 'prompt', requestId: 'f1', kind: 'file', title: '选一本 txt', value: '/书', options: ['txt'] };
+    ui.post(file);
+    const asked = ui.sent.filter((m) => m.type === 'listHostDir').length;
+    ui.post(file);
+    assert.equal(ui.sent.filter((m) => m.type === 'listHostDir').length, asked);
+  });
+
+  test('开着时来了新的：旧的收起、不替它回话', () => {
+    ui.post({ ...MERGE, requestId: 'm2' });
+    ui.post({ type: 'prompt', requestId: 'c1', kind: 'confirm', title: '开始', message: '要开始吗？', actions: ['开始'] });
+    assert.ok(!shown(merge()));
+    assert.ok(shown(modal()));
+    ui.post({ type: 'prompt', requestId: 'f2', kind: 'file', title: '选一本 txt', value: '/书', options: ['txt'] });
+    assert.ok(!shown(modal()));
+    assert.ok(picker().classList.contains('open'));
+    ui.post({ ...MERGE, requestId: 'm3' });
+    assert.ok(!picker().classList.contains('open'));
+    assert.ok(shown(merge()));
+    assert.equal(results().length, 0);
+  });
+
+  test('被别的面板占了遮罩：按取消回话', async () => {
+    ui.post({ type: 'prompt', requestId: 'c2', kind: 'confirm', title: '开始', message: '要开始吗？', actions: ['开始'] });
+    ui.clickEl(ui.doc.querySelector('[data-form="checkpoints"]'));
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(results().map((m) => [m.requestId, m.value]), [['c2', undefined]]);
+    assert.ok(shown(modal()), '占着遮罩的那个面板不能跟着关掉');
+
+    ui.post({ type: 'prompt', requestId: 'f3', kind: 'file', title: '选一本 txt', value: '/书', options: ['txt'] });
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-pick-folder', { detail: { intent: 'open' }, cancelable: true }));
+    assert.deepEqual(results().map((m) => [m.requestId, m.value]).at(-1), ['f3', undefined]);
+    assert.ok(picker().classList.contains('open'));
   });
 });
 

@@ -104,6 +104,11 @@ export function isMySave(path: string, requestId: string | undefined): boolean {
   return !!flight && (requestId === undefined || requestId === flight.request.requestId);
 }
 
+/** 在路上的那一次发的是哪段文字。没有在路上的是 undefined。 */
+export function sentText(path: string): string | undefined {
+  return tracks.get(path)?.flight?.request.text;
+}
+
 /** 在路上的那一次断线之后重发过：它发的是哪段文字。没重发过是 undefined。 */
 export function resentText(path: string): string | undefined {
   const flight = tracks.get(path)?.flight;

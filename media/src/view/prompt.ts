@@ -5,8 +5,8 @@
  * 浏览器里没有那些，后端改推一条 `prompt`，由这里变成一个 modal，
  * 用户提交后回 `promptResult`。
  *
- * 复用 providerModal 的遮罩层，body 换成临时内容——两个弹窗不会同时出现
- * （这条消息只在用户触发某个动作后到达），共用一层省一套样式。
+ * 复用 providerModal 的遮罩层，body 换成临时内容，共用一层省一套样式。后端一次只推一个（`promptHub.ts` 排队），
+ * 所以这里同时只有一个开着：又来一个新的，说明开着的那个已经有了结果。
  */
 import { el as mk, setHidden } from '../dom';
 import type { CallChoice, OutMessage } from '../protocol';
@@ -19,32 +19,56 @@ import { vscode } from './store';
 
 type PromptMessage = Extract<OutMessage, { type: 'prompt' }>;
 
-/** 开着的那个弹窗的「取消」。遮罩上的 ×、Esc 都走它；不是这里开的就是 undefined。 */
+/** 给后端的回答：确认框带下拉框时另有 `choice`；取消是 undefined。 */
+export type PromptReply = (value?: string, choice?: CallChoice) => void;
+
+/** 开着的那个弹窗：号，以及不回话地收起它。 */
+let active: { requestId: string; dismiss?: () => void } | undefined;
+/** 开着的是这里画的小弹窗时，它的「取消」。遮罩上的 ×、Esc 都走它；不是这里开的就是 undefined。 */
 let cancelActive: (() => void) | undefined;
 
 export function renderPrompt(msg: PromptMessage): void {
+  // 重连时没答的那个会再推一遍：已经开着的不重画，填了一半的字还在。
+  if (active?.requestId === msg.requestId) {
+    return;
+  }
+  active?.dismiss?.();
+  const mine: typeof active = { requestId: msg.requestId };
+  active = mine;
+  mine.dismiss = draw(msg, (value, choice) => {
+    if (active !== mine) {
+      return;
+    }
+    active = undefined;
+    vscode.postMessage({ type: 'promptResult', requestId: msg.requestId, value, ...(choice ? { choice } : {}) });
+  });
+}
+
+/** 画出来，返回「不回话地收起」。 */
+function draw(msg: PromptMessage, answer: PromptReply): () => void {
   // 覆盖审阅（五期 W11）有它自己的一整块：两个版本并排、逐段挑，塞不进这个小弹窗。
   if (msg.kind === 'merge') {
-    renderMerge(msg);
-    return;
+    return renderMerge(msg, answer);
   }
   // 选本机文件：要逐层翻目录，用的是「打开文件夹」那个选择器，不是这个小弹窗。
   if (msg.kind === 'file') {
-    openHostFilePicker(msg.requestId, msg.title, msg.value ?? '', msg.options ?? []);
-    return;
+    return openHostFilePicker(msg.title, msg.value ?? '', msg.options ?? [], answer);
   }
   const body = el.providerModalBody;
   el.providerModalTitle.textContent = msg.title;
   body.innerHTML = '';
 
-  const reply = (value?: string, choice?: CallChoice) => {
-    if (cancelActive !== cancel) {
-      return;
-    }
+  const close = () => {
     cancelActive = undefined;
     setHidden(el.providerModal, true);
     body.innerHTML = '';
-    vscode.postMessage({ type: 'promptResult', requestId: msg.requestId, value, ...(choice ? { choice } : {}) });
+  };
+  const reply: PromptReply = (value, choice) => {
+    if (cancelActive !== cancel) {
+      return;
+    }
+    close();
+    answer(value, choice);
   };
   // 与「取消」按钮同一个回答：undefined。
   const cancel = () => reply(undefined);
@@ -84,7 +108,22 @@ export function renderPrompt(msg: PromptMessage): void {
     input.focus();
   }
 
+  // 命令面板开得出「存档点」这些借同一层遮罩的面板：被它们换掉了就按取消回话，不然后端一直等，之后的弹窗全排在它后头。
+  const content = body.lastElementChild;
+  const watch = new MutationObserver(() => {
+    if (content?.isConnected) {
+      return;
+    }
+    watch.disconnect();
+    if (cancelActive === cancel) {
+      cancelActive = undefined;
+      answer(undefined);
+    }
+  });
+  watch.observe(body, { childList: true });
+
   setHidden(el.providerModal, false);
+  return close;
 }
 
 /**

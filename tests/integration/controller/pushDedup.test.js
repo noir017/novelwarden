@@ -9,6 +9,8 @@
  * | 内容真的变了：照样推 | 去重不能变成“再也不推” |
  * | switchTab/visibleTabs 曝光一页：哪怕签名没变也强制推 | 这一页对这个窗口是第一次看到 |
  * | `ready`（新/重连窗口）：哪怕签名与上次推给别的窗口的相同，也强制推 | 新窗口手上什么都没有，不能被别人已经见过的签名吞掉 |
+ * | 只推给一个窗口的全量状态：不广播，也不动签名 | 别的窗口没收到这一份，动了签名的话它们之后就再也等不到这次变化 |
+ * | 只推给一个窗口之前，攒着的流式文本先照常发给所有窗口 | 那一截已经算在快照里，晚到会在新窗口上重复；发漏了别的窗口就少一截 |
  * | `requestPipeline`/`selectPlot`：作者主动点的，哪怕签名没变也强制推 | 用户主动操作不能被静默吃掉 |
  */
 const { describe, test, before, after } = require('node:test');
@@ -130,6 +132,40 @@ describe('ready（新/重连窗口）：resendFullState 强制旁路，不被已
     await controller.handle({ type: 'ready' });
     assert.equal(count('project'), 1, 'resendFullState 必须强制推 project，不能被旧签名吞掉');
     assert.ok(posted.some((m) => m.type === 'init'), 'ready 走 init 这条路，不是 state');
+  });
+});
+
+describe('resendFullState(to)：还有别的窗口时，只推给刚连上的那个', () => {
+  /** 日志是给所有窗口的，不算。 */
+  const others = () => posted.filter((m) => m.type !== 'log').map((m) => m.type);
+
+  test('一条都不广播；磁盘变过的话，别的窗口靠之后的自动刷新照样收得到', async () => {
+    await controller.handle({ type: 'switchTab', tab: 'project' });
+    t.write('chapters/004-夜渡.md', '# 夜渡\n\n船离了岸。\n');
+    t.project.invalidate();
+    posted = [];
+    const mine = [];
+    await controller.resendFullState((m) => mine.push(m));
+    assert.deepEqual(others(), []);
+    for (const type of ['init', 'chapterIndex', 'tab', 'session', 'project', 'gitSync']) {
+      assert.equal(mine.filter((m) => m.type === type).length, 1, type);
+    }
+    assert.equal(mine.find((m) => m.type === 'init').state.plots.length, 4);
+
+    await controller.pushState({ dedupe: true });
+    for (const type of ['state', 'chapterIndex', 'project']) {
+      assert.equal(count(type), 1, `别的窗口没等到 ${type}`);
+    }
+  });
+
+  test('攒着的流式文本先发给所有窗口，再推快照', async () => {
+    const order = [];
+    posted = { push: (m) => m.type !== 'log' && order.push(`all:${m.type}`) };
+    controller.post({ type: 'delta', turnId: 't1', text: '半句' });
+    await controller.resendFullState((m) => order.push(`one:${m.type}`));
+    posted = [];
+    assert.deepEqual(order.slice(0, 2), ['all:delta', 'one:init']);
+    assert.ok(!order.includes('one:delta'));
   });
 });
 

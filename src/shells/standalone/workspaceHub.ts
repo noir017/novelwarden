@@ -17,7 +17,7 @@ import {
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
 import type { McpBackend, McpBook, McpCallOrigin } from '../../core/mcp';
-import { AddonMessage, InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
+import { AddonMessage, InMessage, OutMessage, Tab, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
@@ -35,7 +35,7 @@ import {
 
 const log = scoped('工作区');
 
-/** 最后一个窗口离开之后，工程再留多久才关（刷新页面、断线重连都在这段时间里回来）。 */
+/** 最后一个窗口离开之后，没答的弹窗再等多久、工程再留多久才关（刷新页面、断线重连都在这段时间里回来）。 */
 const IDLE_MS = 60_000;
 
 /**
@@ -44,6 +44,9 @@ const IDLE_MS = 60_000;
  * 发起的那个窗口已经断开就不发。保存的回执不在此列：别的窗口要靠它知道磁盘变了（带着 `requestId`，不会认错）。
  */
 const REQUESTER_ONLY: ReadonlySet<string> = new Set(['editorOpen', 'editorError', 'editorReveal']);
+
+/** 点了一个后端已经不在等的弹窗。 */
+const PROMPT_GONE = '这个弹窗已经失效（断线太久，或者在别的窗口答过了），刚才点的没有生效。还要做的话请重新操作一次。';
 
 export interface WorkspaceHubOptions {
   /** 所有窗口共用的设置读写。 */
@@ -70,8 +73,11 @@ export interface WindowConn {
   readonly scope: WindowScope;
   /** 连接时绑定工程的那一步。之后的消息要等它做完。 */
   ready: Promise<void>;
-  /** 空窗口里前端说过看得见的那几页（`visibleTabs`）：新露出来的设置、日志才补一份。 */
-  shownTabs?: string[];
+  /**
+   * 这个窗口说过看得见的那几页（`visibleTabs`）。空窗口按它补新露出来的设置、日志；开着工程的由
+   * {@link WorkspaceHub} 把几个窗口的合起来再交给 controller。
+   */
+  shownTabs?: Tab[];
 }
 
 /** 一个打开着的工程。几个窗口开同一个工程时共用这一份。 */
@@ -174,10 +180,19 @@ export class WorkspaceHub {
 
   /** 网页发来的一条消息。 */
   async receive(conn: WindowConn, msg: InMessage | AddonMessage): Promise<void> {
+    if (msg.type === 'ping') {
+      // 不等工程开好：大书开得慢，等的话前端会当成连接死了。
+      conn.send({ type: 'pong' });
+      return;
+    }
     await conn.ready;
     if (msg.type === 'promptResult') {
       const p = msg as Extract<InMessage, { type: 'promptResult' }>;
-      (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+      const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+      // 点的是取消就不说：本来就没打算做什么。
+      if (!known && p.value !== undefined) {
+        conn.send({ type: 'toast', message: PROMPT_GONE, level: 'error' });
+      }
       return;
     }
     this.touch(conn);
@@ -358,8 +373,13 @@ export class WorkspaceHub {
    */
   async pushReady(conn: WindowConn): Promise<void> {
     conn.send({ type: 'workspaces', ...this.snapshot(conn) });
-    if (conn.runtime) {
-      await runInScope(conn.runtime.scope, () => conn.runtime!.controller.resendFullState());
+    const rt = conn.runtime;
+    if (rt) {
+      // 还有别的窗口开着这本书就只推给它：广播出去会把别的窗口正看着的页切走、对话重画一遍。只有它一个时照旧广播，顺带立好去重签名。
+      const to = rt.clients.size > 1 ? conn.send : undefined;
+      await runInScope(rt.scope, () => rt.controller.resendFullState(to));
+      // 断线前没答的弹窗跟着回来；前端手上还开着同一个的话不重画。
+      conn.runtime?.host.prompts.resend(conn.send);
       return;
     }
     await pushSettingsTo(this.sinkOf(conn));
@@ -431,6 +451,13 @@ export class WorkspaceHub {
       case 'openNativeSettings':
         // 独立版没有原生设置页：空窗口也要吃掉这条，避免落到「请先打开文件夹」。
         return true;
+      case 'visibleTabs':
+        if (rt) {
+          conn.shownTabs = [...msg.tabs];
+          await this.syncShownTabs(rt);
+          return true;
+        }
+        break;
       case 'checkEditorFiles':
       case 'listDir':
         // 编辑器在后台核对磁盘、「文件」页一装好就要根目录：空窗口里都没有工程可读，静静吃掉，别为它弹「请先打开文件夹」
@@ -571,8 +598,20 @@ export class WorkspaceHub {
 
   // ---------------------------------------------------------------- 内部
 
+  /**
+   * 几个窗口共用一份 controller，它只记得住一份「看得见哪几页」：交给它的是各窗口的并集。只交最后说话的那一个的话，
+   * 手机上翻到正文盖住工程页，电脑上开着的章节列表就再也不跟着磁盘变了。
+   */
+  private async syncShownTabs(rt: Runtime): Promise<void> {
+    const told = [...rt.clients].flatMap((c) => (c.shownTabs ? [c.shownTabs] : []));
+    if (told.length > 0) {
+      await rt.controller.handle({ type: 'visibleTabs', tabs: [...new Set(told.flat())] });
+    }
+  }
+
   private attach(conn: WindowConn, rt: Runtime): void {
     conn.runtime = rt;
+    conn.shownTabs = undefined;
     rt.clients.add(conn);
     if (rt.idleTimer) {
       clearTimeout(rt.idleTimer);
@@ -582,7 +621,7 @@ export class WorkspaceHub {
 
   /**
    * 窗口离开它的工程。那个工程没有窗口了：`immediate` 当场关；否则等一会儿（刷新、重连会回来），
-   * 到时还没人、也没在跑东西才关。最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面。
+   * 到时还没人，没答的弹窗按取消处理，也没在跑东西就关。最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面。
    */
   private detach(conn: WindowConn, opts: { immediate?: boolean } = {}): void {
     const rt = conn.runtime;
@@ -592,10 +631,10 @@ export class WorkspaceHub {
     conn.runtime = undefined;
     rt.clients.delete(conn);
     if (rt.clients.size > 0) {
+      // 只会少几页，不补推什么。
+      void this.syncShownTabs(rt);
       return;
     }
-    // 没人答得了的弹窗按取消处理（与从前「全部网页断开」同一条规矩）。
-    rt.host.prompts.cancelAll();
     if (opts.immediate) {
       this.teardown(rt);
       if (this.lastActive) {
@@ -614,7 +653,11 @@ export class WorkspaceHub {
     }
     rt.idleTimer = setTimeout(() => {
       rt.idleTimer = undefined;
-      if (rt.clients.size > 0 || !this.runtimes.has(rt.id) || rt === this.lastActive) {
+      if (rt.clients.size > 0 || !this.runtimes.has(rt.id)) {
+        return;
+      }
+      rt.host.prompts.cancelAll();
+      if (rt === this.lastActive) {
         return;
       }
       if (rt.controller.busy || activeTasks(rt.id).length > 0) {

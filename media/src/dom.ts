@@ -66,6 +66,27 @@ export function clear(node: Element): void {
   node.innerHTML = '';
 }
 
+/**
+ * 把容器的子节点对成 `next` 这一串：已经在里面、次序也对的原地不动，只装新来的、摘掉不要的、挪错了位置的。
+ * 几百行里换一行时，别的行不离开页面（焦点、悬停都在，也不用重新排版）。
+ */
+export function syncChildren(parent: Element, next: readonly Element[]): void {
+  const keep = new Set(next);
+  for (const child of [...parent.children]) {
+    if (!keep.has(child)) {
+      child.remove();
+    }
+  }
+  let at = parent.firstElementChild;
+  for (const child of next) {
+    if (child === at) {
+      at = at.nextElementSibling;
+    } else {
+      parent.insertBefore(child, at);
+    }
+  }
+}
+
 /** 事件目标向上找最近的匹配元素。`e.target` 是 EventTarget，得先窄化。 */
 export function closestFrom<T extends Element = HTMLElement>(
   target: EventTarget | null,

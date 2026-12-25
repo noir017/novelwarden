@@ -40,7 +40,6 @@
 import { el as mk, maybeById, setHidden } from '../dom';
 import type { MergeSegment, OutMessage } from '../protocol';
 import { changeCount, diffParagraphs, joinMerge, sideText } from '../protocol';
-import { vscode } from './store';
 
 type PromptMessage = Extract<OutMessage, { type: 'prompt' }>;
 type Change = Extract<MergeSegment, { kind: 'change' }>;
@@ -105,13 +104,14 @@ function labelsOf(msg: PromptMessage): MergeLabels {
   };
 }
 
-export function renderMerge(msg: PromptMessage): void {
+/** 画出来，返回「不回话地收起」。回答一律经 `answer`。 */
+export function renderMerge(msg: PromptMessage, answer: (value?: string) => void): () => void {
   // 这一块只有独立版的页面上有（插件用 VS Code 自己的 diff 编辑器）：能力探测，不判断是哪个壳。
   const modal = maybeById('mergeModal');
   if (!modal) {
     // 没有合并视图的页面收到了一条合并询问：当取消，别让后端死等。
-    vscode.postMessage({ type: 'promptResult', requestId: msg.requestId, value: undefined });
-    return;
+    answer(undefined);
+    return () => undefined;
   }
   const mergeable = !!msg.mergeable;
   const labels = labelsOf(msg);
@@ -168,10 +168,13 @@ export function renderMerge(msg: PromptMessage): void {
   allNew.onclick = () => setAll('new');
   allOld.onclick = () => setAll('old');
 
-  const close = (value: string) => {
+  const dismiss = () => {
     setHidden(modal, true);
     body.replaceChildren();
-    vscode.postMessage({ type: 'promptResult', requestId: msg.requestId, value });
+  };
+  const close = (value: string) => {
+    dismiss();
+    answer(value);
   };
   discard.onclick = () => close(JSON.stringify({ verdict: 'discard' }));
   apply.onclick = () => {
@@ -195,6 +198,7 @@ export function renderMerge(msg: PromptMessage): void {
   };
 
   setHidden(modal, false);
+  return dismiss;
 }
 
 function sameBlock(paragraphs: string[]): HTMLElement {

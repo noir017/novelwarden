@@ -40,6 +40,7 @@ import { onContextMenu } from '../menu';
 import { openPath, vscode } from '../store';
 import { hasTask } from '../tasks';
 import { baseMenuItems, projectAction } from './actions';
+import { openable } from './rowKeys';
 import { emptyRow, failureMark } from './rows';
 import { indentOf, timelineFolds } from './treeState';
 
@@ -386,7 +387,7 @@ function buildSegmentHead(seg: TimelineSegmentView, open: boolean, last: boolean
     }
     rerender();
   };
-  row.addEventListener('click', toggle);
+  openable(row, row, seg.key, toggle);
   return row;
 }
 
@@ -402,7 +403,7 @@ function buildTimeChapterRow(tree: ProjectTree, tl: TimelineGroupView, c: Timeli
   const overview = queryTimelineOverview();
   label.title = [c.tip, overview ? '点击在时间线总览里看这一章；右键改时间、打开正文' : tl.exists ? '点击打开小说配置；右键改时间、打开正文' : '右键改时间'].join('\n\n');
   if (overview || tl.exists) {
-    label.addEventListener('click', () => showInTimeline(tree, c.no));
+    openable(row, label, String(c.no), () => showInTimeline(tree, c.no));
   }
   row.appendChild(label);
   row.appendChild(mk('span', 'meta row-detail', [c.when, c.delta ?? '', c.note].filter(Boolean).join(' · ')));
@@ -448,7 +449,7 @@ function buildLineRow(tree: ProjectTree, line: ThreadLineView): HTMLElement {
   const label = mk('span', 'row-label', line.name);
   label.title = [line.tip, `${line.relPath}\n点击打开这条线的文件`].filter(Boolean).join('\n\n');
   // 单击开成临时标签，双击转正（见章节那一行）。
-  label.addEventListener('click', (e) => openPath(line.relPath, { preview: e.detail < 2 }));
+  openable(row, label, line.relPath, (preview) => openPath(line.relPath, { preview }));
   row.appendChild(label);
 
   row.appendChild(mk('span', 'meta row-detail', line.detail));
@@ -489,7 +490,7 @@ function buildUnfiledRow(tree: ProjectTree, u: ThreadUnfiledView): HTMLElement {
 
   const label = mk('span', 'row-label', '未归属的伏笔');
   label.title = `${u.relPath}\n挂不上哪一条线的伏笔。把一行伏笔连同它的事件剪到某条线的文件里，就是挂上了。`;
-  label.addEventListener('click', (e) => openPath(u.relPath, { preview: e.detail < 2 }));
+  openable(row, label, u.relPath, (preview) => openPath(u.relPath, { preview }));
   row.appendChild(label);
 
   row.appendChild(mk('span', 'meta row-detail', u.detail));

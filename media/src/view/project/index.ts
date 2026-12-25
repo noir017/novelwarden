@@ -4,7 +4,7 @@
  * 折叠等 UI 状态完全留在前端（treeState.ts），切一下折叠走 `rerenderProject`
  * 拿最近那份快照重画，不必往后端要一次数据。「设定」组的筛选也一样（loreFilter.ts）。
  */
-import { setHidden } from '../../dom';
+import { setHidden, syncChildren } from '../../dom';
 import type { ProjectTree } from '../../protocol';
 import { formatWords } from '../format';
 import { el } from '../refs';
@@ -17,17 +17,17 @@ import {
   buildMetaRows,
   buildSummaryBanner,
   countLabel,
+  refreshGroup,
   summaryGroupLabel,
 } from './groups';
 import {
   bindRerender,
   buildArchitectureRows,
   buildCastRow,
+  buildChapterRows,
   buildConflictRow,
   buildLoreThinRows,
   buildLoreUnfiledRows,
-  buildPlotRows,
-  buildVolumeRows,
   emptyRow,
   renderNodes,
 } from './rows';
@@ -44,8 +44,9 @@ import {
   loreMatcher,
   restoreLoreFilterFocus,
 } from './loreFilter';
+import { keepRowFocus } from './rowKeys';
 import { hideSummaryTip, installSummaryTip } from './summaryTip';
-import { buildPanel, installProjectTabs, projectTabsInNav } from './tabs';
+import { buildPanel, currentProjectTab, installProjectTabs, projectTabsInNav } from './tabs';
 import { buildThreadRows, buildTimelineRows, threadsGroupLabel, threadsHead, threadsMenuItems, timelineGroupLabel, timelineGroupTip, timelineHead, timelineMenuItems } from './threads';
 import { lastTree, loreView, setLastTree } from './treeState';
 
@@ -58,15 +59,52 @@ export function renderProject(tree: ProjectTree): void {
   }
   // 整页重建会换掉筛选框：焦点在里面（正打着字、旁边又推来一棵树）就把焦点与光标放回去。
   const focus = captureLoreFilterFocus();
+  const restoreRow = keepRowFocus();
   buildProjectPage(tree);
   restoreLoreFilterFocus(focus);
+  restoreRow();
   // 编辑器先换了章、这一章的行这会儿才画出来（刚连上树才到、新建的章、展开了那一卷）：补滚一次。
   revealCurrentChapter();
 }
 
+/** 章节那一页与里面的章节组：建一次一直用，推来新树只对一遍行（{@link refreshGroup}）。别的几页每次重建。 */
+let chaptersPage: { panel: HTMLElement; group: HTMLElement } | undefined;
+
+function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement; group: HTMLElement } {
+  const description = `${tree.chapterCount} 章 · ${formatWords(tree.totalWords)}`;
+  if (chaptersPage) {
+    chaptersPage.panel.hidden = currentProjectTab() !== 'chapters';
+    refreshGroup(chaptersPage.group, description);
+    return chaptersPage;
+  }
+  const panel = buildPanel('chapters');
+  // 一个章号一行（细纲号 = 章号）。细纲与正文是同一行的两面。分了卷的书按卷分段，卷里照旧按章号。
+  const group = buildGroup('plots', inNav ? '正文' : '章节', description, {
+    panel,
+    extraItems: () => [
+      { label: '新建细纲（接在最后一章之后）', run: () => projectAction('newPlot') },
+      { label: '新建章节文件（直接粘正文用）', run: () => projectAction('newChapter') },
+      // 卷 = 章节根下的一级目录（2026-10-23）。建好就在下面多一段空卷，接下来新建的章默认落进最新的一卷。
+      { label: '新建卷…', run: () => projectAction('newFolder', undefined, lastTree!.chaptersRoot) },
+      // 整本 txt 放进工程之后切成章（零调用；后端弹框挑文件、报切分结果）。
+      { label: '导入原稿（选一本 txt）…', run: () => projectAction('importManuscript') },
+      // 零调用：全部章节拼成一份 txt，写到工程根下的「导出/<书名>.txt」，已有就覆盖（2026-10-24）。
+      { label: '导出全文（txt）', run: () => projectAction('exportBook') },
+      // 零调用：名字只认文件名，删掉旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的那份名字（先确认、先存存档点）。
+      { label: '整理名字副本', run: () => projectAction('tidyNames') },
+      { sep: true },
+    ],
+    build: () => {
+      const rows = buildChapterRows(lastTree!);
+      return lastTree!.plots.length === 0 ? [...rows, chaptersEmptyRow(lastTree!)] : rows;
+    },
+  });
+  chaptersPage = { panel, group };
+  return chaptersPage;
+}
+
 function buildProjectPage(tree: ProjectTree): void {
-  el.projectBody.innerHTML = '';
-  // 全部行都被换掉了，开着的浮窗指向的是已丢弃的节点。
+  // 行多半要换掉，开着的浮窗指向的可能是已丢弃的节点。
   hideSummaryTip();
   hideDetailTip();
   hideFailureTip();
@@ -74,7 +112,7 @@ function buildProjectPage(tree: ProjectTree): void {
   setHidden(el.projectTabs, !tree.initialized);
 
   if (!tree.initialized) {
-    el.projectBody.appendChild(buildInitPrompt());
+    syncChildren(el.projectBody, [buildInitPrompt()]);
     return;
   }
 
@@ -82,15 +120,16 @@ function buildProjectPage(tree: ProjectTree): void {
   // 角色图谱、设定清单就是角色、设定两组本身（它们没有自己的文件，从前那两行只是指向这两组）。
   const inNav = projectTabsInNav();
   const overview = inNav ? undefined : buildPanel('overview');
-  const chapters = buildPanel('chapters');
+  const { panel: chapters, group: plots } = chaptersPageOf(tree, inNav);
   const characters = buildPanel('characters');
   const lore = buildPanel('lore');
   const threads = buildPanel('threads');
-  el.projectBody.append(...(overview ? [overview] : []), chapters, characters, lore, threads);
-  const bookPanel = overview ?? chapters;
+  syncChildren(el.projectBody, [...(overview ? [overview] : []), chapters, characters, lore, threads]);
+  /** 全书那几样：有「概览」就在那一页，没有就排在章节页的章节组上面。 */
+  const book: HTMLElement[] = [];
 
   if (tree.staleCount > 0) {
-    bookPanel.appendChild(buildSummaryBanner(tree));
+    book.push(buildSummaryBanner(tree));
   }
 
   // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
@@ -101,7 +140,7 @@ function buildProjectPage(tree: ProjectTree): void {
   if (inNav) {
     // 全书：小说配置、全书走向（架构里有自己文件的那两件）与文风指南、审核指南、全文大纲。
     const own = tree.architecture.filter((a) => a.key === 'config' || a.key === 'premise');
-    bookPanel.appendChild(
+    book.push(
       buildGroup('book', '全书', `${own.filter((a) => a.filled).length}/${own.length}`, {
         extraItems: deriveItems,
         // 两份指南排在全文大纲前面（线框稿的顺序），审核指南紧挨文风指南。
@@ -111,46 +150,22 @@ function buildProjectPage(tree: ProjectTree): void {
   } else {
     // 故事架构：后面一切的上游，排在最前面。
     const filled = tree.architecture.filter((a) => a.filled).length;
-    bookPanel.appendChild(
+    book.push(
       buildGroup('architecture', '故事架构', `${filled}/${tree.architecture.length}`, {
         extraItems: deriveItems,
         build: () => buildArchitectureRows(tree.architecture),
       })
     );
 
-    bookPanel.appendChild(
+    book.push(
       buildGroup('meta', '文风与摘要', summaryGroupLabel(tree), {
         build: () => buildMetaRows(tree),
       })
     );
   }
 
-  // 一个章号一行（细纲号 = 章号）。细纲与正文是同一行的两面。分了卷的书按卷分段，卷里照旧按章号。
-  chapters.appendChild(
-    buildGroup('plots', inNav ? '正文' : '章节', `${tree.chapterCount} 章 · ${formatWords(tree.totalWords)}`, {
-      panel: chapters,
-      extraItems: () => [
-        { label: '新建细纲（接在最后一章之后）', run: () => projectAction('newPlot') },
-        { label: '新建章节文件（直接粘正文用）', run: () => projectAction('newChapter') },
-        // 卷 = 章节根下的一级目录（2026-10-23）。建好就在下面多一段空卷，接下来新建的章默认落进最新的一卷。
-        { label: '新建卷…', run: () => projectAction('newFolder', undefined, tree.chaptersRoot) },
-        // 整本 txt 放进工程之后切成章（零调用；后端弹框挑文件、报切分结果）。
-        { label: '导入原稿（选一本 txt）…', run: () => projectAction('importManuscript') },
-        // 零调用：全部章节拼成一份 txt，写到工程根下的「导出/<书名>.txt」，已有就覆盖（2026-10-24）。
-        { label: '导出全文（txt）', run: () => projectAction('exportBook') },
-        // 零调用：名字只认文件名，删掉旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的那份名字（先确认、先存存档点）。
-        { label: '整理名字副本', run: () => projectAction('tidyNames') },
-        { sep: true },
-      ],
-      build: () => {
-        const rows = tree.volumes.length > 0 ? buildVolumeRows(tree) : buildPlotRows(tree.plots, tree.nextChapterNo);
-        if (tree.plots.length === 0) {
-          return [...rows, chaptersEmptyRow(tree)];
-        }
-        return rows;
-      },
-    })
-  );
+  overview?.append(...book);
+  syncChildren(chapters, [...(overview ? [] : book), plots]);
 
   characters.appendChild(
     buildGroup('characters', inNav ? '角色图谱' : '角色', countLabel(tree.characters, '人'), {
