@@ -20,8 +20,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { AgentStepChanges, FileChange, ProgressMarks, sameMarks } from '../model/agentStep';
-import { countWords, hash } from '../model/fs';
-import { decodeFileText } from '../model/importText';
+import { countWords, hash, readText } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
 import { isInHistory, isInTrash, isInternalPath } from './guard';
@@ -257,8 +256,8 @@ async function filesUnder(project: NovelProject, abs: string): Promise<string[]>
 /** 磁盘上此刻这一份：指纹与字数。不在（或不是文件）给 undefined。 */
 async function readState(project: NovelProject, rel: string): Promise<{ hash: string; words: number } | undefined> {
   try {
-    const buf = await fs.readFile(project.pathOf(rel));
-    return { hash: hash(buf.toString('utf8')), words: countWords(decodeFileText(buf)) };
+    const text = await readText(project.pathOf(rel));
+    return { hash: hash(text), words: countWords(text) };
   } catch {
     return undefined;
   }

@@ -2,6 +2,7 @@ import * as crypto from 'crypto';
 import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { decodeFileText } from './textEncoding';
 
 export function hash(text: string): string {
   return crypto.createHash('sha1').update(text.replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
@@ -77,8 +78,9 @@ export async function exists(absPath: string): Promise<boolean> {
   }
 }
 
+/** 读一份文字文件，认 GBK（textEncoding.ts）。作者的文件不要直接 `readFile(…, 'utf8')`。 */
 export async function readText(absPath: string): Promise<string> {
-  return fs.readFile(absPath, 'utf8');
+  return decodeFileText(await fs.readFile(absPath));
 }
 
 /**
@@ -95,7 +97,7 @@ export async function readText(absPath: string): Promise<string> {
  */
 export async function readTextIfExists(absPath: string): Promise<string | undefined> {
   try {
-    return await fs.readFile(absPath, 'utf8');
+    return await readText(absPath);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') {

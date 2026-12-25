@@ -86,7 +86,7 @@ interface Prepared {
   scope: BookFindScope;
   text: string;
   next: string;
-  /** 网关乐观锁的基线：与 `guardWrite` 同一个读法（按 UTF-8 读出来的那一份）。 */
+  /** 网关乐观锁的基线：预览时的指纹，刚核对过盘上还是那一份。 */
   lockHash: string;
   count: number;
 }
@@ -212,7 +212,7 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
       scope,
       text,
       next: plan.text,
-      lockHash: hash(bytes.toString('utf8')),
+      lockHash: file.hash,
       count: plan.replaced.length,
     });
   }

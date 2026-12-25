@@ -8,7 +8,7 @@
  * - {@link restoreCheckpoint}：退回（单份或整本）的编排。面板上点了两下「退回」就是那一问（第 3 条）。
  */
 import { describeError, scoped } from '../runtime/logger';
-import { hash } from '../model/fs';
+import { hash, readText } from '../model/fs';
 import { NovelProject } from '../model/project';
 import type { RestoreCheckpointRequest } from '../protocol/checkpoints';
 import { Workspace, WsConflictError, WsError } from '../workspace';
@@ -21,7 +21,6 @@ import {
 } from '../workspace/checkpoints';
 import { kindOfPath, normalizeRel } from '../workspace/kind';
 import { annotationFilesFirst } from '../workspace/annotationFollow';
-import { readFile } from 'node:fs/promises';
 
 const log = scoped('存档点');
 
@@ -177,7 +176,7 @@ export async function restoreCheckpoint(
     }
     let current: string;
     try {
-      current = await readFile(project.pathOf(rel), 'utf8');
+      current = await readText(project.pathOf(rel));
     } catch {
       continue; // 已经没了：本来就是要它不在。
     }

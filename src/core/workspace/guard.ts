@@ -33,7 +33,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
-import { hash } from '../model/fs';
+import { hash, readText } from '../model/fs';
 import { LEGACY_NOVEL_DIRS, NOVEL_DIR, NovelProject } from '../model/project';
 import { normalizeRel } from './kind';
 
@@ -300,7 +300,7 @@ export async function guardWrite(
 
   let current: string | undefined;
   if (stat) {
-    current = await fs.readFile(abs, 'utf8');
+    current = await readText(abs);
   }
 
   // 守卫 8：磁盘上的当前 hash 与基线不一致 = 作者在别处改过（或另一个标签页

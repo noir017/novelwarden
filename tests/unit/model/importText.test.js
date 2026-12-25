@@ -31,6 +31,16 @@ describe('importText · 解码', () => {
     assert.equal(r.text, '你好');
   });
 
+  test('坏了几个字节的 UTF-8 还是 UTF-8：末尾断在半个字上、中间丢了一个字节', () => {
+    const bytes = Buffer.from('林昭推开门，院子里站着一个人。', 'utf8');
+    const cut = m.decodeTextBytes(bytes.subarray(0, -1));
+    assert.equal(cut.encoding, 'utf-8');
+    assert.ok(cut.text.startsWith('林昭推开门，院子里站着一个人'), cut.text);
+    const holed = Buffer.concat([bytes.subarray(0, 7), bytes.subarray(8)]);
+    assert.equal(m.decodeTextBytes(holed).encoding, 'utf-8');
+    assert.ok(m.decodeFileText(holed).endsWith('开门，院子里站着一个人。'), m.decodeFileText(holed));
+  });
+
   test('UTF-16 认 BOM', () => {
     const body = Buffer.from('楔子', 'utf16le');
     const r = m.decodeTextBytes(new Uint8Array([0xff, 0xfe, ...body]));

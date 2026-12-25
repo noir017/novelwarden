@@ -15,7 +15,7 @@
  * 当时，第 18 条）；写回之前把现在这一份（agent 改完的）也存一版，备注「撤销 … 之前」，撤销本身也退得回来。`project.json`
  * 里的两个进度只在之后没再推过时放回去。动过章节就同步一次 manifest。
  */
-import { hash } from '../model/fs';
+import { hash, readText } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { describeError, scoped } from '../runtime/logger';
 import { Workspace, WsConflictError, WsError } from '../workspace';
@@ -23,7 +23,6 @@ import { readSnapshotBytes, snapshotNow } from '../workspace/history';
 import { annotationFilesFirst } from '../workspace/annotationFollow';
 import type { AgentStepChanges, FileChange } from '../model/agentStep';
 import { kindOfPath, normalizeRel } from '../workspace/kind';
-import { readFile } from 'node:fs/promises';
 
 const log = scoped('撤销');
 
@@ -229,10 +228,10 @@ async function beforeBytes(project: NovelProject, change: FileChange): Promise<B
   }
 }
 
-/** 磁盘上此刻这一份的指纹（与网关乐观锁同一口径：按 utf8 读出来算 `hash`）。不在给 undefined。 */
+/** 磁盘上此刻这一份的指纹（与网关乐观锁同一口径：`readText` 读出来算 `hash`）。不在给 undefined。 */
 async function currentHash(project: NovelProject, rel: string): Promise<string | undefined> {
   try {
-    return hash(await readFile(project.pathOf(rel), 'utf8'));
+    return hash(await readText(project.pathOf(rel)));
   } catch {
     return undefined;
   }

@@ -332,7 +332,8 @@ export async function scanCurrent(project: NovelProject): Promise<Record<string,
     } catch {
       continue;
     }
-    const file = { sha: shaOf(buf), words: countWords(decodeFileText(buf)), hash: hash(buf.toString('utf8')) };
+    const text = decodeFileText(buf);
+    const file = { sha: shaOf(buf), words: countWords(text), hash: hash(text) };
     scanCache.set(abs, { stamp, file });
     out[rel] = file;
   }

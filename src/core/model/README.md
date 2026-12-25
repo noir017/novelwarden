@@ -28,7 +28,8 @@
 | [castState.ts](castState.ts) | 从细纲「状态变更」按章推算人物最近处境，`sourcedStateOf` 同步过的优先并注明来源（纯函数，不落盘）。 |
 | [continuity.ts](continuity.ts) | ★ 细纲的「连续性事实」：渲染与读回、定稿时找证据（`attachEvidence`）、写正文时按证据定位（`locateEvidence`）。 |
 | [globalSummary.ts](globalSummary.ts) | ★ 全文大纲的分段格式（`## 第 a–b 章 · 名字`）、旧版兼容、按「第 N 章之前」的防剧透切片与追加一段。纯函数。 |
-| [importText.ts](importText.ts) | 拆书的纯函数：解码、认章标题、切章、抽样与篇幅统计。 |
+| [textEncoding.ts](textEncoding.ts) | 作者文件的解码：UTF-8 原样，不是的认 GBK / UTF-16；读工程文件与算内容指纹都用它解出来的文字。 |
+| [importText.ts](importText.ts) | 拆书的纯函数：认章标题、切章、抽样与篇幅统计。 |
 | [threadFile.ts](threadFile.ts) | ★ 叙事线的格式：一条线一个文件（意图与伏笔定义）、事件与状态从细纲现算、各阶段挑哪几条。 |
 | [plotThreads.ts](plotThreads.ts) | ★ 细纲「叙事线」一节的解析与渲染：区分计划行、实际事件、〔未发生〕与作者手写行。 |
 | [timelineFile.ts](timelineFile.ts) | ★ 故事时间：历法与日期推算、对账；逐章记录在细纲「故事时间」节，历法与起点在 `config.md`。 |

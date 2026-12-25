@@ -20,7 +20,7 @@ import {
   parseAnnotationDoc,
   renderAnnotatedView,
 } from '../model/annotation';
-import { hash } from '../model/fs';
+import { hash, readText } from '../model/fs';
 import type { Workspace } from '../workspace';
 import { normalizeRel } from '../workspace/kind';
 import { isInternalPath, isInHistory, isInTrash } from '../workspace/guard';
@@ -67,7 +67,7 @@ function shown(text: string): string {
 
 export async function readRaw(project: NovelProject, rel: string): Promise<string | undefined> {
   try {
-    return await fs.readFile(project.pathOf(rel), 'utf8');
+    return await readText(project.pathOf(rel));
   } catch {
     return undefined;
   }

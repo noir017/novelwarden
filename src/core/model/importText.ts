@@ -18,56 +18,8 @@
  */
 import { countWords } from './fs';
 
-// ---------------------------------------------------------------- 解码
-
-export type TextEncodingName = 'utf-8' | 'utf-16le' | 'utf-16be' | 'gb18030';
-
-/**
- * 字节 → 文本。BOM 说了算；没有 BOM 时先按 UTF-8 严格解，解不了就当 GB18030（中文 txt 小说
- * 最常见的另一种编码，GBK 是它的子集）。换行统一成 `\n`。
- */
-export function decodeTextBytes(bytes: Uint8Array): { text: string; encoding: TextEncodingName } {
-  const decode = (encoding: TextEncodingName, from: number, fatal = false): string =>
-    new TextDecoder(encoding, { fatal }).decode(bytes.subarray(from));
-  let text: string;
-  let encoding: TextEncodingName;
-  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    encoding = 'utf-8';
-    text = decode('utf-8', 3);
-  } else if (bytes[0] === 0xff && bytes[1] === 0xfe) {
-    encoding = 'utf-16le';
-    text = decode('utf-16le', 2);
-  } else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
-    encoding = 'utf-16be';
-    text = decode('utf-16be', 2);
-  } else {
-    try {
-      text = decode('utf-8', 0, true);
-      encoding = 'utf-8';
-    } catch {
-      text = decode('gb18030', 0);
-      encoding = 'gb18030';
-    }
-  }
-  return { text: text.replace(/\r\n?/g, '\n'), encoding };
-}
-
-/**
- * 读工程里的文件给 agent 看、数字数、检索用：UTF-8 原样返回（不动换行与 BOM，与写盘那条路读到的一字不差），
- * 不是 UTF-8 才走 `decodeTextBytes`——作者丢进工程的 txt 常是 GBK，按 UTF-8 读出来是一屏乱码。
- */
-export function decodeFileText(bytes: Uint8Array): string {
-  const decoded = decodeTextBytes(bytes);
-  return decoded.encoding === 'utf-8' ? Buffer.from(bytes).toString('utf8') : decoded.text;
-}
-
-/** 确认框里怎么称呼这种编码。 */
-export const ENCODING_LABEL: Record<TextEncodingName, string> = {
-  'utf-8': 'UTF-8',
-  'utf-16le': 'UTF-16',
-  'utf-16be': 'UTF-16',
-  gb18030: 'GBK / GB18030',
-};
+export { ENCODING_LABEL, decodeFileText, decodeTextBytes } from './textEncoding';
+export type { TextEncodingName } from './textEncoding';
 
 // ---------------------------------------------------------------- 认标题
 
