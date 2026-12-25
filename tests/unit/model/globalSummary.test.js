@@ -146,6 +146,20 @@ describe('覆盖、追加与阶段输出', () => {
     assert.equal(fresh, '## 第 1–15 章\n\n第一段。');
   });
 
+  test('appendGlobalSegment：补中间的缺口插在后面那段前面，已有的一个字不动', () => {
+    const body = `前言。\n\n${SEGMENTED.replace('## 第 1–20 章', '## 第 11–20 章')}`;
+    const next = g.appendGlobalSegment(body, { from: 1, to: 10, text: '补的。' });
+    assert.equal(next, body.replace('## 第 11–20 章', '## 第 1–10 章\n\n补的。\n\n## 第 11–20 章'));
+  });
+
+  test('globalCovers：看有没有段盖着，中间缺的不算；旧版盖到第一段之前，覆盖未知不算', () => {
+    const doc = g.parseGlobalSummary('## 第 4–6 章\n\n甲\n\n## 第 10 章\n\n乙');
+    assert.deepEqual([3, 4, 6, 7, 10, 11].filter(g.globalCovers(doc, 99)), [4, 6, 10]);
+    const legacy = g.parseGlobalSummary('## 主线进展\n\n老的。\n\n## 第 4–6 章\n\n甲');
+    assert.deepEqual([1, 3, 6, 7].filter(g.globalCovers(legacy, 99)), [1, 3, 6]);
+    assert.equal(g.globalCovers(g.parseGlobalSummary('## 主线进展\n\n老的。'), undefined)(1), false);
+  });
+
   test('cleanStageText：去掉模型自己加的开头标题', () => {
     assert.equal(g.cleanStageText('### 主线进展\n\n林昭入宗。'), '林昭入宗。');
     assert.equal(g.cleanStageText('## 第 1–15 章\n### 主线进展\n林昭入宗。\n### 别的\n留着'), '林昭入宗。\n### 别的\n留着');

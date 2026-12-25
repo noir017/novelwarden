@@ -120,6 +120,28 @@ export function globalCoverage(doc: GlobalDoc, manifestThrough: number | undefin
   return doc.legacy ? manifestThrough ?? 0 : 0;
 }
 
+/** 这一章有没有哪一段（或旧版）盖着。旧版覆盖未知时不算盖着。 */
+export function globalCovers(doc: GlobalDoc, manifestThrough: number | undefined): (no: number) => boolean {
+  const legacy = doc.legacy ? legacyThrough(doc, manifestThrough) ?? 0 : 0;
+  return (no) => no <= legacy || doc.segments.some((s) => s.from <= no && no <= s.to);
+}
+
+/**
+ * 重建时有几批没成（`lost`）：原来的全文大纲里盖着这几章的段，照留下来和新的拼在一起。区间切得不一样时有交叠的都留——
+ * 重一点也不丢。没分段的旧版拆不开，又盖着没成的那几章（覆盖未知也算）：交回 undefined，整份别动。
+ */
+export function segmentsToKeep(
+  old: GlobalDoc,
+  manifestThrough: number | undefined,
+  lost: readonly Pick<GlobalSegment, 'from' | 'to'>[]
+): GlobalSegment[] | undefined {
+  const legacy = old.legacy ? legacyThrough(old, manifestThrough) ?? Infinity : 0;
+  if (lost.some((l) => l.from <= legacy)) {
+    return undefined;
+  }
+  return old.segments.filter((s) => lost.some((l) => s.from <= l.to && l.from <= s.to));
+}
+
 export interface GlobalSlice {
   /** 带的区间段（区间整段在第 N 章之前），按章号从早到晚。 */
   segments: GlobalSegment[];
@@ -159,11 +181,14 @@ export function sliceGlobalSummary(doc: GlobalDoc, no: number, manifestThrough?:
   };
 }
 
-/** 在全文大纲正文末尾追加一段（只是占位的旧文字换掉）。 */
+/** 在全文大纲正文里加一段（只是占位的旧文字换掉）：接在末尾；补的是中间的缺口时插在后面那段前面。已有的一个字不动。 */
 export function appendGlobalSegment(body: string, seg: GlobalSegment): string {
   const doc = parseGlobalSummary(body);
   const kept = doc.segments.length > 0 || doc.legacy ? (body ?? '').trim() : '';
-  return [kept, renderGlobalSegment(seg)].filter(Boolean).join('\n\n');
+  const lines = kept.split('\n');
+  const at = lines.findIndex((line) => (parseRangeHeading(line)?.from ?? 0) > seg.to);
+  const [before, after] = at < 0 ? [kept, ''] : [lines.slice(0, at).join('\n').trimEnd(), lines.slice(at).join('\n')];
+  return [before, renderGlobalSegment(seg), after].filter(Boolean).join('\n\n');
 }
 
 /** 模型交回来的一段阶段大纲：去掉开头它自己加的标题行（`### 主线进展`、`## 第 1–15 章`），正文原样。 */

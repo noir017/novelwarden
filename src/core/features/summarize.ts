@@ -10,7 +10,8 @@
  * - `syncSummaries`（工程页「立即同步」）：先并发照正文更新细纲（`summarizeChapters`），再按章号串行走叙事线与
  *   故事时间（`finalizeSteps.ts`）；中途取消时后两步没走到的章挂黄 ❗。
  * - 全文大纲是分段的（model/globalSummary.ts）：`updateGlobalSummary` 把之后定稿过的各章写成新的一段追加在末尾（1 次）；
- *   `rebuildGlobalSummary` 收所有定稿过的细纲按批各写一段重建（批数次，不再合并）。单章同步不调它们（第 4 条）。
+ *   `rebuildGlobalSummary` 收所有定稿过的细纲按批各写一段重建（批数次，不再合并），有几批没成时留着旧的那几段，水位停在缺口前面，
+ *   由前者补上。单章同步不调它们（第 4 条）。
  *
  * 系统提示词在 summarizePrompt.ts。
  */
@@ -29,7 +30,17 @@ import { TaskRunOptions, runTask } from '../runtime/progress';
 import { castFromText, parseCastEntry, pushCast, renderCastEntry } from '../model/castParse';
 import { NovelProject } from '../model/project';
 import { BLUEPRINT_LIMITS, PLOT_SECTION_KEYS, Plot, PlotSectionKey, PlotSections, emptyPlotSections, parsePlotFileName } from '../model/plotFile';
-import { GlobalSegment, appendGlobalSegment, cleanStageText, globalCoverage, parseGlobalSummary, rangeLabel, renderGlobalSegment } from '../model/globalSummary';
+import {
+  GlobalSegment,
+  appendGlobalSegment,
+  cleanStageText,
+  globalCoverage,
+  globalCovers,
+  parseGlobalSummary,
+  rangeLabel,
+  renderGlobalSegment,
+  segmentsToKeep,
+} from '../model/globalSummary';
 import { CallChoice } from '../model/callChoice';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
@@ -938,6 +949,7 @@ export interface GlobalSummaryUpdate {
  * 增量更新全文大纲：它覆盖到的那一章之后、定稿过的各章细纲写成**新的一段**（带区间头 `## 第 a–b 章`）追加在末尾，**1 次调用**；
  * 已有各段只把最近两段（老文件是旧版那一段）给模型作参考，不改写（全文大纲分段，model/globalSummary.ts）。拆书补齐落后时按轮调
  * （features/derive.ts）。一次最多并 `summaryBatchSize` 章、也受窗口限制，`through` 停在并到的那一章，下一次接着并成下一段。
+ * 中间有缺口（重建时那一批没成）的先补缺口，写到下一段之前为止。
  * 不弹框、不开任务；调用失败抛错。单章同步不调它（第 4 条：不偷偷烧 token），落后多了写前简报的切片头里提示一句。
  */
 export async function updateGlobalSummary(
@@ -951,29 +963,40 @@ export async function updateGlobalSummary(
   const manifest = await project.readManifest();
   const old = (await project.readGlobalSummary()).trim();
   const doc = parseGlobalSummary(old);
-  const since = globalCoverage(doc, manifest.globalSummaryThrough);
-  const reference = doc.segments.length > 0 ? doc.segments.slice(-2).map(renderGlobalSegment).join('\n\n') : doc.legacy;
+  const reached = globalCoverage(doc, manifest.globalSummaryThrough);
+  const covers = globalCovers(doc, manifest.globalSummaryThrough);
+  const chapters = (await project.listChapters()).sort((a, b) => a.order - b.order);
   const config = readConfig();
   const maxUnits = Math.max(3, config.summaryBatchSize);
   const units: { no: number; title: string; content: string }[] = [];
-  for (const chapter of (await project.listChapters()).sort((a, b) => a.order - b.order)) {
-    if (chapter.order <= since || chapter.wordCount <= 0) {
-      continue;
-    }
-    if (units.length >= maxUnits) {
+  for (const chapter of chapters) {
+    const covered = covers(chapter.order);
+    // 补缺口的写到下一段之前为止。
+    if (units.length >= maxUnits || (covered && units.length > 0)) {
       break;
+    }
+    if (covered || chapter.wordCount <= 0) {
+      continue;
     }
     const plot = await project.finalizedPlotOf(chapter);
     const content = plot ? plotDigest(plot) : '';
-    // 一章没定稿就停在它前面：全文大纲是按时间顺序的主线，跳过一章就缺一块。
     if (!content) {
+      // 前面缺着的这一章没定稿：重建时也没收它，后面已经有段了，越过去。
+      if (chapter.order < reached) {
+        continue;
+      }
+      // 一章没定稿就停在它前面：全文大纲是按时间顺序的主线，跳过一章就缺一块。
       break;
     }
     units.push({ no: chapter.order, title: chapter.title, content });
   }
   if (units.length === 0) {
-    return { calls: 0, skipped: `第 ${since} 章之后还没有同步过的章` };
+    return { calls: 0, skipped: `第 ${reached} 章之后还没有同步过的章` };
   }
+  // 参考只给这一段之前的：补缺口时后面那几段写的是之后的事。
+  const earlier = doc.segments.filter((s) => s.to < units[0].no);
+  const reference = doc.segments.length > 0 ? earlier.slice(-2).map(renderGlobalSegment).join('\n\n') : doc.legacy;
+  const since = units[0].no > reached ? reached : Math.max(0, ...earlier.map((s) => s.to));
 
   const budget = runner.primaryBudget;
   const inputBudget = Math.max(4000, budget.contextWindow - budget.maxOutputTokens - 2000) - estimateTokens(reference);
@@ -1013,9 +1036,23 @@ export async function updateGlobalSummary(
     throw new Error('模型返回的全文大纲是空的');
   }
   // 接在此刻盘上的后面，不用调用之前读的那一份：等模型的时候作者可能改过前面几段。
-  await new Workspace(project).writeGlobalSummary(appendGlobalSegment((await project.readGlobalSummary()).trim(), segment), through);
-  globalLog.info(`全文大纲已追加一段（${span}），覆盖到第 ${through} 章`, `${segment.text.length} 字｜用时 ${elapsed(startedAt)}`);
-  return { calls: 1, through };
+  const next = appendGlobalSegment((await project.readGlobalSummary()).trim(), segment);
+  const watermark = await coveredThrough(project, chapters, next, manifest.globalSummaryThrough);
+  await new Workspace(project).writeGlobalSummary(next, watermark);
+  globalLog.info(`全文大纲已加上一段（${span}），覆盖到第 ${watermark} 章`, `${segment.text.length} 字｜用时 ${elapsed(startedAt)}`);
+  return { calls: 1, through: watermark };
+}
+
+/**
+ * 全文大纲的水位：从头起，定稿过的章都有段盖着的到第几章。中间缺一段就停在缺口前面，后面写好的段照留——水位推过去的话，
+ * 增量更新与「从已写正文补齐」都以为没落后，缺的只能整份重建。没定稿过的章不算缺口（两条路都不收它）。
+ */
+async function coveredThrough(project: NovelProject, chapters: readonly Chapter[], body: string, manifestThrough: number | undefined): Promise<number> {
+  const doc = parseGlobalSummary(body);
+  const reached = globalCoverage(doc, manifestThrough);
+  const covers = globalCovers(doc, manifestThrough);
+  const gap = (await collectDigests(project, chapters.filter((c) => c.order < reached && !covers(c.order)))).units[0];
+  return gap ? gap.no - 1 : reached;
 }
 
 /**
@@ -1054,6 +1091,9 @@ async function collectDigests(
  * 重建全文大纲：定稿过的各章细纲按 `summaryBatchSize` 分批，每批压成一段阶段大纲（`STAGE_SYSTEM`），按章号拼成**分段的**全文大纲
  * （区间头 `## 第 a–b 章`，model/globalSummary.ts），覆盖原来那一份。不再把各段合并成一段：书越长合并压得越狠，装配时也没法
  * 按「第 N 章之前」切片（防剧透）。几百章也不会一次把所有细纲塞进窗口；调用次数 = 批数。
+ *
+ * 有几批没成：成了的照写（花过的调用不白费），没成的那几章留着原来的段（{@link segmentsToKeep}），原来也没有的就缺着、水位停在
+ * 缺口前面（{@link coveredThrough}）。
  */
 export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOptions = {}): Promise<void> {
   const chapters = await project.listChapters();
@@ -1189,27 +1229,43 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
           return;
         }
 
-        // 「不静默截断」：某一批失败时全文大纲会缺一段，必须说出来（缺的那几章写前简报会用前情梗概带补上）。
         const segments: GlobalSegment[] = [];
-        const lost: string[] = [];
+        const lost: GlobalSegment[] = [];
+        const reasons: string[] = [];
         for (const [i, r] of results.entries()) {
           if (r.status === 'fulfilled') {
             segments.push(r.value);
           } else {
-            lost.push(`${rangeLabel(rangeOf(batches[i]))}：${describeError(r.reason)}`);
+            const range = rangeOf(batches[i]);
+            lost.push(range);
+            reasons.push(`${rangeLabel(range)}：${describeError(r.reason)}`);
           }
         }
+        const { globalSummaryThrough } = await project.readManifest();
         if (lost.length > 0) {
-          globalLog.error(`${lost.length} 批汇总失败，全文大纲缺这几段`, lost.join('\n'));
-          getHost().toast(`${lost.length} 批汇总失败，全文大纲会缺这几段，详见日志页。`, 'error');
-        }
-        if (segments.length === 0) {
-          globalLog.error('所有批次都汇总失败，全文大纲未改动');
-          return;
+          // 「不静默截断」：哪几章没成、是留着旧的还是缺着，必须说出来（缺的那几章写前简报会用前情梗概带补上）。
+          const kept = segmentsToKeep(parseGlobalSummary(await project.readGlobalSummary()), globalSummaryThrough, lost);
+          const where = lost.map(rangeLabel).join('、');
+          if (segments.length === 0 || !kept) {
+            const why = segments.length === 0 ? '每一批都没汇总成' : `${where}没汇总成，原来那份又没有按章号分段，没法只换别的几章`;
+            globalLog.error(`${why}，全文大纲没有改动`, reasons.join('\n'));
+            getHost().toast(`${why}，全文大纲没有改动，详见日志页。`, 'error');
+            return;
+          }
+          const covers = globalCovers({ segments: kept, legacy: '' }, undefined);
+          const missing = lost.filter((l) => units.some((u) => l.from <= u.no && u.no <= l.to && !covers(u.no)));
+          segments.push(...kept);
+          segments.sort((a, b) => a.from - b.from || a.to - b.to);
+          const note =
+            missing.length > 0
+              ? `全文大纲缺${missing.map(rangeLabel).join('、')}，可以用「从已写正文补齐」只补这几章`
+              : `${where}照留原来写的`;
+          globalLog.error(`${lost.length} 批汇总失败：${note}`, reasons.join('\n'));
+          getHost().toast(`${lost.length} 批汇总失败：${note}，详见日志页。`, 'error');
         }
 
         const finalText = segments.map(renderGlobalSegment).join('\n\n');
-        const through = Math.max(...segments.map((s) => s.to));
+        const through = await coveredThrough(project, chapters, finalText, globalSummaryThrough);
         const relPath = await new Workspace(project).writeGlobalSummary(finalText, through);
         report({ message: '完成', current: steps, total: steps });
         globalLog.info(
