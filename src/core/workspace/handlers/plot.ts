@@ -41,7 +41,7 @@ import {
 import { PLOT_THREADS_KEY } from '../../model/plotThreads';
 import { SummaryCast } from '../../model/types';
 import type { LoreLine } from '../../model/loreFile';
-import { Handler, HandlerCtx } from './types';
+import { AfterWrite, Handler, HandlerCtx } from './types';
 import { writeOnDisk } from '../disk';
 
 export const plotHandler: Handler = {
@@ -161,7 +161,8 @@ export function renderFinalizedPlot(input: {
 }
 
 /**
- * 把上游指纹记进这份产物的 frontmatter。返回 `side` 说明（没记就是空数组）。
+ * 把上游指纹记进这份产物的 frontmatter。返回 `side` 说明（没记就是空数组）与记完账的全文：编辑器的保存回执要的是
+ * 磁盘上最后那一份，拿记账之前的当基线，下一次保存就跟自己撞冲突。
  *
  * **两种情况不记**：
  * - 文件没有 frontmatter（作者手写的）——补一个凭空的指纹等于凭空标脏
@@ -172,21 +173,21 @@ async function recordUpstream(
   text: string,
   upstream: string,
   label: string
-): Promise<string[]> {
+): Promise<AfterWrite> {
   if (!upstream) {
-    return [];
+    return { side: [] };
   }
   const next = rewriteFrontmatter(text, { upstreamHash: upstream });
   if (next === undefined) {
     // 手写的产物：没有 frontmatter，就没有这条链。不给它补一个。
-    return [];
+    return { side: [] };
   }
   if (next === text) {
-    return [];
+    return { side: [] };
   }
   await writeOnDisk(ctx.project, ctx.project.pathOf(ctx.rel), next);
   ctx.project.invalidate();
-  return [`记下${label} ${upstream}`];
+  return { side: [`记下${label} ${upstream}`], text: next };
 }
 
 /** 磁盘上那份细纲的解析结果；没有就 undefined。零信任地读，绝不抛。 */

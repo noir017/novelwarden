@@ -130,6 +130,9 @@ export async function readFileForEditor(root: string, relPath: string): Promise<
  *
  * **`review: false` 是有意的**：乐观锁已经是这条路自己那道闸，作者手里的
  * 那份就是他要写的东西，再拿它和自己 diff 一遍没有意义。
+ *
+ * 返回的 `text` / `hash` 是**磁盘上最后那一份**：网关存细纲时会再往 frontmatter 记一笔梗概指纹，回交进来的那一份的话，
+ * 编辑器拿着对不上的基线，接着改一笔再存就跟自己撞冲突。
  */
 export async function writeFileFromEditor(
   root: string,
@@ -159,9 +162,10 @@ export async function writeFileFromEditor(
 
   try {
     const r = await ws.write(relPath, { text }, { mode: 'overwrite', review: false, baseHash });
-    const bytes = Buffer.byteLength(text, 'utf8');
+    const saved = r.text ?? text;
+    const bytes = Buffer.byteLength(saved, 'utf8');
     log.info(`已保存 ${relPath}`, `${bytes} 字节${r.side?.length ? `｜${r.side.join('｜')}` : ''}`);
-    return { path: r.rel, name: path.basename(r.rel), text, hash: hash(text), bytes };
+    return { path: r.rel, name: path.basename(r.rel), text: saved, hash: hash(saved), bytes };
   } catch (err) {
     throw asEditError(err, relPath);
   }

@@ -68,6 +68,7 @@ import {
   renderSaveState,
   requestSave,
   resentText,
+  sentText,
   settleSave,
   unblockAutoSave,
 } from './saving';
@@ -1298,6 +1299,7 @@ export function createPane(
     file.text = incoming.text;
     file.hash = incoming.hash;
     file.gone = false;
+    adoptSaved(file);
     diskSeen.delete(file.path);
     // draftPath 后端每次都会带回；万一缺席也不要把已有的值冲掉，
     // 否则工具栏上的「草稿」按钮会在首次保存后消失。
@@ -1316,6 +1318,25 @@ export function createPane(
     // 存成了不弹 toast：状态栏写「已保存 14:32」。保存期间又敲了字的仍是脏的，状态栏照实写「未保存」；
     // 在路上时又要存过的，settleSave 接着再存一次。
     settleSave(file.path, 'saved');
+  }
+
+  /**
+   * 落盘的那一份比发出去的多了一笔（存细纲时网关往 frontmatter 记梗概指纹）：编辑区跟着换，不然一存完就显示「未保存」。
+   * 并进上一步撤销（作者没做过这一步），光标跟着它后面的字走。发出去之后又打了字、正在组字的不动：那几个字还没存，
+   * 下一次保存带的是新基线，网关会再记一遍。
+   */
+  function adoptSaved(file: OpenFile): void {
+    if (file.draft !== sentText(file.path) || (composing && file === activeFile())) {
+      return;
+    }
+    const change = diffText(file.draft, file.text);
+    if (!change) {
+      return;
+    }
+    const end = change.at + change.removed.length;
+    const shift = (at: number): number => (at >= end ? at + change.inserted.length - change.removed.length : at);
+    const before = selectionOf(file);
+    commitEdit(file, file.text, change, before, { start: shift(before.start), end: shift(before.end) }, 'program', true);
   }
 
   function applyConflict(path: string, diskText: string, diskHash: string, requestId?: string): void {

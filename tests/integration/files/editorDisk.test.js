@@ -10,6 +10,7 @@
  * | 带了基线、文件却不在：不在原路径重建，报没了 | 网关对这种情况是当新建处理的；作者在外面改的名会白改 |
  * | 答应重建才写；期间原路径又有了别的内容照样撞冲突 | 重建也带着乐观锁 |
  * | 编辑器自己存下去的那份再核对不报「变了」 | 自己保存之后不误报 |
+ * | 细纲存下去网关又记了一笔指纹：回执是记完账的那一份，连着改梗概不撞冲突 | 从前回的是记账之前的指纹，下一次保存就跟自己撞 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -136,6 +137,33 @@ describe('writeFileFromEditor：带了基线、文件却不在', () => {
     const forced = 'chapters/005-强制.md';
     await writeFileFromEditor(dir, forced, '强制写的');
     assert.equal(fs.readFileSync(abs(forced), 'utf8'), '强制写的');
+  });
+});
+
+describe('writeFileFromEditor：细纲存下去，网关又记了一笔梗概指纹', () => {
+  const rel = '.novelwarden/summaries/007-记账.md';
+  const plot = (synopsis, upstream = 'upstreamHash: 0123456789abcdef\n') =>
+    `---\ntargetWords: 3000\n${upstream}---\n\n## 梗概\n\n${synopsis}\n`;
+
+  test('回执的文字与指纹就是磁盘上的那一份', async () => {
+    put(rel, plot('林昭进客栈。'));
+    const sent = plot('林昭连夜离开。');
+    const r = await writeFileFromEditor(dir, rel, sent, hash(plot('林昭进客栈。')));
+    const disk = fs.readFileSync(abs(rel), 'utf8');
+    assert.notEqual(disk, sent, '前提：网关确实在落盘之后又改了 frontmatter');
+    assert.equal(r.text, disk);
+    assert.equal(r.hash, hash(disk));
+    assert.equal(r.bytes, Buffer.byteLength(disk, 'utf8'));
+    assert.deepEqual(await checkEditorFiles(dir, [{ path: rel, hash: r.hash }]), { changed: [], gone: [] });
+  });
+
+  test('拿回执的指纹当基线接着改梗概，连存三次都不撞冲突', async () => {
+    put(rel, plot('第一版', ''));
+    let base = hash(plot('第一版', ''));
+    for (const synopsis of ['第二版', '第三版', '第四版']) {
+      base = (await writeFileFromEditor(dir, rel, plot(synopsis, ''), base)).hash;
+    }
+    assert.match(fs.readFileSync(abs(rel), 'utf8'), /upstreamHash: \S+[\s\S]*第四版/);
   });
 });
 

@@ -32,9 +32,17 @@ export interface HandlerWriteResult {
   side?: string[];
 }
 
+/** 写入之后的记账做了什么。 */
+export interface AfterWrite {
+  /** 补进 `side` 的说明。 */
+  side: string[];
+  /** 记账又改写了这份文件时，磁盘上最后的全文；没再动它就不给。 */
+  text?: string;
+}
+
 export interface Handler {
-  /** 写入之后的记账与伴生动作。返回补进 `side` 的说明。 */
-  after?(ctx: HandlerCtx, text: string): Promise<string[]>;
+  /** 写入之后的记账与伴生动作。 */
+  after?(ctx: HandlerCtx, text: string): Promise<AfterWrite>;
   /** 改名/移动时要连带搬走什么。返回补进 `side` 的说明。 */
   companions?(ctx: HandlerCtx, from: string, to: string): Promise<string[]>;
   /**
