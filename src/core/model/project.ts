@@ -42,6 +42,7 @@ import {
 } from './markdown';
 import { isChapterFileName, isMarkdownExt, isMarkdownPath, parseChapterFileName } from './chapterFile';
 import { Plot, isPlotFileName, parsePlotFile, parsePlotFileName, plotFileName } from './plotFile';
+import { FileCache } from './fileCache';
 import { isMinorEdit, isSynced, measureEdit } from './syncFresh';
 import { loreCategoryOfSlug } from './loreFile';
 import {
@@ -145,8 +146,8 @@ function manifestOf(parsed: Partial<ProjectManifest> = {}): ProjectManifest {
 /**
  * 小说工程的数据访问层。
  *
- * 约定：所有 read* 方法每次都读盘（作者随时可能在编辑器里手改文件），
- * 只有章节列表做了一层缓存，由 FileSystemWatcher 主动失效。
+ * 约定：所有 read* 方法每次都读盘（作者随时可能在编辑器里手改文件）。章节与细纲两份列表整份缓存，由 FileSystemWatcher
+ * 主动失效；失效之后重列，以及每次列角色卡、设定，每份文件都去看一眼磁盘，没动过的不重读（model/fileCache.ts）。
  *
  * ## 一条轴，细纲镜像正文的路径
  *
@@ -173,11 +174,16 @@ export class NovelProject {
   private chapterCache: Chapter[] | undefined;
   private plotCache: Plot[] | undefined;
   private bookConfigCache: BookConfig | undefined;
+  /** 逐份文件的解析结果。每次用之前都核对磁盘，所以 `invalidate()` 不清它们。 */
+  private readonly chapterFiles = new FileCache<Chapter>();
+  private readonly plotFiles = new FileCache<Plot>();
+  private readonly characterFiles = new FileCache<CharacterCard>();
+  private readonly loreFiles = new FileCache<LoreEntry>();
   /**
-   * 微改判定的结果（{@link markMinorEdits}）。键是「同步指纹 | 正文指纹 | 名单指纹」，全由内容定，
+   * 微改判定的结果（{@link markMinorEdits}）。键是「同步指纹 | 正文指纹」，另记判的时候那份名单的指纹，全由内容定，
    * 所以 `invalidate()` 不清它：磁盘变了，键自然跟着变。
    */
-  private minorCache = new Map<string, { minor: boolean; changed: number }>();
+  private minorCache = new Map<string, { names: string; minor: boolean; changed: number }>();
 
   /**
    * 正在进行的 `listChapters()` / `listPlots()`。
@@ -829,32 +835,37 @@ export class NovelProject {
   private async scanChapters(): Promise<Chapter[]> {
     const generation = this.generation;
     const chapters: Chapter[] = [];
+    // 这一趟真的读过的正文，判微改时不必再读一遍；没动过的章不在里面。
     const bodies = new Map<string, string>();
-    for (const abs of await listFilesDeep(this.chaptersDir, isChapterFileName, this.chapterSkipDirs())) {
+    const files = await listFilesDeep(this.chaptersDir, isChapterFileName, this.chapterSkipDirs());
+    for (const abs of files) {
       const parsed = parseChapterFileName(path.basename(abs));
       if (!parsed) {
         continue; // 容错优先：accept 与 parse 用同一套规则，理论上到不了这里
       }
-      const raw = await readTextIfExists(abs);
-      if (raw === undefined) {
+      const chapter = await this.chapterFiles.read(abs, (raw) => {
+        const body = raw.trim();
+        // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
+        // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
+        const markdown = isMarkdownExt(parsed.ext);
+        const title = parsed.stem.trim() || `第 ${parsed.order} 章`;
+        const relPath = this.relPath(abs);
+        bodies.set(relPath, body);
+        return {
+          order: parsed.order,
+          title,
+          relPath,
+          wordCount: countWords(markdown ? stripH1(body) : body),
+          // 哈希的永远是整份正文（含标题行）——定稿对不对得上靠它，口径不能变。
+          contentHash: hash(body),
+        };
+      });
+      if (!chapter) {
         continue; // 列完到读它之间被删了（作者删文件、Git 切分支）：当没有，不连累整次扫描
       }
-      const body = raw.trim();
-      // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
-      // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
-      const markdown = isMarkdownExt(parsed.ext);
-      const title = parsed.stem.trim() || `第 ${parsed.order} 章`;
-      const relPath = this.relPath(abs);
-      bodies.set(relPath, body);
-      chapters.push({
-        order: parsed.order,
-        title,
-        relPath,
-        wordCount: countWords(markdown ? stripH1(body) : body),
-        // 哈希的永远是整份正文（含标题行）——定稿对不对得上靠它，口径不能变。
-        contentHash: hash(body),
-      });
+      chapters.push(chapter);
     }
+    this.chapterFiles.keepOnly(files);
 
     chapters.sort((a, b) => a.order - b.order || a.relPath.localeCompare(b.relPath));
     await this.markMinorEdits(chapters, bodies);
@@ -887,8 +898,11 @@ export class NovelProject {
       if (!plot || !sourceHash || sourceHash === chapter.contentHash) {
         continue;
       }
-      const base = await this.readSyncBase(sourceHash);
-      if (base === undefined) {
+      const key = `${sourceHash}|${chapter.contentHash}`;
+      let verdict = this.minorCache.get(key);
+      // 判过的不必再读基线与正文，只核对名单变没变。
+      let base = verdict ? undefined : await this.readSyncBase(sourceHash);
+      if (!verdict && base === undefined) {
         continue;
       }
       if (names === undefined) {
@@ -898,11 +912,15 @@ export class NovelProject {
         return;
       }
       const chapterNames = [...names, ...plot.characters, ...plot.cast.flatMap((c) => [c.name, ...c.aliases])];
-      const key = `${sourceHash}|${chapter.contentHash}|${hash(chapterNames.join('\n'))}`;
-      let verdict = this.minorCache.get(key);
-      if (!verdict) {
-        const m = measureEdit(base, bodies.get(chapter.relPath) ?? '', chapterNames);
-        verdict = { minor: isMinorEdit(m), changed: m.changed };
+      const namesHash = hash(chapterNames.join('\n'));
+      if (verdict?.names !== namesHash) {
+        base ??= await this.readSyncBase(sourceHash);
+        const body = bodies.get(chapter.relPath) ?? (await this.bodyIfUnchanged(chapter));
+        if (base === undefined || body === undefined) {
+          continue;
+        }
+        const m = measureEdit(base, body, chapterNames);
+        verdict = { names: namesHash, minor: isMinorEdit(m), changed: m.changed };
         if (this.minorCache.size >= 1000) {
           this.minorCache.clear();
         }
@@ -913,6 +931,12 @@ export class NovelProject {
         chapter.minorChars = verdict.changed;
       }
     }
+  }
+
+  /** 这一章的正文（已 trim）。扫完之后又被改过、读不到都是 undefined：下一次扫再判。 */
+  private async bodyIfUnchanged(chapter: Chapter): Promise<string | undefined> {
+    const body = (await readTextIfExists(this.pathOf(chapter.relPath)).catch(() => undefined))?.trim();
+    return body !== undefined && hash(body) === chapter.contentHash ? body : undefined;
   }
 
   /** 判微改用的名单：角色卡的名字与别名、设定条目名与关键词。 */
@@ -1196,12 +1220,16 @@ export class NovelProject {
     const plots: Plot[] = [];
     for (const abs of files) {
       try {
-        plots.push(parsePlotFile(await readText(abs), this.relPath(abs)));
+        const plot = await this.plotFiles.read(abs, (raw) => parsePlotFile(raw, this.relPath(abs)));
+        if (plot) {
+          plots.push(plot);
+        }
       } catch {
         // 读盘失败（权限、编码）当作这一章没有细纲。解析失败在 parsePlotFile
         // 里已经退化过一层了，能走到这里的只有 I/O 异常。
       }
     }
+    this.plotFiles.keepOnly(files);
     plots.sort((a, b) => a.no - b.no || a.relPath.localeCompare(b.relPath));
     // 扫的过程中磁盘变过：结果照样交给等它的人（那是他们请求时的状态），
     // 但不进缓存——否则下一次读会拿到已经过时的全书列表。
@@ -1464,30 +1492,32 @@ export class NovelProject {
     const files = await listMarkdownDeep(this.charactersDir);
     const cards: CharacterCard[] = [];
     for (const abs of files) {
-      const raw = await readTextIfExists(abs);
-      if (raw === undefined) {
-        continue; // 列完到读它之间被删了：当没有
-      }
-      const { frontmatter, body } = parseMarkdown(raw);
-      const slug = this.slugUnder(this.charactersDir, abs);
-      cards.push({
-        slug,
-        relPath: this.relPath(abs),
-        // 名字就是文件名词干（名字只存一处）；旧卡 frontmatter 的 `name` 与 `# 名字` 不读（工程页「整理名字副本」删掉它们）。
-        name: baseName(abs),
-        aliases: asArray(frontmatter.aliases),
-        tags: asArray(frontmatter.tags),
-        gender: normalizeGender(frontmatter.gender),
-        firstAppear: asNumber(frontmatter.firstAppear),
-        lastSeen: asNumber(frontmatter.lastSeen),
-        appearsIn: asNumberArray(frontmatter.appearsIn),
-        updatedThrough: asNumber(frontmatter.updatedThrough),
-        ...throughField(frontmatter.baseThrough),
-        archived: asBoolean(frontmatter.archived) || undefined,
-        body: stripH1(body),
-        sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
+      const card = await this.characterFiles.read(abs, (raw) => {
+        const { frontmatter, body } = parseMarkdown(raw);
+        const slug = this.slugUnder(this.charactersDir, abs);
+        return {
+          slug,
+          relPath: this.relPath(abs),
+          // 名字就是文件名词干（名字只存一处）；旧卡 frontmatter 的 `name` 与 `# 名字` 不读（工程页「整理名字副本」删掉它们）。
+          name: baseName(abs),
+          aliases: asArray(frontmatter.aliases),
+          tags: asArray(frontmatter.tags),
+          gender: normalizeGender(frontmatter.gender),
+          firstAppear: asNumber(frontmatter.firstAppear),
+          lastSeen: asNumber(frontmatter.lastSeen),
+          appearsIn: asNumberArray(frontmatter.appearsIn),
+          updatedThrough: asNumber(frontmatter.updatedThrough),
+          ...throughField(frontmatter.baseThrough),
+          archived: asBoolean(frontmatter.archived) || undefined,
+          body: stripH1(body),
+          sections: pickSections<keyof CharacterSections>(body, CHARACTER_SECTION_KEYS) as CharacterSections,
+        };
       });
+      if (card) {
+        cards.push(card); // 没有的是列完到读它之间被删了
+      }
     }
+    this.characterFiles.keepOnly(files);
     cards.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
     return cards;
   }
@@ -1496,30 +1526,32 @@ export class NovelProject {
     const files = await listMarkdownDeep(this.loreDir);
     const entries: LoreEntry[] = [];
     for (const abs of files) {
-      const raw = await readTextIfExists(abs);
-      if (raw === undefined) {
-        continue; // 列完到读它之间被删了：当没有
-      }
-      const { frontmatter, body } = parseMarkdown(raw);
-      const slug = this.slugUnder(this.loreDir, abs);
-      const updatedThrough = asNumber(frontmatter.updatedThrough);
-      const bodyHash = asString(frontmatter.bodyHash);
-      entries.push({
-        slug,
-        relPath: this.relPath(abs),
-        // 同角色卡：标题就是文件名词干，旧条目 frontmatter 的 `title` 与 `# 标题` 不读。
-        title: baseName(abs),
-        keywords: asArray(frontmatter.keywords),
-        brief: asString(frontmatter.brief),
-        category: loreCategoryOfSlug(slug),
-        ...(updatedThrough !== undefined && updatedThrough >= 0 ? { updatedThrough } : {}),
-        ...throughField(frontmatter.baseThrough),
-        ...(asBoolean(frontmatter.alwaysInclude) ? { alwaysInclude: true } : {}),
-        ...(asBoolean(frontmatter.archived) ? { archived: true } : {}),
-        ...(bodyHash ? { bodyHash } : {}),
-        body: stripH1(body),
+      const entry = await this.loreFiles.read(abs, (raw) => {
+        const { frontmatter, body } = parseMarkdown(raw);
+        const slug = this.slugUnder(this.loreDir, abs);
+        const updatedThrough = asNumber(frontmatter.updatedThrough);
+        const bodyHash = asString(frontmatter.bodyHash);
+        return {
+          slug,
+          relPath: this.relPath(abs),
+          // 同角色卡：标题就是文件名词干，旧条目 frontmatter 的 `title` 与 `# 标题` 不读。
+          title: baseName(abs),
+          keywords: asArray(frontmatter.keywords),
+          brief: asString(frontmatter.brief),
+          category: loreCategoryOfSlug(slug),
+          ...(updatedThrough !== undefined && updatedThrough >= 0 ? { updatedThrough } : {}),
+          ...throughField(frontmatter.baseThrough),
+          ...(asBoolean(frontmatter.alwaysInclude) ? { alwaysInclude: true } : {}),
+          ...(asBoolean(frontmatter.archived) ? { archived: true } : {}),
+          ...(bodyHash ? { bodyHash } : {}),
+          body: stripH1(body),
+        };
       });
+      if (entry) {
+        entries.push(entry); // 没有的是列完到读它之间被删了
+      }
     }
+    this.loreFiles.keepOnly(files);
     return entries;
   }
 

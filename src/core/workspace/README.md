@@ -16,7 +16,7 @@
 | [journal.ts](journal.ts) | 外部 agent 单步改动账（`withJournal`）：动文件前强制存历史快照，结账产出 `FileChange` 供撤销。 |
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
-| [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清。 |
+| [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清（一天最多清一遍）。 |
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |

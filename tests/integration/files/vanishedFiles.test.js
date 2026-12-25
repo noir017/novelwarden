@@ -9,7 +9,8 @@
  * | 读之前那一份没了：跳过它，其余照样列出来 | 少的正好是磁盘上已经没有的那一份 |
  * | 之后再扫，结果与磁盘一致 | 途中那一轮不能留下半份缓存 |
  *
- * 「正好落在中间」靠替换 `node:fs/promises` 的 `readFile`：轮到这一份时先真的把它删掉，再照常去读。
+ * 「正好落在中间」靠替换 `node:fs/promises` 的 `stat` 与 `readFile`：轮到这一份时先真的把它删掉，再照常去看、去读。
+ * 章节、角色卡、设定是先看一眼再读（model/fileCache.ts），两处空当都要过得去；叙事线直接读，只有一处。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -24,21 +25,21 @@ const { cleanup } = require('../../helpers/teardown');
 let t;
 let project;
 let restore;
-/** 读到这一份（绝对路径）之前先把它删掉。 */
+/** 轮到这一份（绝对路径 `abs`）的这一步（`step`）之前先把它删掉。 */
 let victim;
 
 before(async () => {
-  const original = fsp.readFile;
-  restore = () => {
-    fsp.readFile = original;
-  };
-  fsp.readFile = async (...args) => {
-    if (victim && path.resolve(String(args[0])) === victim) {
-      victim = undefined;
-      fsSync.rmSync(args[0]);
-    }
-    return original.apply(fsp, args);
-  };
+  const original = { stat: fsp.stat, readFile: fsp.readFile };
+  restore = () => Object.assign(fsp, original);
+  for (const step of ['stat', 'readFile']) {
+    fsp[step] = async (...args) => {
+      if (victim?.step === step && path.resolve(String(args[0])) === victim.abs) {
+        victim = undefined;
+        fsSync.rmSync(args[0]);
+      }
+      return original[step].apply(fsp, args);
+    };
+  }
 
   const bundle = loadBundle({ host: './src/core/host.ts', project: './src/core/model/project.ts' });
   bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
@@ -75,10 +76,11 @@ const CASES = [
     files: ['.novelwarden/threads/断剑.md', '.novelwarden/threads/旧怨.md', '.novelwarden/threads/玉佩.md'],
     text: '## 意图\n查清来历\n',
     list: async () => (await project.readThreads()).threads.map((x) => x.relPath),
+    steps: ['readFile'],
   },
 ];
 
-for (const { what, files, text, list } of CASES) {
+for (const { what, files, text, list, steps = ['stat', 'readFile'] } of CASES) {
   describe(`${what}：列出来之后、读之前被删`, () => {
     before(() => {
       for (const f of files) {
@@ -87,19 +89,22 @@ for (const { what, files, text, list } of CASES) {
       project.invalidate();
     });
 
-    test('跳过没了的那一份，其余照样列出来', async () => {
-      assert.deepEqual((await list()).sort(), [...files].sort(), '夹具里的三份都该列得出来');
-      project.invalidate();
-      victim = path.resolve(t.rel(files[1]));
-      const rels = await list();
-      assert.equal(victim, undefined, '这一份应当真的在读之前被删掉');
-      assert.deepEqual(rels.sort(), [files[0], files[2]].sort());
-    });
+    for (const step of steps) {
+      const when = step === 'stat' ? '看它之前' : '读它之前';
+      test(`${when}没了：跳过那一份，其余照样列出来`, async () => {
+        assert.deepEqual((await list()).sort(), [...files].sort(), '夹具里的三份都该列得出来');
+        project.invalidate();
+        victim = { abs: path.resolve(t.rel(files[1])), step };
+        const rels = await list();
+        assert.equal(victim, undefined, '这一份应当真的在这一步之前被删掉');
+        assert.deepEqual(rels.sort(), [files[0], files[2]].sort());
+      });
 
-    test('之后再扫与磁盘一致：建回来就又有了', async () => {
-      t.write(files[1], text);
-      project.invalidate();
-      assert.deepEqual((await list()).sort(), [...files].sort());
-    });
+      test(`${when}没了，之后再扫与磁盘一致：建回来就又有了`, async () => {
+        t.write(files[1], text);
+        project.invalidate();
+        assert.deepEqual((await list()).sort(), [...files].sort());
+      });
+    }
   });
 }

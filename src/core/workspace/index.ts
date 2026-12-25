@@ -1011,7 +1011,8 @@ export class Workspace {
     chapter: Chapter,
     opts: { firstTime: boolean; note: string }
   ): Promise<string | undefined> {
-    const plot = await this.project.plotOfChapter(chapter);
+    // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
+    const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
     if (!plot || (!opts.firstTime && !plot.sourceHash)) {
       return undefined;
     }
