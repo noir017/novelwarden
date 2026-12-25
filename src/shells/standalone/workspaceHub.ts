@@ -6,7 +6,7 @@ import { ChatController, ViewHost, createMcpBackend } from '../../core/controlle
 import { createBookAt } from '../../core/actions';
 import { inspectBookFile } from '../../core/features/importManuscript';
 import type { NovelProject } from '../../core/model/project';
-import { Workspace } from '../../core/workspace';
+import { Workspace, WsError } from '../../core/workspace';
 import { readConfig } from '../../core/config';
 import {
   pushSettingsTo,
@@ -21,7 +21,7 @@ import { AddonMessage, InMessage, OutMessage, Tab, WorkspaceItem, WorkspaceRecen
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
-import { FileHost } from './fileHost';
+import { FileHost, parseMergeReply } from './fileHost';
 import { createHostDir, listHostDir } from './hostFs';
 import type { McpEndpoint } from './mcpEndpoint';
 import { currentScope, runInScope, WindowScope } from './scopedHost';
@@ -190,7 +190,7 @@ export class WorkspaceHub {
       const p = msg as Extract<InMessage, { type: 'promptResult' }>;
       const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
       // 点的是取消就不说：本来就没打算做什么。
-      if (!known && p.value !== undefined) {
+      if (!known && p.value !== undefined && !(await this.keepMerged(conn, p.value))) {
         conn.send({ type: 'toast', message: PROMPT_GONE, level: 'error' });
       }
       return;
@@ -210,6 +210,30 @@ export class WorkspaceHub {
       } catch (err) {
         log.error(`处理网页消息失败：${describeError(err)}`, err);
         conn.send({ type: 'toast', message: describeError(err), level: 'error' });
+      }
+    });
+  }
+
+  /**
+   * 在失效的合并视图里点了「写入」：那一问早按取消处理了，不能再往原来的文件上写，但作者逐段挑过、手改过的字只在这条回答里。
+   * 存成一份草稿、在这个窗口打开（`drafts/` 不进上下文，不影响正文）。true = 存下了；回答里没有合并好的文字是 false。
+   */
+  private async keepMerged(conn: WindowConn, value: string): Promise<boolean> {
+    const reply = parseMergeReply(value, true);
+    const rt = conn.runtime;
+    if (!rt || typeof reply !== 'object') {
+      return false;
+    }
+    return runInScope({ ...rt.scope, requester: conn }, async () => {
+      try {
+        const rel = await createDraft(rt.project, '合并结果', reply.merged);
+        const message = `这个弹窗已经失效（断线太久，或者在别的窗口答过了），没有写进去。你合并好的文字存成了草稿「${rel}」，已经打开，可以从里面复制。`;
+        conn.send({ type: 'toast', message, level: 'error' });
+        await rt.host.openInEditor(rel);
+        return true;
+      } catch (err) {
+        log.error(`合并结果没存成草稿：${describeError(err)}`, err);
+        return false;
       }
     });
   }
@@ -914,6 +938,21 @@ export class WorkspaceHub {
       return;
     }
     conn.host.toast('找不到使用说明', 'error');
+  }
+}
+
+/** 在 `drafts/` 下新建一份草稿，返回它的相对路径。同名的已经有了就加序号，不覆盖。 */
+async function createDraft(project: NovelProject, name: string, text: string): Promise<string> {
+  for (let i = 1; ; i++) {
+    const rel = `${project.relPath(project.draftsDir)}/${name}${i > 1 ? `-${i}` : ''}.txt`;
+    try {
+      await new Workspace(project).write(rel, { text }, { mode: 'create' });
+      return rel;
+    } catch (err) {
+      if (!(err instanceof WsError && err.code === 'exists')) {
+        throw err;
+      }
+    }
   }
 }
 

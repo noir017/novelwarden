@@ -719,6 +719,53 @@ describe('WorkspaceHub：弹窗开着时断线', () => {
     assert.equal(pc.ofType('toast').length, 0, '提示只给点的那个窗口');
   });
 
+  describe('合并视图里手改过的字', () => {
+    const DRAFTS = () => path.join(projA, 'drafts');
+    const merged = (text) => JSON.stringify({ verdict: 'apply', merged: text });
+    const review = (rt) => runInScope(rt.scope, () => rt.host.reviewReplace('第1章', '旧。', '新。', 'chapters/001.md', { merge: true }));
+    const drafts = () => (fs.existsSync(DRAFTS()) ? fs.readdirSync(DRAFTS()) : []);
+    /** 断线太久、那一问已经按取消处理之后连回来的窗口，手上还开着合并视图。 */
+    const expired = async () => {
+      const before = await openWindow(projA);
+      const pending = review(before.conn.runtime);
+      const shown = before.last('prompt');
+      hub.disconnect(before.conn);
+      assert.equal(await pending, undefined);
+      return { back: await openWindow(projA), shown };
+    };
+    afterEach(() => fs.rmSync(DRAFTS(), { recursive: true, force: true }));
+
+    test('断太久再点「写入」：存成一份草稿、在这个窗口打开，提示里说清存在哪', async () => {
+      const { back, shown } = await expired();
+      const other = await openWindow(projA);
+      await answer(back, shown, merged('作者手改的一段。\n\n第二段。'));
+      const files = drafts();
+      assert.equal(files.length, 1, '合并好的字没留下');
+      assert.equal(fs.readFileSync(path.join(DRAFTS(), files[0]), 'utf8'), '作者手改的一段。\n\n第二段。');
+      const said = back.last('toast').message;
+      assert.ok(said.includes('没有写进去') && said.includes(`drafts/${files[0]}`), said);
+      assert.equal(back.last('editorOpen')?.file.path, `drafts/${files[0]}`);
+      assert.equal(other.ofType('editorOpen').length, 0, '别的窗口不该被切走');
+      assert.equal(other.ofType('toast').length, 0);
+    });
+
+    test('连着存两份：各是各的，不互相盖', async () => {
+      const { back, shown } = await expired();
+      await answer(back, shown, merged('甲。'));
+      await answer(back, shown, merged('乙。'));
+      assert.deepEqual(new Set(drafts().map((f) => fs.readFileSync(path.join(DRAFTS(), f), 'utf8'))), new Set(['甲。', '乙。']));
+    });
+
+    test('没挑过、没改过的，点的是放弃的：没有字可丢，只说一句失效', async () => {
+      const { back, shown } = await expired();
+      for (const verdict of ['apply', 'discard']) {
+        await answer(back, shown, JSON.stringify({ verdict }));
+        assert.match(back.last('toast').message, /弹窗已经失效/);
+      }
+      assert.deepEqual(drafts(), []);
+    });
+  });
+
   test('两个弹窗前后脚到：一次只出一个，答完第一个再出第二个，两个都等得到回答', async () => {
     const w = await openWindow(projA);
     const first = ask(w.conn.runtime, '第一问');
