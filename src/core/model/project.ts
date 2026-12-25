@@ -835,7 +835,10 @@ export class NovelProject {
       if (!parsed) {
         continue; // 容错优先：accept 与 parse 用同一套规则，理论上到不了这里
       }
-      const raw = await readText(abs);
+      const raw = await readTextIfExists(abs);
+      if (raw === undefined) {
+        continue; // 列完到读它之间被删了（作者删文件、Git 切分支）：当没有，不连累整次扫描
+      }
       const body = raw.trim();
       // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
       // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
@@ -1447,7 +1450,10 @@ export class NovelProject {
     const threads: ThreadBook['threads'] = [];
     let unfiledRaw = '';
     for (const rel of await this.listThreadPaths()) {
-      const raw = await readText(this.pathOf(rel));
+      const raw = await readTextIfExists(this.pathOf(rel));
+      if (raw === undefined) {
+        continue; // 列完到读它之间被删了：当没有
+      }
       if (rel === unfiledRel) {
         unfiledRaw = raw;
       } else {
@@ -1477,7 +1483,10 @@ export class NovelProject {
     const files = await listMarkdownDeep(this.charactersDir);
     const cards: CharacterCard[] = [];
     for (const abs of files) {
-      const raw = await readText(abs);
+      const raw = await readTextIfExists(abs);
+      if (raw === undefined) {
+        continue; // 列完到读它之间被删了：当没有
+      }
       const { frontmatter, body } = parseMarkdown(raw);
       const slug = this.slugUnder(this.charactersDir, abs);
       cards.push({
@@ -1506,7 +1515,10 @@ export class NovelProject {
     const files = await listMarkdownDeep(this.loreDir);
     const entries: LoreEntry[] = [];
     for (const abs of files) {
-      const raw = await readText(abs);
+      const raw = await readTextIfExists(abs);
+      if (raw === undefined) {
+        continue; // 列完到读它之间被删了：当没有
+      }
       const { frontmatter, body } = parseMarkdown(raw);
       const slug = this.slugUnder(this.loreDir, abs);
       const updatedThrough = asNumber(frontmatter.updatedThrough);
