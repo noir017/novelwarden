@@ -10,7 +10,7 @@ import { runPool, serialize } from '../runtime/concurrency';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { getHost, plainVerdict } from '../host';
 import { collectText } from '../llm/collect';
-import { StreamOptions } from '../llm/provider';
+import { StreamOptions, TruncatedError } from '../llm/provider';
 import { budgetForTask, createModelPool, ModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
@@ -870,7 +870,7 @@ async function runCardUpdate(
   if (analyzed.length === 0) {
     const detail =
       `范围 ${describePlots(batches.flatMap((b) => b.plots.map((p) => p.order)))}｜` +
-      `模型没有按格式写，或者转写没成（${lastWhy}）。可在日志页看到每批的失败记录；换个模型或稍后重试。`;
+      `模型没有按格式写、回答被截断，或者转写没成（${lastWhy}）。可在日志页看到每批的失败记录；换个模型或稍后重试。`;
     log.error(`「${card.name}」的 ${batches.length} 批全部解析失败，角色卡未改动`, detail);
     getHost().toast(`模型返回无法解析，「${card.name}」未改动。`, 'error');
     // 日志与 toast 都是「要求用户恰好在看」的出口。这一条必须留在卡上：
@@ -1131,7 +1131,16 @@ async function analyzeBatch(
         options
       )
     )
-  );
+  ).catch((err: unknown) => {
+    // 截断同「没按格式写」：只算这一批没成，前面几批读出来的照样写回。别的错（网络、取消）照旧往外抛。
+    if (err instanceof TruncatedError) {
+      return err;
+    }
+    throw err;
+  });
+  if (raw instanceof TruncatedError) {
+    return { ok: false, why: raw.message };
+  }
 
   // 转写不计次数（features/transcribe.ts）：上面写的那 1 次已经记了。
   const r = await transcribeJson(raw, cardTranscribeSpec(label), ctx.transcribe);

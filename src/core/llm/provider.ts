@@ -26,10 +26,10 @@ export type StreamEvent =
 /**
  * 上游报的收尾原因，归一成三档。
  *
- * 用它的是需要分清「模型自己收了尾」与「被输出上限截断」的调用方：正文续写链
- * （`generation/continuation.ts`）据 `maxTokens` 接着写、据 `end` 判断这一章已经
- * 收了尾；工程页批量（`features/pipelineBatch.ts`）据 `maxTokens` 判断
- * 结构化输出是否被截断。`undefined`（上游没说）与 `other` 都不敢当成任何一种。
+ * 用它的是需要分清「模型自己收了尾」与「被输出上限截断」的调用方：单章正文的体检
+ * （`generation/continuation.ts`）据 `maxTokens` 提示没写完；后台整理任务经 `collect.ts` 的 `collectText`
+ * 收文本，`maxTokens` 一律抛 {@link TruncatedError}，不拿半截去写盘。
+ * `undefined`（上游没说）与 `other` 都不敢当成任何一种。
  */
 export type StopSignal = 'end' | 'maxTokens' | 'other';
 
@@ -84,6 +84,14 @@ export class LlmError extends Error {
   constructor(message: string, readonly cause?: unknown) {
     super(message);
     this.name = 'LlmError';
+  }
+}
+
+/** 回答撞到输出上限、只收到半截。模型池照常换同档别的模型；没有人可换就由调用方当这一次没成。 */
+export class TruncatedError extends LlmError {
+  constructor() {
+    super('模型的回答撞到输出上限被截断，只收到半截，没有采用。可以把这个模型的输出上限调大，或换一个模型。');
+    this.name = 'TruncatedError';
   }
 }
 

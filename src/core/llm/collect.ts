@@ -6,7 +6,7 @@
  * usage 的调用方各取所需——provider 总是全量发事件，听不听由调用方决定，
  * 而不是让「调用方想不想听」反过来决定 provider 发不发。
  */
-import { StopSignal, StreamEvent, TokenUsage } from './provider';
+import { StopSignal, StreamEvent, TokenUsage, TruncatedError } from './provider';
 
 export interface CollectHandlers {
   onDelta?(delta: string, full: string): void;
@@ -89,10 +89,17 @@ export async function collect(
   return { text, reasoning, usage, stopReason };
 }
 
-/** 只要文本那一份。既有的 13 个调用点用这个。 */
+/**
+ * 只要文本那一份，后台整理任务都用这个。撞到输出上限抛 {@link TruncatedError}：这里交不出收尾原因，
+ * 调用方分不出半截与写完，照写就会拿半份内容盖掉盘上的、还当成已经读到了那一章。要自己处理截断的用 {@link collect}。
+ */
 export async function collectText(
   stream: AsyncIterable<StreamEvent>,
   handlers?: CollectHandlers
 ): Promise<string> {
-  return (await collect(stream, handlers)).text;
+  const r = await collect(stream, handlers);
+  if (r.stopReason === 'maxTokens') {
+    throw new TruncatedError();
+  }
+  return r.text;
 }

@@ -114,6 +114,21 @@ describe('llm/collect', () => {
     assert.equal(r.stopReason, 'maxTokens');
   });
 
+  // 只要文本的调用点看不到收尾原因：半截的不交出去，抛错让模型池换人（要自己看的用 collect）。
+  test('collectText 撞到输出上限就抛错，不交半截', async () => {
+    await assert.rejects(
+      c.collectText(streamOf([{ type: 'text', text: '写到一半' }, { type: 'stop', reason: 'maxTokens' }])),
+      (err) => err.name === 'TruncatedError' && /输出上限/.test(err.message)
+    );
+  });
+
+  test('collectText：正常收尾、别的收尾原因、上游没说，照常交出文本', async () => {
+    for (const reason of ['end', 'other', undefined]) {
+      const events = [{ type: 'text', text: '写完了。' }, ...(reason ? [{ type: 'stop', reason }] : [])];
+      assert.equal(await c.collectText(streamOf(events)), '写完了。');
+    }
+  });
+
   // undefined 有它自己的意思：「上游没说」。补一个默认值等于替它编一句话，而
   // 续写链会照着那句话决定回退还是往后接。
   test('上游没说时是 undefined，不补默认值', async () => {

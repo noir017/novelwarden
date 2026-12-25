@@ -6,7 +6,7 @@
 
 | 文件 | 职责 |
 |---|---|
-| [provider.ts](provider.ts) | `LlmProvider` 接口、`StreamEvent` / `ChatMessage` / `StopSignal` / `StreamOptions`、`CancelledError` / `LlmError`，以及 SSE 流的通用解析与取消/超时处理。 |
+| [provider.ts](provider.ts) | `LlmProvider` 接口、`StreamEvent` / `ChatMessage` / `StopSignal` / `StreamOptions`、`CancelledError` / `LlmError` / `TruncatedError`，以及 SSE 流的通用解析与取消/超时处理。 |
 | [collect.ts](collect.ts) | ★ 把事件流收成一段文本：`collectText` / `collect` / `mergeUsage`。既有调用点只经这里碰事件流。 |
 | [openaiProvider.ts](openaiProvider.ts) | OpenAI 的 **Responses API**（`/responses`，Codex 那一套）。思考深度是 `reasoning.effort`；system 走 `instructions` 顶层字段。**只认 `/chat/completions` 的服务商（DeepSeek / 智谱 / Kimi / 通义 / 本地 Ollama）在这条路上会 404**——见下面「两条协议，两个梯子」。 |
 | [anthropicProvider.ts](anthropicProvider.ts) | Anthropic Messages API。注意 system 要单独提取、相邻同角色消息要合并、首条必须是 user。思考深度有**两代写法**，由 provider 自己问出来（见下）。 |
@@ -60,7 +60,7 @@
 
 ### 收尾原因：`StopSignal`
 
-两家都把上游的收尾原因归一成 `StopSignal`（`end` / `maxTokens` / `other`），以 `stop` 事件交上去。单次正文生成（[../generation/generate.ts](../generation/generate.ts)）把收尾原因交给 [../generation/continuation.ts](../generation/continuation.ts) 的 `checkManuscriptNotes` 判断是否被截断并记入体检提示。
+两家都把上游的收尾原因归一成 `StopSignal`（`end` / `maxTokens` / `other`），以 `stop` 事件交上去。单次正文生成（[../generation/generate.ts](../generation/generate.ts)）把收尾原因交给 [../generation/continuation.ts](../generation/continuation.ts) 的 `checkManuscriptNotes` 判断是否被截断并记入体检提示。后台整理任务经 `collectText` 收文本，收到 `maxTokens` 抛 `TruncatedError`：半截不写盘，由模型池换同档别的模型，换完了按这一次没成处理。
 
 - **上游不发就一个都不交**（`undefined` 意为「它没说」）。补一个默认值等于替它编一句话，而续写链会照着那句话决定回退还是往后接。
 - Anthropic 的 `stop_reason` 在 `message_delta` 上；认不出的值（`pause_turn`、`refusal`……）一律 `other`。Responses 那条路上 `response.completed` 报 `end`，`response.incomplete` 按 `incomplete_details.reason` 报 `maxTokens` 或 `other`。
