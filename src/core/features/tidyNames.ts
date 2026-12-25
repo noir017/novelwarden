@@ -142,7 +142,6 @@ export async function tidyNameCopies(project: NovelProject): Promise<void> {
     }
   }
   project.invalidate();
-  await project.syncManifest().catch((err) => log.warn('整理之后同步章节清单失败', describeError(err)));
   log.info('整理名字副本', `删了 ${done} 份｜跳过 ${skipped.length} 份｜对不上没动 ${differ.length} 份`);
   host.toast(
     `已整理 ${done} 份文件的名字副本` +

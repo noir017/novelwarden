@@ -209,7 +209,6 @@ async function setupEnv(opts = {}) {
     done: false,
     sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '主角夜探青云宗' },
   });
-  await t.project.syncManifest();
 
   const controller = new bundle.controller.ChatController(t.project);
   const posted = [];

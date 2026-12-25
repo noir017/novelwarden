@@ -191,8 +191,6 @@ export interface ProjectManifest {
   version: number;
   title: string;
   author: string;
-  /** 章节索引。 */
-  chapters: ManifestChapter[];
   /** 上次重建全文大纲时，已覆盖到的最大章号。 */
   globalSummaryThrough?: number;
   /** 工程级设置：开启后保存文件或同步章节按节流自动 git commit，有远端时在空闲时 pull --rebase && push。默认关闭。 */
@@ -205,31 +203,11 @@ export interface ProjectManifest {
 }
 
 /**
- * manifest 里的一章。
- *
- * 索引的是章节（`chapters/`）而不是细纲：这里的字段——字数、正文 hash——描述的全是正文。
- *
- * **只放可以重算的索引信息**：真相在 `chapters/` 的文件里，这里是为了「不必读几百个文件
- * 就能画出工程页」。正文与细纲之间的指纹（`writtenFrom`、定稿的 `sourceHash`）**不在这里**
- * ——它们记在细纲自己的 frontmatter 里（见 model/plotFile.ts）。
- */
-export interface ManifestChapter {
-  /** 章节文件的工作区相对路径。 */
-  file: string;
-  order: number;
-  title: string;
-  wordCount: number;
-  /** 这一章正文的 hash。 */
-  contentHash: string;
-}
-
-/**
  * 数据格式版本。
  *
- * 1：`chapters` 索引发布章节。曾经短暂改成过 `plots`（流水线换轴到「剧情段」
- * 那一版），但那一版把创作单位与发布单位拆成了两套并存的编号，随即被推翻——
- * 一份细纲对应一章，索引自然回到章节这一侧。老 manifest 无论哪一版，
- * `syncManifest()` 每次都从磁盘重算，读不出 `chapters` 就是空数组。
+ * 1：从前还记一份章节清单（`chapters`，曾短暂叫过 `plots`），2026-12-26 起不记了——有哪几章、多少字一律现扫
+ * `chapters/`，没人读那一份。不用升版本号：旧文件里的 `chapters` 不读、下次写入时去掉（model/project.ts 的
+ * `RETIRED_MANIFEST_KEYS`）；没有它的文件拿给旧版本打开，旧版本会自己重算。
  */
 export const MANIFEST_VERSION = 1;
 

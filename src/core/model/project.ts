@@ -3,7 +3,7 @@
  *
  * - 新工程的脚手架：`scaffold` 建固定目录、`createManifest` 写 manifest（按设计不走网关）；空模板的落点与内容
  *   `newProjectTemplates` 是纯数据，写模板经网关的 `Workspace.initializeProject`。不放示例角色卡。
- * - 章节索引（manifest v1）、架构的读取（`readBookConfig` / `readSettingDoc` / `settingFilled`）。
+ * - 章节列表（现扫 `chapters/`，不落盘）、`project.json` 的读写、架构的读取（`readBookConfig` / `readSettingDoc` / `settingFilled`）。
  * - 细纲按路径配对（第 8 条）：`listPlots` 递归扫 `summaries/`；`plotPathForChapter` / `plotMirrorOf` 算正文的镜像、
  *   `chapterPathForPlot` 反推；`plotOfChapter` / `plotFor` / `getPlot` 有正文只认镜像那一份、没有正文按章号认计划，
  *   `resolvePlot` 不冒认别的正文的细纲。新一章落点 `subdirForNewChapter` / `plotPathOfNo`：跟上一章同一个子目录，
@@ -113,7 +113,10 @@ export interface VolumeLayout {
 const manifestQueue = new Map<string, Promise<unknown>>();
 
 /** 程序认识的键。其余的（作者或别的工具加的）写回时原样留着。 */
-const MANIFEST_KEYS = ['version', 'title', 'author', 'chapters', 'globalSummaryThrough', 'gitAutoSync', 'syncJudge'] as const satisfies readonly (keyof ProjectManifest)[];
+const MANIFEST_KEYS = ['version', 'title', 'author', 'globalSummaryThrough', 'gitAutoSync', 'syncJudge'] as const satisfies readonly (keyof ProjectManifest)[];
+
+/** 从前写过、现在不记的键（章节清单，见 `MANIFEST_VERSION`）：不读，下次写入时去掉。 */
+const RETIRED_MANIFEST_KEYS = ['chapters'] as const;
 
 const manifestText = (manifest: object): string => `${JSON.stringify(manifest, null, 2)}\n`;
 
@@ -127,13 +130,12 @@ function parseManifestJson(raw: string): Partial<ProjectManifest> | undefined {
   }
 }
 
-/** 缺的键补上缺省。`chapters` 读不出就是空数组：`syncManifest()` 每次都从磁盘重算。 */
+/** 缺的键补上缺省。 */
 function manifestOf(parsed: Partial<ProjectManifest> = {}): ProjectManifest {
   return {
     version: parsed.version ?? MANIFEST_VERSION,
     title: parsed.title ?? '未命名',
     author: parsed.author ?? '',
-    chapters: parsed.chapters ?? [],
     globalSummaryThrough: parsed.globalSummaryThrough,
     ...(parsed.gitAutoSync === true ? { gitAutoSync: true } : {}),
     ...(parsed.syncJudge === false ? { syncJudge: false as const } : {}),
@@ -780,17 +782,15 @@ export class NovelProject {
     ];
   }
 
-  /** 写新工程的 manifest（`project.json`）并同步章节索引。有了它 `isInitialized` 才为真。 */
+  /** 写新工程的 manifest（`project.json`）。有了它 `isInitialized` 才为真。 */
   async createManifest(meta: { title: string; author: string }): Promise<void> {
     this.invalidate();
     const manifest: ProjectManifest = {
       version: MANIFEST_VERSION,
       title: meta.title,
       author: meta.author,
-      chapters: [],
     };
     await this.writeManifest(manifest);
-    await this.syncManifest();
   }
 
   // ---------------------------------------------------------------- 章节（发布区）
@@ -985,8 +985,7 @@ export class NovelProject {
     return chapters.length === 0 ? 1 : Math.max(...chapters.map((c) => c.order)) + 1;
   }
 
-  // 新建章节（createChapter）搬进了 `core/workspace/`：同名一律报错退出、
-  // 落盘后要 syncManifest，那些是网关的活。这一层只留领域查询。
+  // 新建章节（createChapter）搬进了 `core/workspace/`：同名一律报错退出是网关的活。这一层只留领域查询。
 
   // ---------------------------------------------------------------- 草稿
 
@@ -1032,8 +1031,8 @@ export class NovelProject {
   }
 
   /**
-   * 改 `project.json` 的唯一入口（新建工程那一次除外）：排队读、改、写，两处同时改不会互相盖掉；程序不认识的键原样留着；
-   * 改完一字不差就不写。
+   * 改 `project.json` 的唯一入口（新建工程那一次除外）：排队读、改、写，两处同时改不会互相盖掉；程序不认识的键原样留着，
+   * 不再记的键（{@link RETIRED_MANIFEST_KEYS}）顺手去掉；改完一字不差就不写。
    *
    * **读不懂就不写**，返回 undefined：里面是冲突标记或半截 JSON 时，按缺省值写回去会把书名、水位、自动同步这些开关一起
    * 冲掉，留着原样作者还能手工修。
@@ -1048,8 +1047,8 @@ export class NovelProject {
       }
       const manifest = manifestOf(parsed);
       edit(manifest);
-      const known = new Set<string>(MANIFEST_KEYS);
-      const extra = Object.fromEntries(Object.entries(parsed).filter(([key]) => !known.has(key)));
+      const ours = new Set<string>([...MANIFEST_KEYS, ...RETIRED_MANIFEST_KEYS]);
+      const extra = Object.fromEntries(Object.entries(parsed).filter(([key]) => !ours.has(key)));
       const next = manifestText({ ...manifest, ...extra });
       if (next !== raw) {
         await writeText(file, next);
@@ -1108,24 +1107,6 @@ export class NovelProject {
         manifest.syncJudge = false;
       }
     });
-  }
-
-  /**
-   * 用磁盘上的实际章节刷新 manifest 索引，返回刷新后的 manifest。扫全书在排队之前做：扫的那一会儿别处改了水位、开关，
-   * 不会被这里写回旧值。
-   */
-  async syncManifest(): Promise<ProjectManifest> {
-    const chapters = (await this.listChapters()).map((chapter) => ({
-      file: chapter.relPath,
-      order: chapter.order,
-      title: chapter.title,
-      wordCount: chapter.wordCount,
-      contentHash: chapter.contentHash,
-    }));
-    const saved = await this.updateManifest((manifest) => {
-      manifest.chapters = chapters;
-    });
-    return saved ?? (await this.readManifest());
   }
 
   /**

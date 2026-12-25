@@ -260,7 +260,7 @@ generatedBy: novelwarden
 
 ### 2.8 `project.json`
 
-打开 `.novelwarden/project.json`，删除 `threadsThrough` 和 `threadsJudged` 两个字段；其余字段（`version`、`title`、`author`、`chapters`、`globalSummaryThrough`、`gitAutoSync`）保持不动。
+打开 `.novelwarden/project.json`，删除 `threadsThrough` 和 `threadsJudged` 两个字段；其余字段（`version`、`title`、`author`、`globalSummaryThrough`、`gitAutoSync`）保持不动；旧文件里的 `chapters` 不用管，程序下次写这份文件时会去掉。
 
 ## 3. 迁完自检
 

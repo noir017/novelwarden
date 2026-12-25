@@ -46,7 +46,7 @@
 | [bookFindScope.ts](bookFindScope.ts) | 全书查找替换的范围表与上限（`BOOK_FIND_LIMIT`）。纯数据，前端也打包它。 |
 | [bookFind.ts](bookFind.ts) | 全书查找替换在一份文件上的口径：哪些字不搜不换（`protectionOf`：frontmatter 的机器账、解析器认的小节标题）。 |
 | [paragraphDiff.ts](paragraphDiff.ts) | 段级 diff（五期 W11）：按空行切段、段序列 LCS、相邻改动并成一处，`joinMerge` 拼合并结果。独立版的合并视图直接打包它。纯函数、零 import。 |
-| [project.ts](project.ts) | ★ `NovelProject`：只读的数据访问层（写盘在 `core/workspace/`）：脚手架、章节索引、架构读取、细纲按路径配对、定稿查询、回收站落点。 |
+| [project.ts](project.ts) | ★ `NovelProject`：只读的数据访问层（写盘在 `core/workspace/`）：脚手架、章节列表、`project.json`、架构读取、细纲按路径配对、定稿查询、回收站落点。 |
 | [providers.ts](providers.ts) | ★ 多服务商 / 多模型的数据模型；引用只在第一个斜杠处切分（第 5 条）；决策接口不进写作模型的清单。 |
 | [tiers.ts](tiers.ts) | ★ **模型分档**：三档与 9 项整理/转写后台任务的归属（已移除 `setting` / `plotOutline` / `manuscript` / `review`）。纯数据 + 纯函数。 |
 | [transcribe.ts](transcribe.ts) | 转写与具体哪一步无关的那一半：两条消息（`transcribeMessages`）与温度 0；整条走法在 features/transcribe.ts。 |
@@ -70,7 +70,7 @@
 - **草稿是纯推导出来的**：`draftRelPathFor` 把章节在**章节根之下**的那段相对路径镜像到 `draftsDir` 下，文件名含扩展名原样沿用。`ensureDraft` 按需创建、已存在原样返回（不静默覆盖）；`listDraftPaths` 一次遍历给出全部已存在的草稿，供工程页与 `@` 引用共用（每章一次 stat 会把工程页刷新的 syscall 翻一倍）。`draftsDir` 是 `chaptersDir` 的兄弟目录、不从它派生，因此改 `chaptersDir` 不影响草稿落点；`chapterSkipDirs()` 兜住 `chaptersDir` 被配成 `.` 的极端情况。
 - **出场人物只认定稿过的细纲**：有 `sourceHash` 的细纲，它的 `cast` 是**实际出场**，也是唯一的真相（AGENTS.md 第 14 条）。没定稿的细纲里「出场人物」一节是**计划**出场：只给装配器挑角色卡（`context/layers/render.ts` 的 `selectCharacters`）与算「后几章才出场的人」用，不进 `castIndex`——混进去会污染出场章统计与角色卡语料（D13）。
 - **角色/设定的 slug 是路径**：根目录下的文件 slug 就是文件名，子目录里的形如 `主角/林昭`——上下文明细里的 `character:<slug>` 因此仍然唯一；名字是 slug 的最后一段。
-- **定稿对不对得上按章算**：`chapters/` 里的成品写盘后重算 `contentHash`，与正文镜像那份细纲 frontmatter 里的 `sourceHash` 比对（`finalizedPlotOf`），不一致就回到待定稿。**空章不算没定稿**——没有正文就无从定稿，混进来会让同步细纲的确认框报一个虚高的调用次数。不自动重新定稿，只提示。manifest 只是章节索引，不记任何定稿的账。
+- **定稿对不对得上按章算**：`chapters/` 里的成品写盘后重算 `contentHash`，与正文镜像那份细纲 frontmatter 里的 `sourceHash` 比对（`finalizedPlotOf`），不一致就回到待定稿。**空章不算没定稿**——没有正文就无从定稿，混进来会让同步细纲的确认框报一个虚高的调用次数。不自动重新定稿，只提示。`project.json` 不记任何定稿的账，也不记章节清单（有哪几章、多少字现扫 `chapters/`）。
 - **出场人物有两种形态，一份信息**：定稿过的细纲 frontmatter 的 `cast: [林昭, 年轻守卫(那个年轻人)]` 给程序用（角色页聚合、角色卡关联），`## 出场人物` 小节给人看。定稿时从结构化 cast 渲染出小节，保证两者一致；**读的时候以 frontmatter 为准，字段缺席才从小节文本反解**（见 [castParse.ts](castParse.ts) 的 `castFromText`）——老工程的摘要与作者手写的细纲没有这个字段，不该因此在角色页上凭空少一批人。用括号而不是嵌套 YAML 是因为本层的 frontmatter 解析器刻意只支持字符串与字符串数组，为一个字段引入真正的 yaml 依赖不值得，而括号形式作者也能直接手改。
   `castFromText` 的两条判据（名字 ≤ 8 字、不含「的了是在不没」这类虚词）是为了挡住模型把这一节写成句子的情况——按标点切开会得到一串句子碎片，全都会跑进角色页的「未建卡」组里。宁可漏掉一两个长称呼，也不能让那一组塞满垃圾；漏掉的重新定稿就有了（定稿走结构化 cast，根本不经过这个函数）。计划名单（`plannedNames`）不套这两条：那是作者与排细纲的模型写的名单，「沈从文」不该因为带个「从」就漏掉。
 - **角色卡的 `appearsIn` / `updatedThrough` 是缓存**：前者是该角色出场的章号，后者是上次「更新角色卡」读到了第几章（增量更新的依据）。真相永远是各章定稿过的细纲，落在卡里只为两件事——不读全部细纲就能在角色页显示「出场 12 章」，以及日后按人物检索章节。

@@ -6,12 +6,12 @@
  * - 本脚本前两节（`== 章节文件名规则 ==` 18 条、`== extractH1 只看首行 ==` 3 条）是纯函数，
  *   不在本文件，另见 unit 侧。
  * - 草稿相关各节（40 条）在同目录的 drafts.test.js。
- * - 原 `== manifest 认得非 .md 章节 ==` 那一节已随「章节退出流水线」改写：manifest
- *   索引的是发布章节，见本文件末尾那一节。
- *   「manifest 里没有草稿」那一条只有草稿真的存在时才有意义，放在 drafts.test.js。
+ * - 原 `== manifest 认得非 .md 章节 ==` 那一节：manifest 不再记章节清单，改验现扫的清单，见本文件末尾那一节。
+ *   「清单里没有草稿」那一条只有草稿真的存在时才有意义，放在 drafts.test.js。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
@@ -19,7 +19,7 @@ const { cleanup } = require('../../helpers/teardown');
 
 /**
  * 产物写入搬进了 `core/workspace/`：正文落盘要在细纲上记 `writtenFrom`、
- * 建章节要同名报错并同步 manifest、草稿按需创建但绝不覆盖。`NovelProject`
+ * 建章节要同名报错、草稿按需创建但绝不覆盖。`NovelProject`
  * 这一层只留领域查询。
  */
 let wsMod;
@@ -27,6 +27,7 @@ const wsOf = (p) => new wsMod.Workspace(p);
 
 
 describe('章节文件规则（磁盘）', () => {
+  let chapterFile;
   let projectView;
   let fileEditing;
   let project;
@@ -49,7 +50,7 @@ describe('章节文件规则（磁盘）', () => {
       attachments: './src/core/files/attachments.ts',
     });
     wsMod = bundle.ws;
-    ({ projectView, fileEditing } = bundle);
+    ({ chapterFile, projectView, fileEditing } = bundle);
     // 原脚本的 host 字面量里没有 reviewReplace，显式抹掉，别走进 diff 审阅分支。
     bundle.host.initHost(makeFakeHost({ overrides: { reviewReplace: undefined } }).host);
 
@@ -214,33 +215,38 @@ describe('章节文件规则（磁盘）', () => {
   });
 
   /**
-   * manifest 索引的是**章节正文**：字数、正文 hash 描述的全是 `chapters/` 里的文件。
-   * 细纲不进索引（它的新鲜度与定稿记在自己的 frontmatter 里：upstreamHash / writtenFrom / sourceHash）。
+   * 章节清单**现扫 `chapters/`**，不另存一份：`project.json` 里没有它（从前有，每次写章都重写，却没人读）。
    *
-   * 任意扩展名都算章节（`.txt` / 无扩展名 / `.json`），所以它们也都要进。
+   * 任意扩展名都算章节（`.txt` / 无扩展名 / `.json`），所以它们也都要在清单里。
    */
-  describe('manifest 索引章节', () => {
+  describe('章节清单现扫，不进 manifest', () => {
     let manifest;
+    let chapters;
 
     before(async () => {
       project.invalidate();
-      manifest = await project.syncManifest();
+      manifest = await project.readManifest();
+      chapters = await project.listChapters();
     });
 
-    test('manifest 里是 chapters', () => {
-      assert.ok(Array.isArray(manifest.chapters), JSON.stringify(Object.keys(manifest)));
-      assert.equal(manifest.plots, undefined);
+    test('manifest 里没有章节清单，也没有细纲清单', () => {
+      assert.equal('chapters' in manifest, false, JSON.stringify(Object.keys(manifest)));
+      assert.equal('plots' in manifest, false, JSON.stringify(Object.keys(manifest)));
     });
 
-    test('磁盘上有几章就索引几章', async () => {
-      assert.equal(manifest.chapters.length, (await project.listChapters()).length);
+    test('磁盘上有几章就列几章', () => {
+      const onDisk = fs
+        .readdirSync(rel('chapters'), { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile() && chapterFile.isChapterFileName(e.name));
+      assert.ok(onDisk.length > 0);
+      assert.equal(chapters.length, onDisk.length);
     });
 
     // 非 markdown 的章一样要进——它们照样是正文。
-    test('.txt 章节也进索引', () => {
+    test('.txt 章节也在清单里', () => {
       assert.ok(
-        manifest.chapters.some((c) => c.file.endsWith('.txt')),
-        JSON.stringify(manifest.chapters.map((c) => c.file))
+        chapters.some((c) => c.relPath.endsWith('.txt')),
+        JSON.stringify(chapters.map((c) => c.relPath))
       );
     });
   });

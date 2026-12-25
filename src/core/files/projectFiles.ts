@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { isProtectedPath, normalizeRel, renameEntryInRoot, sectionOf } from './fileOps';
+import { isProtectedPath, normalizeRel, renameEntryInRoot } from './fileOps';
 import { isInTrash } from '../workspace/guard';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
@@ -23,12 +23,12 @@ const log = scoped('文件页');
  * 3. **固定目录不动**：chapters/、drafts/、`.novelwarden/`（旧工程 `.novelforge/`）及其关键子目录受保护。
  * 4. **垃圾箱不搬**：`.novelwarden/.trash/`（旧工程 `.novelforge/.trash/`）里的内容不是操作对象（复制出来可以，见下）。
  *
- * 移动与复制都经网关（`Workspace.move` / `Workspace.copy`），守卫、伴生、manifest 同步都在那一层做一次：
+ * 移动与复制都经网关（`Workspace.move` / `Workspace.copy`），守卫、伴生都在那一层做一次：
  *
- * - **移动**：章节带草稿与细纲跟随、manifest 同步；章节被移出 chapters/ 时草稿留在原镜像路径，只记日志提醒。
+ * - **移动**：章节带草稿与细纲跟随；章节被移出 chapters/ 时草稿留在原镜像路径，只记日志提醒。
  * - **复制**：来源与落点都过守卫——复制不进回收站、会话目录、历史版本；会话文件与工程库复制不出来；回收站与
  *   历史版本里的东西**复制得出来**（读得到就复制得出来，原件一字不动——在工程里找回一份的入口）。没有伴生：
- *   复制一章不带草稿与细纲（副本是一章新的）；细纲副本去掉定稿那一侧的指纹；复制进 chapters/ 的同步 manifest。
+ *   复制一章不带草稿与细纲（副本是一章新的）；细纲副本去掉定稿那一侧的指纹。
  */
 
 /** 工程根范围的重命名。逐项结果的形状与 move/copy 对齐。 */
@@ -83,18 +83,8 @@ async function pasteAll(
   }
 
   const results: FileOpResult[] = [];
-  let chaptersTouched = false;
   for (const source of sources) {
-    const r = await pasteOne(project, source, dest, copy);
-    if (r.ok && sectionOf(project, r.from)?.section === 'chapters') {
-      chaptersTouched = true;
-    }
-    results.push(r);
-  }
-
-  // 移动章节改了路径：重算 manifest。复制进 chapters/ 的新章节由 `Workspace.copy` 自己同步过了。
-  if (!copy && chaptersTouched) {
-    await project.syncManifest();
+    results.push(await pasteOne(project, source, dest, copy));
   }
   project.invalidate();
 
@@ -161,12 +151,12 @@ async function pasteOne(
     const ws = new Workspace(project);
     if (copy) {
       // 经网关复制：来源与落点都过守卫（复制不进回收站 / 会话目录 / 历史版本，会话与工程库复制不出来），
-      // 目录逐个文件过；字节原样；细纲副本去掉定稿那一侧的指纹，复制进 chapters/ 的同步 manifest。
+      // 目录逐个文件过；字节原样；细纲副本去掉定稿那一侧的指纹。
       // **复制没有伴生**：复制一章不该顺手把草稿、细纲也复制一份——草稿是作者对原章写的笔记，细纲是原章的计划与
       // 档案，跟着副本走会变成两份各自漂移的东西（副本是一章新的，第 8 条）。
       await ws.copy(rel, nextRel);
     } else {
-      // 经网关搬：草稿跟随、manifest 同步、章节被移出 chapters/ 时的提示
+      // 经网关搬：草稿跟随、章节被移出 chapters/ 时的提示
       // 都在 chapter handler 里做一次。
       await ws.move(rel, nextRel);
     }

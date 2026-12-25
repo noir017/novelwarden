@@ -2,18 +2,16 @@
  * `chapter` handler：正文。
  *
  * 正文直接落在 `chapters/` 里（一章一纲，没有中间层），上游指纹记在**这一章细纲**的
- * `writtenFrom` 上（正文落盘那一步调 `Workspace.recordWrittenFrom`），这里不记账。这一层管的是两件
- * 伴生的事：
+ * `writtenFrom` 上（正文落盘那一步调 `Workspace.recordWrittenFrom`），这里不记账。有哪几章、多少字现扫 `chapters/`，
+ * 也没有索引要跟着改。这一层管的是一件伴生的事：
  *
- * 1. **草稿、细纲与履历跟随**（原 `fileOps.carryDraft`）：三样都按章节在 `chapters/` 之下的
- *    相对路径镜像（草稿在 `drafts/`，细纲在 `.novelwarden/summaries/`，履历在 `.novelwarden/ledger/`），章节路径一变归属路径就跟着变。
- *    不搬的话旧位置的东西成了孤儿，新位置又读不到，**而界面上一切正常**。
- * 2. **manifest 同步**：章节列表与字数索引跟着刷新。
+ * **草稿、细纲与履历跟随**（原 `fileOps.carryDraft`）：三样都按章节在 `chapters/` 之下的
+ * 相对路径镜像（草稿在 `drafts/`，细纲在 `.novelwarden/summaries/`，履历在 `.novelwarden/ledger/`），章节路径一变归属路径就跟着变。
+ * 不搬的话旧位置的东西成了孤儿，新位置又读不到，**而界面上一切正常**。
  *
  * **删章节不删草稿**（AGENTS 第 10 条）——那是作者另写的东西，删正文不代表
  * 要连草稿一起丢。确认框里会说一句，否则「删了这一章」之后草稿还在，
- * 下次看见会以为闹鬼。细纲同理不跟着删：正文没了，它退回这一章的计划。所以 `onRemove`
- * 只重算 manifest，什么伴生都不搬。
+ * 下次看见会以为闹鬼。细纲同理不跟着删：正文没了，它退回这一章的计划。所以这里没有 `onRemove`。
  *
  * 只有经网关的改名、移动才搬得动伴生：作者在外面直接给正文改名，细纲留在原处，那就是一章新的。
  *
@@ -32,30 +30,14 @@ import { Handler, HandlerCtx } from './types';
 const log = scoped('工作区');
 
 export const chapterHandler: Handler = {
-  /** 章节没有上游指纹，只同步 manifest。 */
-  async after(ctx: HandlerCtx) {
-    await ctx.project.syncManifest();
-    return [];
-  },
-
   async companions(ctx: HandlerCtx, from: string, to: string) {
     // 目录也要搬：移动 `chapters/卷一/` 时 `drafts/卷一/`、`summaries/卷一/` 都得跟着走。
     const isDir = ctx.path.kind === 'other';
-    const side = [
+    return [
       ...(await carryDraft(ctx.project, from, to, isDir)),
       ...(await carryPlot(ctx.project, from, to, isDir)),
       ...(await carryLedger(ctx.project, from, to, isDir)),
     ];
-    await ctx.project.syncManifest();
-    return side;
-  },
-
-  /**
-   * 删章节：**草稿不跟着删**（第 10 条）。manifest 要重算——那一行没了。
-   */
-  async onRemove(ctx: HandlerCtx) {
-    await ctx.project.syncManifest();
-    return [];
   },
 };
 

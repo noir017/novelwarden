@@ -72,7 +72,6 @@ before(async () => {
     done: false,
     sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭进入宗门' },
   });
-  await project.syncManifest();
   ctx = {
     project,
     workspace: ws,

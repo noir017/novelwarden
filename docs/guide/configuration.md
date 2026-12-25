@@ -81,7 +81,7 @@ drafts/                      章节草稿，路径镜像 chapters/，按需创�
 ├── config.md                小说配置（含分段格式 paragraphStyle、故事时间历法 calendar 与起点 start）
 ├── premise.md               全书走向（细纲还没排到的远期走向）
 ├── style.md                 文风指南
-├── project.json             章节索引与全文大纲水位
+├── project.json             书名、作者、工程级开关与全文大纲水位
 ├── sensitive.txt            敏感词表（只给编辑器的写作体检用）
 ├── annotations/             批注，路径镜像被批的那份文件、再加 .md，如 annotations/chapters/第二卷/003-夜访.txt.md
 ├── ledger/                  章节履历：外部工具（AI 率检测、去 AI 改写、校准等）经 MCP `ledger` 记下的执行记录，路径镜像 chapters/（扩展名换成 .jsonl），一行一条、只追加，进 Git

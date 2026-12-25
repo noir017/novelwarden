@@ -80,7 +80,7 @@ $NF write                                           # 批量写章（写完即�
   - 未答的弹窗在断线时按取消处理。
   - 重启 `write` 是安全的：它从磁盘推断进度，已写、已同步的都跳过。
   - 但服务重启那一刻正在跑的「接着写」可能丢了，那一章会按短稿被同步。事后用 `status` 加字数检查找出来：手动 `chapterAction continue`，答 `gate`，再 `finalizeChapter` 一次。
-- **字数口径**：脚本按去掉空白、frontmatter 之后的字符数估算。服务自己的字数在 `.novelwarden/project.json` 的 `wordCount`，比脚本算的略低。以服务为准的判定在 `taskDone` 消息里。
+- **字数口径**：脚本按去掉空白、frontmatter 之后的字符数估算。服务自己的字数看 `catalog` 工具 `scope=chapter` 那张章节表，比脚本算的略低。以服务为准的判定在 `taskDone` 消息里。
 - **不要 `git add` 用户的测试工程**。状态目录放在工程之外，比如 `D:/tmp/nfdrv`。
 
 ## 4. 收尾与报告

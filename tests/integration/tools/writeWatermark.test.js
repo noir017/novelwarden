@@ -53,7 +53,6 @@ before(async () => {
   await ws.createChapter(1, '入镇', '林默走进青崖镇。');
   await ws.createChapter(2, '渡江', '林默和阿青渡江。');
   await ws.createChapter(3, '空着', '');
-  await project.syncManifest();
   ctx = {
     project,
     workspace: ws,

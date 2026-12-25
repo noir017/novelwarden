@@ -64,7 +64,6 @@ before(async () => {
   t.write('.novelwarden/lore/物品/玉佩.md', '---\nkeywords: [半只鹤]\n---\n\n雕着半只鹤。\n');
   t.write(THREAD, '---\nkind: 主线\n---\n\n## 意图\n\n查清玉佩。\n');
   project.invalidate();
-  await project.syncManifest();
 
   controller = new bundle.controller.ChatController(project);
   controller.attach({ kind: 'sidebar', post: (m) => posted.push(m), reveal() {} });

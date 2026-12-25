@@ -19,7 +19,7 @@ import {
   readCheckpoint,
   readCheckpointBytes,
 } from '../workspace/checkpoints';
-import { kindOfPath, normalizeRel } from '../workspace/kind';
+import { normalizeRel } from '../workspace/kind';
 import { annotationFilesFirst } from '../workspace/annotationFollow';
 import { readFile } from 'node:fs/promises';
 
@@ -84,7 +84,6 @@ export interface RestoreOutcome {
  *    唯独这里挡：没有它，整本退回就收不回来了）。
  * 4. 逐份写回（`Workspace.restoreBytes`：字节原样、守卫照过、覆盖之前存一版历史、不跑记账）。编辑器里有未保存修改的
  *    跳过；乐观锁对不上（面板打开之后别处改过、又建出来）跳过。搬进回收站的同样带乐观锁。
- * 5. 动过章节就同步一次 manifest。
  */
 export async function restoreCheckpoint(
   project: NovelProject,
@@ -139,7 +138,6 @@ export async function restoreCheckpoint(
   }
 
   const ws = new Workspace(project);
-  let chapters = false;
   // 批注文件先放回：先放回正文的话，批注跟着挪会改写它，轮到它时乐观锁对不上被跳过（annotationFollow.ts）。
   for (const { rel, bytes } of annotationFilesFirst(project, toWrite, (w) => w.rel)) {
     if (dirty.has(rel)) {
@@ -154,7 +152,6 @@ export async function restoreCheckpoint(
     try {
       await ws.restoreBytes(rel, bytes, base === null ? { absent: true } : { baseHash: base });
       out.restored.push(rel);
-      chapters ||= kindOfPath(project, rel).kind === 'chapter';
     } catch (err) {
       if (err instanceof WsConflictError) {
         skip(rel, 'changed');
@@ -188,13 +185,9 @@ export async function restoreCheckpoint(
     try {
       await ws.remove(rel);
       out.trashed.push(rel);
-      chapters ||= kindOfPath(project, rel).kind === 'chapter';
     } catch (err) {
       skip(rel, 'failed', describeError(err));
     }
-  }
-  if (chapters) {
-    await project.syncManifest().catch((err) => log.warn('退回之后同步章节清单失败', describeError(err)));
   }
   log.info(
     `退回到存档点 ${cp.id}`,

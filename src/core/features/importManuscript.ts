@@ -141,7 +141,7 @@ export async function importManuscript(project: NovelProject, opts: ImportOption
       const startedAt = Date.now();
       report({ message: describe(start, chapters[0]), current: 0, total: chapters.length });
       try {
-        // 一批建：每一章照样过网关（同名报错、大小上限），manifest 最后同步一次。
+        // 一批建：每一章照样过网关（同名报错、大小上限）。
         await ws.createChapters(
           chapters.map((c, i) => ({ order: start + i, title: c.title, content: c.body })),
           {

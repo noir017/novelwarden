@@ -76,7 +76,6 @@ before(async () => {
     });
   }
   await ws.createChapter(1, '夜入青云', filler(300, 1));
-  await project.syncManifest();
 
   controller = new bundle.controller.ChatController(project);
   controller.attach({
