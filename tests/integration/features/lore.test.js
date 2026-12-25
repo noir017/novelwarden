@@ -5,6 +5,7 @@
  * |---|---|
  * | 建条目只读定稿细纲里提到它的那几行，不重读正文；先报次数 | 从前每跑一次都从第 1 章扫起；第 4 条 |
  * | 「全部建条目」建出现过的全部；建在它的分类目录里，记水位与正文指纹 | 出现过就值得建一条 |
+ * | 整合只换变了的字段与正文：作者自己加的 frontmatter 字段、`#` 备注、`# 标题` 与写法都在 | 正文是机器写的就能「直接采纳」，不经对比，丢了什么看不到 |
  * | 整合只并水位之后、第一处没定稿的章之前的新事实 | 否则那一章日后定稿，它的事实永远进不了条目 |
  * | 机器写的可以直接采纳；作者改过的一律先对比 | 第 3 条：不静默覆盖 |
  * | 暗设一个字不改，模型漏了、改了都原样接回去 | 揭开没有由叙事线伏笔的「收」决定（按章切片，第 27 条） |
@@ -276,6 +277,49 @@ describe('整合', () => {
       const inn = (await project.listLore()).find((e) => e.relPath === INN);
       assert.match(inn.body, /## 变化\n\n- 第 [1-3] 章 · 概要：二楼被烧了\n\n## 暗设\n\n掌柜是前朝暗卫。$/);
       assert.ok(!inn.body.includes('第 99 章') && !inn.body.includes('删了'), inn.body);
+    });
+
+    describe('作者自己在 frontmatter 里加过东西', () => {
+      const file = (machine, body) =>
+        `---\n# 配音定了再改\nvoice: 低沉\nkeywords:\n  - 停舟\n参考：某部老电影\n${machine}---\n\n# 停舟客栈（旧名）\n\n${body}\n`;
+      const NEXT = '## 概要\n\n镇上唯一的客栈，二楼烧了。\n\n## 暗设\n\n掌柜是前朝暗卫。';
+      const stamp = (through, body, more = '') => `updatedThrough: ${through}\n${more}bodyHash: ${bundle.fs.hash(body)}\n`;
+      const integrate = async (keywords = []) => {
+        project.invalidate();
+        entryReply = () => ENTRY('', '## 概要\n\n镇上唯一的客栈，二楼烧了。', keywords);
+        fake.reset();
+        h.expect('机器写的直接采纳并开始');
+        await bundle.lore.integrateLore(project, [INN]);
+        assert.equal(h.reviewed.length, 0, '机器写的正文，不经对比');
+        return t.read(INN);
+      };
+
+      for (const [name, eol] of [
+        ['', '\n'],
+        ['，Windows 换行的同样', '\r\n'],
+      ]) {
+        test(`自己加的字段、备注与标题一个字不动${name}`, async () => {
+          t.write(INN, file(stamp(0, BODY), BODY).replace(/\n/g, eol));
+          const expected = file(`updatedThrough: 3\nbodyHash: ${bundle.fs.hash(NEXT)}\nbaseThrough: 2\n`, NEXT);
+          assert.equal(await integrate(), expected.replace(/\n/g, eol));
+          project.invalidate();
+          assert.ok(bundle.lore.loreOwnedByMachine((await project.listLore()).find((e) => e.relPath === INN)));
+        });
+      }
+
+      test('有新关键词才换关键词那一行', async () => {
+        t.write(INN, file(stamp(0, BODY), BODY));
+        assert.match(await integrate(['老客栈']), /\nvoice: 低沉\nkeywords: \[停舟, 老客栈\]\n参考：某部老电影\n/);
+      });
+
+      test('还没有正文的条目：正文接在后面，字段照留', async () => {
+        t.write(INN, '---\nvoice: 低沉\n---\n');
+        const body = '## 概要\n\n镇上唯一的客栈，二楼烧了。';
+        assert.equal(
+          await integrate(),
+          `---\nvoice: 低沉\nupdatedThrough: 3\nbaseThrough: 2\nbodyHash: ${bundle.fs.hash(body)}\n---\n\n${body}\n`
+        );
+      });
     });
 
     test('暗设还在：照作者选的直接采纳', async () => {

@@ -34,7 +34,7 @@ import {
   loreEntryCalls,
   transcribedCalls,
 } from '../model/pipeline';
-import { NovelProject, renderLoreEntry } from '../model/project';
+import { NovelProject, patchLoreEntry } from '../model/project';
 import { Plot } from '../model/plotFile';
 import { LoreEntry } from '../model/types';
 import { LORE_ENTRY_LIMITS, cleanLoreKeywords, joinLoreBody, normalizeLoreCategory, normalizeLoreName, splitLoreHidden } from '../model/loreFile';
@@ -535,13 +535,11 @@ async function integrateOne(
   const body = joinLoreBody({ visible: after.visible, changes: changes.text, hidden: before.hidden });
   const baseChanged = before.visible.replace(/\s+/g, '') !== after.visible.replace(/\s+/g, '');
   const baseThrough = baseChanged && chapters.length > 0 ? Math.max(entry.baseThrough ?? 0, ...chapters) : entry.baseThrough;
-  const proposed = renderLoreEntry({
-    slug: entry.slug,
+  const proposed = patchLoreEntry(baseText, entry, {
+    ...entry,
     keywords: unique([...entry.keywords, ...fresh]),
     brief: draft.brief || entry.brief,
     body,
-    ...(entry.alwaysInclude ? { alwaysInclude: true } : {}),
-    ...(entry.archived ? { archived: true } : {}),
     updatedThrough: through,
     ...(baseThrough !== undefined ? { baseThrough } : {}),
     bodyHash: hash(body.trim()),

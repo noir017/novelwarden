@@ -1704,11 +1704,7 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
  * 字段、小节、备注与排版都在（第 3 条）。
  */
 export function patchCharacterCard(raw: string, before: WritableCharacterCard, after: WritableCharacterCard): string {
-  const was: Record<string, unknown> = characterFields(before);
-  const changed = Object.entries(characterFields(after)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]));
-  let text =
-    rewriteFrontmatter(raw, Object.fromEntries(changed)) ??
-    changed.reduce((out, [key, value]) => setFrontmatterField(out, key, value), raw);
+  let text = patchFields(raw, characterFields(before), characterFields(after));
   const contentOf = (value: string) => (hasContent(value) ? value.trim() : '');
   for (const key of CHARACTER_SECTION_KEYS) {
     if (contentOf(before.sections[key]) !== contentOf(after.sections[key])) {
@@ -1718,9 +1714,20 @@ export function patchCharacterCard(raw: string, before: WritableCharacterCard, a
   return text;
 }
 
-/** 将设定条目渲染成作者可继续手改的普通 Markdown。同角色卡，不写标题（标题就是文件名）。 */
-export function renderLoreEntry(entry: WritableLoreEntry): string {
-  const fm = stringifyFrontmatter({
+type FrontmatterFields = Parameters<typeof stringifyFrontmatter>[0];
+
+/** 在原文的 frontmatter 上只换变了的那几个字段；没有 frontmatter 就补一段。 */
+function patchFields(raw: string, before: FrontmatterFields, after: FrontmatterFields): string {
+  const changed = Object.entries(after).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key]));
+  return (
+    rewriteFrontmatter(raw, Object.fromEntries(changed)) ??
+    changed.reduce((out, [key, value]) => setFrontmatterField(out, key, value), raw)
+  );
+}
+
+/** 设定条目 frontmatter 里机器认识的那几个字段。 */
+function loreFields(entry: WritableLoreEntry) {
+  return {
     keywords: entry.keywords,
     brief: entry.brief?.trim() || undefined,
     alwaysInclude: entry.alwaysInclude ? true : undefined,
@@ -1728,8 +1735,31 @@ export function renderLoreEntry(entry: WritableLoreEntry): string {
     updatedThrough: entry.updatedThrough,
     baseThrough: entry.baseThrough,
     bodyHash: entry.bodyHash || undefined,
-  });
-  return `${fm}\n\n${entry.body.trim()}\n`;
+  };
+}
+
+/**
+ * **新建**一条设定时的落盘格式：作者可继续手改的普通 Markdown，不写标题（标题就是文件名）。改已有的条目用 {@link patchLoreEntry}。
+ */
+export function renderLoreEntry(entry: WritableLoreEntry): string {
+  return `${stringifyFrontmatter(loreFields(entry))}\n\n${entry.body.trim()}\n`;
+}
+
+/**
+ * 把一条已有的设定从 `before`（照 `raw` 解析出来的）改成 `after`：frontmatter 只换变了的字段，正文换成 `after.body`；作者自己加的字段、
+ * `#` 备注、`# 标题` 行与换行符都不动（第 3 条）——它们不在 `bodyHash` 里，照样算机器写的，丢了连对比都没有。
+ */
+export function patchLoreEntry(raw: string, before: WritableLoreEntry, after: WritableLoreEntry): string {
+  const text = patchFields(raw, loreFields(before), loreFields(after));
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const next = after.body.trim().replace(/\r?\n/g, eol);
+  // 读进来的正文就是文件的最后一段（parseMarkdown + stripH1），从后往前找得到的就是它。
+  const own = stripH1(parseMarkdown(text).body);
+  if (!own) {
+    return `${text.trimEnd()}${eol}${eol}${next}${eol}`;
+  }
+  const at = text.lastIndexOf(own);
+  return `${text.slice(0, at)}${next}${text.slice(at + own.length) || eol}`;
 }
 
 export function emptyCharacterSections(): CharacterSections {
