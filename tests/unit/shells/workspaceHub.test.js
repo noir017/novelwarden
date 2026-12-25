@@ -618,6 +618,80 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
   });
 });
 
+describe('WorkspaceHub：弹窗开着时断线', () => {
+  const ask = (rt, message) => runInScope(rt.scope, () => rt.host.confirm(message, ['开始', '跳过']));
+  const answer = (w, prompt, value) => w.send({ type: 'promptResult', requestId: prompt.requestId, value });
+
+  test('一会儿就重连上：没答的那个再推一遍，点了算数', async () => {
+    hub = new WorkspaceHub({ config, windowDir, idleMs: 60_000 });
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+
+    const back = await openWindow(projA);
+    assert.equal(back.ofType('prompt').length, 1, '重连后弹窗没有再推');
+    assert.deepEqual(back.last('prompt'), shown);
+    await answer(back, shown, '跳过');
+    assert.equal(await pending, '跳过');
+    assert.equal(back.ofType('toast').length, 0);
+  });
+
+  test('断开期间点的，连上先到的就是这个回答：同样算数，不再推一遍', async () => {
+    hub = new WorkspaceHub({ config, windowDir, idleMs: 60_000 });
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+
+    const messages = [];
+    const conn = hub.connect((m) => messages.push(m), projA, { deferReady: true });
+    windows.push(conn);
+    await hub.receive(conn, { type: 'promptResult', requestId: shown.requestId, value: '开始' });
+    await hub.receive(conn, { type: 'ready' });
+    assert.equal(await pending, '开始');
+    assert.equal(messages.filter((m) => m.type === 'prompt').length, 0);
+  });
+
+  test('断太久：按取消处理；回来再点，说一句已经失效', async () => {
+    const before = await openWindow(projA);
+    const pending = ask(before.conn.runtime, '要开始吗？');
+    const shown = before.last('prompt');
+    hub.disconnect(before.conn);
+    assert.equal(await pending, undefined);
+
+    const back = await openWindow(projA);
+    assert.equal(back.ofType('prompt').length, 0);
+    await answer(back, shown, '开始');
+    assert.match(back.last('toast')?.message ?? '', /弹窗已经失效/);
+  });
+
+  test('别的窗口答过了：这边再点说一句已经失效；点取消不说', async () => {
+    const pc = await openWindow(projA);
+    const phone = await openWindow(projA);
+    const pending = ask(pc.conn.runtime, '要开始吗？');
+    await answer(pc, pc.last('prompt'), '开始');
+    assert.equal(await pending, '开始');
+    await answer(phone, phone.last('prompt'), undefined);
+    assert.equal(phone.ofType('toast').length, 0);
+    await answer(phone, phone.last('prompt'), '跳过');
+    assert.match(phone.last('toast')?.message ?? '', /弹窗已经失效/);
+    assert.equal(pc.ofType('toast').length, 0, '提示只给点的那个窗口');
+  });
+
+  test('两个弹窗前后脚到：一次只出一个，答完第一个再出第二个，两个都等得到回答', async () => {
+    const w = await openWindow(projA);
+    const first = ask(w.conn.runtime, '第一问');
+    const second = ask(w.conn.runtime, '第二问');
+    assert.deepEqual(w.ofType('prompt').map((m) => m.message), ['第一问'], '后到的把先到的顶掉了');
+    await answer(w, w.last('prompt'), '开始');
+    assert.equal(await first, '开始');
+    assert.deepEqual(w.ofType('prompt').map((m) => m.message), ['第一问', '第二问']);
+    await answer(w, w.last('prompt'), '跳过');
+    assert.equal(await second, '跳过');
+  });
+});
+
 describe('在系统中打开', { skip: process.platform !== 'linux' ? '靠假的 xdg-open 看打开了什么' : false }, () => {
   let bin;
   let pathEnv;

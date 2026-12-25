@@ -35,7 +35,7 @@ import {
 
 const log = scoped('工作区');
 
-/** 最后一个窗口离开之后，工程再留多久才关（刷新页面、断线重连都在这段时间里回来）。 */
+/** 最后一个窗口离开之后，没答的弹窗再等多久、工程再留多久才关（刷新页面、断线重连都在这段时间里回来）。 */
 const IDLE_MS = 60_000;
 
 /**
@@ -44,6 +44,9 @@ const IDLE_MS = 60_000;
  * 发起的那个窗口已经断开就不发。保存的回执不在此列：别的窗口要靠它知道磁盘变了（带着 `requestId`，不会认错）。
  */
 const REQUESTER_ONLY: ReadonlySet<string> = new Set(['editorOpen', 'editorError', 'editorReveal']);
+
+/** 点了一个后端已经不在等的弹窗。 */
+const PROMPT_GONE = '这个弹窗已经失效（断线太久，或者在别的窗口答过了），刚才点的没有生效。还要做的话请重新操作一次。';
 
 export interface WorkspaceHubOptions {
   /** 所有窗口共用的设置读写。 */
@@ -177,7 +180,11 @@ export class WorkspaceHub {
     await conn.ready;
     if (msg.type === 'promptResult') {
       const p = msg as Extract<InMessage, { type: 'promptResult' }>;
-      (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+      const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+      // 点的是取消就不说：本来就没打算做什么。
+      if (!known && p.value !== undefined) {
+        conn.send({ type: 'toast', message: PROMPT_GONE, level: 'error' });
+      }
       return;
     }
     this.touch(conn);
@@ -360,6 +367,8 @@ export class WorkspaceHub {
     conn.send({ type: 'workspaces', ...this.snapshot(conn) });
     if (conn.runtime) {
       await runInScope(conn.runtime.scope, () => conn.runtime!.controller.resendFullState());
+      // 断线前没答的弹窗跟着回来；前端手上还开着同一个的话不重画。
+      conn.runtime?.host.prompts.resend(conn.send);
       return;
     }
     await pushSettingsTo(this.sinkOf(conn));
@@ -582,7 +591,7 @@ export class WorkspaceHub {
 
   /**
    * 窗口离开它的工程。那个工程没有窗口了：`immediate` 当场关；否则等一会儿（刷新、重连会回来），
-   * 到时还没人、也没在跑东西才关。最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面。
+   * 到时还没人，没答的弹窗按取消处理，也没在跑东西就关。最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面。
    */
   private detach(conn: WindowConn, opts: { immediate?: boolean } = {}): void {
     const rt = conn.runtime;
@@ -594,8 +603,6 @@ export class WorkspaceHub {
     if (rt.clients.size > 0) {
       return;
     }
-    // 没人答得了的弹窗按取消处理（与从前「全部网页断开」同一条规矩）。
-    rt.host.prompts.cancelAll();
     if (opts.immediate) {
       this.teardown(rt);
       if (this.lastActive) {
@@ -614,7 +621,11 @@ export class WorkspaceHub {
     }
     rt.idleTimer = setTimeout(() => {
       rt.idleTimer = undefined;
-      if (rt.clients.size > 0 || !this.runtimes.has(rt.id) || rt === this.lastActive) {
+      if (rt.clients.size > 0 || !this.runtimes.has(rt.id)) {
+        return;
+      }
+      rt.host.prompts.cancelAll();
+      if (rt === this.lastActive) {
         return;
       }
       if (rt.controller.busy || activeTasks(rt.id).length > 0) {
