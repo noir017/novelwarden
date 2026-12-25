@@ -18,7 +18,7 @@ import { newObjectSlug } from '../model/fs';
 import {
   NovelProject,
   emptyCharacterSections,
-  renderCharacterCard,
+  patchCharacterCard,
 } from '../model/project';
 import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections, SummaryCast } from '../model/types';
 import { hasContent } from '../model/markdown';
@@ -949,7 +949,7 @@ async function runCardUpdate(
     sections,
   };
 
-  const proposedText = renderCharacterCard(merged);
+  const proposedText = patchCharacterCard(baseText, card, merged);
   // `skipReview`：作者已经点过头（批量的「全部直接采纳」/ 刚建的空卡），盘上还是读到的那一版就不再问。
   const verdict = await applyProposed(
     project,

@@ -7,6 +7,7 @@
  * | replaceSection / removeSection | 抽出公共的找小节逻辑之后口径一字未变：宽松认名、`##`/`###`、节尾截到同级或更高级标题、没有就追加文末、CRLF |
  * | sectionSpan | 行号是文件真实行号（0 基下标 + 1）、跳过 frontmatter、BOM 不挡第一行、同名两节报 dup、自定义匹配 |
  * | spliceSection | 只换这一节、其余字节不动；不存在时插在标准位置（后面最近的已有节之前 / 前面最近的已有节之后 / 前言之后 / 文末）；BOM 与 CRLF 原样 |
+ * | replaceSectionText | 只换读得到的那一段（到下一个标题为止）：下级标题、后面的一级标题及其内容留着；同名几节并成一份；没有又没内容不加 |
  * | appendToSection | 空节、占位、「无」直接换掉；有内容接在节尾；不存在同 spliceSection |
  */
 const { describe, test, before } = require('node:test');
@@ -247,6 +248,33 @@ describe('spliceSection', () => {
     const prefix = (key, heading) => (key === '暗设' ? heading.startsWith(key) : heading === key);
     const out = md.spliceSection(text, '暗设', '丙', ['概要', '规则与边界', '暗设'], prefix);
     assert.equal(out, '# 黑雾\n\n## 概要\n\n甲\n\n## 暗设（未揭示）\n\n丙\n');
+  });
+});
+
+describe('replaceSectionText', () => {
+  test('只换自己的正文：下级标题与它下面的留着（spliceSection 会连它们一起换掉）', () => {
+    const out = md.replaceSectionText(PLOT, '关键事件', '- 逃走', ORDER);
+    assert.equal(out, PLOT.replace('- 翻墙\n- 撞见周叔\n', '- 逃走\n'));
+  });
+
+  test('后面跟着一级标题：到它为止', () => {
+    const out = md.replaceSectionText('## 梗概\n\n旧\n\n# 附录\n\n作者的\n', '梗概', '新', ORDER);
+    assert.equal(out, '## 梗概\n\n新\n\n# 附录\n\n作者的\n');
+  });
+
+  test('同名两节：新的写进第一份，第二份去掉，夹在中间的别的节不动', () => {
+    const out = md.replaceSectionText('## 梗概\n\n甲\n\n## 看点\n\n丁\n\n## 梗概\n\n乙\n', '梗概', '丙', ORDER);
+    assert.equal(out, '## 梗概\n\n丙\n\n## 看点\n\n丁\n');
+  });
+
+  test('没有这一节：有内容插在标准位置，没内容不加占位', () => {
+    assert.equal(md.replaceSectionText(PLOT, '时间地点', '夜，周府', ORDER), md.spliceSection(PLOT, '时间地点', '夜，周府', ORDER));
+    assert.equal(md.replaceSectionText(PLOT, '时间地点', '', ORDER), PLOT);
+  });
+
+  test('BOM 与 CRLF 原样；清空写占位', () => {
+    const out = md.replaceSectionText('\ufeff## 梗概\r\n\r\n旧\r\n\r\n### 注\r\n', '梗概', '', ORDER);
+    assert.equal(out, '\ufeff## 梗概\r\n\r\n（待补充）\r\n\r\n### 注\r\n');
   });
 });
 

@@ -34,8 +34,12 @@ import {
   asNumber,
   asNumberArray,
   asString,
+  hasContent,
   parseMarkdown,
   pickSections,
+  replaceSectionText,
+  rewriteFrontmatter,
+  setFrontmatterField,
   stringifyFrontmatter,
   stringifySections,
   stripH1,
@@ -1666,11 +1670,9 @@ export type WritableCharacterCard = Omit<CharacterCard, 'relPath' | 'body' | 'ap
  */
 export type WritableLoreEntry = Omit<LoreEntry, 'relPath' | 'category' | 'brief' | 'title'> & { brief?: string };
 
-/**
- * 角色卡的落盘格式。**不写名字**：名字就是文件名（名字只存一处），frontmatter 没有 `name`、正文没有 `# 名字` 标题行。
- */
-export function renderCharacterCard(card: WritableCharacterCard): string {
-  const fm = stringifyFrontmatter({
+/** 角色卡 frontmatter 里机器认识的那几个字段。**不写名字**：名字就是文件名（名字只存一处）。 */
+function characterFields(card: WritableCharacterCard) {
+  return {
     aliases: card.aliases,
     tags: card.tags,
     gender: card.gender,
@@ -1682,11 +1684,38 @@ export function renderCharacterCard(card: WritableCharacterCard): string {
     updatedThrough: card.updatedThrough,
     baseThrough: card.baseThrough,
     archived: card.archived ? true : undefined,
-  });
+  };
+}
+
+/**
+ * **新建**一张角色卡时的落盘格式，没有 `# 名字` 标题行。改已有的卡用 {@link patchCharacterCard}：这里只写认识的字段与小节，
+ * 作者自己加的会丢。
+ */
+export function renderCharacterCard(card: WritableCharacterCard): string {
+  const fm = stringifyFrontmatter(characterFields(card));
   const body = stringifySections(card.sections as unknown as Record<string, string>, CHARACTER_SECTION_KEYS, {
     keepEmpty: true,
   });
   return `${fm}\n\n${body}\n`;
+}
+
+/**
+ * 把一张已有的卡从 `before`（照 `raw` 解析出来的）改成 `after`：只在原文上换变了的字段与小节，其余一个字节不动——作者自己加的
+ * 字段、小节、备注与排版都在（第 3 条）。
+ */
+export function patchCharacterCard(raw: string, before: WritableCharacterCard, after: WritableCharacterCard): string {
+  const was: Record<string, unknown> = characterFields(before);
+  const changed = Object.entries(characterFields(after)).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(was[key]));
+  let text =
+    rewriteFrontmatter(raw, Object.fromEntries(changed)) ??
+    changed.reduce((out, [key, value]) => setFrontmatterField(out, key, value), raw);
+  const contentOf = (value: string) => (hasContent(value) ? value.trim() : '');
+  for (const key of CHARACTER_SECTION_KEYS) {
+    if (contentOf(before.sections[key]) !== contentOf(after.sections[key])) {
+      text = replaceSectionText(text, key, after.sections[key], CHARACTER_SECTION_KEYS);
+    }
+  }
+  return text;
 }
 
 /** 将设定条目渲染成作者可继续手改的普通 Markdown。同角色卡，不写标题（标题就是文件名）。 */

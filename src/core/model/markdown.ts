@@ -435,6 +435,37 @@ export function spliceSection(
   return `${bom}${[...prefix, ...gap, ...block, '', ...lines.slice(at)].join(eol)}`;
 }
 
+/**
+ * 换掉这一节**自己的**正文（{@link pickSections} 读出来的那一段），其余字节不动：遇到 `##` / `###` 它就切开，所以节里夹着的
+ * `### 童年` 从来没被读进这一节，照着读到的改出新版时也就不能一起换掉（{@link spliceSection} 换的是连下级标题在内的整节）。
+ * 节尾碰到 `#` 一级标题也停：同 {@link sectionEnd}。
+ *
+ * 没有这一节、又有内容可写：同 {@link spliceSection} 插在标准位置。同名的节有几份：读的时候是并在一起读的，
+ * 新的写进第一份，其余几份去掉标题与自己的正文。
+ */
+export function replaceSectionText(text: string, key: string, value: string, order: readonly string[]): string {
+  const { bom, rest } = splitBom(text);
+  const lines = rest.split(/\r?\n/);
+  const [first, ...others] = spansIn(rest, lines, key, exactSectionMatch);
+  if (!first) {
+    return hasContent(value) ? spliceSection(text, key, value, order) : text;
+  }
+  const ownEnd = (start: number): number => {
+    let end = start + 1;
+    while (end < lines.length && !ANY_HEADING_AT_MOST_3.test(lines[end])) {
+      end++;
+    }
+    return end;
+  };
+  const span = { ...first, end: ownEnd(first.start) };
+  // 从后往前删，前面的行号不受影响。
+  for (const other of others.reverse()) {
+    lines.splice(other.start, ownEnd(other.start) - other.start);
+  }
+  const eol = rest.includes('\r\n') ? '\r\n' : '\n';
+  return `${bom}${replaceSpan(lines, span, (value.trim() || SECTION_PLACEHOLDER).split(/\r?\n/), eol)}`;
+}
+
 /** 这一节算不算空：空白、占位（{@link hasContent}）与「无」「（无）」都算——追加时直接换掉，不留着接在后面。 */
 function isBlankSection(content: string): boolean {
   const t = content.trim();
