@@ -41,6 +41,8 @@ export interface AfterWrite {
 }
 
 export interface Handler {
+  /** `text` 落盘、{@link Handler.after} 记完账之后，磁盘上那一份的全文。纯计算，不写盘；记账不改文件的种类不实现它。 */
+  booked?(ctx: HandlerCtx, text: string): string;
   /** 写入之后的记账与伴生动作。 */
   after?(ctx: HandlerCtx, text: string): Promise<AfterWrite>;
   /** 改名/移动时要连带搬走什么。返回补进 `side` 的说明。 */

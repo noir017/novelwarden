@@ -41,19 +41,31 @@ import {
 import { PLOT_THREADS_KEY } from '../../model/plotThreads';
 import { SummaryCast } from '../../model/types';
 import type { LoreLine } from '../../model/loreFile';
-import { AfterWrite, Handler, HandlerCtx } from './types';
+import { Handler, HandlerCtx } from './types';
 import { writeOnDisk } from '../disk';
 
 export const plotHandler: Handler = {
+  /** 梗概空着、没有 frontmatter（手写的产物，没有这条链）的不记，原样返回。 */
+  booked(ctx: HandlerCtx, text: string) {
+    const upstream = synopsisHashOf(ctx, text);
+    return (upstream && rewriteFrontmatter(text, { upstreamHash: upstream })) || text;
+  },
+
   /**
    * 记账：把写下去的这一份梗概的指纹落进 frontmatter。
    *
    * `rewriteFrontmatter` 只改 `---` 之间那一段，**正文一个字节不动**——
-   * 作者可能加过自定义小节，整份重渲染会把它们悄悄抹平。
-   * 没有 frontmatter 时返回 undefined，那正是「手写的产物」，不补。
+   * 作者可能加过自定义小节，整份重渲染会把它们悄悄抹平。记完账的全文一并交回：编辑器的保存回执要的是磁盘上最后那一份，
+   * 拿记账之前的当基线，下一次保存就跟自己撞冲突。
    */
   async after(ctx: HandlerCtx, text: string) {
-    return recordUpstream(ctx, text, plotSynopsisHash(parsePlotFile(text, ctx.rel).sections.梗概), '梗概指纹');
+    const next = plotHandler.booked!(ctx, text);
+    if (next === text) {
+      return { side: [] };
+    }
+    await writeOnDisk(ctx.project, ctx.project.pathOf(ctx.rel), next);
+    ctx.project.invalidate();
+    return { side: [`记下梗概指纹 ${synopsisHashOf(ctx, text)}`], text: next };
   },
 
   /**
@@ -160,34 +172,9 @@ export function renderFinalizedPlot(input: {
   return renderPlotFile({ ...plot, writtenFrom });
 }
 
-/**
- * 把上游指纹记进这份产物的 frontmatter。返回 `side` 说明（没记就是空数组）与记完账的全文：编辑器的保存回执要的是
- * 磁盘上最后那一份，拿记账之前的当基线，下一次保存就跟自己撞冲突。
- *
- * **两种情况不记**：
- * - 文件没有 frontmatter（作者手写的）——补一个凭空的指纹等于凭空标脏
- * - 算出来的指纹是空串（梗概还空着）——同上
- */
-async function recordUpstream(
-  ctx: HandlerCtx,
-  text: string,
-  upstream: string,
-  label: string
-): Promise<AfterWrite> {
-  if (!upstream) {
-    return { side: [] };
-  }
-  const next = rewriteFrontmatter(text, { upstreamHash: upstream });
-  if (next === undefined) {
-    // 手写的产物：没有 frontmatter，就没有这条链。不给它补一个。
-    return { side: [] };
-  }
-  if (next === text) {
-    return { side: [] };
-  }
-  await writeOnDisk(ctx.project, ctx.project.pathOf(ctx.rel), next);
-  ctx.project.invalidate();
-  return { side: [`记下${label} ${upstream}`], text: next };
+/** 写下去的这一份里梗概的指纹。空着是空串。 */
+function synopsisHashOf(ctx: HandlerCtx, text: string): string {
+  return plotSynopsisHash(parsePlotFile(text, ctx.rel).sections.梗概);
 }
 
 /** 磁盘上那份细纲的解析结果；没有就 undefined。零信任地读，绝不抛。 */

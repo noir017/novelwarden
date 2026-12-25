@@ -11,6 +11,7 @@
  * | 答应重建才写；期间原路径又有了别的内容照样撞冲突 | 重建也带着乐观锁 |
  * | 编辑器自己存下去的那份再核对不报「变了」 | 自己保存之后不误报 |
  * | 细纲存下去网关又记了一笔指纹：回执是记完账的那一份，连着改梗概不撞冲突 | 从前回的是记账之前的指纹，下一次保存就跟自己撞 |
+ * | 断线丢了回执、同一次保存又发来一遍：磁盘上已经是它写成的样子就回「存成了」；别人改过的照样撞冲突 | 细纲多记了一笔指纹，前端拿发出去的那段字比不出来 |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -164,6 +165,42 @@ describe('writeFileFromEditor：细纲存下去，网关又记了一笔梗概指
       base = (await writeFileFromEditor(dir, rel, plot(synopsis, ''), base)).hash;
     }
     assert.match(fs.readFileSync(abs(rel), 'utf8'), /upstreamHash: \S+[\s\S]*第四版/);
+  });
+
+  describe('断线丢了回执，同一次保存又发来一遍', () => {
+    const before = plot('林昭进客栈。');
+    const text = plot('林昭连夜离开。');
+    const request = [text, hash(before), { requestId: 'r-1' }];
+
+    for (const [name, sent] of [
+      ['', text],
+      ['，Windows 换行的细纲同样', text.replace(/\n/g, '\r\n')],
+    ]) {
+      test(`已经写下去了：回「存成了」，回执与第一次的一样，磁盘不再动${name}`, async () => {
+        put(rel, before);
+        const said = [];
+        const host = hostWith(said);
+        assert.equal(await host.saveFromEditor(rel, sent, ...request.slice(1)), true);
+        const disk = fs.readFileSync(abs(rel), 'utf8');
+        assert.equal(await host.saveFromEditor(rel, sent, ...request.slice(1)), true);
+        assert.equal(said.length, 2);
+        assert.equal(said[1].type, 'editorSaved');
+        assert.deepEqual(said[1], said[0]);
+        assert.equal(fs.readFileSync(abs(rel), 'utf8'), disk);
+      });
+    }
+
+    test('写下去之后又被别处改过：照样撞冲突，不覆盖', async () => {
+      put(rel, before);
+      const said = [];
+      const host = hostWith(said);
+      await host.saveFromEditor(rel, ...request);
+      const changed = fs.readFileSync(abs(rel), 'utf8').replace('targetWords: 3000', 'targetWords: 5000');
+      put(rel, changed);
+      assert.equal(await host.saveFromEditor(rel, ...request), false);
+      assert.equal(said[1].type, 'editorConflict');
+      assert.equal(fs.readFileSync(abs(rel), 'utf8'), changed);
+    });
   });
 });
 

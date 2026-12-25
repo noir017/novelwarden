@@ -131,6 +131,8 @@ export async function readFileForEditor(root: string, relPath: string): Promise<
  * **`review: false` 是有意的**：乐观锁已经是这条路自己那道闸，作者手里的
  * 那份就是他要写的东西，再拿它和自己 diff 一遍没有意义。
  *
+ * 基线对不上、磁盘上却正是这次保存会写成的样子：就是存成了，不报冲突、也不再写——断线丢了回执，前端会把同一次保存原样再发一遍。
+ *
  * 返回的 `text` / `hash` 是**磁盘上最后那一份**：网关存细纲时会再往 frontmatter 记一笔梗概指纹，回交进来的那一份的话，
  * 编辑器拿着对不上的基线，接着改一笔再存就跟自己撞冲突。
  */
@@ -167,6 +169,10 @@ export async function writeFileFromEditor(
     log.info(`已保存 ${relPath}`, `${bytes} 字节${r.side?.length ? `｜${r.side.join('｜')}` : ''}`);
     return { path: r.rel, name: path.basename(r.rel), text: saved, hash: hash(saved), bytes };
   } catch (err) {
+    if (err instanceof WsConflictError && [text, ws.bookedText(relPath, text)].some((t) => hash(t) === err.diskHash)) {
+      log.info(`${relPath} 已经存过了`, '磁盘上就是这次要写的内容，没有再写。');
+      return { path: relPath, name: path.basename(relPath), text: err.diskText, hash: err.diskHash, bytes: Buffer.byteLength(err.diskText, 'utf8') };
+    }
     throw asEditError(err, relPath);
   }
 }

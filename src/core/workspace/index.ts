@@ -332,6 +332,12 @@ export class Workspace {
     return { rel: target, message: `已写入 ${target}`, side, text: booked?.text ?? final };
   }
 
+  /** 把 `text` 写到 `rel`、记完账之后，磁盘上那一份的全文（细纲会多一笔梗概指纹）。只算不写。 */
+  bookedText(rel: string, text: string): string {
+    const ctx = this.ctxOf(rel);
+    return handlerFor(ctx.path.kind).booked?.(ctx, text) ?? text;
+  }
+
   // ---------------------------------------------------------------- edit
 
   /**
