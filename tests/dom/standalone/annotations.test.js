@@ -18,7 +18,7 @@
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { fakeMirrorLayout, mount, JSDOM_SKIP, file } = require('../../helpers/dom');
+const { fakeMirrorLayout, mount, JSDOM_SKIP, file, until } = require('../../helpers/dom');
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard'];
 const CH = 'chapters/003-夜访.txt';
@@ -214,8 +214,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     mouse();
     const p = at(spot.block, spot.col + 2);
     h.area().dispatchEvent(new h.ui.window.MouseEvent('mousemove', { bubbles: true, ...p }));
-    await new Promise((r) => setTimeout(r, 450));
-    const card = h.ui.doc.querySelector('.ann-tip:not(.ann-touch)');
+    const card = await until(() => h.ui.doc.querySelector('.ann-tip:not(.ann-touch)'));
     assert.ok(card, '鼠标停在上面没弹卡片');
     assert.match(card.querySelector('.ann-tip-foot').textContent, /右键/);
     h.area().dispatchEvent(new h.ui.window.MouseEvent('mouseleave', { bubbles: true }));

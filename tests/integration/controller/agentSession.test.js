@@ -46,11 +46,11 @@ function makeAgentSend(text, extra = {}) {
 }
 
 /**
- * 轮询到条件成立（缺省 2 秒超时）。不用固定的 sleep：CI 机器慢时 20ms 不够，托管那一轮可能还没开始，
+ * 轮询到条件成立（缺省 10 秒超时，只在真等不到时才等满）。不用固定的 sleep：CI 机器慢时 20ms 不够，托管那一轮可能还没开始，
  * 停止信号先到、那一轮就永远等不到它。轮询的定时器不 unref，等待期间撑住事件循环——被测代码里的
  * 空闲回收、等回答超时这些定时器是 unref 的，光靠它们 node 会以为没事可做，报「Promise 还没落定」。
  */
-async function waitUntil(cond, label, timeoutMs = 2000) {
+async function waitUntil(cond, label, timeoutMs = 10_000) {
   const start = Date.now();
   while (!cond()) {
     if (Date.now() - start > timeoutMs) {
@@ -633,14 +633,15 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
     }
   });
 
-  test('选项修改与持久化、思考深度映射、空闲回收与 maxLive 上限回收', async () => {
+  // 空闲回收放在下一条：这一条一步步都要读写磁盘，机器一忙两步之间就超过那 60ms，会话先被收走，选项发不到它手上。
+  test('选项修改与持久化、思考深度映射、maxLive 上限回收', async () => {
     const fake = makeFakeRuntime();
     const env = await setupEnv({ agentsSettings: { maxLive: 2 } });
     try {
       attachAgents(env.controller, {
         runtime: fake.runtime,
         mcpEndpoint: fake.mcpEndpoint,
-        idleTimeoutMs: 60,
+        idleTimeoutMs: 600_000,
       });
 
       // 会话 1：发消息、改选项、改思考深度
@@ -662,11 +663,23 @@ describe('托管 ACP agent 会话控制（集成）', { skip: ACP_SKIP }, () => 
       await env.controller.handle(makeAgentSend('s3'));
       assert.equal(fake.handles[0].closed, true, '超出 maxLive 时应回收最久未用的会话 1');
       assert.ok(fake.revokedOrigins.includes(s1));
+      assert.deepEqual(fake.handles.map((x) => x.closed), [true, false, false], '没超出的两个留着');
+    } finally {
+      env.dispose();
+    }
+  });
 
-      // 等空闲回收（60ms）-> 会话 2 和 3 都自动回收
-      await waitUntil(() => fake.handles[1].closed && fake.handles[2].closed, '空闲回收');
-      assert.equal(fake.handles[1].closed, true);
-      assert.equal(fake.handles[2].closed, true);
+  test('空闲回收：放着不动的会话到点都收走', async () => {
+    const fake = makeFakeRuntime();
+    const env = await setupEnv({ agentsSettings: { maxLive: 2 } });
+    try {
+      attachAgents(env.controller, { runtime: fake.runtime, mcpEndpoint: fake.mcpEndpoint, idleTimeoutMs: 60 });
+      for (const text of ['s1', 's2']) {
+        await env.controller.handle({ type: 'newSession', agentHarnessId: 'claude' });
+        await env.controller.handle(makeAgentSend(text));
+      }
+      await waitUntil(() => fake.handles.length === 2 && fake.handles.every((x) => x.closed), '空闲回收');
+      assert.deepEqual(fake.handles.map((x) => x.closed), [true, true]);
     } finally {
       env.dispose();
     }

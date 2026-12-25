@@ -20,10 +20,11 @@
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { mount, JSDOM_SKIP, file } = require('../../helpers/dom');
+const { mount, JSDOM_SKIP, file, until } = require('../../helpers/dom');
 
 const CH = 'chapters/003-夜访.txt';
 const TEXT = '　　门开了。\n\n　　他缓缓抬起头，眼中闪过一丝复杂。\n\n　　她没说话。\n';
+/** 「这么久了还没弹」的那几处等的：比停稳的 250 毫秒长。等它弹出来的用 `popped()`，不掐时间。 */
 const SETTLE = 300;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const flush = () => new Promise((resolve) => setImmediate(resolve));
@@ -57,6 +58,8 @@ function harness() {
       return ev;
     },
     bar: () => ui.doc.querySelector('.ed-selbar'),
+    /** 等浮条弹出来。 */
+    popped: () => until(() => ui.doc.querySelector('.ed-selbar')),
     labels: () => [...ui.doc.querySelectorAll('.ed-selbar .ed-selbar-btn')].map((b) => b.textContent),
     press(label) {
       const btn = [...ui.doc.querySelectorAll('.ed-selbar .ed-selbar-btn')].find((b) => b.textContent === label);
@@ -82,7 +85,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     h.finger();
     h.select(at, at + 3);
     assert.equal(h.bar(), null, '选区还没停稳就弹了');
-    await wait(SETTLE);
+    await h.popped();
     assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选', '⋯']);
     h.select(at, at);
     assert.equal(h.bar(), null);
@@ -92,7 +95,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     const at = TEXT.indexOf('门开了');
     h.finger();
     h.select(at, at + 3);
-    await wait(SETTLE);
+    await h.popped();
     h.press('全选');
     assert.equal(h.selected(), h.area().value);
     assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '⋯']);
@@ -110,7 +113,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     assert.equal(h.bar(), null, '还按着鼠标就弹了');
     h.pointer('pointerup', 'mouse');
     assert.equal(h.bar(), null, '松开还没停稳就弹了');
-    await wait(SETTLE);
+    await h.popped();
     assert.deepEqual(h.labels(), ['批注', '复制', '剪切', '粘贴', '全选', '⋯']);
     h.select(at, at);
     assert.equal(h.bar(), null);
@@ -120,21 +123,21 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     const at = TEXT.indexOf('门开了');
     h.finger();
     h.select(at, at + 3);
-    await wait(SETTLE);
+    await h.popped();
     h.press('复制');
     assert.equal(h.bar(), null);
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), '复制之后选区还在，浮条该弹回来');
 
     // 按在不夺焦点的地方（手机正文页「↶」那种按钮）：焦点与选区都没变。
     h.pointer('pointerdown', 'touch', h.ui.doc.body);
     assert.equal(h.bar(), null, '按在浮条外面先收');
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), '选区还在，浮条该弹回来');
 
     h.area().dispatchEvent(new h.ui.window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'c', ctrlKey: true }));
     assert.equal(h.bar(), null, '按键先收');
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), 'Ctrl+C 之后选区还在，浮条该弹回来');
     h.select(at, at);
   });
@@ -143,7 +146,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     const at = TEXT.indexOf('门开了');
     h.finger();
     h.select(at, at + 3);
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar());
     h.area().dispatchEvent(new h.ui.window.CompositionEvent('compositionstart', { bubbles: true }));
     assert.equal(h.bar(), null);
@@ -151,7 +154,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     await wait(SETTLE);
     assert.equal(h.bar(), null, '组字中弹了');
     h.area().dispatchEvent(new h.ui.window.CompositionEvent('compositionend', { bubbles: true }));
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), '组完了选区还在，浮条该弹回来');
     h.select(at, at);
   });
@@ -160,7 +163,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     const at = TEXT.indexOf('门开了');
     h.finger();
     h.select(at, at + 3);
-    await wait(SETTLE);
+    await h.popped();
     const more = [...h.ui.doc.querySelectorAll('.ed-selbar .ed-selbar-btn')].find((b) => b.textContent === '⋯');
     assert.equal(more.title, '更多');
     h.press('⋯');
@@ -180,7 +183,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     assert.equal(down.defaultPrevented, true, '菜单按下不该夺焦点');
     copy.click();
     assert.equal(h.ui.doc.querySelector('.ctx-menu'), null);
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), '复制之后选区还在，浮条该弹回来');
     h.select(at, at);
   });
@@ -190,7 +193,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     h.mouse();
     h.select(at, at + 3);
     h.pointer('pointerup', 'mouse');
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar());
     h.mouse();
     const right = new h.ui.window.PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', clientX: 20, clientY: 20 });
@@ -202,7 +205,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     h.ui.doc.body.click();
     h.pointer('pointerdown', 'mouse', h.ui.doc.body);
     h.pointer('pointerup', 'mouse', h.ui.doc.body);
-    await wait(SETTLE);
+    await h.popped();
     assert.ok(h.bar(), '收了右键菜单、选区还在，浮条该弹回来');
     h.select(at, at);
   });
@@ -211,7 +214,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     const at = TEXT.indexOf('她没说话');
     h.finger();
     h.select(at, at + 4);
-    await wait(SETTLE);
+    await h.popped();
     h.press('批注');
     assert.equal(h.bar(), null);
     await flush();
@@ -226,7 +229,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     let at = h.area().value.indexOf('门开了');
     h.finger();
     h.select(at, at + 2);
-    await wait(SETTLE);
+    await h.popped();
     h.press('剪切');
     assert.equal(h.bar(), null);
     assert.ok(h.area().value.startsWith('　　了。'), h.area().value);
@@ -235,7 +238,7 @@ describe('选字浮条', { skip: JSDOM_SKIP }, () => {
     at = h.area().value.indexOf('了。');
     h.finger();
     h.select(at, at + 1);
-    await wait(SETTLE);
+    await h.popped();
     h.press('粘贴');
     await flush();
     assert.ok(h.area().value.startsWith('　　门开。'), h.area().value);

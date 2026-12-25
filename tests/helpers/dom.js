@@ -785,6 +785,21 @@ function fakeMirrorLayout(ui) {
   return (line, col) => ({ clientX: col * CHAR + CHAR / 2, clientY: line * LINE + LINE / 2 });
 }
 
+/**
+ * 等到 `cond()` 给出真值，交回它；最多等 `ms`，等不到交回最后一次的值，由后面的断言去报。界面上停一会儿才出来的东西（浮条、悬停卡片）
+ * 一律用它：机器一忙，界面那一侧的定时器会被后来的事件重排，写死的毫秒数就先到了。「不该出来」的照旧固定等满。
+ */
+async function until(cond, ms = 5000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const value = cond();
+    if (value || Date.now() >= end) {
+      return value;
+    }
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 module.exports = {
   ROOT, MEDIA,
   hasJsdom, JSDOM_SKIP,
@@ -794,4 +809,5 @@ module.exports = {
   turn, textSeg, toolSeg, emptySession, pipelineView, workbenchView, viewState, sampleTree, sampleChapterIndex,
   file, listing,
   fakeMirrorLayout,
+  until,
 };
