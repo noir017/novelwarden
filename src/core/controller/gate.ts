@@ -38,7 +38,7 @@
  *    signal 一断就按「停止」结算，不留一个永远悬着的 Promise。
  */
 import type { OutMessage } from '../protocol';
-import type { ChatController } from './index';
+import type { ChatController, ViewHost } from './index';
 import { currentAgentCall, noteAnswer } from '../runtime/agentCall';
 
 /**
@@ -206,8 +206,8 @@ export function cancelGates(c: ChatController): void {
 }
 
 /** 重连/重建时把还没答的那几张卡重新推一遍。前端无状态，全靠这一下。 */
-export function resendGates(c: ChatController): void {
+export function resendGates(c: ChatController, to?: ViewHost['post']): void {
   for (const gate of c.gates.values()) {
-    c.post(gate.msg);
+    c.post(gate.msg, to);
   }
 }

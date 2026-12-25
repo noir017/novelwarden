@@ -370,8 +370,11 @@ export class WorkspaceHub {
    */
   async pushReady(conn: WindowConn): Promise<void> {
     conn.send({ type: 'workspaces', ...this.snapshot(conn) });
-    if (conn.runtime) {
-      await runInScope(conn.runtime.scope, () => conn.runtime!.controller.resendFullState());
+    const rt = conn.runtime;
+    if (rt) {
+      // 还有别的窗口开着这本书就只推给它：广播出去会把别的窗口正看着的页切走、对话重画一遍。只有它一个时照旧广播，顺带立好去重签名。
+      const to = rt.clients.size > 1 ? conn.send : undefined;
+      await runInScope(rt.scope, () => rt.controller.resendFullState(to));
       // 断线前没答的弹窗跟着回来；前端手上还开着同一个的话不重画。
       conn.runtime?.host.prompts.resend(conn.send);
       return;

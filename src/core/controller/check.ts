@@ -13,7 +13,7 @@
  * `writtenFrom`，改了它不会让任何一章挂 ⟳；新建是作者点的那一下（文件本来不在，没有可覆盖的），保存是编辑器的
  * 乐观锁，所以都不弹覆盖审阅（第 3 条的那一问由这两样担着）。
  */
-import type { ChatController } from './index';
+import type { ChatController, ViewHost } from './index';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
 import type { BookConfig } from '../model/settingFile';
@@ -26,10 +26,14 @@ const log = scoped('体检');
 const lastSig = new WeakMap<ChatController, string>();
 
 /**
- * 推体检词表。内容与上一次推的一样就不推；`force` 给新连上的前端。`book` 是调用方手上已经读过的小说配置。
+ * 推体检词表。内容与上一次推的一样就不推；`force` 给新连上的前端，`to` 是只推给它（不动去重签名，见 `resendFullState`）。
+ * `book` 是调用方手上已经读过的小说配置。
  * 失败只记 warn，不拖垮调用它的 `pushState`。
  */
-export async function pushCheckTerms(c: ChatController, opts: { force?: boolean; book?: BookConfig } = {}): Promise<void> {
+export async function pushCheckTerms(
+  c: ChatController,
+  opts: { force?: boolean; book?: BookConfig; to?: ViewHost['post'] } = {}
+): Promise<void> {
   if (!getHost().openInEditor) {
     return;
   }
@@ -39,8 +43,10 @@ export async function pushCheckTerms(c: ChatController, opts: { force?: boolean;
     if (!opts.force && lastSig.get(c) === sig) {
       return;
     }
-    lastSig.set(c, sig);
-    c.post({ type: 'checkTerms', terms });
+    if (!opts.to) {
+      lastSig.set(c, sig);
+    }
+    c.post({ type: 'checkTerms', terms }, opts.to);
   } catch (err) {
     log.warn(`算体检词表失败：${describeError(err)}`, err);
   }

@@ -596,6 +596,24 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
     assert.equal(pc.ofType('editorOpen').length, 1);
   });
 
+  test('手机连上来：全量状态只推给它，电脑上正开着的页、对话不动', async () => {
+    const pc = await openWindow(projA);
+    await pc.send({ type: 'switchTab', tab: 'project' });
+    pc.clear();
+    const phone = await openWindow(projA);
+    // 最近打开的列表、日志本来就是给所有窗口的。
+    const others = pc.messages.map((m) => m.type).filter((t) => t !== 'workspaces' && t !== 'log');
+    assert.deepEqual(others, []);
+    for (const type of ['init', 'tab', 'session', 'attachments', 'busy', 'tasks', 'project']) {
+      assert.equal(phone.ofType(type).length, 1, `手机没收到 ${type}`);
+    }
+
+    phone.clear();
+    await phone.send({ type: 'ready' });
+    assert.equal(phone.ofType('init').length, 1);
+    assert.equal(pc.ofType('init').length, 0, '重连后发的 ready 也一样');
+  });
+
   test('保存的回执两边都收到（另一边要知道磁盘变了），带着发起方的号', async () => {
     const pc = await openWindow(projA);
     const phone = await openWindow(projA);

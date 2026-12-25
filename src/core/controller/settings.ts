@@ -1,4 +1,4 @@
-import type { ChatController } from './index';
+import type { ChatController, ViewHost } from './index';
 import {
   normalizeModelList,
   normalizeTaskTiers,
@@ -66,8 +66,8 @@ export async function pushSettingsTo(sink: SettingsSink, ack?: 'saved' | 'reject
   });
 }
 
-export async function pushSettings(c: ChatController, ack?: 'saved' | 'rejected'): Promise<void> {
-  await pushSettingsTo(c, ack);
+export async function pushSettings(c: ChatController, ack?: 'saved' | 'rejected', to?: ViewHost['post']): Promise<void> {
+  await pushSettingsTo({ post: (msg) => c.post(msg, to), toast: (message, level) => c.toast(message, level) }, ack);
 }
 
 export async function saveSettingsFrom(

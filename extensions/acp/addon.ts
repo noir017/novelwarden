@@ -8,7 +8,7 @@ import type {
   ControllerAddon,
   CoreAddon,
 } from '../../src/core/addons/types';
-import type { ChatController } from '../../src/core/controller';
+import type { ChatController, ViewHost } from '../../src/core/controller';
 import { serializeAttachment, serializeSession } from '../../src/core/controller/serialize';
 import type { Attachment, ChatSession } from '../../src/core/model/session';
 import type { InMessage, Tab, ViewState } from '../../src/core/protocol';
@@ -119,23 +119,29 @@ class AcpControllerAddonImpl implements AcpControllerAddon {
     }
   }
 
-  async resendFullState(): Promise<void> {
-    this.c.post({
-      type: 'agentSession',
-      session: this.manager.current ? serializeSession(this.manager.current) : null,
-    });
-    this.c.post({
-      type: 'agentAttachments',
-      items: this.manager.pending.map(serializeAttachment),
-    });
-    await this.pushAgentSessions();
-    this.manager.resendForCurrent();
+  async resendFullState(to?: ViewHost['post']): Promise<void> {
+    this.c.post(
+      {
+        type: 'agentSession',
+        session: this.manager.current ? serializeSession(this.manager.current) : null,
+      },
+      to
+    );
+    this.c.post(
+      {
+        type: 'agentAttachments',
+        items: this.manager.pending.map(serializeAttachment),
+      },
+      to
+    );
+    await this.pushAgentSessions(to);
+    this.manager.resendForCurrent(to);
   }
 
-  async pushTabData(tab: Tab): Promise<void> {
+  async pushTabData(tab: Tab, to?: ViewHost['post']): Promise<void> {
     if (tab === 'agent') {
-      await this.pushAgentSessions();
-      this.manager.resendForCurrent();
+      await this.pushAgentSessions(to);
+      this.manager.resendForCurrent(to);
     }
   }
 
@@ -309,7 +315,7 @@ class AcpControllerAddonImpl implements AcpControllerAddon {
     this.manager.dispose();
   }
 
-  private async pushAgentSessions(): Promise<void> {
+  private async pushAgentSessions(to?: ViewHost['post']): Promise<void> {
     const disk = (await this.c.store.list()).filter((s) => Boolean(s.agent));
     const currentId = this.manager.currentId;
     const list = disk.map((s) => ({
@@ -333,7 +339,7 @@ class AcpControllerAddonImpl implements AcpControllerAddon {
         agent: cur.agent.harnessId,
       });
     }
-    this.c.post({ type: 'agentSessions', list });
+    this.c.post({ type: 'agentSessions', list }, to);
   }
 }
 

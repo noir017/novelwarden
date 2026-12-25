@@ -10,7 +10,7 @@
  *   同一会话上一轮没结束不收下一句；它调的本工程 MCP 写盘工具经 `controller/mcp.ts` 逐次占生成锁并挂回这一轮。
  * - 权限与表单询问：变成对话页待答卡片，超时（缺省 10 分钟）或本轮被停掉时自动按拒绝 / 取消结算。
  */
-import type { ChatController } from '../../src/core/controller';
+import type { ChatController, ViewHost } from '../../src/core/controller';
 import {
   AgentCommand,
   AgentElicitation,
@@ -327,25 +327,25 @@ export class AgentSessionManager {
   }
 
   /** 推送 Agent 页当前托管会话的运行态（无当前托管会话或未 attach 推 null）。 */
-  pushStateForCurrent(): void {
-    this.c.post({ type: 'agentState', state: this.stateViewFor(this.current) });
+  pushStateForCurrent(to?: ViewHost['post']): void {
+    this.c.post({ type: 'agentState', state: this.stateViewFor(this.current) }, to);
   }
 
-  /** 重连或切回托管会话时重推待答卡片与托管状态。 */
-  resendForCurrent(): void {
-    this.pushStateForCurrent();
+  /** 重连或切回托管会话时重推待答卡片与托管状态。`to`：只推给刚连上的那个窗口。 */
+  resendForCurrent(to?: ViewHost['post']): void {
+    this.pushStateForCurrent(to);
     const sid = this.currentId;
     if (!sid) {
       return;
     }
     for (const p of this.pendingPermissions.values()) {
       if (p.card.sessionId === sid) {
-        this.c.post({ type: 'agentPermission', request: p.card });
+        this.c.post({ type: 'agentPermission', request: p.card }, to);
       }
     }
     for (const e of this.pendingElicitations.values()) {
       if (e.card.sessionId === sid) {
-        this.c.post({ type: 'agentElicitation', request: e.card });
+        this.c.post({ type: 'agentElicitation', request: e.card }, to);
       }
     }
   }
