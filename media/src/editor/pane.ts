@@ -19,7 +19,7 @@
  *
  * **标签**：名字与短标记来自后端（`OpenFile.label`），同名的加区分目录（`tabLabels.ts`）；标签条的滚动与
  * 「▾」在 `tabStrip.ts`，右键菜单里关闭类之后的那几项（移到另一侧、定位、复制路径、重新打开、固定）在
- * `tabMenu.ts`。**临时标签**（`OpenFile.preview`）的规矩都在 `upsertFile` / `slotFor` 与几处转正的地方。
+ * `tabMenu.ts`。**临时标签**（`OpenFile.preview`）的规矩都在 `paneIntake.ts` 的 `upsertFile` / `slotFor` 与几处转正的地方。
  *
  * **Markdown 预览按标签记**（`OpenFile.markdownPreview`，方案 D3）：切走再切回来还是原来那样，刷新恢复也记着（⚑）。
  * 切换走 `setPreviewing`（工具栏「预览 / 编辑」、`Ctrl+Shift+V`、查找与体检之类「先切回编辑」的地方）：编辑区视口
@@ -34,7 +34,7 @@ import { setHidden } from '../dom';
 import { onContextMenu, toast } from '../globals';
 import { avoidSoftKeyboard } from '../touch';
 import type { MenuItem } from '../globals';
-import type { EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
+import type { EditorFileView, InMessage } from '../protocol';
 import { locateQuote } from '../protocol';
 import {
   clampSelection,
@@ -49,12 +49,12 @@ import { areaMenu } from './clipboard';
 import { requestClose } from './closing';
 import { askDialog } from './dialog';
 import { scrollToOffset } from './highlight';
-import { EditHistory, diffText } from './history';
+import { diffText, viewText } from './history';
 import type { TextChange, TextSelection } from './history';
 import { indentLines, outdentLines } from './indent';
-import { previewTabsEnabled } from './paragraphState';
-import { freshView } from './paneElements';
 import type { CarriedDraft, OpenFile, PaneId, PaneRefs } from './paneElements';
+import { createIntake } from './paneIntake';
+import type { DiskConflict } from './paneIntake';
 import { renderPreview } from './preview';
 import { lineOfOffset, lineStarts } from './previewCore';
 import { areaScrollForLine, areaTopLine, previewTopLine, scrollPreviewToLine } from './previewSync';
@@ -64,7 +64,6 @@ import {
   isAutoSaving,
   isMySave,
   noteStatus,
-  releaseSave,
   renderSaveState,
   requestSave,
   resentText,
@@ -76,11 +75,8 @@ import {
   activePane,
   allOpenFiles,
   announceActive,
-  forgetClosed,
   noteClosed,
   paneWithSpecial,
-  pendingActive,
-  pendingDrafts,
   persist,
   refreshOtherTabs,
   rememberView,
@@ -88,7 +84,6 @@ import {
   setActivePane,
   specialTabOf,
   syncDraftVisibility,
-  takeView,
 } from './store';
 import type { ApplyEditOptions, Pane } from './store';
 import { extraTabItems } from './tabMenu';
@@ -122,17 +117,6 @@ const TYPING_INPUT = new Set([
 ]);
 
 /**
- * textarea 的 value 会把 `\r\n` / `\r` 归一成 `\n`。比较「编辑区里显示的是不是这一份」、
- * 算 `applyEdit` 的下标都得用同一个口径——`file.draft` 刚从磁盘读来时可能还带着 `\r\n`。
- */
-function viewText(text: string): string {
-  return text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
-}
-
-/** 不知道草稿是照哪一版写的（旧版本存下的备份没记）：给一个对不上任何内容的基线。空串不行，那是「强制保存」。 */
-const UNKNOWN_BASE = 'unknown';
-
-/**
  * 这个节点此刻排没排版。自己或祖先藏着（`display: none`：窄屏上编辑区那一层翻下去时整层藏着）时读到的 `scrollTop` 是 0、
  * 写进去也不算数——这时不能拿它记位置，放回位置也得等它露出来。没有 `checkVisibility` 的环境（jsdom）只看自己的 `hidden` 类。
  */
@@ -151,7 +135,7 @@ export function createPane(
    * `reopen`：不是保存撞上的，是已打开的文件被再次打开（多半是刚落盘了新产物）
    * 而编辑器里还有未保存的修改——文案不能说「这次保存已取消」。
    */
-  const conflicts = new Map<string, { text: string; hash: string; reopen?: boolean }>();
+  const conflicts = new Map<string, DiskConflict>();
   /**
    * 见过、但还没载入编辑器的那份磁盘版本的 hash（保存撞上冲突、再次打开、核对磁盘时知道的）。
    * 冲突条会因为作者接着打字而收起，这一笔不跟着丢：核对磁盘时带它，同一个新版不再报第二次。
@@ -199,7 +183,7 @@ export function createPane(
     discard,
     closeSilently,
     moveOut,
-    upsertFile,
+    upsertFile: (file, carried, intent) => intake(file, carried, intent),
     pin,
     applyEdit,
     undo,
@@ -219,6 +203,22 @@ export function createPane(
     openSpecial,
     closeSpecial,
   };
+
+  /** 收下一份文件（打开、再打开、搬来、刷新恢复）：`paneIntake.ts`。 */
+  const intake = createIntake({
+    pane,
+    conflicts,
+    diskSeen,
+    reloading,
+    replaceAll,
+    keepView,
+    renderAll,
+    specialShown: () => shownSpecial !== null,
+    leaveSpecial,
+    returnTo: (path) => {
+      specialReturn = path;
+    },
+  });
 
   function activeFile(): OpenFile | undefined {
     return pane.activePath ? files.get(pane.activePath) : undefined;
@@ -1596,232 +1596,6 @@ export function createPane(
       }
     });
   });
-
-  // ---------------------------------------------------------------- 收文件
-
-  function upsertFile(incoming: EditorFileView, carried?: CarriedDraft, intent?: EditorOpenIntent): void {
-    const existing = files.get(incoming.path);
-    const pending = pendingDrafts.get(incoming.path);
-    pendingDrafts.delete(incoming.path);
-    // 单击打开（工程页 / 文件页的一行）且开关开着：开成临时标签。
-    const wantPreview = !!intent?.preview && previewTabsEnabled();
-
-    if (existing) {
-      // 已打开。只有「还原」发起的那一次才冲掉未保存的修改；其余的（落盘后
-      // 自动打开、工程页再点一次）碰上脏草稿就不动它——磁盘版变了就挂冲突条
-      // 让作者自己选，没变就只是切过去。
-      const reload = reloading.delete(incoming.path);
-      if (reload) {
-        releaseSave(incoming.path);
-      }
-      const dirty = existing.draft !== existing.text;
-      if (reload || !dirty) {
-        existing.text = incoming.text;
-        existing.hash = incoming.hash;
-        existing.gone = false;
-        diskSeen.delete(incoming.path);
-        // 「还原」也记一步撤销：作者可以退回刚才没保存的那份。
-        replaceAll(existing, incoming.text);
-        conflicts.delete(incoming.path);
-      } else if (incoming.hash !== existing.hash) {
-        conflicts.set(incoming.path, { text: incoming.text, hash: incoming.hash, reopen: true });
-        diskSeen.set(incoming.path, incoming.hash);
-        existing.gone = false;
-        blockAutoSave(incoming.path, existing.hash);
-        toast(`「${existing.name}」在磁盘上已被改过，编辑器里的未保存修改保留着。`, true);
-      }
-      if (incoming.draftPath !== undefined) {
-        existing.draftPath = incoming.draftPath;
-      }
-      if (incoming.kind !== undefined) {
-        existing.kind = incoming.kind;
-      }
-      if (incoming.label !== undefined) {
-        existing.label = incoming.label;
-      }
-      // 已经开着的被别的路子正常打开了一次（落盘后自动打开、点引文、双击那一行……）：临时标签就此转正。
-      // 单击打开一份已经开着的什么都不改——不把一个固定的标签降回临时的。
-      if (!intent?.preview) {
-        existing.preview = false;
-      }
-      leaveSpecial();
-      pane.activePath = incoming.path;
-    } else {
-      // 从另一块搬来的（带着草稿或撤销历史）优先；否则看刷新前存下的草稿。
-      const restore = carried && (carried.draft !== undefined || carried.history) ? carried : pending;
-      const file = newFile(incoming, restore);
-      if (restore?.local) {
-        // 页面里直接搬过来的：冲突条与见过的磁盘新版照旧挂着（基线没换，它们还作数）。
-        if (restore.conflict) {
-          conflicts.set(file.path, restore.conflict);
-        }
-        if (restore.diskSeen) {
-          diskSeen.set(file.path, restore.diskSeen);
-        }
-      }
-      file.preview = previewOf(file, carried, pending, wantPreview);
-      insertFile(file, slotFor(file, intent));
-      forgetClosed(file.path);
-      claimActivePath(incoming.path, !!pending && !carried);
-    }
-
-    renderAll();
-    announceActive();
-    persist();
-    refreshOtherTabs(pane);
-  }
-
-  /**
-   * 新收进来的这一份是不是临时标签。有未保存修改的一律不是；从另一块经 `editorOpen` 搬来的保持原样
-   * （单击打开才保持临时，别的路子打开的转正）；「移到另一侧」搬来的转正（作者明说要它在那边）；刷新恢复、
-   * 改名搬家的照存下来的那样（开关关了就不是）；其余看这一次是不是单击打开的。
-   */
-  function previewOf(
-    file: OpenFile,
-    carried: CarriedDraft | undefined,
-    pending: CarriedDraft | undefined,
-    wantPreview: boolean
-  ): boolean {
-    if (file.draft !== file.text) {
-      return false;
-    }
-    if (carried) {
-      return !carried.local && !!carried.preview && wantPreview;
-    }
-    if (pending?.preview !== undefined) {
-      return pending.preview && previewTabsEnabled();
-    }
-    return wantPreview;
-  }
-
-  /**
-   * 新的一份占谁的位置：
-   * 1. `replace`（上一章 / 下一章）指着的那一份**没改过**就在它的位置换掉（它是临时的，新的一份接着是临时的）；
-   *    改过了就另开一个标签。
-   * 2. 新的一份是临时标签：这一块已有的那个临时标签被换掉（它一改就转正了，所以总是没改过的；万一改过，转正、不换）。
-   * 3. 都不是：开在最后。
-   */
-  function slotFor(file: OpenFile, intent: EditorOpenIntent | undefined): string | undefined {
-    const target = intent?.replace;
-    if (target && target !== file.path) {
-      const old = files.get(target);
-      if (old && old.draft === old.text) {
-        if (old.preview && previewTabsEnabled() && file.draft === file.text) {
-          file.preview = true;
-        }
-        return target;
-      }
-    }
-    if (file.preview) {
-      const old = [...files.values()].find((f) => f.preview && f.path !== file.path);
-      if (old && old.draft === old.text) {
-        return old.path;
-      }
-      if (old) {
-        old.preview = false;
-      }
-    }
-    return undefined;
-  }
-
-  /** 把新的一份放进标签表：给了 `at` 就占它的位置（它被换掉，不进「最近关闭」），否则排在最后。 */
-  function insertFile(file: OpenFile, at: string | undefined): void {
-    if (!at || !files.has(at)) {
-      files.set(file.path, file);
-      return;
-    }
-    keepView(at);
-    const entries = [...files.entries()];
-    files.clear();
-    for (const [path, f] of entries) {
-      if (path === at) {
-        files.set(file.path, file);
-      } else if (path !== file.path) {
-        files.set(path, f);
-      }
-    }
-    conflicts.delete(at);
-    diskSeen.delete(at);
-    if (pane.activePath === at) {
-      pane.activePath = file.path;
-    }
-  }
-
-  function newFile(incoming: EditorFileView, restore?: CarriedDraft): OpenFile {
-    const file: OpenFile = {
-      path: incoming.path,
-      name: incoming.name,
-      text: incoming.text,
-      hash: incoming.hash,
-      draft: incoming.text,
-      draftPath: incoming.draftPath,
-      kind: incoming.kind,
-      label: incoming.label,
-      view: freshView(),
-      history: new EditHistory(),
-    };
-    if (restore?.draft !== undefined) {
-      // 刷新前的未保存草稿（或从另一块编辑区搬过来的）一律贴回去：那是作者写的字，磁盘变没变都不能丢。
-      file.draft = restore.draft;
-      if (!restore.moved && restore.hash !== incoming.hash && viewText(restore.draft) !== viewText(incoming.text)) {
-        // 离开期间磁盘上被改过：同「页面开着时磁盘变了」一样挂冲突条让作者选。基线留着旧的那个，这时点保存会撞冲突、
-        // 盖不掉磁盘上的新版；自动保存停下。（moved 是例外：文件刚改名/搬家，基线必然变了。）
-        file.hash = restore.hash || UNKNOWN_BASE;
-        conflicts.set(file.path, { text: incoming.text, hash: incoming.hash, reopen: true });
-        diskSeen.set(file.path, incoming.hash);
-        blockAutoSave(file.path, file.hash);
-        toast(`「${file.name}」在离开期间被改过。你没保存的修改还在，在冲突条上选用哪一份。`, true);
-      }
-    }
-    // 预览还是编辑：搬家、刷新恢复都照原样（⚑ 刷新恢复也记着）。
-    if (restore?.markdownPreview) {
-      file.markdownPreview = true;
-    }
-    // 搬家带来的撤销历史：内容与搬走时一字不差才接上，否则那份差异对不上位置。
-    if (restore?.history && restore.historyText === file.draft) {
-      file.history = restore.history;
-    }
-    // 页面里直接搬过来的（「移到另一侧」）：「磁盘上没了」与选区、滚动位置也接上。
-    if (restore?.local) {
-      file.gone = !!restore.gone;
-      file.view = restore.view ? { ...restore.view } : freshView();
-    }
-    // 这一页里关掉过（或临时标签被换掉过）：回到关掉时的选区与滚动。内容变了的话夹进新长度（`restoreView`）。
-    const seen = takeView(incoming.path);
-    if (seen && !restore?.local) {
-      file.view = seen;
-    }
-    return file;
-  }
-
-  /**
-   * 恢复阶段按存下来的 active 定位，其余情况新开的就是当前的。`restoring`：这一份是刷新恢复回来的——特殊标签正显示着时
-   * 不把它换下去（存下来的那一份记成「关掉特殊标签时回到它」）；作者此刻从别处打开的照常切过去。
-   */
-  function claimActivePath(path: string, restoring: boolean): void {
-    const wanted = pendingActive.get(pane.id);
-    if (shownSpecial && restoring) {
-      if (wanted === path) {
-        specialReturn = path;
-        pendingActive.delete(pane.id);
-      }
-      return;
-    }
-    // 该当前的那一份已经回来了：后面陆续回来的只放上标签条，不把它顶下去。
-    if (!wanted && restoring && pane.activePath) {
-      return;
-    }
-    if (!wanted || wanted === path) {
-      leaveSpecial();
-      pane.activePath = path;
-      if (wanted) {
-        pendingActive.delete(pane.id);
-      }
-    } else if (!pane.activePath) {
-      leaveSpecial();
-      pane.activePath = path;
-    }
-  }
 
   renderAll();
   return pane;

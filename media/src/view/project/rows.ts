@@ -46,6 +46,7 @@ import {
 import type { Section } from './actions';
 import { SECTIONS } from './actions';
 import { isCurrentPlot } from './current';
+import { openable } from './rowKeys';
 import { showProjectTab } from './tabs';
 import type { ProjectTab } from './tabs';
 import { foldedVolumes, indentOf, lastTree, loreView, openFolders, openGroups } from './treeState';
@@ -165,7 +166,7 @@ function buildFolderRow(node: ProjectDirNode, depth: number, section: Section, f
   };
   if (!forced) {
     caret.addEventListener('click', toggle);
-    label.addEventListener('click', toggle);
+    openable(row, label, node.relPath, toggle);
   }
 
   onContextMenu(row, () => {
@@ -234,9 +235,7 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   // 章节列表时，想看的多半就是这一章写成了什么样、对不对得上细纲。并排是宿主的能力，
   // 由后端按能力决定开几份、旁边开细纲还是草稿（跟上一次走，细纲没有就按模板建）；「进入这一章」在右键菜单与行尾那颗按钮里。
   // 单击开成临时标签（下一次单击别的章换掉它），双击（第二下点击）开成正常标签——转正。
-  label.addEventListener('click', (e) =>
-    vscode.postMessage(openChapterMessage(p.relPath, e.detail < 2))
-  );
+  openable(row, label, p.relPath, (preview) => vscode.postMessage(openChapterMessage(p.relPath, preview)));
   row.appendChild(label);
 
   // 状态徽章：这一章现在的状态。**已同步的不挂**——一列「已同步」只是噪声。
@@ -419,7 +418,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
     rerender();
   };
   caret.addEventListener('click', toggle);
-  label.addEventListener('click', toggle);
+  openable(row, label, v.relPath, toggle);
 
   onContextMenu(row, () => [
     { label: open ? '折叠' : '展开', run: toggle },
@@ -472,9 +471,9 @@ function buildArchitectureRow(a: ArchitectureRow): HTMLElement {
   label.title = !group
     ? a.relPath
     : `切到「${group.label}」页签`;
-  label.addEventListener('click', (e) => {
+  openable(row, label, a.key, (preview) => {
     if (!group) {
-      openPath(a.relPath, { preview: e.detail < 2 });
+      openPath(a.relPath, { preview });
     } else {
       revealGroup(group);
     }
@@ -549,7 +548,7 @@ export function buildFileRow(f: ProjectFile, icon: string, depth?: number): HTML
   const label = mk('span', 'row-label', f.label);
   label.title = f.relPath;
   // 单击开成临时标签，双击转正（见章节那一行）。
-  label.addEventListener('click', (e) => openPath(f.relPath, { preview: e.detail < 2 }));
+  openable(row, label, f.relPath, (preview) => openPath(f.relPath, { preview }));
   row.appendChild(label);
 
   if (f.detail) {
@@ -709,7 +708,7 @@ function buildLoreThinRow(t: LoreThinEntry): HTMLElement {
   label.title = `第 ${t.chapters.join('、')} 章要用到\n右键「展开…」把它往前想细`;
   if (t.relPath) {
     const relPath = t.relPath;
-    label.addEventListener('click', (e) => openPath(relPath, { preview: e.detail < 2 }));
+    openable(row, label, relPath, (preview) => openPath(relPath, { preview }));
   }
   row.appendChild(label);
 

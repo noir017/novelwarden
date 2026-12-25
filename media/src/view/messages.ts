@@ -71,11 +71,12 @@ function toolKindIcon(toolKind?: string): string {
   return (toolKind && TOOL_KIND_META[toolKind]?.icon) || '🔧';
 }
 
-function toolKindLabel(toolKind?: string): string {
+export function toolKindLabel(toolKind?: string): string {
   return (toolKind && TOOL_KIND_META[toolKind]?.label) || toolKind || '原生工具';
 }
 
-function formatAgentUsage(usage?: AgentTurnUsage): string {
+/** 托管 agent 的用量（token、上下文占比与费用）。没有有效字段时是空串。 */
+export function formatAgentUsage(usage?: AgentTurnUsage): string {
   if (!usage) {
     return '';
   }

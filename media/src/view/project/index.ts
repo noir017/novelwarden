@@ -44,6 +44,7 @@ import {
   loreMatcher,
   restoreLoreFilterFocus,
 } from './loreFilter';
+import { keepRowFocus } from './rowKeys';
 import { hideSummaryTip, installSummaryTip } from './summaryTip';
 import { buildPanel, currentProjectTab, installProjectTabs, projectTabsInNav } from './tabs';
 import { buildThreadRows, buildTimelineRows, threadsGroupLabel, threadsHead, threadsMenuItems, timelineGroupLabel, timelineGroupTip, timelineHead, timelineMenuItems } from './threads';
@@ -58,8 +59,10 @@ export function renderProject(tree: ProjectTree): void {
   }
   // 整页重建会换掉筛选框：焦点在里面（正打着字、旁边又推来一棵树）就把焦点与光标放回去。
   const focus = captureLoreFilterFocus();
+  const restoreRow = keepRowFocus();
   buildProjectPage(tree);
   restoreLoreFilterFocus(focus);
+  restoreRow();
   // 编辑器先换了章、这一章的行这会儿才画出来（刚连上树才到、新建的章、展开了那一卷）：补滚一次。
   revealCurrentChapter();
 }

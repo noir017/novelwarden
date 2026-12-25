@@ -12,6 +12,7 @@ import { el, setHidden } from '../dom';
 import type { FileTally, GoalProgress } from './writingStats';
 import { IDLE_MS, formatDuration, signedWords, speedPerHour } from './writingStats';
 import { groupDigits } from './words';
+import { placeAbove } from './panelPlace';
 
 export interface StatsPanelData {
   /** 点开它的那一块编辑区的当前文件。没开文件时 undefined。 */
@@ -214,16 +215,10 @@ function speedText(words: number, ms: number): string {
   return speed === undefined ? '写够 1 分钟才算速度' : `每小时约 ${groupDigits(speed)} 字`;
 }
 
-/** 贴着那一格往上弹，左右夹进视口。 */
 function place(): void {
-  if (!open) {
-    return;
+  if (open) {
+    placeAbove(open.anchor, open.panel);
   }
-  const rect = open.anchor.getBoundingClientRect();
-  const width = open.panel.offsetWidth || 320;
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-  open.panel.style.left = `${Math.round(left)}px`;
-  open.panel.style.bottom = `${Math.round(Math.max(8, window.innerHeight - rect.top + 6))}px`;
 }
 
 function clock(at: number): string {

@@ -1153,3 +1153,77 @@ describe('章节行增量更新', { skip: JSDOM_SKIP }, () => {
     assert.equal(chapterRowsOf(ui).length, 5);
   });
 });
+
+/*
+ * 键盘也走得到：名字点得动的行能用 Tab 停上去，回车等于单击一下名字。
+ * 从前这些行只认鼠标，工程页上用键盘只到得了组标题。
+ */
+describe('工程页的行：Tab 停得上、回车打开', { skip: JSDOM_SKIP }, () => {
+  let ui;
+  const rowOf = (text) =>
+    [...ui.doc.querySelectorAll('#projectBody .row')].find((r) => r.querySelector('.row-label')?.textContent.includes(text));
+  const enter = (node, extra = {}) => {
+    const e = new ui.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...extra });
+    node.dispatchEvent(e);
+    return e;
+  };
+
+  beforeEach(() => {
+    ui = mount();
+    ui.post({ type: 'project', tree: sampleTree() });
+  });
+
+  test('章节行、角色行、叙事线、架构文件：停得上，回车与单击名字发的是同一条', () => {
+    for (const text of ['第 1 章《楔子》', '林昭', '青崖旧案', '小说配置']) {
+      const row = rowOf(text);
+      assert.equal(row.tabIndex, 0, text);
+      ui.clickEl(row.querySelector('.row-label'));
+      const clicked = ui.sent.at(-1);
+      const n = ui.sent.length;
+      row.focus();
+      assert.equal(enter(row).defaultPrevented, true, text);
+      assert.equal(ui.sent.length, n + 1, text);
+      assert.deepEqual(ui.sent.at(-1), clicked, text);
+    }
+  });
+
+  test('没有文件可开的行（出场人物 · 未建卡）停不上：点名字本来就不做事', () => {
+    const tree = sampleTree();
+    tree.cast = [{ name: '老周', aliases: [], plots: [1], detail: '第 1 章' }];
+    ui.post({ type: 'project', tree });
+    assert.equal(rowOf('老周').tabIndex, -1);
+  });
+
+  test('行里的按钮自己认回车，不连带打开这一行；按住不放不连着开', () => {
+    const go = ui.doc.querySelector('#projectBody .row-next .row-go');
+    const n = ui.sent.length;
+    enter(go);
+    enter(rowOf('林昭'), { repeat: true });
+    assert.equal(ui.sent.length, n);
+  });
+
+  test('文件夹回车展开、再回车折起来：焦点还在那一行上', () => {
+    // 「李叔的旧账」是一条叙事线，要按全名认。
+    const child = () => [...ui.doc.querySelectorAll('#projectBody .row-label')].find((n) => n.textContent === '李叔');
+    assert.equal(child(), undefined);
+    rowOf('配角').focus();
+    enter(rowOf('配角'));
+    assert.ok(child());
+    assert.ok(ui.doc.activeElement === rowOf('配角'));
+    enter(ui.doc.activeElement);
+    assert.equal(child(), undefined);
+    assert.ok(ui.doc.activeElement === rowOf('配角'));
+  });
+
+  test('旁边存了一次盘、行重画了：焦点还在原来那一章、那个角色上', () => {
+    for (const text of ['第 2 章《入镇》', '林昭']) {
+      const old = rowOf(text);
+      old.focus();
+      const tree = sampleTree();
+      tree.plots[1].wordCount = 3000 + text.length;
+      ui.post({ type: 'project', tree });
+      assert.ok(rowOf(text) !== old, `${text}：前提是这一行换掉了`);
+      assert.ok(ui.doc.activeElement === rowOf(text), text);
+    }
+  });
+});

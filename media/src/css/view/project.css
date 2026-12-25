@@ -125,6 +125,12 @@ button.project-tab.active {
   background: var(--vscode-list-hoverBackground);
 }
 
+/* 用键盘走到的那一行（鼠标点的不画框）。 */
+.row:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder, rgba(128, 128, 128, 0.6));
+  outline-offset: -1px;
+}
+
 /* 文件夹行：折叠箭头与名字都可点，名字略加重以区别于文件。 */
 .row-dir > .caret {
   width: 12px;

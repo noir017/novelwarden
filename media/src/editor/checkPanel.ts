@@ -15,6 +15,7 @@ import { el } from '../dom';
 import { CHECK_CATEGORIES, CHECK_LABEL } from './checkCore';
 import type { CheckCategory, CheckEntry, CheckResult } from './checkCore';
 import { HIGHLIGHT_LIMIT } from './highlight';
+import { placeAbove } from './panelPlace';
 
 export interface CheckPanelData {
   /** 点开它的那一块编辑区当前开着的是正文（章节或草稿）。 */
@@ -252,14 +253,8 @@ function row(entry: CheckEntry, d: CheckPanelData, actions: CheckPanelActions): 
   return line;
 }
 
-/** 贴着那一格往上弹，左右夹进视口。 */
 function place(): void {
-  if (!open) {
-    return;
+  if (open) {
+    placeAbove(open.anchor, open.panel);
   }
-  const rect = open.anchor.getBoundingClientRect();
-  const width = open.panel.offsetWidth || 360;
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-  open.panel.style.left = `${Math.round(left)}px`;
-  open.panel.style.bottom = `${Math.round(Math.max(8, window.innerHeight - rect.top + 6))}px`;
 }
