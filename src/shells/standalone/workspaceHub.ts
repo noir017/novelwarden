@@ -177,6 +177,11 @@ export class WorkspaceHub {
 
   /** 网页发来的一条消息。 */
   async receive(conn: WindowConn, msg: InMessage | AddonMessage): Promise<void> {
+    if (msg.type === 'ping') {
+      // 不等工程开好：大书开得慢，等的话前端会当成连接死了。
+      conn.send({ type: 'pong' });
+      return;
+    }
     await conn.ready;
     if (msg.type === 'promptResult') {
       const p = msg as Extract<InMessage, { type: 'promptResult' }>;

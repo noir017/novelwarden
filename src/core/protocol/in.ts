@@ -333,6 +333,8 @@ export type InMessage =
   | { type: 'activateWorkspace'; id: string }
   /** 独立版：这个窗口拿到了焦点。没指定工程的 MCP 调用落到最近操作的窗口上。 */
   | { type: 'windowFocus' }
+  /** 独立版：连接还通不通（`bridge/socket.ts` 隔一会儿问一次）。马上回 `pong`，不算在操作这个窗口。 */
+  | { type: 'ping' }
   | { type: 'openLogDir' }
   /** 有工程时经 workspace 写文件；已存在拒绝。`text` 缺省为空。 */
   | { type: 'createFile'; relPath: string; text?: string }

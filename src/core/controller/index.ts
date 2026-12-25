@@ -927,6 +927,7 @@ export class ChatController {
       case 'closeFolder':
       case 'activateWorkspace':
       case 'windowFocus':
+      case 'ping':
       case 'openLogDir':
       case 'createFile':
       case 'openReadme':

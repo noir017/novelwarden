@@ -220,6 +220,8 @@ export type OutMessage =
     }
   | { type: 'settings'; settings: SettingsPayload; keys: Record<string, boolean>; ack?: 'saved' | 'rejected' }
   | { type: 'toast'; message: string; level: 'info' | 'error' }
+  /** 回 `ping`（独立版）。`bridge/socket.ts` 自己收下，不派给页面。 */
+  | { type: 'pong' }
   /** `preview` / `replace` 是打开请求上带的那两个标记（`EditorOpenIntent`），原样带回。 */
   | ({ type: 'editorOpen'; file: EditorFileView; pane?: EditorPane } & EditorOpenIntent)
   | { type: 'editorSaved'; file: EditorFileView; requestId?: string }

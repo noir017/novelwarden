@@ -692,6 +692,23 @@ describe('WorkspaceHub：弹窗开着时断线', () => {
   });
 });
 
+describe('WorkspaceHub：心跳', () => {
+  test('马上回 pong：不等工程开好，也不算在操作这个窗口', async () => {
+    const a = await openWindow(projA);
+    await openWindow(projB);
+    assert.equal(hub.defaultRoot(), real(projB));
+    a.clear();
+    let opened;
+    a.conn.ready = new Promise((r) => (opened = r));
+    const sent = a.send({ type: 'ping' });
+    const early = [...a.messages];
+    opened();
+    await sent;
+    assert.deepEqual(early, [{ type: 'pong' }]);
+    assert.equal(hub.defaultRoot(), real(projB), '后台标签的心跳不能把「最近操作」抢过去');
+  });
+});
+
 describe('在系统中打开', { skip: process.platform !== 'linux' ? '靠假的 xdg-open 看打开了什么' : false }, () => {
   let bin;
   let pathEnv;
