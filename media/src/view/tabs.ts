@@ -79,8 +79,9 @@ export function syncTabButtons(): void {
 export function revealTab(tab: Tab): void {
   document.body.classList.remove('editor-open');
   if (!isTabActive(tab)) {
-    showTab(tab);
+    // 先说切到哪一页（理由见 layout.ts 的 click）。
     vscode.postMessage({ type: 'switchTab', tab });
+    showTab(tab);
   }
 }
 

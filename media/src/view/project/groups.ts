@@ -2,7 +2,7 @@
  * 工程页里除了树行以外的东西：可折叠分组、定稿进度横幅，
  * 以及「文风与摘要」那两行固定文件。
  */
-import { el as mk, spacer } from '../../dom';
+import { el as mk, spacer, syncChildren } from '../../dom';
 import type { MenuItem } from '../../globals';
 import type { ProjectNode, ProjectTree } from '../../protocol';
 import { linkBtn } from '../buttons';
@@ -39,6 +39,17 @@ interface GroupOptions {
   build: () => HTMLElement[];
 }
 
+/** 建好的分组怎么就地更新（{@link refreshGroup}）。 */
+const refreshers = new WeakMap<HTMLElement, (description: string) => void>();
+
+/**
+ * 推来新树时不重建这一组：换掉标题上那句说明，按 `build` 的新结果对一遍行（还是原来那个节点的不动）。
+ * 用它的分组，`build` 与 `extraItems` 得自己读最新的树（`lastTree`），不能闭包着建组那一刻的。
+ */
+export function refreshGroup(box: HTMLElement, description: string): void {
+  refreshers.get(box)?.(description);
+}
+
 /**
  * 可折叠分组。
  *
@@ -60,7 +71,8 @@ export function buildGroup(
   const caret = mk('span', 'caret', openGroups[id] ? '▾' : '▸');
   toggle.appendChild(caret);
   toggle.appendChild(mk('span', 'group-name', label));
-  toggle.appendChild(mk('span', 'meta', description));
+  const meta = mk('span', 'meta', description);
+  toggle.appendChild(meta);
   if (opts.tip) {
     toggle.title = opts.tip;
   }
@@ -94,19 +106,17 @@ export function buildGroup(
 
   const sync = () => {
     caret.textContent = openGroups[id] ? '▾' : '▸';
-    body.innerHTML = '';
-    if (!openGroups[id]) {
-      return;
-    }
-    for (const row of opts.build()) {
-      body.appendChild(row);
-    }
+    syncChildren(body, openGroups[id] ? opts.build() : []);
   };
   toggle.addEventListener('click', () => {
     openGroups[id] = !openGroups[id];
     sync();
   });
   sync();
+  refreshers.set(box, (text) => {
+    meta.textContent = text;
+    sync();
+  });
   return box;
 }
 

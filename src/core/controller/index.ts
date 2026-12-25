@@ -153,11 +153,11 @@ export class ChatController {
   /** @internal controller/ 同包用；壳不要读。 */
   tab: Tab = 'chat';
   /**
-   * 前端说过「此刻同时看得见」的那几页（`visibleTabs`，独立版工作台）。插件形态从不发，一直是空的，
+   * 前端说过「此刻同时看得见」的那几页（`visibleTabs`，独立版工作台）。插件形态从不发，一直没有，
    * 一切照旧只看 {@link tab}。
    * @internal controller/ 同包用；壳不要读。
    */
-  visibleTabs: Tab[] = [];
+  visibleTabs: Tab[] | undefined;
   /**
    * 正在跑的那次生成。
    *
@@ -484,6 +484,10 @@ export class ChatController {
 
       case 'switchTab':
         this.tab = msg.tab;
+        // 紧跟着的那条 `visibleTabs` 会带上它：先记下，不然同一页补两遍。
+        if (this.visibleTabs && !this.visibleTabs.includes(msg.tab)) {
+          this.visibleTabs = [...this.visibleTabs, msg.tab];
+        }
         // 只补切过去的这一页：别的看得见的页数据本来就在前端手上。
         // force=true——这一页刚从不可见变可见，哪怕内容签名没变也要推一份，不能被去重吞掉。
         await this.pushTabData([msg.tab], true);
@@ -1093,16 +1097,17 @@ export class ChatController {
   }
 
   /**
-   * 此刻看得见的页签：`switchTab` 的那一页，加上前端用 `visibleTabs` 说过的那几页。
+   * 此刻看得见的页签：前端用 `visibleTabs` 说过的那几页；没说过（插件形态、刚连上）就是 `switchTab` 的那一页。
+   * 说过之后不再硬算上 `switchTab` 那一页：它可能正被盖着（手机上翻到正文），每存一次盘都推一棵没人看的工程树。
    * @internal controller/ 同包用；壳不要读。
    */
   showingTabs(): Tab[] {
-    return [...new Set<Tab>([this.tab, ...this.visibleTabs])];
+    return this.visibleTabs ?? [this.tab];
   }
 
   /** 这一页此刻看得见没有（{@link showingTabs}）。@internal controller/ 同包用；壳不要读。 */
   isShowing(tab: Tab): boolean {
-    return this.tab === tab || this.visibleTabs.includes(tab);
+    return this.showingTabs().includes(tab);
   }
 
   /**

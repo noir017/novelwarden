@@ -17,7 +17,7 @@ import {
 import { Disposable } from '../../core/host';
 import { clearApiKey, promptForApiKey } from '../../core/llm/registry';
 import type { McpBackend, McpBook, McpCallOrigin } from '../../core/mcp';
-import { AddonMessage, InMessage, OutMessage, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
+import { AddonMessage, InMessage, OutMessage, Tab, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
 import { homeDir } from '../../core/stores';
@@ -73,8 +73,11 @@ export interface WindowConn {
   readonly scope: WindowScope;
   /** 连接时绑定工程的那一步。之后的消息要等它做完。 */
   ready: Promise<void>;
-  /** 空窗口里前端说过看得见的那几页（`visibleTabs`）：新露出来的设置、日志才补一份。 */
-  shownTabs?: string[];
+  /**
+   * 这个窗口说过看得见的那几页（`visibleTabs`）。空窗口按它补新露出来的设置、日志；开着工程的由
+   * {@link WorkspaceHub} 把几个窗口的合起来再交给 controller。
+   */
+  shownTabs?: Tab[];
 }
 
 /** 一个打开着的工程。几个窗口开同一个工程时共用这一份。 */
@@ -448,6 +451,13 @@ export class WorkspaceHub {
       case 'openNativeSettings':
         // 独立版没有原生设置页：空窗口也要吃掉这条，避免落到「请先打开文件夹」。
         return true;
+      case 'visibleTabs':
+        if (rt) {
+          conn.shownTabs = [...msg.tabs];
+          await this.syncShownTabs(rt);
+          return true;
+        }
+        break;
       case 'checkEditorFiles':
       case 'listDir':
         // 编辑器在后台核对磁盘、「文件」页一装好就要根目录：空窗口里都没有工程可读，静静吃掉，别为它弹「请先打开文件夹」
@@ -588,8 +598,20 @@ export class WorkspaceHub {
 
   // ---------------------------------------------------------------- 内部
 
+  /**
+   * 几个窗口共用一份 controller，它只记得住一份「看得见哪几页」：交给它的是各窗口的并集。只交最后说话的那一个的话，
+   * 手机上翻到正文盖住工程页，电脑上开着的章节列表就再也不跟着磁盘变了。
+   */
+  private async syncShownTabs(rt: Runtime): Promise<void> {
+    const told = [...rt.clients].flatMap((c) => (c.shownTabs ? [c.shownTabs] : []));
+    if (told.length > 0) {
+      await rt.controller.handle({ type: 'visibleTabs', tabs: [...new Set(told.flat())] });
+    }
+  }
+
   private attach(conn: WindowConn, rt: Runtime): void {
     conn.runtime = rt;
+    conn.shownTabs = undefined;
     rt.clients.add(conn);
     if (rt.idleTimer) {
       clearTimeout(rt.idleTimer);
@@ -609,6 +631,8 @@ export class WorkspaceHub {
     conn.runtime = undefined;
     rt.clients.delete(conn);
     if (rt.clients.size > 0) {
+      // 只会少几页，不补推什么。
+      void this.syncShownTabs(rt);
       return;
     }
     if (opts.immediate) {

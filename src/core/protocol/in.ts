@@ -68,7 +68,7 @@ export type InMessage =
   | { type: 'switchTab'; tab: Tab }
   /**
    * 前端同时摆着好几页（独立版工作台：左侧栏一页、右侧对话栏一页、底部日志、设置标签、会话下拉）：
-   * 此刻看得见的全部页签。后端按它推数据，与 `switchTab` 的那一页取并集；不发就只认 `switchTab`。
+   * 此刻看得见的全部页签（手机上被盖住的左侧栏那一页不算）。后端按它推数据；不发就只认 `switchTab` 的那一页。
    */
   | { type: 'visibleTabs'; tabs: Tab[] }
   | { type: 'send'; payload: SendPayload }

@@ -10,7 +10,7 @@
  * 两种行，也没有卷那一组：细纲号 = 章号，一行就是一章的细纲与正文两面。
  * 夹具见 helpers/dom.js 的 `sampleTree()`——五行各是单章状态机的一档。
  */
-const { describe, test, before } = require('node:test');
+const { describe, test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, turn, emptySession, sampleTree } = require('../../helpers/dom');
 
@@ -1066,5 +1066,90 @@ describe('接管原生右键菜单', { skip: JSDOM_SKIP }, () => {
     ui.doc.getElementById('pane-history').dispatchEvent(ev);
     assert.ok(!ev.defaultPrevented);
     assert.ok(!ui.doc.querySelector('.ctx-menu'));
+  });
+});
+
+/*
+ * 每存一次盘后端就推一棵新树：没变的章节行接着用原来的节点（按 relPath 认），不整页重画。
+ * 几百章的书从前每存一次全部重建一遍。
+ */
+describe('章节行增量更新', { skip: JSDOM_SKIP }, () => {
+  let ui;
+  /** 重推一棵改过的树，回 { 推之前的行, 推之后的行, 期间从页面上摘下来过的行 }。 */
+  const repost = (mutate) => {
+    const before = chapterRowsOf(ui);
+    const watch = new ui.window.MutationObserver(() => {});
+    watch.observe(ui.doc.getElementById('projectBody'), { childList: true, subtree: true });
+    const tree = sampleTree();
+    mutate(tree);
+    ui.post({ type: 'project', tree });
+    const removed = new Set();
+    for (const r of watch.takeRecords()) {
+      for (const n of r.removedNodes) {
+        for (const row of before) {
+          if (n === row || n.contains(row)) removed.add(row);
+        }
+      }
+    }
+    watch.disconnect();
+    return { before, after: chapterRowsOf(ui), removed: before.map((row) => removed.has(row)) };
+  };
+  const labelsOf = (rows) => rows.map((r) => r.querySelector('.row-label').textContent);
+
+  beforeEach(() => {
+    ui = mount();
+    ui.post({ type: 'project', tree: sampleTree() });
+  });
+
+  test('存了一章：只换那一行，其余的行没从页面上摘下来过；组标题的字数跟着变', () => {
+    const { before, after, removed } = repost((tree) => {
+      tree.plots[1].wordCount = 3100;
+      tree.totalWords = 3700;
+    });
+    assert.deepEqual(before.map((row, i) => row === after[i]), [true, false, true, true, true]);
+    assert.deepEqual(removed, [false, true, false, false, false]);
+    assert.match(after[1].textContent, /3100 \/ 3000/);
+    const head = after[0].closest('.group').querySelector('.group-head .meta').textContent;
+    assert.match(head, /3700|3\.7/);
+  });
+
+  test('插进一章、删掉一章：次序对，别的行还是原来的', () => {
+    const { before, after } = repost((tree) => {
+      const added = { ...tree.plots[2], no: 9, label: '第 9 章《插进来的》', relPath: 'chapters/009-插进来的.md', chapterPath: 'chapters/009-插进来的.md' };
+      tree.plots = [tree.plots[0], added, tree.plots[1], tree.plots[3], tree.plots[4]];
+    });
+    assert.deepEqual(labelsOf(after), [0, null, 1, 3, 4].map((i) => (i === null ? '第 9 章《插进来的》' : labelsOf(before)[i])));
+    // 逐个比是不是同一个节点（deepEqual 比的是长得像不像）。
+    assert.deepEqual([[0, 0], [2, 1], [3, 3], [4, 4]].map(([a, b]) => after[a] === before[b]), [true, true, true, true]);
+    assert.equal(before[2].isConnected, false);
+  });
+
+  test('行上画着的别的东西变了也换：失败标记、下一个该写的章', () => {
+    const { before, after } = repost((tree) => {
+      tree.failures = { 'chapters/001-楔子.md': [{ severity: 'error', message: '写到一半断了', at: 0 }] };
+      tree.nextChapterNo = 5;
+    });
+    assert.ok(after[0].querySelector('.row-failure'));
+    assert.equal(before[3].classList.contains('row-next'), true);
+    assert.equal(after[3].classList.contains('row-next'), false);
+    assert.equal(after[4].classList.contains('row-next'), true);
+    assert.ok(after[1] === before[1]);
+  });
+
+  test('重推几次之后，页里空白处的右键菜单照旧只有一份', () => {
+    repost(() => {});
+    repost(() => {});
+    const panel = ui.doc.querySelector('[data-project-panel="chapters"]');
+    ui.rightClick(panel);
+    const menus = ui.doc.querySelectorAll('.ctx-menu');
+    assert.equal(menus.length, 1);
+    assert.equal(ui.itemsOf(menus[0]).filter((l) => l === '新建卷…').length, 1);
+  });
+
+  test('换成还没初始化的工程再换回来：章节页照样画得出来', () => {
+    ui.post({ type: 'project', tree: { ...sampleTree(), initialized: false } });
+    assert.equal(chapterRowsOf(ui).length, 0);
+    ui.post({ type: 'project', tree: sampleTree() });
+    assert.equal(chapterRowsOf(ui).length, 5);
   });
 });

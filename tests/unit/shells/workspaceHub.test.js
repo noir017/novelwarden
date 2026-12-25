@@ -614,6 +614,28 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
     assert.equal(pc.ofType('init').length, 0, '重连后发的 ready 也一样');
   });
 
+  test('看得见哪几页按窗口各记各的：手机翻到正文盖住工程页，电脑上开着的那一份照样跟着磁盘变', async () => {
+    const pc = await openWindow(projA);
+    await pc.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    const phone = await openWindow(projA);
+    await phone.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    await phone.send({ type: 'visibleTabs', tabs: ['chat'] });
+    const rt = pc.conn.runtime;
+    const diskChanged = () => runInScope(rt.scope, () => rt.controller.pushState());
+    pc.clear();
+    await diskChanged();
+    assert.equal(pc.ofType('project').length, 1, '手机盖住了自己的，电脑也跟着收不到了');
+
+    // 电脑走了：只剩盖着的手机，不用再推；手机翻回来补一份。
+    hub.disconnect(pc.conn);
+    phone.clear();
+    await diskChanged();
+    assert.equal(phone.ofType('state').length, 1);
+    assert.equal(phone.ofType('project').length, 0);
+    await phone.send({ type: 'visibleTabs', tabs: ['project', 'chat'] });
+    assert.equal(phone.ofType('project').length, 1);
+  });
+
   test('保存的回执两边都收到（另一边要知道磁盘变了），带着发起方的号', async () => {
     const pc = await openWindow(projA);
     const phone = await openWindow(projA);

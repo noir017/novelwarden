@@ -9,6 +9,7 @@
  * |---|---|
  * | 页面 | 底栏多「资料」「正文」「对话」「更多」四颗，是 `data-nav` 不是 `data-tab`；顶栏有「≡」；`body[data-phone-page]` 跟着露着的那一页 |
  * | 底栏 | 点「正文」翻上编辑区、不发 switchTab；点「章节」收下编辑区、切过去；「资料」切到角色（顶栏下面一行换设定、叙事线）；「对话」盖上对话；「更多」列文件、版本、存档点、长任务、Git 同步、日志、设置、使用说明，点「文件」切过去、点「日志」开底部面板；编辑器要在文件页定位时编辑区收下去 |
+ * | 看得见哪几页 | 正文、对话、「更多」盖住左侧栏时 `visibleTabs` 不报工程页，翻回来再报（切页那一下 `switchTab` 先发）；宽屏上不受影响 |
  * | 顶栏 | 章节页小字是书名与几章几字；对话页的会话历史、新对话点的就是对话栏头上那两颗 |
  * | 「≡」 | 弹底部面板：先列文件 / 编辑 / 视图 / 帮助 与命令面板、主题，最后直接列出最近打开的书（不收进下一层）；点「文件」进那一层、「‹」回来；勾选类的是拨动开关，拨了面板不收；手机、平板上不列「退出」「打开日志目录」 |
  * | 返回键 | 开着几层就在历史里压几层（浮窗不算一层，底部面板菜单与日志算）；按返回先收菜单、再收编辑区；不是按返回收掉的自己退掉多压的那条；`nfBack()` 收掉一层回 true、没什么可收回 false；宽屏与作者还没碰过页面时不压 |
@@ -68,6 +69,52 @@ describe('手机：页面', { skip: JSDOM_SKIP }, () => {
     assert.ok(ui.doc.getElementById('wbTopMenuBtn'));
     await flush();
     assert.equal(page(ui), 'chapters');
+  });
+});
+
+describe('手机：看得见哪几页（后端按它推数据）', { skip: JSDOM_SKIP }, () => {
+  const visible = (ui) => ui.last('visibleTabs')?.tabs.join(',');
+
+  test('盖住左侧栏的那几页露着时不报工程页，翻回来再报', async () => {
+    const ui = phone();
+    ui.post({ type: 'init', state: viewState() });
+    ui.post({ type: 'tab', tab: 'project' });
+    await flush();
+    assert.equal(visible(ui), 'project,chat');
+    for (const name of ['editor', 'chat', 'more']) {
+      ui.clickEl(nav(ui, name));
+      await flush();
+      assert.equal(visible(ui), 'chat', `「${name}」盖着时`);
+      const before = ui.sent.length;
+      ui.clickEl(chaptersTab(ui));
+      await flush();
+      assert.equal(visible(ui), 'project,chat', `从「${name}」回到章节`);
+      assert.deepEqual(
+        ui.sent.slice(before).map((m) => m.type).filter((t) => t === 'switchTab' || t === 'visibleTabs'),
+        ['switchTab', 'visibleTabs'],
+        '先说切到哪一页，后端才不会把工程树推两遍'
+      );
+    }
+  });
+
+  test('按返回收下正文：再报一次', async () => {
+    const ui = phone();
+    ui.post({ type: 'init', state: viewState() });
+    ui.clickEl(nav(ui, 'editor'));
+    await flush();
+    assert.equal(visible(ui), 'chat');
+    assert.equal(ui.window.nfBack(), true);
+    await flush();
+    assert.equal(visible(ui), 'project,chat');
+  });
+
+  test('宽屏上编辑区常驻，不算盖住', async () => {
+    const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: SHIMS.filter((s) => s !== 'narrow'), url: URL });
+    ui.post({ type: 'init', state: viewState() });
+    ui.post({ type: 'editorOpen', file: file('chapters/001-楔子.md', '正文') });
+    ui.doc.body.classList.add('editor-open');
+    await flush();
+    assert.equal(visible(ui), 'project,chat');
   });
 });
 

@@ -127,7 +127,7 @@ function showTip(node: HTMLElement): void {
 }
 
 export function installDetailTip(): void {
-  // 事件委托挂在 projectBody 上：树每次重渲染都换掉全部行，
+  // 事件委托挂在 projectBody 上：树每次重渲染都会换掉一批行，
   // 逐行 addEventListener 会随重渲染次数堆积（与 summaryTip 同一套取舍）。
   onTouchPeek(peekItems);
 

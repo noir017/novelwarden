@@ -201,7 +201,7 @@ function openTargetOf(p: ProjectPlotNode): string {
 function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElement {
   // row-plot + data-plot 是悬停浮窗的抓手：事件委托在 projectBody 上，
   // 行被重渲染丢弃也不会留下失效的监听器。
-  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}${isCurrentPlot(p) ? ' is-current' : ''}`);
+  const row = mk('div', `row row-plot${p.no === nextNo ? ' row-next' : ''}`);
   row.dataset.plot = p.relPath;
   row.style.paddingLeft = `${indentOf(depth)}px`;
 
@@ -336,16 +336,40 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
   return row;
 }
 
-/** 章节组的全部行。扁平列表——顺序即章号。 */
-export function buildPlotRows(plots: ProjectPlotNode[], nextNo: number): HTMLElement[] {
-  return plots.map((p) => buildPlotRow(p, nextNo));
+/** 画着的章节行：relPath → 那一行，与它是照什么画的。 */
+let drawnPlots = new Map<string, { from: string; row: HTMLElement }>();
+
+/**
+ * 章节组的全部行。没分卷就是扁平列表，顺序即章号。
+ *
+ * 每存一次盘后端就推一棵新树，几百章里通常只变了一章：没变的章接着用原来那个节点，不重建。
+ */
+export function buildChapterRows(tree: ProjectTree): HTMLElement[] {
+  const old = drawnPlots;
+  drawnPlots = new Map();
+  const rowOf = (p: ProjectPlotNode, depth = 0): HTMLElement => {
+    // buildPlotRow 用到的全在这里：多画一样别的东西，这里也要跟着加。
+    const from = JSON.stringify([
+      p,
+      p.no === tree.nextChapterNo,
+      depth,
+      tree.failures?.[p.chapterPath],
+      tree.failures?.[p.plotPath],
+    ]);
+    const was = old.get(p.relPath);
+    const row = was?.from === from ? was.row : buildPlotRow(p, tree.nextChapterNo, depth);
+    row.classList.toggle('is-current', isCurrentPlot(p));
+    drawnPlots.set(p.relPath, { from, row });
+    return row;
+  };
+  return tree.volumes.length > 0 ? buildVolumeRows(tree, rowOf) : tree.plots.map((p) => rowOf(p));
 }
 
 /**
  * 分了卷的书（2026-10-23）：一卷一个可折叠的标题行，下面是这一卷的章，卷里照旧按章号。
  * 卷的先后、哪一卷是新章的落点都是后端排好的（`ProjectTree.volumes`）。
  */
-export function buildVolumeRows(tree: ProjectTree): HTMLElement[] {
+function buildVolumeRows(tree: ProjectTree, rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement): HTMLElement[] {
   const rows: HTMLElement[] = [];
   for (const v of tree.volumes) {
     rows.push(buildVolumeRow(v, tree.chaptersRoot));
@@ -356,7 +380,7 @@ export function buildVolumeRows(tree: ProjectTree): HTMLElement[] {
     rows.push(
       ...(plots.length === 0
         ? [emptyRow(v.latest ? '（空卷：接下来新建的章落在这里）' : '（空卷）', 1)]
-        : plots.map((p) => buildPlotRow(p, tree.nextChapterNo, 1)))
+        : plots.map((p) => rowOf(p, 1)))
     );
   }
   return rows;
