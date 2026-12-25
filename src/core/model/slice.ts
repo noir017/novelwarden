@@ -30,7 +30,7 @@ import { threadKey } from './threadFile';
 import type { ThreadEvent } from './threadFile';
 import { parseNumber } from './timelineFile';
 import { CHANGES_KEY, CHARACTER_BASE_KEYS } from './types';
-import type { CharacterCard } from './types';
+import type { CharacterCard, CharacterSections } from './types';
 
 // ---------------------------------------------------------------- 章号
 
@@ -192,6 +192,27 @@ export function mergeChanges(current: string, proposed: string, batch: { chapter
   const kept = hasContent(current) && !NOTHING.test(current.trim()) ? current.trim() : '';
   const text = [kept, ...added.map(renderChangeLine)].filter(Boolean).join('\n');
   return { text, added };
+}
+
+/**
+ * 整理任务（更新角色卡、提取角色）交回来的底稿五节并进已有的：真写了东西的才换；漏写、占位、只写「无」的照留原来的（`kept`）——
+ * 模型一次只看得见几章正文，没提到不等于没有，换成空的就是把作者写的丢了（第 3 条）。`changed`：底稿变了没有，只差空白不算。
+ */
+export function mergeBase(current: CharacterSections, proposed: CharacterSections): { sections: CharacterSections; changed: boolean; kept: string[] } {
+  const written = (text: string | undefined) => (text ?? '').split(/\r?\n/).some((line) => !blankLine(line));
+  const bare = (text: string | undefined) => (hasContent(text) ? (text ?? '').replace(/\s+/g, '') : '');
+  const sections = { ...current };
+  const kept: string[] = [];
+  let changed = false;
+  for (const key of CHARACTER_BASE_KEYS) {
+    if (written(proposed[key])) {
+      changed ||= bare(proposed[key]) !== bare(current[key]);
+      sections[key] = proposed[key].trim();
+    } else if (written(current[key])) {
+      kept.push(key);
+    }
+  }
+  return { sections, changed, kept };
 }
 
 // ---------------------------------------------------------------- 「暗设」一节

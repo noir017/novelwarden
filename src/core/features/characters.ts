@@ -20,8 +20,9 @@ import { elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { fileNameProblem, newObjectSlug } from '../model/fs';
 import { NovelProject, emptyCharacterSections, patchCharacterCard } from '../model/project';
-import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
+import { CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
 import { LORE_PLACEHOLDER_PREFIX } from '../model/loreFile';
+import { mergeBase } from '../model/slice';
 import { normalizeName, resolveRoleLabelName, sanitizeAliases } from '../model/naming';
 import { keepGender, normalizeGender } from '../model/gender';
 import { estimateTokens, takeHead } from '../context/tokenizer';
@@ -282,17 +283,9 @@ async function reviewCharacterUpdate(
   // 卡要重读：`matched` 是调模型之前读的，前面几张还开着对比。新版在这份原文上改（同 characterCard.ts 的 runCardUpdate）。
   const baseText = await readTarget(project, matched);
   const existing = (await project.listCharacters()).find((c) => c.relPath === matched.relPath) ?? matched;
-  // 合并策略：模型有内容的底稿小节覆盖，模型留空的保留原文；「变化」「暗设」原样留着（按章切片，model/slice.ts）；别名/标签取并集；
+  // 合并策略：模型有内容的底稿小节覆盖，模型留空的保留原文（mergeBase）；「变化」「暗设」原样留着（按章切片，model/slice.ts）；别名/标签取并集；
   // 性别卡上写了的不动。底稿变了就记 baseThrough（底稿含到这一批的最后一章）。
-  const merged: CharacterSections = { ...existing.sections };
-  let baseChanged = false;
-  for (const key of CHARACTER_BASE_KEYS) {
-    const next = proposed.sections[key]?.trim();
-    if (next && next !== '无' && next !== '（待补充）') {
-      baseChanged ||= next.replace(/\s+/g, '') !== (existing.sections[key] ?? '').replace(/\s+/g, '');
-      merged[key] = next;
-    }
-  }
+  const { sections: merged, changed: baseChanged } = mergeBase(existing.sections, proposed.sections);
 
   const appearsIn = [...new Set([...existing.appearsIn, ...range.nos])].sort((a, b) => a - b);
   const baseCard = {

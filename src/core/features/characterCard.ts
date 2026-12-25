@@ -20,9 +20,8 @@ import {
   emptyCharacterSections,
   patchCharacterCard,
 } from '../model/project';
-import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections, SummaryCast } from '../model/types';
-import { hasContent } from '../model/markdown';
-import { mergeChanges } from '../model/slice';
+import { CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections, SummaryCast } from '../model/types';
+import { mergeBase, mergeChanges } from '../model/slice';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
 import { explainDroppedAliases, normalizeName, sanitizeAliases } from '../model/naming';
@@ -851,12 +850,16 @@ async function runCardUpdate(
     }
     const parsed = result.card;
     const chapters = batch.plots.map((p) => p.order);
-    // 已有的变化行与暗设原样留着（只追加、一个字不改）；底稿照模型交回的写，变了就记 baseThrough。
+    // 已有的变化行与暗设原样留着（只追加、一个字不改）；底稿换成模型写了的，没写的几节照留，变了就记 baseThrough。
     const changes = mergeChanges(sections.变化, parsed.sections.变化, { chapters });
-    if (baseChanged(sections, parsed.sections)) {
+    const base = mergeBase(sections, parsed.sections);
+    if (base.changed) {
       baseThrough = Math.max(baseThrough ?? 0, ...chapters);
     }
-    sections = { ...parsed.sections, 变化: changes.text, 暗设: card.sections.暗设 };
+    if (base.kept.length > 0) {
+      log.info(`「${card.name}」有几节模型没写，照留原来的（${range}）`, base.kept.join('、'));
+    }
+    sections = { ...base.sections, 变化: changes.text, 暗设: card.sections.暗设 };
     aliases = unique([...aliases, ...parsed.aliases]);
     tags = unique([...tags, ...parsed.tags]);
     gender = keepGender(gender, parsed.gender);
@@ -973,12 +976,6 @@ async function runCardUpdate(
     await clearFailures(project, 'character', card.relPath, 'updateCard');
   }
   return { status: 'updated', updatedThrough: merged.updatedThrough };
-}
-
-/** 底稿五节（不含「变化」「暗设」）变了没有：去掉空白后逐节比。占位与空当同一个。 */
-function baseChanged(before: CharacterSections, after: CharacterSections): boolean {
-  const norm = (t: string | undefined) => (hasContent(t) ? (t ?? '').replace(/\s+/g, '') : '');
-  return CHARACTER_BASE_KEYS.some((k) => norm(before[k]) !== norm(after[k]));
 }
 
 /**

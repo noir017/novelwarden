@@ -931,4 +931,14 @@ describe('按章切片：变化行只追加、暗设原样、改了底稿记 bas
     await cardMod.updateCharacterCard(project, CARD, 'incremental');
     assert.match(t.read(CARD), /^baseThrough: 2$/m);
   });
+
+  test('前一批写出来的小节，后一批漏写也不丢', async () => {
+    t.write(CARD, SLICED());
+    project.invalidate();
+    expect('开始');
+    setReplies([cardJson({ 外貌: '左眉有疤' }), cardJson()]);
+    await cardMod.updateCharacterCard(project, CARD, 'full');
+    assert.ok(fake.calls.length > 1, `只有 ${fake.calls.length} 批，测不到`);
+    assert.match(t.read(CARD), /## 外貌\n\n左眉有疤\n/);
+  });
 });
