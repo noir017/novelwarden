@@ -114,7 +114,7 @@ export const renameTool: ToolDef = {
         ...uses.hits.map((h) => `${formatTarget(project, h.rel, index)}#${h.line}  ${h.text.trim()}`)
       );
       if (uses.dropped > 0) {
-        lines.push(`⚠ 另有 ${uses.dropped} 处没列：用 search 搜「${plan.oldName}」看全。`);
+        lines.push(`⚠ 另有 ${uses.dropped} 处没列：用 search 搜「${plan.oldName}」，传 offset=0 起逐条翻页看全（count=true 看每份各几次）。`);
       }
     } else {
       lines.push(`全书没有别处写着旧名字「${plan.oldName}」。`);
