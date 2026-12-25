@@ -9,7 +9,7 @@
  *
  * 系统提示词在 charactersPrompt.ts。
  */
-import { getHost, plainVerdict } from '../host';
+import { getHost } from '../host';
 import { collectText } from '../llm/collect';
 import { StreamOptions } from '../llm/provider';
 import { createModelPool } from '../llm/pool';
@@ -18,7 +18,7 @@ import { contextLimitsOf, takeLast } from '../model/contextDetail';
 import { resolveSectionDir } from '../files/fileOps';
 import { elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
-import { fileNameProblem, newObjectSlug, readText } from '../model/fs';
+import { fileNameProblem, newObjectSlug } from '../model/fs';
 import { NovelProject, emptyCharacterSections, renderCharacterCard } from '../model/project';
 import { CHARACTER_BASE_KEYS, CHARACTER_SECTION_KEYS, Chapter, CharacterCard, CharacterSections } from '../model/types';
 import { LORE_PLACEHOLDER_PREFIX } from '../model/loreFile';
@@ -26,6 +26,7 @@ import { normalizeName, resolveRoleLabelName, sanitizeAliases } from '../model/n
 import { keepGender, normalizeGender } from '../model/gender';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
+import { applyProposed } from './applyProposed';
 import { CHARACTER_JSON_CONTRACT, CHARACTER_SYSTEM } from './charactersPrompt';
 import { extractJsonArray, stringArray, stripCodeFence, unique } from './parse';
 import { pickPlotsByInput } from './pickPlots';
@@ -310,27 +311,17 @@ async function reviewCharacterUpdate(
     sections: merged,
   };
   const proposedText = renderCharacterCard(baseCard);
-  const currentAbs = project.pathOf(existing.relPath);
-  const currentText = await readText(currentAbs);
-
-  let verdict: 'apply' | 'discard' | undefined;
-  const host = getHost();
-  if (host.reviewReplace) {
-    verdict = plainVerdict(await host.reviewReplace(existing.name, currentText, proposedText, existing.relPath));
-  } else {
-    // 宿主未实现审阅能力时退化为纯确认（不展示差异）。
-    const pick = await getHost().confirm(
-      `已生成对「${existing.name}」的更新（合并模型建议与现有内容）。直接采纳？`,
-      ['采纳', '跳过'],
-      { modal: true }
-    );
-    verdict = pick === '采纳' ? 'apply' : pick === '跳过' ? 'discard' : undefined;
-  }
-
+  const verdict = await applyProposed(
+    project,
+    {
+      relPath: existing.relPath,
+      name: existing.name,
+      question: `已生成对「${existing.name}」的更新（合并模型建议与现有内容）。直接采纳？`,
+    },
+    proposedText
+  );
   if (verdict === 'apply') {
-    // 作者在上面那张审阅里点了采纳：经网关写回（守卫照过、旧内容先进历史版本），`review: false`——不问第二次。
-    await new Workspace(project).write(existing.relPath, { text: proposedText }, { mode: 'overwrite', review: false });
-    log.info(`已更新角色卡「${existing.name}」`, `${existing.relPath}｜${currentText.length} 字 → ${proposedText.length} 字`);
+    log.info(`已更新角色卡「${existing.name}」`, `${existing.relPath}｜${proposedText.length} 字`);
     getHost().toast(`已更新「${existing.name}」。`);
   } else {
     log.info(`跳过角色卡「${existing.name}」`, verdict === 'discard' ? '用户放弃' : '用户取消');

@@ -16,15 +16,15 @@
  */
 import * as path from 'node:path';
 import { readConfig } from '../config';
-import { runPool, serialize } from '../runtime/concurrency';
+import { runPool } from '../runtime/concurrency';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
 import { takeHead } from '../context/tokenizer';
-import { getHost, plainVerdict } from '../host';
+import { getHost } from '../host';
 import { collectText } from '../llm/collect';
 import { StreamOptions } from '../llm/provider';
 import { ModelPool, createModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
-import { exists, hash, newObjectSlug, readText, sanitizeFileName } from '../model/fs';
+import { exists, hash, newObjectSlug, sanitizeFileName } from '../model/fs';
 import { parseMarkdown, stripH1 } from '../model/markdown';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
@@ -54,6 +54,7 @@ import { extractJsonObject, stringArray, stripCodeFence, stripTrailingCommas, un
 import { poolTranscriber } from './poolIO';
 import { TranscribeCall, TranscribeSpec, transcribeJson, writerSystem } from './transcribe';
 import { checkpointBefore } from './checkpoint';
+import { applyProposed, readTarget } from './applyProposed';
 
 const log = scoped('设定');
 
@@ -70,7 +71,7 @@ const log = scoped('设定');
  * 写回的规矩（第 3 条：不静默覆盖）：
  * - 新条目直接建（不覆盖任何东西）。
  * - 整合时条目正文是机器写的（`bodyHash` 对得上，或正文是空的）：作者在确认框里选「逐条确认」还是
- *   「直接采纳」，同批量更新角色卡；作者改过的一律先给对比。
+ *   「直接采纳」，同批量更新角色卡；作者改过的一律先给对比，等模型的时候才改的也是（applyProposed.ts）。
  * - 整合只并不删作者的字（提示词，第 27 条）；关键词只增不减。
  * - 批量展开只写还只有一句话、又没有作者的字的（`loreBatchExpandable`），作者写过的跳过（第 19 条批量那一面）。
  */
@@ -494,7 +495,15 @@ async function integrateOne(
   signal: AbortSignal,
   recorded: readonly string[]
 ): Promise<boolean> {
-  const { entry } = plan.record;
+  // 条目重读一遍（名录是确认框之前读的），写回时拿这一版的原文对（applyProposed.ts）；先读原文、后解析。
+  const planned = plan.record.entry;
+  const target = {
+    relPath: planned.relPath,
+    name: `设定「${planned.title}」`,
+    question: `已整合设定「${planned.title}」。采纳？`,
+  };
+  const baseText = await readTarget(project, target);
+  const entry = (await project.listLore()).find((e) => e.relPath === planned.relPath) ?? planned;
   const user = [
     `设定：${entry.title}`,
     `分类：${entry.category || '未分类'}`,
@@ -537,25 +546,12 @@ async function integrateOne(
     ...(baseThrough !== undefined ? { baseThrough } : {}),
     bodyHash: hash(body.trim()),
   });
-  const abs = project.pathOf(entry.relPath);
   const machine = loreOwnedByMachine(entry);
-  if (!(machine && autoApply)) {
-    const verdict = await serialize(async () => {
-      // 排到队之前文件可能已被别处改过，进队后再读一次才是当下的真相。
-      const current = await readText(abs);
-      const host = getHost();
-      if (host.reviewReplace) {
-        return plainVerdict(await host.reviewReplace(`设定「${entry.title}」`, current, proposed, entry.relPath));
-      }
-      const pick = await host.confirm(`已整合设定「${entry.title}」。采纳？`, ['采纳', '跳过'], { modal: true });
-      return pick === '采纳' ? 'apply' : pick === '跳过' ? 'discard' : undefined;
-    });
-    if (verdict !== 'apply' || signal.aborted) {
-      log.info(`没采纳设定「${entry.title}」的整合`, verdict === 'discard' ? '作者放弃' : '作者取消');
-      return false;
-    }
+  const verdict = await applyProposed(project, target, proposed, { ...(machine && autoApply ? { over: baseText } : {}), signal });
+  if (verdict !== 'apply') {
+    log.info(`没采纳设定「${entry.title}」的整合`, verdict === 'discard' ? '作者放弃' : '作者取消');
+    return false;
   }
-  await new Workspace(project).write(entry.relPath, { text: proposed }, { mode: 'overwrite', review: false });
   await clearFailures(project, 'lore', entry.relPath, 'integrateLore');
   log.info(
     `已整合设定「${entry.title}」`,

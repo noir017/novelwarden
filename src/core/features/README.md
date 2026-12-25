@@ -23,6 +23,7 @@
 | [chapterGap.ts](chapterGap.ts) | 章节号缺口检查。 |
 | [characters.ts](characters.ts) / [charactersPrompt.ts](charactersPrompt.ts) | 选定多章正文批量提取/更新角色卡及其提示词与转写合同。 |
 | [characterCard.ts](characterCard.ts) / [characterCardParse.ts](characterCardParse.ts) / [characterCardPrompt.ts](characterCardPrompt.ts) | ★ 单个角色按出场索引分批精炼档案（控各节字数上限，第 15 条）及解析与提示词。 |
+| [applyProposed.ts](applyProposed.ts) | ★ 机器改好的整份新版写回角色卡、设定：写盘一律带指纹，等模型或对比期间文件被改过就不直接盖、拿最新的再对比（第 3 条）。 |
 | [characterMaintenance.ts](characterMaintenance.ts) | 零调用角色卡整理：清理非专属别名、合并重复卡（只改 frontmatter）。 |
 | [lore.ts](lore.ts) / [loreRecord.ts](loreRecord.ts) / [lorePrompt.ts](lorePrompt.ts) | ★ 设定建条目/整合/按目录整理、定稿与补记设定及提示词（第 27 条字数锚点）。 |
 | [style.ts](style.ts) / [stylePrompt.ts](stylePrompt.ts) | 从样章归纳 `style.md` 与参考书学文风提示词（只学技法不复述情节）。 |
@@ -41,13 +42,13 @@
 ### 定稿解析与角色双流程
 
 - **定稿两层解析**：先试 JSON（去尾逗号、逐字段容错，且梗概或关键事件非空），再退 Markdown 小节；两层均失败则挂红不写盘，绝不把未解析原文灌进梗概。定稿与全文大纲固定温度 `0.3`。
-- **细纲分区（同步）**：计划区（时间地点 / 关键事件 / 看点）有计划就原样保留，只在空着时照正文写；梗概正文没明显偏离就原样保留，改写的截到 150 字；协作区（出场人物 / 状态变更 / 设定 / 叙事线 / 故事时间）照正文更新、保留手写行；档案区（连续性事实）只由同步照正文生成（`mergePlanSections`）。
+- **细纲分区（同步）**：计划区（时间地点 / 关键事件 / 看点）有计划就原样保留，只在空着时照正文写；梗概正文没明显偏离就原样保留，改写的截到 150 字；协作区（出场人物 / 状态变更 / 设定 / 叙事线 / 故事时间）照正文更新、保留手写行；档案区（连续性事实）只由同步照正文生成（`mergePlanSections`）。合并用写盘前重读的那一份：等模型时别处改过的小节照改过的留（连续性事实除外）。
 - **全文大纲分段、不自动更新**：重建按批各写一段、增量更新在末尾追加一段（带章号区间），不再合并成一段；单章同步不调它（第 4 条）。
 - **角色分工**：`characters.ts` 面向「刚写完几章批量提取新角色」（手输章号、一次装完）；`characterCard.ts` 面向「单角色按出场索引分批精炼」（确认框必报分批与调用次数，各节硬性控篇幅；长期改变写成带章号的「变化」行、只追加，暗设一字不改，改了底稿记 `baseThrough`，按章切片见 `model/slice.ts`）。
 
 ### 调度、池、存档点与可观测性
 
 - **模型分档池（第 12 / 13 条）**：除创作页单次生成与连接测试外，一律经 `llm/pool.ts` 按 `task` 建池（同一流程不同难度阶段各建各池）；切批预算走 `pool.primaryBudget` / `budgetForTask`，确认框模型说明走 `describeTaskModels`（第 4 条）。
-- **并发与进度（第 11 条）**：长任务一律走 `runtime/progress.ts` 的 `runTask`；无先后依赖的批量项走 `runPool` 并发，有依赖的（同卡分批、流水线批量）严格串行；覆盖审阅经 `serialize()` 排队。
+- **并发与进度（第 11 条）**：长任务一律走 `runtime/progress.ts` 的 `runTask`；无先后依赖的批量项走 `runPool` 并发，有依赖的（同卡分批、流水线批量）严格串行；覆盖审阅经 `serialize()` 排队（`applyProposed.ts`）。
 - **批量前自动存档点**：7 处大范围写盘动作（导入原稿、从已写正文补齐、立即同步、补记叙事线、补推/重推故事时间、设定按目录整理、全书替换）在 `runTask` 写盘前先调 `checkpointBefore`（相同不重存，失败只记 warn 绝不阻断，第 1 条；详见 [docs/design/archive/plans/2026-10-20-checkpoints.md](../../../docs/design/archive/plans/2026-10-20-checkpoints.md)）。
 - **透明与安全**：超预算 `takeHead` 截断必打 `warn`（第 2 条）；逐项留痕日志不出现 API Key 与 prompt 全文（第 11 条）。

@@ -6,15 +6,15 @@
  */
 import { appearancesOf, buildCastIndex, cardLookup, CastMember, describePlots } from '../views/cast';
 import { readConfig } from '../config';
-import { runPool, serialize } from '../runtime/concurrency';
+import { runPool } from '../runtime/concurrency';
 import { clearFailures, recordFailure } from '../runtime/errorLog';
-import { getHost, plainVerdict } from '../host';
+import { getHost } from '../host';
 import { collectText } from '../llm/collect';
 import { StreamOptions, TruncatedError } from '../llm/provider';
 import { budgetForTask, createModelPool, ModelPool } from '../llm/pool';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
-import { newObjectSlug, readText } from '../model/fs';
+import { newObjectSlug } from '../model/fs';
 import {
   NovelProject,
   emptyCharacterSections,
@@ -29,6 +29,7 @@ import { explainDroppedAliases, normalizeName, sanitizeAliases } from '../model/
 import { keepGender } from '../model/gender';
 import { estimateTokens, takeHead } from '../context/tokenizer';
 import { Workspace } from '../workspace';
+import { applyProposed, readTarget } from './applyProposed';
 import { cardTranscribeSpec, ParsedCard } from './characterCardParse';
 import { UPDATE_SYSTEM } from './characterCardPrompt';
 import { unique, uniqueNumbers } from './parse';
@@ -768,10 +769,14 @@ async function runUpdate(
  * 不自己开 runTask，进度经 ctx.report 交给外层——单卡与批量共用一条
  * 进度条，不叠两层。`batches` 由外层算好传入：批量场景在总确认前已算过
  * 一次，执行时不必重读章节。
+ *
+ * 卡要重读：`planned` 是确认框之前读的，批量里排到它可能已是几分钟之后，照旧的写会丢掉作者这期间改的。
+ * 重读的原文 `baseText` 就是新版的底子，写回时拿它对（applyProposed.ts）。先读原文、后解析：两次读之间又被改过，
+ * 只会多对比一次，不会漏。
  */
 async function runCardUpdate(
   project: NovelProject,
-  card: CharacterCard,
+  planned: CharacterCard,
   opts: {
     scope: UpdateScope;
     allAppearances: number[];
@@ -790,6 +795,8 @@ async function runCardUpdate(
   }
 ): Promise<CardUpdateOutcome> {
   const startedAt = Date.now();
+  const baseText = await readTarget(project, planned);
+  const card = (await project.listCharacters()).find((c) => c.relPath === planned.relPath) ?? planned;
   const { batches } = opts;
   // 批数 + 最后写入那一步。
   const steps = batches.length + 1;
@@ -943,21 +950,22 @@ async function runCardUpdate(
   };
 
   const proposedText = renderCharacterCard(merged);
-  if (opts.skipReview) {
-    // 作者已经点过头（批量的「全部直接采纳」/ 刚建的空卡）：经网关覆盖，旧内容先进历史版本，不再弹覆盖审阅。
-    await writeCardText(project, card, proposedText);
-    log.info(`已写入角色卡「${card.name}」`, `${card.relPath}｜总耗时 ${elapsed(startedAt)}`);
-  } else {
-    const applied = await review(project, card, proposedText);
-    if (!applied) {
-      ctx.report('已放弃', steps, steps);
-      return { status: 'discarded' };
-    }
-    log.info(
-      `已更新角色卡「${card.name}」`,
-      `${card.relPath}｜覆盖至第 ${merged.updatedThrough} 章｜总耗时 ${elapsed(startedAt)}`
-    );
+  // `skipReview`：作者已经点过头（批量的「全部直接采纳」/ 刚建的空卡），盘上还是读到的那一版就不再问。
+  const verdict = await applyProposed(
+    project,
+    { relPath: card.relPath, name: card.name, question: `已生成「${card.name}」的新版角色卡。采纳？` },
+    proposedText,
+    opts.skipReview ? { over: baseText } : {}
+  );
+  if (verdict !== 'apply') {
+    log.info(`跳过角色卡「${card.name}」`, verdict === 'discard' ? '用户放弃' : '用户取消');
+    ctx.report('已放弃', steps, steps);
+    return { status: 'discarded' };
   }
+  log.info(
+    `已更新角色卡「${card.name}」`,
+    `${card.relPath}｜覆盖至第 ${merged.updatedThrough} 章｜总耗时 ${elapsed(startedAt)}`
+  );
   ctx.report('完成', steps, steps);
   // 全批都成功才算这张卡「好了」，把它挂着的旧感叹号收掉。
   // 有失败批次时不能清——上面刚记了一条 warn，清掉等于自己把它抹了。
@@ -1151,48 +1159,6 @@ async function analyzeBatch(
     return { ok: false, why: r.failed ? r.message : `${r.message}（返回 ${raw.length} 字）` };
   }
   return { ok: true, card: r.value };
-}
-
-/**
- * 让作者对比现有卡与新版本，确认后才写入。返回是否写入。
- *
- * 走 `serialize` 排队：批量更新时几张卡是并发分析的，但**同时弹三个 diff
- * 编辑器，用户根本不知道自己在看谁**。分析照跑，审阅在这里一张一张来，
- * 顺序即完成顺序。
- */
-async function review(project: NovelProject, card: CharacterCard, proposedText: string): Promise<boolean> {
-  const abs = project.pathOf(card.relPath);
-  const host = getHost();
-
-  const verdict = await serialize(async () => {
-    // 现有内容在排到队之前可能已被别处改过，进队后再读一次才是当下的真相。
-    const currentText = await readText(abs);
-    if (host.reviewReplace) {
-      return plainVerdict(await host.reviewReplace(card.name, currentText, proposedText, card.relPath));
-    }
-    const pick = await host.confirm(`已生成「${card.name}」的新版角色卡。采纳？`, ['采纳', '跳过'], {
-      modal: true,
-    });
-    return pick === '采纳' ? 'apply' : pick === '跳过' ? 'discard' : undefined;
-  });
-
-  if (verdict !== 'apply') {
-    log.info(`跳过角色卡「${card.name}」`, verdict === 'discard' ? '用户放弃' : '用户取消');
-    return false;
-  }
-  await writeCardText(project, card, proposedText);
-  return true;
-}
-
-/**
- * 把新版写回**这张卡原来的文件**：经网关（越界 / 大小守卫照过，覆盖之前旧内容先存一版历史），`review: false`——
- * 到这里作者已经点过头（上面那张审阅，或批量确认框里的「全部直接采纳」），同一件事不问第二次。
- *
- * 走 `write(card.relPath)` 而不是 `writeCharacter`：后者按 slug 拼 `<slug>.md`，作者的卡若是 `林昭.MD`，
- * 在分大小写的文件系统上会在旁边另起一张；它也不过 `guardWrite`。
- */
-async function writeCardText(project: NovelProject, card: CharacterCard, text: string): Promise<void> {
-  await new Workspace(project).write(card.relPath, { text }, { mode: 'overwrite', review: false });
 }
 
 /**

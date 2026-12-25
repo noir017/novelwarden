@@ -357,9 +357,19 @@ export async function summarizeChapter(
     });
     throw new SummarizeError(`第 ${chapter.order} 章同步失败，模型返回内容无法解析。`, calls);
   }
+  // 合并用此刻盘上的那一份，不用调用之前读的：等模型那几十秒里作者可能改过（直接读盘，不走全书细纲的缓存）。
+  const current = await project.readPlot(project.plotPathForChapter(chapter.relPath));
   // 计划区原样保留、梗概没明显偏离就不动、超长截到上限（细纲分区，见 mergePlanSections）。
-  const merged = mergePlanSections(planText ? plan!.sections : undefined, sections);
+  const merged = mergePlanSections(current?.sections, sections);
   Object.assign(sections, merged.sections);
+  const edited = editedSince(plan?.sections, current?.sections);
+  for (const key of edited) {
+    sections[key] = current!.sections[key].trim();
+  }
+  const loreEdited = !!current?.lore?.length && renderLoreLines(current.lore) !== renderLoreLines(plan?.lore ?? []);
+  if (edited.length > 0 || loreEdited) {
+    merged.notes.push(`等模型的时候改过，照改过的留：${[...edited, ...(loreEdited ? [PLOT_LORE_KEY] : [])].join('、')}`);
+  }
   if (merged.notes.length > 0) {
     log.info(`第 ${chapter.order} 章细纲分区`, merged.notes.join('；'));
   }
@@ -379,8 +389,7 @@ export async function summarizeChapter(
     );
   }
   // 「设定」一节：名字要逐字出现在正文里、说明要找得到依据、人名不算（不调模型）。
-  const lore = await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
-  const current = await project.plotOfChapter(chapter);
+  const lore = loreEdited ? current!.lore! : await checkLore(project, chapter, rawLore, text, cast.flatMap((c) => [c.name, ...c.aliases]));
   const threadsBefore = threadsBeforeOf(current);
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
@@ -491,6 +500,16 @@ export function mergePlanSections(plan: PlotSections | undefined, fresh: PlotSec
     out.梗概 = clipped;
   }
   return { sections: out, notes };
+}
+
+/**
+ * 等模型的时候别处改过的小节：模型照的是改之前那一版（`seen`），它写的这一节里没有刚改的字，所以照盘上（`now`）的留，
+ * 结果同「同步完了再改」。清空的不算，照模型写的填；连续性事实只由同步照正文生成，也不算。
+ */
+function editedSince(seen: PlotSections | undefined, now: PlotSections | undefined): PlotSectionKey[] {
+  return PLOT_SECTION_KEYS.filter(
+    (key) => key !== '连续性事实' && !!now && !isVacant(now[key]) && now[key].trim() !== (seen?.[key] ?? '').trim()
+  );
 }
 
 /**
@@ -993,7 +1012,8 @@ export async function updateGlobalSummary(
   if (!segment.text) {
     throw new Error('模型返回的全文大纲是空的');
   }
-  await new Workspace(project).writeGlobalSummary(appendGlobalSegment(old, segment), through);
+  // 接在此刻盘上的后面，不用调用之前读的那一份：等模型的时候作者可能改过前面几段。
+  await new Workspace(project).writeGlobalSummary(appendGlobalSegment((await project.readGlobalSummary()).trim(), segment), through);
   globalLog.info(`全文大纲已追加一段（${span}），覆盖到第 ${through} 章`, `${segment.text.length} 字｜用时 ${elapsed(startedAt)}`);
   return { calls: 1, through };
 }

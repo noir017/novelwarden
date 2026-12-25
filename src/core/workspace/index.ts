@@ -979,7 +979,8 @@ export class Workspace {
     cast: SummaryCast[],
     lore?: LoreLine[]
   ): Promise<{ rel: string; trashed?: string }> {
-    const current = await this.project.plotOfChapter(chapter);
+    // 直接读盘：全书细纲的缓存可能还停在作者在外面改之前，照它拼会把刚改的目标字数、故事时间盖回去。
+    const current = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
     const title = isFallbackChapterTitle(chapter.order, chapter.title) ? '' : chapter.title;
     const rel = this.project.plotPathForChapter(chapter.relPath);
     const text = renderFinalizedPlot({
