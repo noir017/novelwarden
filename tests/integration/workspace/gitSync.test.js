@@ -559,19 +559,14 @@ describe('不丢作者的字', () => {
     git(dir, ['remote', 'add', 'origin', bare]);
     git(dir, ['push', '-u', 'origin', 'main']);
     const peer = makeTempDir(`${prefix}peer-`);
-    git(peer, ['clone', bare, '.']);
-    initPeer(peer);
+    git(peer, ['clone', '-c', 'core.autocrlf=false', bare, '.']);
+    git(peer, ['config', 'user.name', 'Peer']);
+    git(peer, ['config', 'user.email', 'peer@example.com']);
     const notices = [];
     const mgr = new GitSyncManager(project, { throttleMs, onNotify: (msg, level) => notices.push({ msg, level }) });
     t.after(() => mgr.dispose());
     await mgr.init();
     return { bare, dir, project, peer, mgr, notices };
-  }
-
-  function initPeer(peer) {
-    git(peer, ['config', 'user.name', 'Peer']);
-    git(peer, ['config', 'user.email', 'peer@example.com']);
-    git(peer, ['config', 'core.autocrlf', 'false']);
   }
 
   function peerPush(peer, files) {

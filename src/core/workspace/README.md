@@ -20,7 +20,7 @@
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
-| [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；工程库挡在 Git 外面。 |
+| [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库与临时文件挡在 Git 外面。 |
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
