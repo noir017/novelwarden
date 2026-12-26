@@ -470,6 +470,76 @@ describe('errorLog · db', () => {
     });
   });
 
+  // 每打开一次工程就把内存缓冲整份补写一遍：同一条在库里有好几份，「加载更早」翻出来全是重复的。
+  describe('重开工程不重复入库', () => {
+    const log = () => logger.scoped('重开');
+    const times = async (project, message) =>
+      (await db.readLogHistory(project, 5000)).filter((e) => e.message === message).length;
+    const close = (project, sub) => {
+      sub.dispose();
+      db.closeDatabase(project);
+    };
+
+    test('写过的不再写；关着那段时间打的补写进来，也只有一份', async () => {
+      const project = await newProject('reopen');
+      close(project, await db.installLogPersistence(project).then((sub) => (log().info('开着时打的'), sub)));
+      log().info('关着时打的');
+      for (let i = 0; i < 3; i++) {
+        close(project, await db.installLogPersistence(project));
+      }
+      const sub = await db.installLogPersistence(project);
+      db.flushPendingLogs();
+      assert.equal(await times(project, '开着时打的'), 1);
+      assert.equal(await times(project, '关着时打的'), 1);
+      close(project, sub);
+    });
+
+    test('另开一个工程：已经写进前一个库的，不再抄一份进新的', async () => {
+      const [one, two] = [await newProject('first'), await newProject('second')];
+      const subOne = await db.installLogPersistence(one);
+      log().info('只开着第一个时打的');
+      db.flushPendingLogs();
+      const subTwo = await db.installLogPersistence(two);
+      log().info('两个都开着时打的');
+      db.flushPendingLogs();
+      assert.equal((await times(one, '只开着第一个时打的')) + (await times(two, '只开着第一个时打的')), 1);
+      assert.equal((await times(one, '两个都开着时打的')) + (await times(two, '两个都开着时打的')), 1);
+      close(two, subTwo);
+      close(one, subOne);
+    });
+  });
+
+  // 从前只在开库时清：长跑的服务一开就是几个月，过期的一直留着。
+  test('工程一直开着：过期日志每天也清一次', async (t) => {
+    const DAY = 86400_000;
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+    const project = await newProject('prune');
+    const sub = await db.installLogPersistence(project);
+    const conn = await db.openDatabase(project);
+    const insert = (message, daysAgo) =>
+      conn.run(
+        'INSERT INTO logs (seq, at, level, scope, message) VALUES (0, ?, ?, ?, ?)',
+        new Date(Date.now() - daysAgo * DAY).toISOString(), 'info', '旧', message
+      );
+    insert('快过期的', 29.5);
+    insert('还早的', 10);
+    const has = async (message) => (await db.readLogHistory(project, 5000)).some((e) => e.message === message);
+
+    t.mock.timers.tick(DAY / 2 + 1000);
+    logger.scoped('测试').info('半天后');
+    db.flushPendingLogs();
+    assert.ok(await has('快过期的'), '一天之内不重复清');
+
+    t.mock.timers.tick(DAY / 2);
+    logger.scoped('测试').info('一天后');
+    db.flushPendingLogs();
+    assert.equal(await has('快过期的'), false);
+    assert.ok(await has('还早的'));
+    assert.ok(await has('一天后'));
+    sub.dispose();
+    db.closeDatabase(project);
+  });
+
   describe('库不可用时静默降级', () => {
     let threw = false;
     let thrown;
