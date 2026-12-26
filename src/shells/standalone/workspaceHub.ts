@@ -39,6 +39,15 @@ const log = scoped('工作区');
 const IDLE_MS = 60_000;
 
 /**
+ * 外部 agent 最近一次用到之后，没有窗口的工程再留多久。比 {@link IDLE_MS} 长：agent 写一章要想几分钟，每一步都重开
+ * 一遍工程（重扫全书、开库、挂监听）太慢。
+ */
+const MCP_IDLE_MS = 10 * 60_000;
+
+/** 多久清扫一次没有窗口的工程（测试里空闲时长调小时跟着小）。 */
+const SWEEP_MS = 15_000;
+
+/**
  * 只回给发起的那个窗口的消息：在编辑区里打开一份、跳到一句、打不开的说明。同一本书开着两个窗口（电脑与手机）时，
  * 广播出去会把另一个窗口正写着的标签切走，接着打的字进了别的章。不是窗口发起的（外部 agent、监听）照旧发给每个窗口；
  * 发起的那个窗口已经断开就不发。保存的回执不在此列：别的窗口要靠它知道磁盘变了（带着 `requestId`，不会认错）。
@@ -85,7 +94,8 @@ export interface Runtime {
   host: FileHost;
   scope: WindowScope;
   clients: Set<WindowConn>;
-  idleTimer?: ReturnType<typeof setTimeout>;
+  /** 没有窗口之后至少留到这一刻（毫秒时刻），见 {@link WorkspaceHub.sweep}。 */
+  keepUntil: number;
 }
 
 /**
@@ -106,6 +116,7 @@ export class WorkspaceHub {
   private readonly config: FileHost['config'];
   private readonly windowDir?: string;
   private readonly idleMs: number;
+  private readonly sweeper: ReturnType<typeof setInterval>;
   private readonly agentRuntime?: unknown;
   private readonly agentIdleTimeoutMs?: number;
   private readonly libraryDirs: readonly string[];
@@ -118,6 +129,9 @@ export class WorkspaceHub {
     this.agentRuntime = opts.agentRuntime;
     this.agentIdleTimeoutMs = opts.agentIdleTimeoutMs;
     this.libraryDirs = opts.libraryDirs ?? [];
+    this.sweeper = setInterval(() => this.sweep(), Math.min(this.idleMs, SWEEP_MS));
+    // 不要因为这个计时器拖住进程退出。
+    (this.sweeper as { unref?: () => void }).unref?.();
   }
 
   /** 由 server.ts 在监听就绪后注入，用于为托管 ACP 会话颁发本机 `/mcp` 端点。 */
@@ -303,10 +317,17 @@ export class WorkspaceHub {
 
   private wrapBackend(rt: Runtime): McpBackend {
     const backend = createMcpBackend(rt.controller);
+    this.keep(rt, MCP_IDLE_MS);
     return {
       root: rt.root,
-      call: (name, args, signal, origin, client, memo) =>
-        runInScope(rt.scope, () => backend.call(name, args, signal, origin, client, memo)),
+      call: async (name, args, signal, origin, client, memo) => {
+        try {
+          return await runInScope(rt.scope, () => backend.call(name, args, signal, origin, client, memo));
+        } finally {
+          // 从跑完算起：同步一章要一两分钟，不该占掉留着的时间。
+          this.keep(rt, MCP_IDLE_MS);
+        }
+      },
       brief: () => runInScope(rt.scope, () => backend.brief()),
     };
   }
@@ -552,6 +573,7 @@ export class WorkspaceHub {
    * 作者真的关文件夹走 `closeFolder`（{@link detach}），那里照旧清。
    */
   async closeAll(): Promise<void> {
+    clearInterval(this.sweeper);
     for (const conn of this.conns) {
       conn.runtime = undefined;
     }
@@ -574,15 +596,11 @@ export class WorkspaceHub {
   private attach(conn: WindowConn, rt: Runtime): void {
     conn.runtime = rt;
     rt.clients.add(conn);
-    if (rt.idleTimer) {
-      clearTimeout(rt.idleTimer);
-      rt.idleTimer = undefined;
-    }
   }
 
   /**
-   * 窗口离开它的工程。那个工程没有窗口了：`immediate` 当场关；否则等一会儿（刷新、重连会回来），
-   * 到时还没人、也没在跑东西才关。最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面。
+   * 窗口离开它的工程。那个工程没有窗口了：`immediate` 当场关；否则留一会儿（刷新、重连会回来），
+   * 到时还没人才由 {@link sweep} 关。
    */
   private detach(conn: WindowConn, opts: { immediate?: boolean } = {}): void {
     const rt = conn.runtime;
@@ -605,27 +623,30 @@ export class WorkspaceHub {
       }
       return;
     }
-    this.scheduleIdle(rt);
+    this.keep(rt, this.idleMs);
   }
 
-  private scheduleIdle(rt: Runtime): void {
-    if (rt.idleTimer) {
-      clearTimeout(rt.idleTimer);
-    }
-    rt.idleTimer = setTimeout(() => {
-      rt.idleTimer = undefined;
-      if (rt.clients.size > 0 || !this.runtimes.has(rt.id) || rt === this.lastActive) {
-        return;
+  /** 没有窗口也至少再留 `ms`。 */
+  private keep(rt: Runtime, ms: number): void {
+    rt.keepUntil = Math.max(rt.keepUntil, Date.now() + ms);
+  }
+
+  /**
+   * 定时清扫：没有窗口、过了 {@link Runtime.keepUntil}、也没在跑东西的工程关掉，不管它是窗口走了留下的还是外部 agent 打开的。
+   * 最近操作的那个不关——没指定工程的 MCP 调用还要落到它上面；等别的书成了「最近操作」，下一趟就轮到它。
+   */
+  private sweep(): void {
+    for (const rt of [...this.runtimes.values()]) {
+      if (rt.clients.size > 0 || rt === this.lastActive) {
+        continue;
       }
       if (rt.controller.busy || activeTasks(rt.id).length > 0) {
-        this.scheduleIdle(rt);
-        return;
+        this.keep(rt, this.idleMs);
+      } else if (Date.now() >= rt.keepUntil) {
+        log.info(`工程已没有窗口，关闭：${rt.root}`);
+        this.teardown(rt);
       }
-      log.info(`工程已没有窗口，关闭：${rt.root}`);
-      this.teardown(rt);
-    }, this.idleMs);
-    // 不要因为这个计时器拖住进程退出。
-    (rt.idleTimer as { unref?: () => void }).unref?.();
+    }
   }
 
   /** 记下这个窗口在操作。它开着的工程成为「最近操作」的那个。 */
@@ -684,6 +705,7 @@ export class WorkspaceHub {
         host,
         scope,
         clients,
+        keepUntil: Date.now() + this.idleMs,
       };
       this.runtimes.set(resolved, rt);
       this.attachAgentsTo(rt);
@@ -718,10 +740,6 @@ export class WorkspaceHub {
    */
   private teardown(rt: Runtime): void {
     this.runtimes.delete(rt.id);
-    if (rt.idleTimer) {
-      clearTimeout(rt.idleTimer);
-      rt.idleTimer = undefined;
-    }
     for (const c of rt.clients) {
       c.runtime = undefined;
     }

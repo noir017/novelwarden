@@ -441,6 +441,83 @@ describe('WorkspaceHub：几个窗口', () => {
 });
 
 // 欢迎页「新建一本书」「导入写好的书」（2026-10-24）。
+// 外部 agent 带 project 打开的书没有窗口，从前没有谁安排它们回收：挨本翻一遍书库，就全开着直到服务关。
+// 用假时钟走真实的时长（窗口走了一分钟、agent 用过十分钟），不赌机器快慢。
+describe('WorkspaceHub：没有窗口的工程定时清扫', () => {
+  const MIN = 60_000;
+  let tick;
+
+  beforeEach(async (t) => {
+    await hub.closeAll();
+    t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 1_000_000 });
+    tick = (ms) => t.mock.timers.tick(ms);
+    hub = new WorkspaceHub({ config, windowDir });
+  });
+
+  /** 一本已初始化、没有窗口、由 agent 打开的书；最近操作的是 projA。 */
+  async function openedByMcp() {
+    const book = path.join(windowDir, 'mcp-book');
+    fs.mkdirSync(path.join(book, '.novelwarden'), { recursive: true });
+    fs.writeFileSync(path.join(book, '.novelwarden', 'project.json'), '{}');
+    await openWindow(projA);
+    return { root: real(book), backend: await hub.ensureMcpBackend(book) };
+  }
+  const call = (backend) => backend.call('catalog', {}, new AbortController().signal);
+
+  test('agent 打开的：十分钟没人用就关；再用到时重新打开', async () => {
+    const { root } = await openedByMcp();
+    tick(9 * MIN);
+    assert.ok(hub.openRoots().includes(root));
+    tick(2 * MIN);
+    assert.deepEqual(hub.openRoots(), [real(projA)]);
+    const again = await hub.ensureMcpBackend(root);
+    assert.equal((await call(again)).isError, false);
+  });
+
+  test('agent 隔一会儿调一次：一直是同一份，不来回重开', async () => {
+    const { root, backend } = await openedByMcp();
+    const ctrl = hub.controllerOf(root);
+    for (let i = 0; i < 4; i++) {
+      tick(8 * MIN);
+      await call(backend);
+    }
+    assert.ok(hub.controllerOf(root) === ctrl);
+  });
+
+  test('有任务在跑：到点也不关，跑完再关', async () => {
+    const { root } = await openedByMcp();
+    let release;
+    const running = runInScope({ host: new FileHost(config, () => {}), owner: root }, () =>
+      bundle.progress.runTask('测试任务', () => new Promise((r) => (release = r)))
+    );
+    tick(30 * MIN);
+    assert.ok(hub.openRoots().includes(root));
+    release();
+    await running;
+    tick(2 * MIN);
+    assert.deepEqual(hub.openRoots(), [real(projA)]);
+  });
+
+  test('网页上开着的：不管多久没动都不关', async () => {
+    const { root } = await openedByMcp();
+    await openWindow(root);
+    await openWindow(projA);
+    tick(60 * MIN);
+    assert.deepEqual(hub.openRoots().sort(), [real(projA), root].sort());
+  });
+
+  // 从前到点时它正好是「最近操作」的那本就不管了、也不再重排，之后换了别的书，它就一直开到服务关。
+  test('窗口走了、当时还是最近操作的工程：换成别的书之后照样回收', async () => {
+    const a = await openWindow(projA);
+    hub.disconnect(a.conn);
+    tick(5 * MIN);
+    assert.deepEqual(hub.openRoots(), [real(projA)]);
+    await openWindow(projB);
+    tick(MIN);
+    assert.deepEqual(hub.openRoots(), [real(projB)]);
+  });
+});
+
 describe('WorkspaceHub：欢迎页新建一本书', () => {
   test('createProject：在「放在」下建好、初始化，只回 projectCreated（打开由前端照常发 openFolder）', async () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-hub-new-'));
