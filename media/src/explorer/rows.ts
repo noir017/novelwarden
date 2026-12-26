@@ -9,6 +9,7 @@ import { el } from '../dom';
 import { onContextMenu } from '../globals';
 import type { MenuItem } from '../globals';
 import type { FsEntry } from '../protocol';
+import { canOpenInSystem } from '../systemOpen';
 import {
   copyPath,
   openExternal,
@@ -103,7 +104,7 @@ function dirRow(entry: FsEntry, depth: number): HTMLElement {
   onContextMenu(row, () => [
     ...clipboardItems(entry),
     { label: open ? '折叠' : '展开', run: () => toggleDir(entry.relPath) },
-    { label: '在系统中打开', run: () => openExternal(entry.relPath) },
+    ...systemOpenItem(entry),
     { sep: true },
     { label: '复制相对路径', run: () => copyPath(entry.relPath) },
   ]);
@@ -132,7 +133,7 @@ function fileRow(entry: FsEntry, depth: number): HTMLElement {
   row.appendChild(el('span', 'fx-name', entry.name));
   row.appendChild(el('span', 'fx-size', formatBytes(entry.bytes)));
 
-  row.title = `${entry.relPath}${entry.editable ? '' : '（不是文本文件，将用系统默认程序打开）'}`;
+  row.title = `${entry.relPath}${entry.editable ? '' : canOpenInSystem() ? '（不是文本文件，将用系统默认程序打开）' : '（不是文本文件，这里打不开）'}`;
 
   row.addEventListener('focus', () => {
     state.selectedEntry = entry;
@@ -144,13 +145,19 @@ function fileRow(entry: FsEntry, depth: number): HTMLElement {
     openEntry(entry, e.detail < 2);
   });
 
-  onContextMenu(row, () => [
-    ...clipboardItems(entry),
-    { label: entry.editable ? '打开' : '打开（外部程序）', run: () => openEntry(entry) },
-    { label: '在系统中打开', run: () => openExternal(entry.relPath) },
-    { sep: true },
-    { label: '复制相对路径', run: () => copyPath(entry.relPath) },
-  ]);
+  onContextMenu(row, () => {
+    const opens: MenuItem[] = [
+      ...(entry.editable || canOpenInSystem()
+        ? [{ label: entry.editable ? '打开' : '打开（外部程序）', run: () => openEntry(entry) }]
+        : []),
+      ...systemOpenItem(entry),
+    ];
+    return [
+      ...clipboardItems(entry),
+      ...(opens.length > 0 ? [...opens, { sep: true as const }] : []),
+      { label: '复制相对路径', run: () => copyPath(entry.relPath) },
+    ];
+  });
   return row;
 }
 
@@ -162,6 +169,11 @@ function hintRow(text: string, depth: number, isError?: boolean): HTMLElement {
   }
   row.textContent = text;
   return row;
+}
+
+/** 「在系统中打开」：服务那台机器上没有系统程序时不给。文件与文件夹行共用。 */
+function systemOpenItem(entry: FsEntry): MenuItem[] {
+  return canOpenInSystem() ? [{ label: '在系统中打开', run: () => openExternal(entry.relPath) }] : [];
 }
 
 /** 剪切/复制/粘贴/重命名四项。文件与文件夹行共用。 */
@@ -177,7 +189,7 @@ function clipboardItems(entry: FsEntry): MenuItem[] {
 }
 
 /**
- * 打开一个条目。可编辑的进内置编辑器，其余交系统默认程序——
+ * 打开一个条目。可编辑的进内置编辑器，其余交系统默认程序（没有这样的程序时后端会说清为什么打不开）——
  * 「能不能编辑」由后端算好（与 fileEditing.ts 同一份规则），
  * 前端不复刻扩展名白名单，也就不会去撞一个必然失败的 openEditor。
  */

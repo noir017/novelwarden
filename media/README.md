@@ -34,6 +34,7 @@ npm run typecheck      # 含 media/tsconfig.json，前端与协议对不上会�
 | `src/globals.ts` | — | — | 跨产物通信交集（`__nfToast`、`__nfContextMenu` / `__nfShowMenu` 与 `nf-*` 自定义事件） |
 | `src/dom.ts` / `src/vscodeApi.ts` | — | — | 建 DOM 工具（`el()`）、取 webview API 与消息监听封装 |
 | `src/touch.ts` / `src/narrow.ts` | — | — | 触屏指针与软键盘探测、三档宽度（手机 < 640px、平板 640–1023px、宽屏）判断；适配细节见 [触屏与窄屏](src/mobile-and-touch.md) |
+| `src/systemOpen.ts` | — | — | 服务那台机器上有没有能打开文件的系统程序（容器里没有），没有就不给「在系统中打开」「外部打开」 |
 | [icon.svg](icon.svg) | —（静态文件） | 两者 | 活动栏与编辑器标签页图标（`stroke="currentColor"`，跟随主题色） |
 
 ## 类型是真的会被检查的

@@ -53,6 +53,11 @@ export interface PaneOptions {
    * （`#newSessionBtn` 不在这里）；输入区排成一行，@ 与选区是图标；空状态按这一套说。插件形态不带，照旧。
    */
   followEditor?: boolean;
+  /**
+   * 宿主能把文件交给系统默认程序打开（独立版：服务那台机器上有这样的程序，容器里没有）。
+   * 没有时前端不给「在系统中打开」「外部打开」。
+   */
+  systemOpen?: boolean;
 }
 
 /** 活动栏/标签栏的一项。 */
@@ -300,8 +305,8 @@ ${tools}
  * 目前只有独立版装配它——插件形态由 VS Code 自己的资源管理器承担这件事。
  * 放在这里而不是放进独立版壳，是为了第四个壳想要它时直接装配，不必去抄。
  */
-export function filesPane(): string {
-  return `<section class="pane" id="pane-files">
+export function filesPane(opts: PaneOptions = {}): string {
+  return `<section class="pane" id="pane-files"${opts.systemOpen ? ' data-system-open' : ''}>
   <div class="fx-toolbar">
     <span class="fx-title">资源管理器</span>
     <span class="spacer"></span>
@@ -310,7 +315,7 @@ export function filesPane(): string {
     <button class="icon-btn" id="filesRefresh" title="刷新">⟳</button>
   </div>
   <div class="fx-body" id="filesBody"></div>
-  <div class="hint fx-foot">这里是工程目录的原样结构，含 <code>.novelwarden/</code> 等点开头的文件夹。文本文件在内置编辑器里打开，其余交系统程序。</div>
+  <div class="hint fx-foot">这里是工程目录的原样结构，含 <code>.novelwarden/</code> 等点开头的文件夹。文本文件在内置编辑器里打开，${opts.systemOpen ? '其余交系统程序' : '其余的这里打不开'}。</div>
 </section>`;
 }
 

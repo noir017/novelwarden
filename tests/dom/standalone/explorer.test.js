@@ -271,3 +271,45 @@ describe('文件页：剪贴板与右键菜单', { skip: JSDOM_SKIP }, () => {
     assert.equal(written.length, before, JSON.stringify(written));
   });
 });
+
+// 服务跑在容器里时没有能打开文件的系统程序（systemOpen.ts 探测，写进页面）：点了只会报错的那几项一开始就不给。
+describe('文件页：服务那台机器没有系统程序（容器里）', { skip: JSDOM_SKIP }, () => {
+  let ui;
+  const rowOf = (name) => ui.rows().find((r) => r.textContent.includes(name));
+  const listings = [
+    {
+      ...listing('', {}),
+      entries: [
+        { kind: 'dir', name: '子目录', relPath: '子目录', editable: false, bytes: 0, modified: 0 },
+        { kind: 'file', name: 'a.md', relPath: 'a.md', editable: true, bytes: 9, modified: 0 },
+        { kind: 'file', name: '封面.png', relPath: '封面.png', editable: false, bytes: 9, modified: 0 },
+      ],
+    },
+  ];
+  const menuOf = (name) => {
+    const items = ui.itemsOf(ui.rightClick(rowOf(name)));
+    ui.closeMenu();
+    return items;
+  };
+
+  test('有系统程序时：文件、文件夹都有「在系统中打开」，图片另有「打开（外部程序）」', () => {
+    ui = mount(EXPLORER);
+    ui.post({ type: 'dirListings', listings });
+    assert.ok(menuOf('子目录').includes('在系统中打开'));
+    assert.deepEqual(menuOf('封面.png').slice(-3), ['打开（外部程序）', '在系统中打开', '复制相对路径']);
+  });
+
+  test('没有时：三种行都不给，其余几项照旧', () => {
+    ui = mount({ ...EXPLORER, systemOpen: false });
+    ui.post({ type: 'dirListings', listings });
+    assert.deepEqual(menuOf('子目录'), ['剪切', '复制', '粘贴', '重命名', '展开', '复制相对路径']);
+    assert.deepEqual(menuOf('a.md'), ['剪切', '复制', '粘贴', '重命名', '打开', '复制相对路径']);
+    assert.deepEqual(menuOf('封面.png'), ['剪切', '复制', '粘贴', '重命名', '复制相对路径']);
+  });
+
+  test('没有时：图片那一行的提示照实说打不开；点了仍问后端，由它说清原因', () => {
+    assert.match(rowOf('封面.png').title, /不是文本文件，这里打不开/);
+    ui.click(rowOf('封面.png'));
+    assert.equal(ui.last('openExternal')?.path, '封面.png');
+  });
+});

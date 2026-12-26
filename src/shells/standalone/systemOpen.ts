@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { accessSync, constants, statSync } from 'node:fs';
+import * as path from 'node:path';
 
 /**
  * 交给系统默认程序打开（文件、目录或 URL）。
@@ -21,6 +23,25 @@ export function openWithSystem(target: string): Promise<boolean> {
       child.unref();
     } catch {
       resolve(false);
+    }
+  });
+}
+
+/**
+ * 这台机器上有没有 {@link openWithSystem} 要用的那个程序。Windows、macOS 自带；其余系统看 `PATH` 里有没有能执行的
+ * `xdg-open`——容器、手机、没装桌面的服务器上没有。只看几个目录，每次出页面现查，装上之后刷新就有。
+ */
+export function canOpenWithSystem(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (platform === 'win32' || platform === 'darwin') {
+    return true;
+  }
+  return (env.PATH ?? '').split(path.delimiter).some((dir) => {
+    const file = path.join(dir, 'xdg-open');
+    try {
+      accessSync(file, constants.X_OK);
+      return dir !== '' && statSync(file).isFile();
+    } catch {
+      return false;
     }
   });
 }
