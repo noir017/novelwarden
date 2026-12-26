@@ -16,7 +16,7 @@ import { el } from '../dom';
 import type { InMessage } from '../protocol';
 import { onEditorChange } from './api';
 import type { Pane } from './api';
-import { newRequestId } from './replace';
+import { newMergeRequestId } from './replace';
 
 export function installConflictMerge(post: (msg: InMessage) => void): void {
   const buttons = new WeakMap<Pane, HTMLButtonElement>();
@@ -37,7 +37,7 @@ export function installConflictMerge(post: (msg: InMessage) => void): void {
       btn.addEventListener('click', () => {
         const file = pane.activeFile();
         if (file && !file.gone) {
-          post({ type: 'mergeWithDisk', path: file.path, text: file.draft, requestId: newRequestId('merge') });
+          post({ type: 'mergeWithDisk', path: file.path, text: file.draft, requestId: newMergeRequestId() });
         }
       });
       const text = bar.querySelector('.ed-conflict-text');

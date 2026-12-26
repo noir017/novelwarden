@@ -315,6 +315,7 @@ function readArtifact(name) {
  *   `http://localhost/?project=…`。
  * @param {Record<string, string>} [opts.storage] 跑脚本之前写进 localStorage 的几项（测刷新恢复用）。
  *   给了而没给 `url` 时页面挂在 `http://localhost/` 上。
+ * @param {Record<string, string>} [opts.session] 同上，写进 sessionStorage（刷新之后还是同一个标签页）。
  * @param {boolean} [opts.systemOpen] 独立版：服务那台机器上有没有能打开文件的系统程序（容器里没有）。缺省有。
  */
 function mount({
@@ -324,6 +325,7 @@ function mount({
   empty = false,
   url,
   storage,
+  session,
   systemOpen = true,
 } = {}) {
   if (!hasJsdom) throw new Error('未安装 jsdom');
@@ -339,6 +341,9 @@ function mount({
   const { window } = dom;
   for (const [key, value] of Object.entries(storage ?? {})) {
     window.localStorage.setItem(key, value);
+  }
+  for (const [key, value] of Object.entries(session ?? {})) {
+    window.sessionStorage.setItem(key, value);
   }
   const sent = [];
   window.acquireVsCodeApi = () => ({

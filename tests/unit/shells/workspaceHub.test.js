@@ -790,6 +790,18 @@ describe('WorkspaceHub：弹窗开着时断线', () => {
     assert.equal(messages.filter((m) => m.type === 'prompt').length, 0);
   });
 
+  test('连上来都说一声此刻在等哪一问：没答的那个推完之后；没有在等的不带号', async () => {
+    hub = new WorkspaceHub({ config, windowDir, idleMs: 60_000 });
+    const w = await openWindow(projA);
+    assert.deepEqual(w.ofType('promptSync').map((m) => m.requestId), [undefined]);
+    const pending = ask(w.conn.runtime, '要开始吗？');
+    const back = await openWindow(projA);
+    const order = back.messages.filter((m) => m.type === 'prompt' || m.type === 'promptSync');
+    assert.deepEqual(order.map((m) => [m.type, m.requestId]), ['prompt', 'promptSync'].map((type) => [type, w.last('prompt').requestId]));
+    await answer(back, back.last('prompt'), '开始');
+    await pending;
+  });
+
   test('断太久：按取消处理；回来再点，说一句已经失效', async () => {
     const before = await openWindow(projA);
     const pending = ask(before.conn.runtime, '要开始吗？');
@@ -851,6 +863,38 @@ describe('WorkspaceHub：弹窗开着时断线', () => {
       await answer(back, shown, merged('甲。'));
       await answer(back, shown, merged('乙。'));
       assert.deepEqual(new Set(drafts().map((f) => fs.readFileSync(path.join(DRAFTS(), f), 'utf8'))), new Set(['甲。', '乙。']));
+    });
+
+    test('收下了有回执；同一份重发过来（回执丢了）只算一次：不多存一份、不说失效', async () => {
+      const w = await openWindow(projA);
+      const pending = review(w.conn.runtime);
+      const shown = w.last('prompt');
+      for (let i = 0; i < 2; i++) {
+        w.clear();
+        await answer(w, shown, merged('甲。'));
+        assert.deepEqual(w.ofType('promptSettled').map((m) => [m.requestId, m.lost]), [[shown.requestId, undefined]]);
+        assert.equal(w.ofType('toast').length, 0);
+      }
+      assert.deepEqual(await pending, { merged: '甲。' });
+      assert.deepEqual(drafts(), []);
+    });
+
+    test('已经失效的，同一份前后脚来两遍：只存一份草稿，两遍都有回执', async () => {
+      const { back, shown } = await expired();
+      await Promise.all([1, 2].map(() => answer(back, shown, merged('乙。'))));
+      assert.equal(drafts().length, 1);
+      assert.deepEqual(back.ofType('promptSettled').map((m) => m.lost), [undefined, undefined]);
+    });
+
+    test('没能存下：回执里说没存下，页面接着留底；下一次重发还会再试', async () => {
+      const { back, shown } = await expired();
+      fs.writeFileSync(DRAFTS(), '占着这个名字');
+      await answer(back, shown, merged('甲。'));
+      assert.equal(back.last('promptSettled').lost, true);
+      fs.rmSync(DRAFTS());
+      await answer(back, shown, merged('甲。'));
+      assert.equal(back.last('promptSettled').lost, undefined);
+      assert.equal(drafts().length, 1);
     });
 
     test('没挑过、没改过的，点的是放弃的：没有字可丢，只说一句失效', async () => {

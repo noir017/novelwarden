@@ -43,6 +43,11 @@ export class PromptHub {
     return true;
   }
 
+  /** 正等回答的那一个的号。 */
+  get waiting(): string | undefined {
+    return this.queue[0]?.msg.requestId;
+  }
+
   /** 把正等回答的那一个推给 `send`（刚连上的窗口）。没有就什么都不做。 */
   resend(send: (msg: OutMessage) => void): void {
     if (this.queue.length > 0) {

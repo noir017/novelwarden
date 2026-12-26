@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { ChatController, ViewHost, createMcpBackend } from '../../core/controller';
 import { createBookAt } from '../../core/actions';
 import { inspectBookFile } from '../../core/features/importManuscript';
+import { hash } from '../../core/model/fs';
 import type { NovelProject } from '../../core/model/project';
 import { Workspace, WsError } from '../../core/workspace';
 import { readConfig } from '../../core/config';
@@ -56,6 +57,11 @@ const REQUESTER_ONLY: ReadonlySet<string> = new Set(['editorOpen', 'editorError'
 
 /** 点了一个后端已经不在等的弹窗。 */
 const PROMPT_GONE = '这个弹窗已经失效（断线太久，或者在别的窗口答过了），刚才点的没有生效。还要做的话请重新操作一次。';
+
+/** 记住最近几份合并结果的回答，认得出重发的。 */
+const MERGED_ANSWERS = 20;
+
+type PromptResult = Extract<InMessage, { type: 'promptResult' }>;
 
 export interface WorkspaceHubOptions {
   /** 所有窗口共用的设置读写。 */
@@ -128,6 +134,8 @@ export class WorkspaceHub {
   private readonly agentRuntime?: unknown;
   private readonly agentIdleTimeoutMs?: number;
   private readonly libraryDirs: readonly string[];
+  /** 收过的合并结果（哪一问 + 文字的指纹）→ 存下了没有，见 {@link takeAnswer}。 */
+  private readonly mergedAnswers = new Map<string, Promise<boolean>>();
   private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
 
   constructor(opts: WorkspaceHubOptions) {
@@ -203,11 +211,10 @@ export class WorkspaceHub {
     }
     await conn.ready;
     if (msg.type === 'promptResult') {
-      const p = msg as Extract<InMessage, { type: 'promptResult' }>;
-      const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
-      // 点的是取消就不说：本来就没打算做什么。
-      if (!known && p.value !== undefined && !(await this.keepMerged(conn, p.value))) {
-        conn.send({ type: 'toast', message: PROMPT_GONE, level: 'error' });
+      const p = msg as PromptResult;
+      const kept = await this.takeAnswer(conn, p);
+      if (kept !== undefined) {
+        conn.send({ type: 'promptSettled', requestId: p.requestId, ...(kept ? {} : { lost: true }) });
       }
       return;
     }
@@ -231,18 +238,50 @@ export class WorkspaceHub {
   }
 
   /**
-   * 在失效的合并视图里点了「写入」：那一问早按取消处理了，不能再往原来的文件上写，但作者逐段挑过、手改过的字只在这条回答里。
-   * 存成一份草稿、在这个窗口打开（`drafts/` 不进上下文，不影响正文）。true = 存下了；回答里没有合并好的文字是 false。
+   * 收下一个弹窗的回答；没人在等它就说一句失效，里面有合并好的文字的存成草稿。返回合并好的文字有没有着落（false 让页面接着
+   * 留底），回答里没有这种文字是 undefined。
+   *
+   * 同一份合并结果又来一遍（断线时回执丢了，页面重发）只算一次：不再存第二份草稿，也不说失效。
    */
-  private async keepMerged(conn: WindowConn, value: string): Promise<boolean> {
-    const reply = parseMergeReply(value, true);
+  private async takeAnswer(conn: WindowConn, p: PromptResult): Promise<boolean | undefined> {
+    const reply = parseMergeReply(p.value, true);
+    const merged = typeof reply === 'object' ? reply.merged : undefined;
+    const key = `${p.requestId}:${hash(merged ?? '')}`;
+    const before = merged === undefined ? undefined : this.mergedAnswers.get(key);
+    if (before) {
+      return before;
+    }
+    const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+    if (merged !== undefined) {
+      const kept = known ? Promise.resolve(true) : this.keepMerged(conn, merged);
+      this.mergedAnswers.set(key, kept);
+      for (const old of [...this.mergedAnswers.keys()].slice(0, -MERGED_ANSWERS)) {
+        this.mergedAnswers.delete(old);
+      }
+      if (await kept) {
+        return true;
+      }
+      this.mergedAnswers.delete(key);
+    }
+    // 点的是取消就不说：本来就没打算做什么。
+    if (!known && p.value !== undefined) {
+      conn.send({ type: 'toast', message: PROMPT_GONE, level: 'error' });
+    }
+    return merged === undefined ? undefined : false;
+  }
+
+  /**
+   * 在失效的合并视图里点了「写入」：那一问早按取消处理了，不能再往原来的文件上写，但作者逐段挑过、手改过的字只在这条回答里。
+   * 存成一份草稿、在这个窗口打开（`drafts/` 不进上下文，不影响正文）。true = 存下了。
+   */
+  private async keepMerged(conn: WindowConn, merged: string): Promise<boolean> {
     const rt = conn.runtime;
-    if (!rt || typeof reply !== 'object') {
+    if (!rt) {
       return false;
     }
     return runInScope({ ...rt.scope, requester: conn }, async () => {
       try {
-        const rel = await createDraft(rt.project, '合并结果', reply.merged);
+        const rel = await createDraft(rt.project, '合并结果', merged);
         const message = `这个弹窗已经失效（断线太久，或者在别的窗口答过了），没有写进去。你合并好的文字存成了草稿「${rel}」，已经打开，可以从里面复制。`;
         conn.send({ type: 'toast', message, level: 'error' });
         await rt.host.openInEditor(rel);
@@ -426,7 +465,9 @@ export class WorkspaceHub {
       const to = rt.clients.size > 1 ? conn.send : undefined;
       await runInScope(rt.scope, () => rt.controller.resendFullState(to));
       // 断线前没答的弹窗跟着回来；前端手上还开着同一个的话不重画。
-      conn.runtime?.host.prompts.resend(conn.send);
+      const prompts = conn.runtime?.host.prompts;
+      prompts?.resend(conn.send);
+      conn.send({ type: 'promptSync', requestId: prompts?.waiting });
       return;
     }
     await pushSettingsTo(this.sinkOf(conn));

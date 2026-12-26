@@ -240,6 +240,24 @@ export function projectStorageKey(base: string): string {
   return project ? `${base}@${project}` : base;
 }
 
+const TAB_KEY = 'novelforge.tab';
+let memoryTag: string | undefined;
+
+/** 这个标签页的标记：刷新之后还是它；别的标签页、关掉重开的页面不是。读写不了时只管到这一次加载。 */
+export function tabTag(): string {
+  const fresh = () => Math.random().toString(36).slice(2, 10);
+  try {
+    let tag = sessionStorage.getItem(TAB_KEY);
+    if (!tag) {
+      tag = fresh();
+      sessionStorage.setItem(TAB_KEY, tag);
+    }
+    return tag;
+  } catch {
+    return (memoryTag ??= fresh());
+  }
+}
+
 // ---------------------------------------------------------------- 「编辑」菜单段落那几项
 
 /**

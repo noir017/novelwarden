@@ -7,13 +7,21 @@
  *
  * 复用 providerModal 的遮罩层，body 换成临时内容，共用一层省一套样式。后端一次只推一个（`promptHub.ts` 排队），
  * 所以这里同时只有一个开着：又来一个新的，说明开着的那个已经有了结果。
+ *
+ * 合并视图里手改的字在浏览器里留着底（`mergeBackup.ts`），这里管它什么时候拿出来：
+ *
+ * - 那一问还在等（一分钟内刷新、重连，后端会重推）：照底填回去接着改；点过「写入」而回答没送到的，直接再发一遍。
+ * - 已经没在等了（`promptSync` 说的不是它）：开着的改成「存成草稿」；没开着的（刷新过、被后面的弹窗顶掉了）等手上没有别的弹窗时
+ *   重新打开。存成草稿由后端另建一份文件，原来的文件不碰——那里可能已经有别人新写的。
  */
 import { el as mk, setHidden } from '../dom';
 import type { CallChoice, OutMessage } from '../protocol';
 import { primaryBtn, secondaryBtn } from './buttons';
 import { buildCallPicker } from './callFields';
 import { openHostFilePicker } from './folderPicker';
-import { renderMerge } from './merge';
+import { flushMerge, renderMerge } from './merge';
+import { dropMerge, findMerge, saveMerge, unsettledMerges } from './mergeBackup';
+import type { MergeBackup } from './mergeBackup';
 import { el } from './refs';
 import { vscode } from './store';
 
@@ -22,34 +30,124 @@ type PromptMessage = Extract<OutMessage, { type: 'prompt' }>;
 /** 给后端的回答：确认框带下拉框时另有 `choice`；取消是 undefined。 */
 export type PromptReply = (value?: string, choice?: CallChoice) => void;
 
-/** 开着的那个弹窗：号，以及不回话地收起它。 */
-let active: { requestId: string; dismiss?: () => void } | undefined;
+/** 开着的那个弹窗：号、不回话地收起它；合并视图另有「已经失效」那一套。 */
+interface Active {
+  requestId: string;
+  /** 后端已经不等它了，或者写不回原来的地方：只能存成草稿。 */
+  expired: boolean;
+  dismiss?: () => void;
+  expire?: () => void;
+}
+let active: Active | undefined;
+/** 后端此刻在等的那一问。 */
+let waiting: string | undefined;
+/** 这一页上已经答过的：别的标签页给同一问留的底不再拿出来。 */
+const answered = new Set<string>();
 /** 开着的是这里画的小弹窗时，它的「取消」。遮罩上的 ×、Esc 都走它；不是这里开的就是 undefined。 */
 let cancelActive: (() => void) | undefined;
 
+const send = (requestId: string, value?: string, choice?: CallChoice): void =>
+  vscode.postMessage({ type: 'promptResult', requestId, value, ...(choice ? { choice } : {}) });
+
 export function renderPrompt(msg: PromptMessage): void {
+  waiting = msg.requestId;
   // 重连时没答的那个会再推一遍：已经开着的不重画，填了一半的字还在。
   if (active?.requestId === msg.requestId) {
     return;
   }
   active?.dismiss?.();
-  const mine: typeof active = { requestId: msg.requestId };
+  active = undefined;
+  const saved = msg.kind === 'merge' ? findMerge((b) => b.prompt.requestId === msg.requestId) : undefined;
+  if (saved?.answer !== undefined) {
+    waiting = undefined;
+    answered.add(msg.requestId);
+    send(msg.requestId, saved.answer);
+    recoverMerge();
+    return;
+  }
+  // 「放回编辑器」的结果只交给发起的那一页，而这份底是重开之前那一页留的：放不回去了，存成草稿。
+  show(msg, saved, !!saved?.from && !!msg.applyLabel);
+}
+
+function show(msg: PromptMessage, saved?: MergeBackup, expired = false): void {
+  const mine: Active = { requestId: msg.requestId, expired };
   active = mine;
-  mine.dismiss = draw(msg, (value, choice) => {
+  const answer: PromptReply = (value, choice) => {
     if (active !== mine) {
       return;
     }
     active = undefined;
-    vscode.postMessage({ type: 'promptResult', requestId: msg.requestId, value, ...(choice ? { choice } : {}) });
-  });
+    answered.add(mine.requestId);
+    const live = waiting === mine.requestId;
+    if (live) {
+      waiting = undefined;
+    }
+    if (mine.expired && live) {
+      // 那一问还等着：先放它走，后面那条才会当成没人在等的，存成草稿。
+      send(mine.requestId);
+    }
+    if (!mine.expired || value !== undefined) {
+      send(mine.requestId, value, choice);
+    }
+    recoverMerge();
+  };
+  // 覆盖审阅（五期 W11）有它自己的一整块：两个版本并排、逐段挑，塞不进这个小弹窗。
+  if (msg.kind === 'merge') {
+    const view = renderMerge(msg, answer, saved, expired);
+    mine.dismiss = view.dismiss;
+    mine.expire = () => {
+      mine.expired = true;
+      view.expire();
+    };
+    return;
+  }
+  mine.dismiss = draw(msg, answer);
+}
+
+/** 手上没有弹窗时，把留着底、已经没人在等的合并视图重新打开（一次一个）。 */
+function recoverMerge(): void {
+  if (active) {
+    return;
+  }
+  const left = findMerge((b) => b.answer === undefined && b.prompt.requestId !== waiting && !answered.has(b.prompt.requestId));
+  if (left) {
+    show(left.prompt, left, true);
+  }
+}
+
+/** 连上来之后后端说此刻在等哪一问（没有是 undefined）：不是它的都失效了。 */
+export function syncPrompts(requestId: string | undefined): void {
+  waiting = requestId;
+  if (active && active.requestId !== waiting) {
+    active.expire?.();
+  }
+  for (const b of unsettledMerges()) {
+    if (b.prompt.requestId !== waiting) {
+      send(b.prompt.requestId, b.answer);
+    }
+  }
+  recoverMerge();
+}
+
+/** 后端收到了一条回答：留着的底可以清了；没处放的接着留，重新打开给他看。 */
+export function settlePrompt(requestId: string, lost: boolean): void {
+  const sent = findMerge((b) => b.prompt.requestId === requestId && b.answer !== undefined);
+  if (!sent) {
+    return;
+  }
+  if (!lost) {
+    dropMerge(requestId, sent.from);
+    return;
+  }
+  const { answer: _answer, ...rest } = sent;
+  saveMerge(rest);
+  answered.delete(requestId);
+  waiting = waiting === requestId ? undefined : waiting;
+  recoverMerge();
 }
 
 /** 画出来，返回「不回话地收起」。 */
 function draw(msg: PromptMessage, answer: PromptReply): () => void {
-  // 覆盖审阅（五期 W11）有它自己的一整块：两个版本并排、逐段挑，塞不进这个小弹窗。
-  if (msg.kind === 'merge') {
-    return renderMerge(msg, answer);
-  }
   // 选本机文件：要逐层翻目录，用的是「打开文件夹」那个选择器，不是这个小弹窗。
   if (msg.kind === 'file') {
     return openHostFilePicker(msg.title, msg.value ?? '', msg.options ?? [], answer);
@@ -131,6 +229,12 @@ function draw(msg: PromptMessage, answer: PromptReply): () => void {
  * 只把遮罩藏起来的话，后端那一头的 confirm / pick 会一直等着。服务商弹窗与表单各有自己的一套。
  */
 export function installPrompt(): void {
+  window.addEventListener('pagehide', flushMerge);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushMerge();
+    }
+  });
   el.providerModalClose.addEventListener('click', () => cancelActive?.());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {

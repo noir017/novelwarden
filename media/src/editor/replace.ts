@@ -2,15 +2,16 @@
  * `editorReplace`（「把编辑区里这份文件换成这段文字」）的接收端，冲突条的「对比合并…」（`conflictMerge.ts`）用；
  * 「版本」侧栏与对比标签的「恢复整份」也走这里的 {@link replaceInEditor}。
  *
- * - **只认自己发出去的 `requestId`**：回复是广播，同一个工程开着两个窗口时，另一个窗口里那一份不该被换掉。
+ * - **只认自己发出去的 `requestId`**：回复是广播，同一个工程开着两个窗口时，另一个窗口里那一份不该被换掉。合并开着的时候
+ *   刷新过也还认得（号里带着这个标签页的标记）；文件已经关掉、放不回去的，交给后端存成草稿，手改的字不丢。
  * - **换内容只走 `Pane.applyEdit`**（`api.ts` 的硬规矩）：整份换掉也只记一步撤销，成为未保存，**不写盘**。
  * - **带 `base` 时先 `rebase` 再换内容**：乐观锁基线换成磁盘上那一份、冲突条收起；顺序反过来的话，换内容
  *   那一刻的脏标记与标签圆点是对着旧基线算的。
  */
-import { toast } from '../globals';
+import { tabTag, toast } from '../globals';
 import type { OutMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
-import { paneOwning } from './store';
+import { paneOwning, postToHost } from './store';
 
 type ReplaceMessage = Extract<OutMessage, { type: 'editorReplace' }>;
 
@@ -25,9 +26,19 @@ export function newRequestId(prefix: string): string {
   return id;
 }
 
-/** 这个 `requestId` 是不是本页发的（认过一次就划掉）。 */
+/** 同 {@link newRequestId}，给「对比合并…」用：那个视图能开很久，中间刷新过页面，{@link claimRequest} 照样认得是这个标签页发的。 */
+export function newMergeRequestId(): string {
+  return newRequestId(`merge-${tabTag()}`);
+}
+
+/** 认过的「对比合并…」：刷新之前发的那几个不在 `pending` 里，认过一次的记在这里。 */
+const merged = new Set<string>();
+
+/** 这个 `requestId` 是不是本页发的（认过一次就划掉）；「对比合并…」的刷新之前发的也算。 */
 export function claimRequest(id: string): boolean {
-  return pending.delete(id);
+  const mine = pending.delete(id) || (id.startsWith(`merge-${tabTag()}-`) && !merged.has(id));
+  merged.add(id);
+  return mine;
 }
 
 export type ReplaceResult = 'changed' | 'unchanged' | 'closed';
@@ -58,6 +69,8 @@ function handle(msg: ReplaceMessage): void {
   const result = replaceInEditor(msg.path, msg.text, msg.base);
   if (result === 'closed') {
     toast('这份文件已经关掉了，没有放回编辑区。', true);
+    // 没有人在等这个号：后端把里面合并好的字存成一份草稿（workspaceHub.ts 的 keepMerged）。
+    postToHost({ type: 'promptResult', requestId: msg.requestId, value: JSON.stringify({ verdict: 'apply', merged: msg.text }) });
     return;
   }
   const file = paneOwning(msg.path)?.files.get(msg.path);

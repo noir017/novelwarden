@@ -309,6 +309,16 @@ export type OutMessage =
       applyLabel?: string;
     }
   /**
+   * 窗口连上来、全量状态推完之后（独立版）：后端此刻在等回答的是哪一问，没有就不带。没答的那一问在它前面已经重推过；
+   * 页面手上开着的、留着底的不是这一问，就是已经失效了。
+   */
+  | { type: 'promptSync'; requestId?: string }
+  /**
+   * 带着合并好的文字的那条 `promptResult` 收到了（独立版）：手改的字在浏览器里留着底，等到这一条才清掉。
+   * `lost`：既没人在等、也没能存成草稿——底接着留。
+   */
+  | { type: 'promptSettled'; requestId: string; lost?: true }
+  /**
    * 当前打开的工作区。独立版空窗口 `currentId` 为 null。
    * `recents` 给欢迎页；没有记忆时是空数组。
    */

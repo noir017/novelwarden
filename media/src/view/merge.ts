@@ -36,10 +36,17 @@
  * 缺省是「原文 / 新版」（覆盖审阅、删修饰）。内置编辑器冲突时的「对比合并」是「磁盘上的 / 编辑器里的」，
  * 历史版本的「对比」是「快照 / 编辑器里的」——消息带 `sides` 时两栏、逐处与整体的按钮、状态都跟着换成
  * 「用……」的说法；`applyLabel` 换掉「写入合并结果」（那两处不写盘，是「放回编辑器」）。
+ *
+ * ## 手改的字留着底
+ *
+ * 挑过、改过就往浏览器里存一份（`mergeBackup.ts`），重画时照它填回去。那一问已经失效的（`expired`：断线太久、页面重开过、别的
+ * 窗口答过了）写不回原来的地方——那里可能已经有别人新写的——采纳那颗换成「存成草稿」，放弃就只是收起。
  */
 import { el as mk, maybeById, setHidden } from '../dom';
 import type { MergeSegment, OutMessage } from '../protocol';
 import { changeCount, diffParagraphs, joinMerge, sideText } from '../protocol';
+import { dropMerge, saveMerge } from './mergeBackup';
+import type { MergeBackup } from './mergeBackup';
 
 type PromptMessage = Extract<OutMessage, { type: 'prompt' }>;
 type Change = Extract<MergeSegment, { kind: 'change' }>;
@@ -104,18 +111,43 @@ function labelsOf(msg: PromptMessage): MergeLabels {
   };
 }
 
-/** 画出来，返回「不回话地收起」。回答一律经 `answer`。 */
-export function renderMerge(msg: PromptMessage, answer: (value?: string) => void): () => void {
+/** 那一问已经失效时底下那一行。 */
+const EXPIRED_HINT =
+  '写不回原来的地方了（断线太久、页面重开过，或者在别的窗口答过了），原来的文件没有动。挑过、改过的都在，点「存成草稿」留下一份。';
+const NO_BACKUP_HINT = '这个浏览器里留不下底：先别刷新页面，手改的字只在这一页上。';
+
+/** 停不停笔都至多隔这么久存一次底。 */
+const KEEP_MS = 400;
+/** 开着的那个合并视图把攒着的底立刻存下去。 */
+let flushOpen: (() => void) | undefined;
+
+/** 页面要藏起来、要关了（手机切走之后随时可能被杀）：别等那 400 毫秒。 */
+export function flushMerge(): void {
+  flushOpen?.();
+}
+
+export interface MergeView {
+  /** 不回话地收起；底留着。 */
+  dismiss(): void;
+  /** 后端已经不在等这一问了：字照留，改成只能存草稿。 */
+  expire(): void;
+}
+
+/**
+ * 画出来。回答一律经 `answer`；已经失效的那一问点「放弃」回 undefined。`saved` 是上次留的底，照它填回去；`expired` 是一打开
+ * 就已经失效了。
+ */
+export function renderMerge(msg: PromptMessage, answer: (value?: string) => void, saved?: MergeBackup, expired = false): MergeView {
   // 这一块只有独立版的页面上有（插件用 VS Code 自己的 diff 编辑器）：能力探测，不判断是哪个壳。
   const modal = maybeById('mergeModal');
   if (!modal) {
     // 没有合并视图的页面收到了一条合并询问：当取消，别让后端死等。
     answer(undefined);
-    return () => undefined;
+    return { dismiss: () => undefined, expire: () => undefined };
   }
   const mergeable = !!msg.mergeable;
   const labels = labelsOf(msg);
-  const segments = diffParagraphs(msg.current ?? '', msg.proposed ?? '');
+  const segments = saved?.segments ?? diffParagraphs(msg.current ?? '', msg.proposed ?? '');
   const total = changeCount(segments);
   const states = new Map<number, HunkState>();
 
@@ -130,19 +162,63 @@ export function renderMerge(msg: PromptMessage, answer: (value?: string) => void
   const discard = maybeById<HTMLButtonElement>('mergeDiscard')!;
 
   title.textContent = msg.title;
-  path.textContent = msg.message ?? '';
   body.replaceChildren();
   modal.classList.toggle('merge-readonly', !mergeable);
   setHidden(allNew, !mergeable || total === 0);
   setHidden(allOld, !mergeable || total === 0);
   allNew.textContent = labels.allNew;
   allOld.textContent = labels.allOld;
-  apply.textContent = mergeable ? (msg.applyLabel ?? '写入合并结果') : '采纳';
-  hint.textContent = mergeable ? labels.hint : '只能整份采纳或放弃。';
+  let backedUp = true;
+  const syncFoot = () => {
+    // 「　·　」后面说的是放回去之后怎么办：放不回去了就只留路径。
+    path.textContent = expired ? (msg.message ?? '').split('　·　')[0] : (msg.message ?? '');
+    apply.textContent = !mergeable ? '采纳' : expired ? '存成草稿' : (msg.applyLabel ?? '写入合并结果');
+    hint.textContent = !mergeable ? '只能整份采纳或放弃。' : `${expired ? EXPIRED_HINT : labels.hint}${backedUp ? '' : NO_BACKUP_HINT}`;
+    hint.classList.toggle('merge-foot-warn', mergeable && (expired || !backedUp));
+  };
+  syncFoot();
 
   const syncProgress = () => {
     const done = [...states.values()].filter((s) => s.choice || s.edited).length;
     progress.textContent = total === 0 ? '两个版本没有不同的段' : mergeable ? `已处理 ${done} / ${total} 处` : `${total} 处改动`;
+  };
+
+  let keepTimer: ReturnType<typeof setTimeout> | undefined;
+  const keep = (backupAnswer?: string) => {
+    clearTimeout(keepTimer);
+    keepTimer = undefined;
+    const hunks: MergeBackup['hunks'] = {};
+    for (const [k, s] of states) {
+      if (s.choice || s.edited) {
+        hunks[k] = { ...(s.choice ? { choice: s.choice } : {}), ...(s.edited ? { text: s.area!.value } : {}) };
+      }
+    }
+    if (Object.keys(hunks).length === 0) {
+      dropMerge(msg.requestId, saved?.from);
+      return;
+    }
+    const ok = saveMerge({
+      prompt: msg,
+      segments,
+      hunks,
+      at: Date.now(),
+      ...(backupAnswer !== undefined ? { answer: backupAnswer } : {}),
+      ...(saved?.from ? { from: saved.from } : {}),
+    });
+    if (ok !== backedUp) {
+      backedUp = ok;
+      syncFoot();
+    }
+  };
+  const flush = () => {
+    if (keepTimer !== undefined) {
+      keep();
+    }
+  };
+  flushOpen = flush;
+  const onChange = () => {
+    syncProgress();
+    keepTimer ??= setTimeout(() => keep(), KEEP_MS);
   };
 
   segments.forEach((seg, k) => {
@@ -150,9 +226,10 @@ export function renderMerge(msg: PromptMessage, answer: (value?: string) => void
       body.appendChild(sameBlock(seg.paragraphs));
       return;
     }
-    const state: HunkState = { edited: false };
+    const was = saved?.hunks[k];
+    const state: HunkState = { choice: was?.choice, edited: was?.text !== undefined };
     states.set(k, state);
-    body.appendChild(hunkBlock(seg, k, state, mergeable, labels, syncProgress));
+    body.appendChild(hunkBlock(seg, k, state, mergeable, labels, onChange, was?.text));
   });
   syncProgress();
 
@@ -163,28 +240,35 @@ export function renderMerge(msg: PromptMessage, answer: (value?: string) => void
         state.refresh?.();
       }
     }
-    syncProgress();
+    onChange();
   };
   allNew.onclick = () => setAll('new');
   allOld.onclick = () => setAll('old');
 
-  const dismiss = () => {
+  const hide = () => {
+    flushOpen = undefined;
+    clearTimeout(keepTimer);
     setHidden(modal, true);
     body.replaceChildren();
   };
-  const close = (value: string) => {
-    dismiss();
+  const dismiss = () => {
+    flush();
+    hide();
+  };
+  const close = (value: string | undefined) => {
+    hide();
     answer(value);
   };
-  discard.onclick = () => close(JSON.stringify({ verdict: 'discard' }));
+  discard.onclick = () => {
+    dropMerge(msg.requestId, saved?.from);
+    close(expired ? undefined : JSON.stringify({ verdict: 'discard' }));
+  };
   apply.onclick = () => {
-    if (!mergeable) {
-      close(JSON.stringify({ verdict: 'apply' }));
-      return;
-    }
     const untouched = [...states.values()].every((s) => !s.edited && (s.choice === undefined || s.choice === 'new'));
-    if (untouched) {
-      close(JSON.stringify({ verdict: 'apply' }));
+    if (!mergeable || untouched) {
+      // 原样用新版，没有手改的字可留；失效了的那份新版也交出去存成草稿。
+      dropMerge(msg.requestId, saved?.from);
+      close(JSON.stringify({ verdict: 'apply', ...(mergeable && expired ? { merged: msg.proposed ?? '' } : {}) }));
       return;
     }
     const results: Record<number, string> = {};
@@ -194,11 +278,20 @@ export function renderMerge(msg: PromptMessage, answer: (value?: string) => void
         results[k] = state.area.value;
       }
     });
-    close(JSON.stringify({ verdict: 'apply', merged: joinMerge(segments, results) }));
+    const value = JSON.stringify({ verdict: 'apply', merged: joinMerge(segments, results) });
+    // 底留到后端回话：正断着线、发出去没到，刷新之后还能再发。
+    keep(value);
+    close(value);
   };
 
   setHidden(modal, false);
-  return dismiss;
+  return {
+    dismiss,
+    expire: () => {
+      expired = true;
+      syncFoot();
+    },
+  };
 }
 
 function sameBlock(paragraphs: string[]): HTMLElement {
@@ -222,7 +315,9 @@ function hunkBlock(
   state: HunkState,
   mergeable: boolean,
   labels: MergeLabels,
-  onChange: () => void
+  onChange: () => void,
+  /** 上次手改到一半的字。 */
+  text?: string
 ): HTMLElement {
   const block = mk('div', 'merge-hunk');
   block.dataset.hunk = String(k);
@@ -236,7 +331,7 @@ function hunkBlock(
   }
 
   const area = mk('textarea', 'merge-result');
-  area.value = sideText(seg, 'new');
+  area.value = text ?? sideText(seg, 'new');
   area.rows = Math.min(12, Math.max(2, area.value.split('\n').length + 1));
   area.setAttribute('aria-label', '合并结果（可以手改）');
   state.area = area;
@@ -295,8 +390,8 @@ function hunkBlock(
     if (edited !== state.edited) {
       state.edited = edited;
       state.refresh!();
-      onChange();
     }
+    onChange();
   });
   state.refresh();
   return block;

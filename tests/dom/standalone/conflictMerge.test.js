@@ -288,3 +288,47 @@ describe('合并之后：磁盘再变照样报', { skip: JSDOM_SKIP }, () => {
     assert.ok(!g.bar().classList.contains('hidden'));
   });
 });
+
+describe('合并开着的时候这一页变过', { skip: JSDOM_SKIP }, () => {
+  const url = 'http://localhost/?project=%2Fbooks%2Fa';
+  const start = (opts) => {
+    const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: ['pointerCapture', 'confirm'], url, ...opts });
+    ui.window.__nfToast = () => {};
+    return ui;
+  };
+  const conflict = (ui) => {
+    ui.post({ type: 'editorOpen', file: file(PATH, '原文。', { kind: 'chapter', hash: 'h-old' }) });
+    const area = ui.doc.getElementById('edArea');
+    area.value = '编辑器里的。';
+    area.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
+    ui.post({ type: 'editorConflict', path: PATH, diskText: '磁盘上的。', diskHash: 'h-disk' });
+    ui.clickEl(ui.doc.querySelector('.ed-conflict-merge'));
+    return ui.last('mergeWithDisk').requestId;
+  };
+  const back = (ui, requestId) =>
+    ui.post({ type: 'editorReplace', requestId, path: PATH, text: '合并好的。', base: { text: '磁盘上的。', hash: 'h-disk' } });
+
+  test('刷新过：照样放回编辑器；别的标签页不认', () => {
+    const a = start();
+    const id = conflict(a);
+    const b = start({ session: { ...a.window.sessionStorage } });
+    b.post({ type: 'editorOpen', file: file(PATH, '磁盘上的。', { kind: 'chapter', hash: 'h-disk' }) });
+    back(b, id);
+    assert.equal(b.doc.getElementById('edArea').value, '合并好的。');
+
+    const other = start();
+    other.post({ type: 'editorOpen', file: file(PATH, '磁盘上的。', { kind: 'chapter', hash: 'h-disk' }) });
+    back(other, id);
+    assert.equal(other.doc.getElementById('edArea').value, '磁盘上的。');
+  });
+
+  test('这份文件已经不开着：合并好的字交给后端存成草稿，不丢', () => {
+    const a = start();
+    const id = conflict(a);
+    const b = start({ session: { ...a.window.sessionStorage } });
+    back(b, id);
+    const sent = b.last('promptResult');
+    assert.equal(sent?.requestId, id);
+    assert.deepEqual({ ...JSON.parse(sent.value) }, { verdict: 'apply', merged: '合并好的。' });
+  });
+});

@@ -43,7 +43,7 @@ import { settleGate, showGate } from './gate';
 import { applySummary, installProject, invalidateSummaries, renderProject } from './project';
 import { baseMenuItems } from './project/actions';
 import { renderWorkbench, installWorkbench } from './workbench';
-import { installPrompt, renderPrompt } from './prompt';
+import { installPrompt, renderPrompt, settlePrompt, syncPrompts } from './prompt';
 import { installSettings, renderSettings } from './settings';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
 import { installSyncJudge, renderSyncJudge } from './syncJudge';
@@ -279,6 +279,14 @@ onAnyMessage((rawMsg) => {
 
     case 'prompt':
       renderPrompt(msg);
+      break;
+
+    case 'promptSync':
+      syncPrompts(msg.requestId);
+      break;
+
+    case 'promptSettled':
+      settlePrompt(msg.requestId, !!msg.lost);
       break;
 
     // 工程页「存档点…」弹窗（view/checkpoints.ts）：没开着时不认。
