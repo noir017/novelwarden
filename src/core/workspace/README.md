@@ -64,7 +64,7 @@
 - **存档点（`checkpoints.ts`）**：`.novelwarden/checkpoints/` 按 sha256 内容寻址存整本快照（不碰 `.git`）；手动永留、自动留 30 个并按锁清理孤立对象；单份超 2 MB 记进 `skipped`（第 2 条）；退回走 `restoreBytes` 原样写回且不重跑 handler。
 - **同步基线（`syncBase.ts`）**：`finalizePlot`、`markPlotUnchanged`、`markSynced` 与覆盖一章已同步正文之前各存一份 `checkpoints/syncbase/<sourceHash>.txt`；内容对不上文件名当没有，找不到时到这一章的历史版本里找（第 18 条 (c)）。
 - **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），搬家记成一条 `moved`（原路径 → 新路径），结账输出供 `features/agentUndo.ts` 按文件撤销：改了的放回、建的进回收站、删的建回、改名的改回原名（`restoreMove`，第 25 条）。
-- **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped` 并如实返回（第 2 条），坏正则降级字面量，默认按章号排序。
+- **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped`、路径列在 `oversize`，如实返回（第 2 条），每份文件的命中数（`files`）不受上限影响，坏正则降级字面量，默认按章号排序。
 
 ## 领域写入器（`index.ts`）
 

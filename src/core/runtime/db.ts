@@ -52,7 +52,9 @@ const log = scoped('数据库');
 /** 库文件名。放在元数据目录（`.novelwarden/`，旧工程是 `.novelforge/`）下，与 summaries/ characters/ 平级。 */
 const DB_FILE = 'novelwarden.db';
 
-/** 日志保留天数。超期的行在开库时删掉，库不会无限长。 */
+const DAY_MS = 86400_000;
+
+/** 日志保留天数。超期的行在开库时删掉，一直开着的每天再删一次，库不会无限长。 */
 const LOG_RETENTION_DAYS = 30;
 
 /** 日志攒批写入的间隔。长任务每秒好几条，逐条一次事务会拖慢正事。 */
@@ -299,8 +301,12 @@ CREATE TABLE IF NOT EXISTS logs (
 CREATE INDEX IF NOT EXISTS idx_logs_at ON logs(at);
 `;
 
+/** 每个库上一次清过期日志的时刻。 */
+const prunedAt = new WeakMap<SqlDatabase, number>();
+
 function pruneOldLogs(db: SqlDatabase): void {
-  const cutoff = new Date(Date.now() - LOG_RETENTION_DAYS * 86400_000).toISOString();
+  prunedAt.set(db, Date.now());
+  const cutoff = new Date(Date.now() - LOG_RETENTION_DAYS * DAY_MS).toISOString();
   try {
     db.run('DELETE FROM logs WHERE at < ?', cutoff);
   } catch {
@@ -323,6 +329,11 @@ let flushTimer: ReturnType<typeof setTimeout> | undefined;
  * 日志是进程级的，写进其中一份就够；那个工程关了就落到前一个上。
  */
 let logDbs: SqlDatabase[] = [];
+/**
+ * 已经落库的最大 seq（不管落在哪个库）。重开工程要补写内存缓冲，没有它就每开一次把写过的几百条再写一遍。
+ * 与 seq 同寿命：都是进程内的，重启一起从头来。
+ */
+let persistedSeq = 0;
 /**
  * 写库失败过了。
  *
@@ -364,7 +375,8 @@ export async function installLogPersistence(project: NovelProject): Promise<Unsu
 
   // 补上挂载之前的那些。sink 已经装好了，所以这里塞进同一个缓冲，
   // 由同一次 flush 写掉；重复的那几条由 seq 去重（前端与这里都按 seq 认）。
-  const backlog = recentLogs();
+  // 只补还没落过库的：重开工程时缓冲里多半是上一次已经写过的。
+  const backlog = recentLogs().filter((e) => e.seq > persistedSeq);
   if (backlog.length > 0) {
     pendingLogs.unshift(...backlog);
     if (!flushTimer) {
@@ -410,6 +422,10 @@ export function flushPendingLogs(): void {
       'INSERT INTO logs (seq, at, level, scope, message, detail) VALUES (?, ?, ?, ?, ?, ?)',
       rows
     );
+    persistedSeq = Math.max(persistedSeq, ...seen);
+    if (Date.now() - (prunedAt.get(logDb) ?? 0) >= DAY_MS) {
+      pruneOldLogs(logDb);
+    }
   } catch (err) {
     logWriteBroken = true;
     // 刻意用 console 而不是 log.warn：见 logWriteBroken 的注释。

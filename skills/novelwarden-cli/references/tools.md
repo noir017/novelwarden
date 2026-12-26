@@ -33,16 +33,18 @@ novelwarden mcp read --target chapter:1
 
 ## `search`（只读）
 
-全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / review / global / chapter / plot / character / lore / thread / file（缺省全搜，不含草稿与 review 审核指南；审核时点名 kinds=review）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。一次最多 40 条、每份文件最多 4 条；有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。
+全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / review / global / chapter / plot / character / lore / thread / annotation / sensitive / file（缺省全搜，不含草稿，也不含 review 审核指南、annotation 批注、sensitive 敏感词表，这三种点名才搜）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。一次最多 40 条、每份文件最多 4 条；有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。要拿全（如查改名有没有漏网）：count=true 只报每份文件各几次；offset=0 起逐条翻页，不限每份几条，照末尾写的 offset 翻到底。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `pattern` | string | 是 | 要找的字符串（或正则）。 |
-| `kinds` | string[] | 否 | 限定种类，可多个。可用值：config / premise / style / review / global / chapter / plot / character / lore / thread / file。缺省全搜（不含草稿与 review）。 |
+| `kinds` | string[] | 否 | 限定种类，可多个。可用值：config / premise / style / review / global / chapter / plot / character / lore / thread / annotation / sensitive / file。缺省全搜（不含草稿、review、annotation、sensitive）。 |
 | `from` | integer | 否 | 只搜第 from 章起的正文与细纲。 |
 | `to` | integer | 否 | 只搜到第 to 章为止的正文与细纲（查「前面说过没有」用 to=N-1）。 |
 | `regex` | boolean | 否 | 把 pattern 当正则。缺省 false（按字面量搜）。 |
-| `limit` | integer | 否 | 最多返回几条，上限 40。 |
+| `count` | boolean | 否 | 只报每份文件命中几次，不列原文；合计永远是全部的。缺省 false。 |
+| `offset` | integer | 否 | 逐条翻页：跳过前几条，第一页给 0，之后照结果末尾写的填；count=true 时按文件翻。翻页途中改掉命中处，后面的会往前挪，先翻完再改。 |
+| `limit` | integer | 否 | 最多返回几条，上限 40；count=true 时是最多列几份文件，上限 200。 |
 
 ```sh
 novelwarden mcp search --pattern "<值>"

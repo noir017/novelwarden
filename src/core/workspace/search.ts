@@ -13,7 +13,7 @@
  * 1. **跳过 `.trash/`、历史版本、内部文件与二进制**：回收站里躺着刚删掉的东西，搜出来等于没删；`.novelwarden/history/`
  *    是一份份被覆盖掉的旧稿（同一个理由：搜出来的不是现在的书）；工程库与会话记录（`isInternalPath`）不是作品内容；
  *    二进制读成 utf8 是一屏乱码。
- * 2. **单文件读入有上限**（复用 `MAX_EDITABLE_BYTES`），超了跳过并计入 `dropped`。
+ * 2. **单文件读入有上限**（复用 `MAX_EDITABLE_BYTES`），超了跳过并计入 `dropped`，路径另列在 `oversize`（翻页也拿不到它们）。
  * 3. **`dropped > 0` 时必须在返回值里说出来**（第 2 条：不静默截断）——
  *    三期的工具会把它转述给模型，模型不知道自己只看了一半会拿半份证据下结论。
  * 4. **默认按章号排序**，不按文件系统顺序：作者问「他前面说过吗」，
@@ -45,10 +45,12 @@ export interface SearchOptions {
   accept?: (kind: PathKind, rel: string) => boolean;
   /** 正则还是字面量。缺省字面量（作者搜的是人名地名，不是正则）。 */
   regex?: boolean;
-  /** 每个文件最多返回几条命中。缺省 5。 */
+  /** 每个文件最多返回几条命中。缺省 5；`Infinity` 不限（逐条翻页时用，名额不该挡住后面的）。 */
   perFile?: number;
   /** 总共最多返回几条。缺省 50。 */
   limit?: number;
+  /** 排好序之后跳过前几条，缺省 0。跳过的不计进 `dropped`（调用方自己要跳的）。 */
+  offset?: number;
   /** 命中行前后各带几行。缺省 1。 */
   context?: number;
 }
@@ -64,8 +66,23 @@ export interface SearchHit {
   after?: string[];
 }
 
+/** 一份文件里命中了几处。不受 `perFile` / `limit` / `offset` 影响，永远是全部。 */
+export interface SearchFileCount {
+  rel: string;
+  kind: ArtifactKind;
+  no?: number;
+  /** 几行命中。 */
+  lines: number;
+  /** 一共出现几次（一行里可以出现好几次）。 */
+  times: number;
+}
+
 export interface SearchResult {
   hits: SearchHit[];
+  /** 有命中的每一份文件各几处，顺序与 `hits` 同一个口径。 */
+  files: SearchFileCount[];
+  /** 太大、没有读的文件。 */
+  oversize: string[];
   /** 扫了几个文件。 */
   scanned: number;
   /** 因为超上限（或文件太大）被丢掉了几条。**必须报出来**（第 2 条）。 */
@@ -86,27 +103,29 @@ export async function search(
 ): Promise<SearchResult> {
   const perFile = clampPositive(opts.perFile, 5);
   const limit = clampPositive(opts.limit, 50);
+  const offset = clampPositive(opts.offset, 0);
   const context = Math.max(0, Math.trunc(opts.context ?? 1));
   const kinds = opts.kinds && opts.kinds.length > 0 ? new Set(opts.kinds) : undefined;
 
   if (!pattern) {
-    return { hits: [], scanned: 0, dropped: 0 };
+    return { hits: [], files: [], oversize: [], scanned: 0, dropped: 0 };
   }
 
   let note: string | undefined;
-  let matcher: (line: string) => boolean;
+  // 一行里出现几次，0 是没命中。
+  const literal = (line: string): number => (line.includes(pattern) ? line.split(pattern).length - 1 : 0);
+  let timesIn = literal;
   if (opts.regex) {
     try {
       const re = new RegExp(pattern);
-      matcher = (line) => re.test(line);
+      const all = new RegExp(pattern, 'g');
+      // 只匹配得到空串的写法（`^`、`x*`）也算这一行命中了一次。
+      timesIn = (line) => (re.test(line) ? Math.max(1, [...line.matchAll(all)].filter((m) => m[0] !== '').length) : 0);
     } catch {
       // 坏正则不抛：降级成字面量并说出来。作者输错一个括号不该什么都搜不到，
       // 更不该只看到一句「出错了」。
       note = `正则「${pattern}」写不通，已按字面量搜索。`;
-      matcher = (line) => line.includes(pattern);
     }
-  } else {
-    matcher = (line) => line.includes(pattern);
   }
 
   // 限定目录：越界给空结果，不抛（这条路径来自前端与模型）。
@@ -114,17 +133,19 @@ export async function search(
   if (opts.path !== undefined && opts.path.trim() !== '') {
     const normalized = normalizeRel(opts.path);
     if (normalized === undefined) {
-      return { hits: [], scanned: 0, dropped: 0, note: `路径超出工程目录：${opts.path}` };
+      return { hits: [], files: [], oversize: [], scanned: 0, dropped: 0, note: `路径超出工程目录：${opts.path}` };
     }
     rootRel = normalized;
   }
 
-  const files = await collectFiles(project, rootRel, kinds, opts.accept);
+  const candidates = await collectFiles(project, rootRel, kinds, opts.accept);
   const hits: SearchHit[] = [];
+  const files: SearchFileCount[] = [];
+  const oversize: string[] = [];
   let scanned = 0;
   let dropped = 0;
 
-  for (const file of files) {
+  for (const file of candidates) {
     const abs = project.pathOf(file.rel);
     let text: string;
     try {
@@ -132,6 +153,7 @@ export async function search(
       if (stat.size > MAX_EDITABLE_BYTES) {
         // 太大就跳过——但**要计进 dropped**，否则作者会以为那一章里没有他要找的东西。
         dropped++;
+        oversize.push(file.rel);
         continue;
       }
       text = decodeFileText(await fs.readFile(abs));
@@ -141,16 +163,18 @@ export async function search(
     scanned++;
 
     const lines = text.split(/\r?\n/);
-    let taken = 0;
+    const count: SearchFileCount = { rel: file.rel, kind: file.kind, no: file.no, lines: 0, times: 0 };
     for (const [i, line] of lines.entries()) {
-      if (!matcher(line)) {
+      const times = timesIn(line);
+      if (times === 0) {
         continue;
       }
-      if (taken >= perFile) {
+      count.lines++;
+      count.times += times;
+      if (count.lines > perFile) {
         dropped++;
         continue;
       }
-      taken++;
       hits.push({
         rel: file.rel,
         kind: file.kind,
@@ -161,17 +185,19 @@ export async function search(
         after: context > 0 ? lines.slice(i + 1, i + 1 + context) : undefined,
       });
     }
+    if (count.lines > 0) {
+      files.push(count);
+    }
   }
 
   // 按章号升序，无章号的排在最后（大纲、文风、角色卡都没有章号）。
   // 同章内按路径再按行号，输出稳定。
-  hits.sort(
-    (a, b) =>
-      (a.no ?? Number.MAX_SAFE_INTEGER) - (b.no ?? Number.MAX_SAFE_INTEGER) ||
-      a.rel.localeCompare(b.rel) ||
-      a.line - b.line
-  );
+  const byChapter = (a: SearchFileCount | SearchHit, b: SearchFileCount | SearchHit): number =>
+    (a.no ?? Number.MAX_SAFE_INTEGER) - (b.no ?? Number.MAX_SAFE_INTEGER) || a.rel.localeCompare(b.rel);
+  hits.sort((a, b) => byChapter(a, b) || a.line - b.line);
+  files.sort(byChapter);
 
+  hits.splice(0, offset);
   if (hits.length > limit) {
     dropped += hits.length - limit;
     hits.length = limit;
@@ -180,7 +206,7 @@ export async function search(
   if (dropped > 0) {
     log.debug(`检索「${pattern}」丢了 ${dropped} 条`, `扫了 ${scanned} 个文件，返回 ${hits.length} 条`);
   }
-  return { hits, scanned, dropped, note };
+  return { hits, files, oversize, scanned, dropped, note };
 }
 
 interface Candidate {
@@ -287,7 +313,7 @@ const NON_TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 function clampPositive(value: number | undefined, def: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+  if (typeof value !== 'number' || !(value > 0)) {
     return def;
   }
   return Math.trunc(value);

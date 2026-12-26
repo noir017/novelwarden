@@ -13,6 +13,7 @@
  * | 状态简报 | 第一次必贴；没变不贴；变了再贴 |
  * | 取消 | `notifications/cancelled` 与连接断开都中断那一次调用 |
  * | HTTP | 通知 202、坏 JSON 400、认不出的会话 404、DELETE 结束会话、GET 405、跨源 403 |
+ * | 会话空闲回收 | 一天没动静的清掉；用过的、还有调用在跑的留着 |
  * | 长调用 | `tools/call` 回 SSE：响应头先回、跑的期间发进度、读的一方走了就中断；只收 JSON 的照旧 |
  */
 const { describe, test } = require('node:test');
@@ -380,6 +381,52 @@ describe('HTTP', () => {
     assert.equal(evil.status, 403);
     const cli = await post(guarded, rpc('ping'));
     assert.equal(cli.status, 200);
+  });
+});
+
+// 不发 DELETE 就走掉的客户端（关终端、崩了）每连一次就留下一个会话，长跑的服务只增不减。
+describe('会话空闲回收', () => {
+  const HOUR = 3600_000;
+  const alive = async (h, sid) => (await post(h, rpc('ping'), { 'mcp-session-id': sid })).status === 200;
+
+  test('一天没动静的会话，下一个客户端连上来时清掉；期间用过的留着', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const h = makeHandler({ backend: fakeBackend().backend });
+    const [gone, used] = [await open(h), await open(h)];
+    t.mock.timers.tick(20 * HOUR);
+    assert.ok(await alive(h, used));
+    t.mock.timers.tick(5 * HOUR);
+    const fresh = await open(h);
+    assert.ok(await alive(h, used));
+    assert.ok(await alive(h, fresh));
+    // 与服务重启过一样回 404，客户端照规范重新 initialize。
+    assert.equal(await alive(h, gone), false);
+  });
+
+  test('隔了一夜（不到一天）再用：会话还在', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const h = makeHandler({ backend: fakeBackend().backend });
+    const sid = await open(h);
+    t.mock.timers.tick(14 * HOUR);
+    await open(h);
+    assert.ok(await alive(h, sid));
+  });
+
+  test('还有调用在跑的不清，也不中断那次调用', async (t) => {
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+    const b = fakeBackend();
+    let release;
+    b.hold = () => new Promise((r) => (release = r));
+    const h = makeHandler({ backend: b.backend });
+    const sid = await open(h);
+    const call = post(h, rpc('tools/call', { name: 'catalog', arguments: {} }), { 'mcp-session-id': sid });
+    while (!release) await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(30 * HOUR);
+    await open(h);
+    assert.equal(b.calls[0].signal.aborted, false);
+    release();
+    assert.match((await (await call).json()).result.content[0].text, /ran catalog/);
+    assert.ok(await alive(h, sid));
   });
 });
 
