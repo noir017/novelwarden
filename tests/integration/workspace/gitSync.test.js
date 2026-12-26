@@ -9,6 +9,7 @@
  * - 推送失败（坏远端）时保留本地提交并报错提示
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
+ * - 不丢作者的字：git 自己出错
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -490,5 +491,64 @@ describe('工程在大仓库的子目录里', () => {
     } finally {
       mgr.dispose();
     }
+  });
+});
+
+describe('不丢作者的字', () => {
+  const ONE = 'chapters/001-雪夜.txt';
+  const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
+  const write = (dir, rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text, 'utf8');
+  };
+  const commitAll = (dir, msg) => {
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', msg]);
+  };
+
+  /** 一本接了远端的书（自动同步已开），外加另一台机器上的一份克隆。 */
+  async function twoMachines(t, prefix) {
+    const bare = makeTempDir(`${prefix}bare-`);
+    git(bare, ['init', '--bare', '-b', 'main']);
+    const dir = makeTempDir(`${prefix}work-`);
+    const project = await initNovelDir(dir);
+    write(dir, 'chapters/002-雨夜.txt', '第二章。\n');
+    write(dir, 'chapters/003-晴.txt', '第三章。\n');
+    await project.setGitAutoSync(true);
+    initGitRepo(dir);
+    commitAll(dir, 'init');
+    git(dir, ['remote', 'add', 'origin', bare]);
+    git(dir, ['push', '-u', 'origin', 'main']);
+    const peer = makeTempDir(`${prefix}peer-`);
+    git(peer, ['clone', bare, '.']);
+    initPeer(peer);
+    const notices = [];
+    const mgr = new GitSyncManager(project, { throttleMs: 60_000, onNotify: (msg, level) => notices.push({ msg, level }) });
+    t.after(() => mgr.dispose());
+    await mgr.init();
+    return { bare, dir, project, peer, mgr, notices };
+  }
+
+  function initPeer(peer) {
+    git(peer, ['config', 'user.name', 'Peer']);
+    git(peer, ['config', 'user.email', 'peer@example.com']);
+    git(peer, ['config', 'core.autocrlf', 'false']);
+  }
+
+  function peerPush(peer, files) {
+    for (const [rel, text] of Object.entries(files)) {
+      write(peer, rel, text);
+    }
+    commitAll(peer, 'peer');
+    git(peer, ['push']);
+  }
+
+  test('git 自己出错（索引坏了）：报出来，不抛——没人接的异常会让独立版整个退出', async (t) => {
+    const { dir, mgr, notices } = await twoMachines(t, 'nw-gitsync-broken-');
+    fs.writeFileSync(path.join(dir, '.git', 'index'), 'garbage');
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error');
+    assert.ok(status.detail.includes('index'), status.detail);
+    assert.equal(notices.length, 1);
   });
 });

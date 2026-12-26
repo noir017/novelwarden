@@ -905,6 +905,9 @@ export class GitSyncManager {
         hasRemote: true,
       });
       return this.getStatus();
+    } catch (err) {
+      // 前面没单独接的 git 命令（`status` 遇上坏掉的索引、慢盘上超时）。定时器那头没人接这个异常，漏出去独立版（Bun）整个进程就退了。
+      return this.fail(classifyGitError(errorText(err), 'commit'), errorText(err));
     } finally {
       this.running = false;
       if (this.rerunAfterSync && this.enabled && !this.disposed) {
@@ -918,6 +921,14 @@ export class GitSyncManager {
         }
       }
     }
+  }
+
+  /** 这一轮没做成：状态与提示说的是同一句，最近一次提交的信息留着。 */
+  private fail(why: { phase: GitSyncPhase; label: string; detail: string }, raw: string): GitSyncStatus {
+    log.error(`Git 自动同步没做成：${why.detail}`, raw);
+    this.setStatus({ ...this.status, enabled: true, phase: why.phase, label: why.label, detail: why.detail });
+    this.opts.onNotify?.(why.detail, 'error');
+    return this.getStatus();
   }
 
   private scheduleIdleRetry(): void {
