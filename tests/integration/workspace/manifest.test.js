@@ -7,6 +7,7 @@
  * | 存章的那一会儿推的水位、拨的开关留得住 | 从前存章也改这份文件，拿早先读的那份整份写回 |
  * | 不认识的键原样留着；没变化不写 | 别的工具加的键不该丢；少一次写就少一份 Git diff |
  * | 建章、存章、改名、复制、删章都不动它，也不为它重扫全书 | 里面不记章节清单（清单现扫 `chapters/`）；从前每存一章扫一遍全书、多一份 Git diff |
+ * | 没初始化过的文件夹：存下一章就有了它，再存之前那一版进历史 | 只有小说工程才存历史版本；这一步漏掉的话，在这样的文件夹里改正文，改之前的字找不回来 |
  * | 旧工程留下的 `chapters` 数组：只读不动，下次写入时去掉 | 没人读它，留着只会越来越旧 |
  */
 const { describe, test, before, beforeEach, after } = require('node:test');
@@ -14,7 +15,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { loadBundle } = require('../../helpers/load');
-const { makeTempProject } = require('../../helpers/tmpProject');
+const { makeTempDir, makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
 const { cleanup } = require('../../helpers/teardown');
 
@@ -144,5 +145,27 @@ describe('章节清单不进 project.json', () => {
     await t.project.setGitAutoSync(true);
     const { chapters, ...rest } = old;
     assert.deepEqual(json(), { ...rest, gitAutoSync: true });
+  });
+});
+
+describe('没初始化过的文件夹', () => {
+  let bare;
+  let project;
+  before(() => {
+    bare = makeTempDir('manifest-bare');
+    project = bundle.project.NovelProject.open(bare.dir);
+    bare.write('chapters/001-雨夜.txt', '雨下了三天。\n');
+  });
+  after(() => cleanup(bare.dir, bundle.db));
+
+  test('在编辑器里存下一章就成了小说工程，下一次存之前那一版进历史', async () => {
+    const own = new bundle.workspace.Workspace(project);
+    assert.equal(await project.isInitialized(), false);
+    await own.write('chapters/001-雨夜.txt', { text: '第一稿。\n' }, { mode: 'overwrite', review: false });
+    assert.equal(await project.isInitialized(), true);
+    assert.deepEqual(Object.keys(JSON.parse(bare.read(FILE))).sort(), ['author', 'title', 'version']);
+    await own.write('chapters/001-雨夜.txt', { text: '第二稿。\n' }, { mode: 'overwrite', review: false });
+    const dir = `${bare.dir}/.novelwarden/history/chapters/001-雨夜.txt`;
+    assert.deepEqual(fs.readdirSync(dir).map((f) => fs.readFileSync(`${dir}/${f}`, 'utf8')), ['第一稿。\n']);
   });
 });

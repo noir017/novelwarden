@@ -26,7 +26,7 @@
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md`）按原文直接写，无记账。 |
 | [handlers/plot.ts](handlers/plot.ts) | 细纲渲染、写 `upstreamHash`、`renderFinalizedPlot` 定稿写回与副本清定稿指纹（`afterCopy`）。 |
-| [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）。 |
+| [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）；没初始化过的文件夹存下一章时补一份 `project.json`。 |
 | [handlers/doc.ts](handlers/doc.ts) | `style` / `review` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
 | [handlers/plain.ts](handlers/plain.ts) | `other` / `draft` 纯文本直通处理，无记账。 |
 

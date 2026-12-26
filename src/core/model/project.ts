@@ -1094,6 +1094,13 @@ export class NovelProject {
     }
   }
 
+  /** 没有 `project.json` 就照缺省值建一份；有就不动，读不懂的也不动。 */
+  async ensureManifest(): Promise<void> {
+    if (!(await this.isInitialized())) {
+      await this.updateManifest(() => undefined);
+    }
+  }
+
   /** 作者在界面上拨的开关：没存下要说出来（{@link updateManifest} 读不懂时返回 undefined）。 */
   private async setManifestSwitch(edit: (manifest: ProjectManifest) => void): Promise<void> {
     if (!(await this.updateManifest(edit))) {
