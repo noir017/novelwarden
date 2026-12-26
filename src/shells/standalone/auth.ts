@@ -133,6 +133,31 @@ export function safeNext(next: string | null | undefined): string {
   return next;
 }
 
+/**
+ * 出页面时带的头。`frame-ancestors`：别的网站不能把编辑器或登录页嵌进自己的框里骗人点；同源的不拦。
+ */
+export const PAGE_HEADERS = {
+  'content-type': 'text/html; charset=utf-8',
+  'content-security-policy': "frame-ancestors 'self'",
+} as const;
+
+/**
+ * 没配令牌时，请求要找的主机名必须是本机地址。
+ *
+ * 只绑回环挡得住别的机器，挡不住本机浏览器里的网页：`evil.com` 先解析到自己、再改解析到 127.0.0.1，那个页面跟本服务就成了
+ * 同源，同源的 GET 又不带 Origin，{@link isAllowedOrigin} 看不出来，书单与正文就被读走了。这时 Host 仍是 `evil.com`，认它就行。
+ * 配了令牌不查：经域名、反代访问时 Host 本来就不是本机。
+ */
+export function foreignHost(url: URL): Response | undefined {
+  if (isLoopbackHost(url.hostname)) {
+    return undefined;
+  }
+  return new Response(`没设访问令牌时只认本机地址（127.0.0.1、localhost）。要经域名或反代访问，请先设环境变量 ${TOKEN_ENV}。`, {
+    status: 403,
+    headers: { 'content-type': 'text/plain; charset=utf-8' },
+  });
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
@@ -176,14 +201,14 @@ export function loginPage(next: string, failed: boolean): string {
 export function loginRequired(url: URL): Response {
   return new Response(loginPage(url.pathname + url.search, false), {
     status: 401,
-    headers: { 'content-type': 'text/html; charset=utf-8' },
+    headers: PAGE_HEADERS,
   });
 }
 
 /** `/login`：GET 出登录页，POST 核对令牌、种 cookie、303 跳回。 */
 export async function handleLogin(req: Request, token: string): Promise<Response> {
   const html = (body: string, status: number) =>
-    new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    new Response(body, { status, headers: PAGE_HEADERS });
   const url = new URL(req.url);
   if (req.method === 'GET') {
     return html(loginPage(safeNext(url.searchParams.get('next')), false), 200);

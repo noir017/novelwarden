@@ -36,8 +36,10 @@ import { CachedAsset, PRODUCT_VERSION, assetBytes, faviconAsset, packDynamicAsse
 import {
   LEGACY_TOKEN_ENV,
   LOGIN_PATH,
+  PAGE_HEADERS,
   TOKEN_ENV,
   bearerToken,
+  foreignHost,
   handleLogin,
   isAllowedOrigin,
   isAuthorized,
@@ -105,6 +107,10 @@ export function createStandaloneFetch(
   const { token, grants, mcp, rest } = deps;
   return (req, server) => {
     const url = new URL(req.url);
+    const foreign = token ? undefined : foreignHost(url);
+    if (foreign) {
+      return foreign;
+    }
     const isMcp = url.pathname === MCP_PATH;
     // 授权令牌只认 `/mcp`；`/api/*`、页面、WebSocket 一律不认。
     const grant = isMcp ? grants.verify(bearerToken(req)) : undefined;
@@ -175,7 +181,7 @@ export function createStandaloneFetch(
         return new Response(null, { status: 302, headers: { location: target.pathname + target.search } });
       }
       const html = standalonePage(project, PRODUCT_VERSION, { systemOpen: canOpenWithSystem() });
-      return conditionalResponse(req, packDynamicAsset('text/html; charset=utf-8', html), 'no-cache');
+      return conditionalResponse(req, packDynamicAsset(PAGE_HEADERS['content-type'], html), 'no-cache', PAGE_HEADERS);
     }
     if (url.pathname.startsWith('/media/')) {
       const asset = assetBytes(url.pathname.slice('/media/'.length));
@@ -204,17 +210,19 @@ export function createStandaloneFetch(
  * 开发期资源内容会变但版本号不一定变（见 page.ts 对 `PRODUCT_VERSION` 的注释），
  * 没有强缓存就不会吃到脏内容，304 本身已经把重复下载的成本降到了响应头那几十字节。
  */
-function conditionalResponse(req: Request, asset: CachedAsset, cacheControl: string): Response {
+function conditionalResponse(req: Request, asset: CachedAsset, cacheControl: string, extra: Record<string, string> = {}): Response {
   const ifNoneMatch = req.headers.get('if-none-match');
   if (ifNoneMatch && etagMatches(ifNoneMatch, asset.etag)) {
     return new Response(null, {
       status: 304,
-      headers: { etag: asset.etag, 'cache-control': cacheControl, vary: 'accept-encoding' },
+      // 附带的头 304 也要给：浏览器拿它更新缓存里那一份，升级前缓存下来的页面才补得上。
+      headers: { ...extra, etag: asset.etag, 'cache-control': cacheControl, vary: 'accept-encoding' },
     });
   }
   const acceptsGzip = (req.headers.get('accept-encoding') ?? '').includes('gzip');
   const useGzip = acceptsGzip && asset.raw.byteLength > 512;
   const headers: Record<string, string> = {
+    ...extra,
     'content-type': asset.mime,
     etag: asset.etag,
     'cache-control': cacheControl,

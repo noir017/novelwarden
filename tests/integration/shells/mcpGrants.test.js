@@ -10,6 +10,7 @@
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const net = require('node:net');
 const { PassThrough } = require('node:stream');
 const { loadModule } = require('../../helpers/load');
@@ -209,6 +210,67 @@ describe('独立版 /mcp 授权令牌（未设 NOVELWARDEN_TOKEN）', () => {
     const pb = await plain.json();
     assert.ok(pb.result.content[0].text.includes('状态简报'));
     assert.equal(fx.calls[fx.calls.length - 1].origin, undefined);
+  });
+});
+
+describe('独立版：别的网站冒充本机、把页面嵌进去', () => {
+  /** `fetch` 不许自己改 Host，用 node:http 发。 */
+  const get = (port, path, headers = {}) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port, path, headers }, (res) => {
+          let body = '';
+          res.on('data', (c) => (body += c));
+          res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        })
+        .on('error', reject);
+    });
+
+  test('没设令牌：Host 不是本机地址的一律不答（DNS 重绑定的页面读不到书），并说怎么办', async () => {
+    const fx = await startFixture({ token: undefined });
+    try {
+      for (const path of ['/', '/api/status', '/api/tools', '/media/view.js', '/mcp']) {
+        const res = await get(fx.port, path, { host: `evil.example:${fx.port}` });
+        assert.equal(res.status, 403, path);
+        assert.match(res.body, /NOVELWARDEN_TOKEN/);
+      }
+      for (const host of [`127.0.0.1:${fx.port}`, `localhost:${fx.port}`, `[::1]:${fx.port}`, 'LOCALHOST']) {
+        assert.equal((await get(fx.port, '/api/status', { host })).status, 200, host);
+      }
+    } finally {
+      fx.stop();
+    }
+  });
+
+  test('设了令牌：经域名、反代访问照旧', async () => {
+    const token = 'global-secret-token-0123456789';
+    const fx = await startFixture({ token });
+    try {
+      const host = 'novel.example';
+      assert.equal((await get(fx.port, '/api/status', { host, authorization: `Bearer ${token}` })).status, 200);
+      assert.equal((await get(fx.port, '/login', { host })).status, 200);
+    } finally {
+      fx.stop();
+    }
+  });
+
+  test('主页面与登录页不许别的网站嵌', async () => {
+    const open = await startFixture({ token: undefined });
+    const locked = await startFixture({ token: 'global-secret-token-0123456789' });
+    try {
+      const pages = [
+        await get(open.port, '/?project=%2Fbooks%2Fa'),
+        await get(locked.port, '/'),
+        await get(locked.port, '/login'),
+      ];
+      assert.deepEqual(pages.map((p) => p.status), [200, 401, 200]);
+      for (const page of pages) {
+        assert.equal(page.headers['content-security-policy'], "frame-ancestors 'self'");
+      }
+    } finally {
+      open.stop();
+      locked.stop();
+    }
   });
 });
 
