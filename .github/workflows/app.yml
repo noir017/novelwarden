@@ -54,9 +54,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       # 编译 Rust 壳很慢，缓存能把重复构建从几分钟压到几十秒。
+      # shared-key 与 release.yml 用同一个：在 main 上跑这条，存下的缓存发版时用得上。
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src/shells/desktop
+          shared-key: desktop
 
       # sidecar 由 tauri.conf.json 的 beforeBuildCommand 自动构建，
       # 不必在这里单独跑一步。

@@ -51,7 +51,9 @@ jobs:
       - run: npm ci
 
       # 闸门：测试挂了就不要出镜像。镜像里的构建不跑测试，所以在这里跑。
+      # 发版时（给了版本号）release.yml 的 test 已经跑过同一个提交，等它过了才调过来，不再跑。
       - name: 跑测试
+        if: ${{ !inputs.version }}
         run: npm test
 
       - name: 定镜像名与标签

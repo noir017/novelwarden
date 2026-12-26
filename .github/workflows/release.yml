@@ -10,6 +10,9 @@
 # `git push --follow-tags` 推上来就到这里。所以这条流水线**不改版本号、不往 main 写**，
 # 只核对 tag 与 package.json 对得上。
 #
+# 全量测试在 Linux 上只跑一遍（test），Windows 的桌面构建另跑自己平台的一遍。会往外发的两处（docker 推镜像、
+# release 发 Release）都等 test 过了才动；别的 job 只产出中间产物，不等它，与它并行。
+#
 # 只认 tag 触发：这条流水线要编两次 Rust 壳、跑两遍全量测试，是仓库里最贵的一个 job，
 # 不该由推 main 引发；而 tag 本身就是「决定发版」这件事。
 name: release
@@ -56,10 +59,9 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "本次发布版本：$v"
 
-  # ── 2) VS Code 扩展 + 独立版可执行 ──────────────────────────────
-  # 这两样合成一个 job：都只依赖 Node/Bun，不需要 Rust，也不需要原生 Windows
-  # ——Bun 能交叉编译出 .exe。合在一起省一次 npm ci 和一遍测试。
-  bundles:
+  # ── 2) 闸门：全量测试（Linux）──────────────────────────────────
+  # 测试挂了就不该有产物流出去：docker 与 release 都 needs 它。
+  test:
     needs: version
     runs-on: ubuntu-latest
     steps:
@@ -76,9 +78,28 @@ jobs:
 
       - run: npm ci
 
-      # 闸门：测试挂了就不该有产物流出去。
       - name: 跑测试
         run: npm test
+
+  # ── 3) VS Code 扩展 + 独立版可执行 ──────────────────────────────
+  # 这两样合成一个 job：都只依赖 Node/Bun，不需要 Rust，也不需要原生 Windows
+  # ——Bun 能交叉编译出 .exe。合在一起省一次 npm ci。
+  bundles:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: npm ci
 
       # 独立版：两个平台都由 Bun 交叉编译，产物带平台后缀便于区分。
       - name: 构建独立版（linux + windows）
@@ -119,7 +140,7 @@ jobs:
             dist/novelwarden-windows-x64.exe
           if-no-files-found: error
 
-  # ── 3) 桌面安装包 ───────────────────────────────────────────────
+  # ── 4) 桌面安装包 ───────────────────────────────────────────────
   # Rust 壳不能交叉编译，所以每个平台一台原生 runner。
   desktop:
     needs: version
@@ -149,7 +170,9 @@ jobs:
 
       - run: npm ci
 
-      - name: 跑测试
+      # Linux 那一遍在 test 里；Windows 的路径、文件占用跟 Linux 不一样，自己跑一遍。
+      - name: 跑测试（Windows）
+        if: matrix.name == 'windows'
         run: npm test
 
       - name: Linux 构建依赖
@@ -162,9 +185,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       # 编 Rust 壳很慢，缓存能把重复构建从几分钟压到几十秒。
+      # shared-key 与 app.yml 用同一个：缺省的键带 job 名，两边对不上。缓存按分支隔离，tag 只读得到 main 上存的
+      # （别的 tag 存的读不到），所以发版前在 main 上手动跑过 app.yml，这里才命中。
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src/shells/desktop
+          shared-key: desktop
 
       # sidecar 由 tauri.conf.json 的 beforeBuildCommand 自动构建，不必单独跑。
       #
@@ -200,11 +226,11 @@ jobs:
             src/shells/desktop/target/release/bundle/*/*.msi
           if-no-files-found: error
 
-  # ── 4) Docker 镜像 ──────────────────────────────────────────────
-  # 整条流程在 docker.yml 里（手动点也走它，自带测试闸门与冒烟），这里只给版本号。
-  # 和别的 job 并行，不阻塞 Release 发布。镜像推上 GHCR 即更新 :X.Y.Z 与 :latest。
+  # ── 5) Docker 镜像 ──────────────────────────────────────────────
+  # 整条流程在 docker.yml 里（手动点也走它），这里只给版本号；给了版本号它就不再跑测试，所以要等 test。
+  # 不阻塞 Release 发布。镜像推上 GHCR 即更新 :X.Y.Z 与 :latest。
   docker:
-    needs: version
+    needs: [version, test]
     uses: ./.github/workflows/docker.yml
     with:
       version: ${{ needs.version.outputs.version }}
@@ -213,7 +239,7 @@ jobs:
       contents: read
       packages: write
 
-  # ── 5) Android 安装包 ───────────────────────────────────────────
+  # ── 6) Android 安装包 ───────────────────────────────────────────
   # 整条流程在 android.yml 里（手动点出 debug 包也走它）。发版密钥在仓库 secrets 里，缺了这一步就失败，
   # 整个 Release 停下——不能退回 debug 签名，签名不同的包装过的人升不了级。
   android:
@@ -225,9 +251,9 @@ jobs:
       NOVELFORGE_KEYSTORE_BASE64: ${{ secrets.NOVELFORGE_KEYSTORE_BASE64 }}
       NOVELFORGE_KEYSTORE_PASSWORD: ${{ secrets.NOVELFORGE_KEYSTORE_PASSWORD }}
 
-  # ── 6) 汇总成 Release ───────────────────────────────────────────
+  # ── 7) 汇总成 Release ───────────────────────────────────────────
   release:
-    needs: [version, bundles, desktop, android]
+    needs: [version, test, bundles, desktop, android]
     runs-on: ubuntu-latest
     steps:
       # 按名字只取 bundles 与 desktop-*，不能不带名字全拉：docker job 里的

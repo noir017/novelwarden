@@ -50,7 +50,9 @@ jobs:
       - run: npm ci
 
       # 闸门：壳不该掩盖核心的问题。测试挂了就不要出包。
+      # 发版时 release.yml 的 test 跑同一个提交，挂了就不发 Release，这里不再跑。
       - name: 跑测试
+        if: ${{ !inputs.release }}
         run: npm test
 
       - name: 打包
