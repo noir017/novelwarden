@@ -26,7 +26,7 @@
 | [serve.ts](serve.ts) | 起 HTTP + WebSocket 服务、与运行时无关的那一面：形状照 `Bun.serve` 摆（`fetch(req, ctl)` + `websocket` 三个回调），有 `Bun` 这个全局就原样交给 `Bun.serve`，没有就交给 `nodeServe.ts`。 |
 | [nodeServe.ts](nodeServe.ts) | node 上的监听：`node:http` + `ws`（开发依赖，打包进单文件）。眼下只有 Android 壳走这里（手机上只有 Termux 编的 node）。 |
 | [assets.ts](assets.ts) | `/media/*` 的字节来源（内嵌资源表）。与 `page.ts` 分开：拼一段 HTML 不该牵进那个几十 MB 的生成文件。 |
-| [systemOpen.ts](systemOpen.ts) | 交给系统默认程序打开（`explorer` / `open` / `xdg-open`）。开浏览器与编辑器的「外部打开」共用这一份。 |
+| [systemOpen.ts](systemOpen.ts) | 交给系统默认程序打开（`explorer` / `open` / `xdg-open`）。开浏览器与编辑器的「外部打开」共用这一份；`canOpenWithSystem` 探测有没有这样的程序，没有（容器里）时页面不给「在系统中打开」「外部打开」。 |
 | `mediaAssets.ts` | **生成文件**（已 gitignore）。由 [scripts/embed-media.js](../../../scripts/embed-media.js) 把前端资源 base64 内嵌（`.js` / `.css` 取自构建产物 `dist/media/`，`icon.svg` 取自 `media/`），使单文件可执行不依赖外部资源。`npm run typecheck` / `test:e2e` / `dist` 前会自动生成。 |
 
 ## 关键设计

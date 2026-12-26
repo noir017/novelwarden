@@ -6,7 +6,7 @@
  * | 重建全文大纲：章章都定稿过也先问，报批数与次数；取消零调用、全文大纲不动 | 第 4 条：不偷偷烧 token。从前只有有没定稿的章时才问（⚑9） |
  * | 提取文风：第一次（style.md 还是模板）也先问，按钮是「开始提取」；已有内容时是「覆盖」 | 从前只有覆盖时才问 |
  * | 提取角色卡：挑完章先问；取消零调用 | 从前挑完章就调 |
- * | 换了模型，这一次只用它 | 确认框的规矩（docs/design/plans/2026-10-20-call-choice.md） |
+ * | 换了模型，这一次只用它 | 确认框的规矩（docs/design/archive/plans/2026-10-20-call-choice.md） |
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');

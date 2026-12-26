@@ -12,6 +12,7 @@
  * | 「⋯」 | 预览、并排打开细纲、加批注、批注面板、一键排版、半角转全角、段落格式、历史版本、存档点、还原、外部打开、另存为；「并排打开细纲」开到第二块 |
  * | 宽屏去掉「保存」 | 原来工具栏那几颗都还在 DOM 里（窄屏「⋯」要列），宽屏上藏起来 |
  * | 章节索引更新 | 字数、状态跟着变 |
+ * | 没有系统程序（容器里） | 「⋯」里没有「外部打开」，别的项一个不少 |
  *
  * 上一章 / 下一章在 chapterNav.test.js；窄屏只露 ‹ ›、章名、状态与主按钮在 mobileNav.test.js。
  */
@@ -178,5 +179,17 @@ describe('编辑器标题栏', { skip: JSDOM_SKIP }, () => {
     ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex(tree.plots) });
     assert.equal(part('.ed-tb-words').textContent, '3100 / 3000 字');
     assert.equal(part('.ed-pill').textContent, '未同步');
+  });
+});
+
+describe('编辑器标题栏：服务那台机器没有系统程序（容器里）', { skip: JSDOM_SKIP }, () => {
+  test('「⋯」里没有「外部打开」，前后几项照旧', () => {
+    const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: ['pointerCapture', 'confirm'], systemOpen: false });
+    ui.post({ type: 'init', state: { initialized: true, plots: [], models: [], syncJudge: true } });
+    ui.post({ type: 'chapterIndex', chapters: sampleChapterIndex() });
+    ui.post({ type: 'editorOpen', file: file('chapters/002-入镇.md', '# 入镇\n\n正文') });
+    ui.clickEl(ui.doc.querySelector('#edToolbar .ed-tb-more'));
+    const labels = [...ui.doc.querySelectorAll('.wb-menu-drop .wb-menu-label')].map((n) => n.textContent);
+    assert.deepEqual(labels.slice(-3), ['存档点…', '还原（放弃修改）', '另存为…']);
   });
 });

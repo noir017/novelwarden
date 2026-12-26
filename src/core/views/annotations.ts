@@ -3,7 +3,7 @@
  *
  * 每条批注都按被批文件**此刻**的文字现定位（`locateAnnotation`），定位不到的照样列出来（界面上标「原文已改动」，
  * agent 那边说清楚），不静默丢（第 2 条）。界面（`controller/annotations.ts`）、MCP 工具（`tools/novel/annotations.ts`）、
- * Agent 页的「批注」附件（`controller/agent.ts`）与状态简报（`stateBrief.ts`）读的是同一份。
+ * Agent 页的「批注」附件（`extensions/acp/controller.ts`）与状态简报（`stateBrief.ts`）读的是同一份。
  *
  * 给 agent 看的带标记全文（{@link annotatedViewOf}）也在这里：MCP 的 `annotations open` 与「交给 Agent」挂的附件是同一份字。
  */

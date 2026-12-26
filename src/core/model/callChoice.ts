@@ -1,6 +1,6 @@
 /**
  * 调模型之前那一问里的两个下拉框：作者为**这一次**挑模型与上下文详细度，不写回设置
- * （docs/design/plans/2026-10-20-call-choice.md）。
+ * （docs/design/archive/plans/2026-10-20-call-choice.md）。
  *
  * 宿主怎么问见 `Host.confirmCall`，core 只经 `features/askCall.ts` 问；挑完的活跑在
  * `runtime/callScope.ts` 的 `withCallChoice` 里，`readConfig()` 在那里面读到的就是这一份。

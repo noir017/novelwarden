@@ -45,8 +45,9 @@ const LOGO_SVG =
  * @param version 「帮助 → 关于」里显示的版本号。由调用方传：它在编译时写进内嵌资源表
  *   （`assets.ts` 的 `PRODUCT_VERSION`），这个模块不牵那张表。从前这里运行时去读
  *   `package.json`，`bun build --compile` 出来的单文件旁边没有这个文件，装出来的版本永远是 0.0.0。
+ * @param opts.systemOpen 服务那台机器上有没有能打开文件的系统程序，由调用方探测（`systemOpen.ts`）。没说当有。
  */
-export function standalonePage(root?: string, version = '0.0.0'): string {
+export function standalonePage(root?: string, version = '0.0.0', opts: { systemOpen?: boolean } = {}): string {
   // 有内置编辑器、但宿主取不到原生编辑器选区（「加入选区」由前端问内置编辑器要，没选中才弹粘贴框），
   // 也没有原生设置界面可跳；一个进程能同时开几个工程、每个窗口一个——这几个能力位就是这个壳与插件壳的全部界面差异。
   const caps = {
@@ -57,6 +58,7 @@ export function standalonePage(root?: string, version = '0.0.0'): string {
     hostedAgents: hasAddonCapability('hostedAgents'),
     // 对话栏跟着编辑区当前那一章走：头上一行上下文代替「当前章」下拉，新对话放在对话栏头上（下面）。
     followEditor: true,
+    systemOpen: opts.systemOpen !== false,
   };
   const extraStyles = addonMediaStyles()
     .map((name) => `<link href="/media/${name}" rel="stylesheet">`)
@@ -139,7 +141,7 @@ ${tabbar(
 ${projectPane({ projectNav: true })}
 
 <!-- 文件页：插件形态由 VS Code 自己的资源管理器承担，那边不装配这一块。 -->
-${filesPane()}
+${filesPane(caps)}
 
 <!-- 版本页：编辑区当前那份文件的时间线（editor.js 画）。插件形态用 VS Code 自己的时间线，不装配。 -->
 ${versionsPane()}
@@ -195,7 +197,7 @@ ${versionsPane()}
           <ol class="nf-welcome-steps">
             <li><strong>写新书</strong>：「新建一本书」起个书名，再在左边「章节」里新建第 1 章，中间就能写。</li>
             <li><strong>已经写好的书</strong>：「导入写好的书」挑一本 txt，按「第一章 雪夜」这样单独一行的章标题切成一章一份。</li>
-            <li><strong>让它帮你整理</strong>：到「设置」配一个模型。导入的书点对话栏的主按钮「从已写正文补齐」；之后每写完一章点一下「同步」，细纲、角色卡、设定、剧情线就跟到这一章。</li>
+            <li><strong>让它帮你整理</strong>：到「设置」配一个模型。导入的书在左边「章节」最上面的「全书」上点右键，选「从已写正文补齐…」；之后每写完一章点一下「同步」，细纲、角色卡、设定、剧情线就跟到这一章。</li>
             <li>光写字不需要模型。书就是文件夹里的普通文件，可以拿 Git 备份；已经在用的书用「打开文件夹」。</li>
           </ol>
           <dl>

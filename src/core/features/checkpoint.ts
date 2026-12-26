@@ -1,10 +1,10 @@
 /**
- * 存档点的两件功能层的事（存储在 `workspace/checkpoints.ts`，设计见 `docs/design/plans/2026-10-20-checkpoints.md`）：
+ * 存档点的两件功能层的事（存储在 `workspace/checkpoints.ts`，设计见 `docs/design/archive/plans/2026-10-20-checkpoints.md`）：
  *
- * - {@link checkpointBefore}：批量动作之前自动存一个。十一处批量动作（批量写章、补齐架构、批量拆细纲、全书替换、按目录
- *   整理设定、批量展开设定、导入原稿、从已写正文补齐、立即同步、从正文补记叙事线、补推 / 重推故事时间）在作者点了「开始」、第一次写盘之前调它。钩子在功能层，
- *   外部 agent 经 MCP 调同一个批量功能也一样先存。与最近一个存档点一模一样就不另存。**绝不抛**：存不下只记一条 warn，
- *   批量动作照常跑（第 1 条；每份文件覆盖之前照样存历史版本）。
+ * - {@link checkpointBefore}：批量动作之前自动存一个。全书替换、按目录整理设定、导入原稿、从已写正文补齐、立即同步、标为未改剧情、
+ *   整理名字副本、从正文补记叙事线、补推 / 重推故事时间，都在作者点了「开始」、第一次写盘之前调它（钩子在功能层）。
+ *   与最近一个存档点一模一样就不另存。**绝不抛**：存不下只记一条 warn，批量动作照常跑（第 1 条；每份文件覆盖
+ *   之前照样存历史版本）。
  * - {@link restoreCheckpoint}：退回（单份或整本）的编排。面板上点了两下「退回」就是那一问（第 3 条）。
  */
 import { describeError, scoped } from '../runtime/logger';
@@ -25,7 +25,7 @@ import { annotationFilesFirst } from '../workspace/annotationFollow';
 const log = scoped('存档点');
 
 /**
- * 批量动作之前自动存一个存档点，`note` 是给人看的那一句（「批量写章之前（第 12–20 章）」）。返回存档点的名字
+ * 批量动作之前自动存一个存档点，`note` 是给人看的那一句（「同步章节细纲之前（3 章）」）。返回存档点的名字
  * （与最近一个一模一样时是最近那一个）；还不是小说工程、存不下都给 undefined。绝不抛。
  */
 export async function checkpointBefore(project: NovelProject, note: string): Promise<string | undefined> {

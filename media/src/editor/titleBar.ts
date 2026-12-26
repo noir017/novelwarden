@@ -28,6 +28,7 @@ import type { MenuItem, PaletteCommand, TitleMenuGroup } from '../globals';
 import { iconButton } from '../icons';
 import { FINALIZE_CALLS, ONE_CALL, describeCalls } from '../protocol';
 import type { CallEstimate, ChapterAction, ChapterIndexEntry, InMessage } from '../protocol';
+import { canOpenInSystem } from '../systemOpen';
 import { touchDevice } from '../touch';
 import type { MenuEntry } from '../view/menubar';
 import { onMessage } from '../vscodeApi';
@@ -361,8 +362,8 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     const group = (name: TitleMenuGroup) => menuGroup(name);
     const tail: MenuEntry[] = [
       own(refs.revertBtn, '还原（放弃修改）'),
-      // 「外部打开」用的是服务端那台机器上的程序，手机、平板上点了没反应。
-      ...(touchDevice() ? [] : [own(refs.externalBtn, '外部打开')]),
+      // 「外部打开」用的是服务端那台机器上的程序：手机、平板上点了没反应，容器里根本没有。
+      ...(touchDevice() || !canOpenInSystem() ? [] : [own(refs.externalBtn, '外部打开')]),
       ...group('saveAs'),
     ];
     return joinGroups([view, group('annotations'), group('format'), group('versions'), tail]);

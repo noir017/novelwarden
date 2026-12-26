@@ -134,7 +134,7 @@ function buildProjectPage(tree: ProjectTree): void {
 
   // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
   const deriveItems = () => [
-    { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
+    { label: '从已写正文补齐（细纲、角色卡、设定、全文大纲、叙事线）…', run: () => projectAction('deriveFromText') },
     { sep: true as const },
   ];
   if (inNav) {
@@ -277,7 +277,7 @@ function buildProjectPage(tree: ProjectTree): void {
     );
   }
 
-  // 时间线（故事时间，2026-10-24 重做）：叙事线页签里单独一组，排在叙事线组前面。时间线文件不在、也没有要补推的章时不画。
+  // 时间线（故事时间，2026-10-24 重做）：叙事线页签里单独一组，排在叙事线组前面。一行故事时间都没有、也没有要补推的章时不画。
   // 历法与起点在标题的悬停里（同日时间线总览：原来是组里第一行、点了就改，作者嫌反人类），改走右键。
   if (tree.threads.timeline) {
     threads.appendChild(

@@ -4,7 +4,7 @@
  * 迁自 scripts/smoke-view.js 的这两节：
  *   == 内置编辑器：两块编辑区 ==（1390） == 内置编辑器：右键菜单与标签搬家 ==（2441）
  *
- * 走的是 html.ts 的 body：editor.js 只在有 `#wbEditor` 时才跑，插件形态的
+ * 走的是 shells/standalone/page.ts 的 body：editor.js 只在有 `#wbEditor` 时才跑，插件形态的
  * body 里没有那块 DOM，它会直接退出——所以覆盖它必须用独立版的结构。
  */
 const { describe, test, before } = require('node:test');

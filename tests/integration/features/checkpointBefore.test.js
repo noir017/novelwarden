@@ -1,6 +1,6 @@
 /**
  * 批量动作之前自动存一个存档点（`features/checkpoint.ts` 的 `checkpointBefore`，设计见
- * docs/design/plans/2026-10-20-checkpoints.md「自动存档点」）。真临时工程 + 假模型。
+ * docs/design/archive/plans/2026-10-20-checkpoints.md「自动存档点」）。真临时工程 + 假模型。
  *
  * | 断言 | 为什么 |
  * |---|---|

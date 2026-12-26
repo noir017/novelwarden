@@ -264,7 +264,7 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
 
   if (p.no === nextNo) {
     const go = mk('button', 'chip-btn row-go', '去写这一章');
-    go.title = '进入这一章：对话页的主按钮就是它的下一步';
+    go.title = '进入这一章：对话页切到它，接着写正文或讨论';
     go.addEventListener('click', (e) => {
       e.stopPropagation();
       vscode.postMessage({ type: 'selectPlot', plotRelPath: p.relPath });
@@ -405,7 +405,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
   const span = v.from === undefined ? '空' : v.from === v.to ? `第 ${v.from} 章` : `第 ${v.from}–${v.to} 章`;
   const meta = mk('span', 'meta', `${span}${v.words > 0 ? ` · ${formatWords(v.words)}` : ''}${v.latest ? ' · 新章落这里' : ''}`);
   if (v.latest) {
-    meta.title = '新建细纲、新建章节文件、拆细纲排出的新章默认落进这一卷';
+    meta.title = '新建细纲、新建章节文件时，新章默认落进这一卷';
   }
   row.appendChild(meta);
 

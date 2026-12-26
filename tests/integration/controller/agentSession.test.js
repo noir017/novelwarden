@@ -1,5 +1,5 @@
 /**
- * 托管 ACP agent 会话控制（`controller/agent.ts` + `controller/mcp.ts` origin 路由）集成测试。
+ * 托管 ACP agent 会话控制（`extensions/acp/controller.ts` + `controller/mcp.ts` origin 路由）集成测试。
  *
  * 用手写的假 `AgentRuntime`（按剧本发事件）覆盖：
  * - 未 attach 时功能不出现

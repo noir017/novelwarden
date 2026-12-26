@@ -1,5 +1,5 @@
 /**
- * 编辑区「时间线总览」标签（`media/src/editor/timelineOverview.ts`，2026-10-24，设计稿 docs/design/plans/2026-10-24-timeline-page.md）。
+ * 编辑区「时间线总览」标签（`media/src/editor/timelineOverview.ts`，2026-10-24，设计稿 docs/design/archive/plans/2026-10-24-timeline-page.md）。
  * 数据由后端推来（`timelineOverview`），这里按消息造；后端怎么算在 tests/unit/views/timeline.test.js 与
  * tests/integration/views/timelineOverview.test.js。工程页「时间线」组的入口在 tests/dom/view/threadsRow.test.js。
  *
@@ -10,7 +10,7 @@
  * | 竖轴 | 月份分隔（带季节）、一个日子一行（大字日子、小字第几天）、空了 2 天以上插「N 天后」（照上一行最晚的结尾算） |
  * | 卡片 | 状态点、章号章名、时段与比上一章、依据；事件收着最多 3 条（线名小标签带色块）；没事件给梗概；对账红字；回忆虚线 |
  * | 展开 | 单击展开详情与全部事件（带原文），再点收起；选中 |
- * | 右键 | 卡片：改时间、重推、打开正文 / 细纲 / 时间线文件；标题栏：改历法与起点、补推、重推、打开文件、刷新（设置都在右键） |
+ * | 右键 | 卡片：改时间、重推、打开正文 / 细纲 / 小说配置；标题栏：改历法与起点、补推、重推、打开文件、刷新（设置都在右键） |
  * | 对账 | 一条一行；带章号的点了展开那一章 |
  * | 筛选 | 只看有问题的、只看某条线；「N 天后」照留下的重算；定位过来的章被筛掉时放开筛选 |
  * | 定位 | `nf-timeline-command` 带章号：展开、选中 |
@@ -21,7 +21,7 @@ const { describe, test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, viewState, sampleTree } = require('../../helpers/dom');
 
-const TL = '.novelwarden/threads/时间线.md';
+const TL = '.novelwarden/config.md';
 
 const ev = (thread, color, type, what, evidence, foreshadowing) => ({
   thread,
@@ -288,7 +288,7 @@ describe('时间线总览 · 竖轴与卡片', { skip: JSDOM_SKIP }, () => {
     assert.ok(!h.card(1).classList.contains('is-open'));
   });
 
-  test('右键卡片：改时间、重推这一章、从这一章起重推、打开正文 / 细纲 / 时间线文件；发的是工程页同一个动作', () => {
+  test('右键卡片：改时间、重推这一章、从这一章起重推、打开正文 / 细纲 / 小说配置；发的是工程页同一个动作', () => {
     const items = h.ui.itemsOf(h.ui.rightClick(h.card(3)));
     assert.deepEqual(items, ['改时间…', '重推这一章', '从这一章起重推（到第 8 章）', '打开这一章', '打开细纲', '打开小说配置']);
     const n = h.ui.sent.length;

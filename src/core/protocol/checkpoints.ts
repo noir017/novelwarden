@@ -1,5 +1,5 @@
 /**
- * 存档点（工程页「存档点…」弹窗）的消息负载。设计见 `docs/design/plans/2026-10-20-checkpoints.md`。
+ * 存档点（工程页「存档点…」弹窗）的消息负载。设计见 `docs/design/archive/plans/2026-10-20-checkpoints.md`。
  *
  * - 列表：前端发 `listCheckpoints`，后端回 `checkpoints`（新的在前）。存一个（`createCheckpoint`）、写备注
  *   （`noteCheckpoint`：手动的改备注，自动的就此留住）之后也重推它。

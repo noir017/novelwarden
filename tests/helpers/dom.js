@@ -68,9 +68,9 @@ function bodyHtml() {
 }
 
 /** 独立版的 body（含 #wbEditor 等工作台结构）。 */
-function standaloneBodyHtml() {
+function standaloneBodyHtml(systemOpen) {
   const { standalonePage } = loadModule('src/shells/standalone/page.ts');
-  return extractBody(standalonePage(), 'standalonePage');
+  return extractBody(standalonePage(undefined, '0.0.0', { systemOpen }), 'standalonePage');
 }
 
 // ---------------------------------------------------------------- 挂载
@@ -315,6 +315,7 @@ function readArtifact(name) {
  *   `http://localhost/?project=…`。
  * @param {Record<string, string>} [opts.storage] 跑脚本之前写进 localStorage 的几项（测刷新恢复用）。
  *   给了而没给 `url` 时页面挂在 `http://localhost/` 上。
+ * @param {boolean} [opts.systemOpen] 独立版：服务那台机器上有没有能打开文件的系统程序（容器里没有）。缺省有。
  */
 function mount({
   body = 'webview',
@@ -323,13 +324,14 @@ function mount({
   empty = false,
   url,
   storage,
+  systemOpen = true,
 } = {}) {
   if (!hasJsdom) throw new Error('未安装 jsdom');
 
   // 独立版的 body 上带 class="workbench"，editor.js / explorer.js 认这个。
   const html =
     body === 'standalone'
-      ? `<!DOCTYPE html><html><body class="workbench${empty ? ' no-workspace' : ''}">${standaloneBodyHtml()}</body></html>`
+      ? `<!DOCTYPE html><html><body class="workbench${empty ? ' no-workspace' : ''}">${standaloneBodyHtml(systemOpen)}</body></html>`
       : `<!DOCTYPE html><html><body>${bodyHtml()}</body></html>`;
 
   const pageUrl = url ?? (storage ? 'http://localhost/' : undefined);

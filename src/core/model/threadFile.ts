@@ -1,5 +1,5 @@
 /**
- * 叙事线（2026-10-20 重做，设计见 docs/design/plans/2026-10-20-narrative-threads.md；2026-12-02 起事件挪进细纲，见
+ * 叙事线（2026-10-20 重做，设计见 docs/design/archive/plans/2026-10-20-narrative-threads.md；2026-12-02 起事件挪进细纲，见
  * docs/design/specs/2026-12-02-single-source-design.md）：**一条线一个文件** `.novelwarden/threads/<线名>.md`，只放这条线
  * 不随章节变的定义；挂不上线的伏笔单放 `threads/未归属的伏笔.md`。
  *
@@ -7,15 +7,12 @@
  * ---
  * kind: 感情线            # 主线 / 支线 / 感情线 / 人物线；认不出当支线
  * origin: 计划            # 计划 / 正文
- * plan: 3-40              # 计划第几章开、第几章收；可以只写开头（3-）或不写
  * generatedBy: novelwarden
  * ---
  *
- * # 林昭与沈青
- *
  * ## 意图
  * ## 伏笔
- * - 玉佩的来历：林昭的玉佩是沈家旧物（计划第 3 章埋、第 18 章前收）
+ * - 玉佩的来历：林昭的玉佩是沈家旧物
  * ```
  *
  * **每一章在线上发生了什么只记在那一章的细纲里**（「叙事线」一节，格式在 model/plotThreads.ts）：`readThreads` 把各章的行按线
@@ -50,7 +47,7 @@ export type ThreadOrigin = '计划' | '正文';
 /** 线的事件：推进、关系（人物关系的变动）、收束（这条线走完了）、放弃。 */
 export type LineEventType = '推进' | '关系' | '收束' | '放弃';
 /**
- * 伏笔的事件：埋、强化、收、弃。**强化**（2026-11-27，设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「二期」）：正文给了
+ * 伏笔的事件：埋、强化、收、弃。**强化**（2026-11-27，设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「二期」）：正文给了
  * 新线索、加深了疑点，但没揭开；只提一句名字不算。它不改伏笔的状态（还是「已埋」），只记「最近第几章碰过」。
  */
 export type ForeshadowEventType = '埋' | '强化' | '收' | '弃';

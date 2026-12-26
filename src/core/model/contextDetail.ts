@@ -16,7 +16,7 @@
  *
  * 「详细」那一行逐项等于这个开关出现之前写死的常量。从前另有一项「更早章的细纲最多带最近几章」
  * （`summaryChapters`），2026-10-21 情节大纲一章一条之后写正文、写大纲都不再带更早几十章的细纲，那一项删了。
- * 2026-10-24 规划时又收了两样（docs/design/plans/2026-10-24-planning-roster-plotlist.md）：前序细纲一览从 100 章
+ * 2026-10-24 规划时又收了两样（docs/design/archive/plans/2026-10-24-planning-roster-plotlist.md）：前序细纲一览从 100 章
  * 降到 30 章（`plotListMax`，大纲的中段另成 `outlineBriefMax`、数不变），角色图谱只给近 20 章出场的带身份
  * （`rosterRecent`，从前全员）。
  *
@@ -48,10 +48,10 @@ export const CONTEXT_DETAIL_LABEL: Record<ContextDetail, string> = {
 };
 
 export const CONTEXT_DETAIL_HINT: Record<ContextDetail, string> = {
-  1: '只带写这一章必需的，最省 token；规划时一章一行：大纲最近 30 章、细纲最近 10 章，更早的靠全文大纲',
+  1: '只带写这一章必需的，最省 token',
   2: '近一章全文、少量原文片段，日常够用',
-  3: '近两章全文、原文片段；规划时一章一行：大纲最近 100 章、细纲最近 30 章（缺省）',
-  4: '近三章全文、更多片段；规划时一章一行不封顶、角色图谱全员，窗口能装多少装多少',
+  3: '近两章全文、原文片段（缺省）',
+  4: '近三章全文、更多片段，窗口能装多少装多少',
 };
 
 /**
@@ -350,9 +350,6 @@ export function describeContextDetail(detail: ContextDetail): string {
     `上一章结尾 ${n(l.prevTailChars, '字')}`,
     `前几章细纲 ${n(l.prevPlots, '章')}`,
     `前情梗概 ${n(l.recapChapters, '章')}`,
-    `大纲一章一行 ${n(l.outlineBriefMax, '章')}`,
-    `细纲一览 ${n(l.plotListMax, '章')}`,
-    `角色图谱 ${l.rosterRecent === Infinity ? '全员' : `近 ${l.rosterRecent} 章出场的`}`,
     `原文片段 ${l.evidenceChapters <= 0 ? '不带' : `${l.evidenceChapters} 章内 ${l.evidenceChars} 字`}`,
     `叙事线 ${l.threadCount} 条`,
     `对话历史 ${Math.round(l.historyCap * 100)}%`,

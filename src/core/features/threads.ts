@@ -1,23 +1,20 @@
 /**
- * 叙事线（2026-10-20 重做，设计见 docs/design/plans/2026-10-20-narrative-threads.md）：从情节大纲排出叙事线
+ * 叙事线（2026-10-20 重做，设计见 docs/design/archive/plans/2026-10-20-narrative-threads.md）：从全书走向与各章细纲梗概排出叙事线
  * （{@link generateThreads}、{@link planThreadsFromOutline}），定稿时认这一章在叙事线上发生了什么（{@link recordThreads}）。
  *
  * ## 排线
  *
  * 移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`narrative-thread-candidate-generator.ts`
- * 的 `generatePlanCandidates`。七期从细纲排；重做之后**从情节大纲排**：线是在大纲这一层排的，细纲反过来
- * 照着线排（二期拆细纲带上叙事线）。输入是小说配置（规模、一句话）、全书走向、角色图谱（身份、关系、
- * 暗设——读者还不知道的事）、情节大纲（截到 `threadPlanOutlineChars`）与已有的线和伏笔（叫它别重复）。
+ * 的 `generatePlanCandidates`。输入是小说配置（规模、一句话）、全书走向、角色图谱（身份、关系、
+ * 暗设——读者还不知道的事）、各章细纲的梗概（截到 `threadPlanOutlineChars`）与已有的线和伏笔（叫它别重复）。
  *
  * - **只新建线**（一条线一个文件 `threads/<线名>.md`，伏笔写在线下），同名的跳过，已有的一个字不动——没有东西
  *   会被吞，所以不走写入卡（第 19 条的批量路径）；作者不要哪条，删掉那个文件就是。
- * - 动手之前确认框写明调用次数与用哪一档（第 4 条，`THREAD_PLAN_CALLS`）。走「剧情细纲」档（`plotOutline`）：排线和拆细纲
- *   是同一种活，在大纲与各章计划之间排跨章的东西。不带思考深度（第 26 条）。
+ * - 动手之前确认框写明调用次数与用哪一档（第 4 条，`THREAD_PLAN_CALLS`）。走 `plotSummary` 那一项的档。不带思考深度（第 26 条）。
  * - 2026-10-25 起改成转写：模型按格式写（一条线一段「## 线名」），转写那一档照抄成 JSON（排 1 次、转写 1 次，转写不合格重转
  *   1 次）。排的那一次不重来：没排成挂红 ❗ 在叙事线目录上（第 16 条），作者再点一次。
  *
- * 不进主按钮（第 20 条只推一个下一步，设计稿 ⚑8）：入口是工程页（七期那一行，第 8 个提交换成「叙事线」组
- * 标题旁的按钮）；批量拆细纲开跑时一条线都没有，先排一次（features/pipelineBatch.ts）。
+ * 入口是工程页「叙事线」组标题旁的按钮；从正文补记时一条线都没有，也先排一次（features/threadsBackfill.ts）。
  *
  * ## 定稿时认事件、归并
  *
@@ -1147,7 +1144,7 @@ export async function markThreadEnded(project: NovelProject, relPath: string, ty
     modal: true,
     detail: [
       `在第 ${chapter} 章${last !== undefined ? '（它最近一次有动静的那一章）' : '（叙事线判到的那一章）'}记一条「${type}」，不调模型。`,
-      '之后它不再算断了、不再送去同步认事件，写正文与拆细纲也不再带它。',
+      '之后它不再算断了、不再送去同步认事件，写正文也不再带它。',
       open > 0 ? `挂在它下面还有 ${open} 条伏笔没收，这里不动，要收要弃在文件里记。` : '',
       `想撤销，打开第 ${chapter} 章的细纲，删掉「叙事线」一节里那一行。`,
     ]

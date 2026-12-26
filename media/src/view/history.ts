@@ -14,7 +14,7 @@ export function renderSessions(list: SessionListItem[]): void {
 
   if (normal.length === 0) {
     // 空页写出去哪儿（W12）：会话是在对话页里说出第一句话时才存下来的。
-    const li = mk('li', 'hint history-empty', '还没有保存的对话。在对话页跟着主按钮走，发出第一条消息后会自动保存在这里。');
+    const li = mk('li', 'hint history-empty', '还没有保存的对话。在对话页发出第一条消息后会自动保存在这里。');
     const go = mk('button', 'chip-btn', '去对话页');
     go.addEventListener('click', () => {
       showTab('chat');

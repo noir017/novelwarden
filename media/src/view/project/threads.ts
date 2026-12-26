@@ -22,13 +22,13 @@
  *   「⚠ 第 31–60 章还没判」——线的状态按判到的那一章算，这几章上线里本来就没有事件。文案由后端给（`views/threads.ts`）。
  *   这时标题旁多一个「从正文补记」（右键标题、页里空白处也有）：逐章走定稿第三步，后端先弹确认框写明章数与次数；补记在跑时
  *   不给（任务名与 features/threadsBackfill.ts 的 `BACKFILL_TASK` 一字不差）。不落后时不给——没有要补的。
- * - **故事时间单独一组「时间线」**（2026-10-24 重做，设计稿 docs/design/plans/2026-10-24-story-timeline-rework.md「五」）：排在叙事线组前面，
+ * - **故事时间单独一组「时间线」**（2026-10-24 重做，设计稿 docs/design/archive/plans/2026-10-24-story-timeline-rework.md「五」）：排在叙事线组前面，
  *   {@link buildTimelineRows}。对账一条一行，章按月分段（最后一段默认展开、其余收起，⚑9）一章一行；右键改时间、重推这一章、从这一章起重推。
  *   标题旁「补推时间」「重推」「总览」，都先由后端弹确认框。文案后端给。
- * - **同日「时间线总览」**（docs/design/plans/2026-10-24-timeline-page.md「二」，作者嫌原来的点法反人类）：历法与起点那一行去掉，挪到组标题的
+ * - **同日「时间线总览」**（docs/design/archive/plans/2026-10-24-timeline-page.md「二」，作者嫌原来的点法反人类）：历法与起点那一行去掉，挪到组标题的
  *   悬停里、改走右键（没填起点有建议、起点认不出的各成一条 ⚠，右键改）；**点一章打开时间线总览、展开这一章**，不再打开正文（推翻上一稿
  *   ⚑10；打开正文挪到右键）；点一条带章号的 ⚠ 同样定位过去；标题旁「总览」打开时间线总览。插件形态没有内置编辑器（`nf-timeline-query`
- *   没人回答）：点一章、点 ⚠ 打开时间线文件（⚑8），不给「总览」。
+ *   没人回答）：点一章、点 ⚠ 打开小说配置（⚑8，历法与起点在那里），不给「总览」。
  */
 import { el as mk } from '../../dom';
 import { commandThreadsOverview, commandTimelineOverview, queryThreadsOverview, queryTimelineOverview } from '../../globals';
@@ -105,7 +105,7 @@ function overviewItems(tree: ProjectTree, relPath: string): MenuItem[] {
   return canOverview(tree) ? [{ label: '在总览里看', run: () => commandThreadsOverview(relPath) }] : [];
 }
 
-/** 组标题与页里空白处的右键：补记（落后时才有）、排线那一项（有情节大纲才有）、打开总览（有内置编辑器才有）。 */
+/** 组标题与页里空白处的右键：补记（落后时才有）、排线那一项（写了全书走向或有章节才有）、打开总览（有内置编辑器才有）。 */
 export function threadsMenuItems(tree: ProjectTree): MenuItem[] {
   const items: MenuItem[] = [];
   if (canBackfill(tree)) {
@@ -135,7 +135,7 @@ export function threadsHead(tree: ProjectTree): HTMLElement | undefined {
   }
   if (canPlan(tree) && !hasTask(PLAN_TASK)) {
     const btn = linkBtn(planVerb(tree), () => projectAction('generateThreads'));
-    btn.title = `从情节大纲排叙事线（先弹确认框，调用模型 ${THREAD_PLAN_CALLS.low} 次：排 1 次、转写 1 次）；已有的线不动，同名跳过`;
+    btn.title = `从全书走向与各章细纲梗概排叙事线（先弹确认框，调用模型 ${THREAD_PLAN_CALLS.low} 次：排 1 次、转写 1 次）；已有的线不动，同名跳过`;
     box.appendChild(btn);
   }
   if (canOverview(tree)) {
@@ -162,8 +162,8 @@ export function buildThreadRows(tree: ProjectTree): HTMLElement[] {
     rows.push(
       emptyRow(
         canPlan(tree)
-          ? '还没有叙事线。点标题旁的「从大纲排出」，从情节大纲排出主线、支线、感情线、人物线；同步时也会从正文里认出新的线。'
-          : '还没有叙事线。先排出情节大纲，再从大纲排出叙事线；同步时也会从正文里认出新的线。'
+          ? '还没有叙事线。点标题旁的「从大纲排出」，从全书走向与各章细纲梗概排出主线、支线、感情线、人物线；同步时也会从正文里认出新的线。'
+          : '还没有叙事线。先写全书走向或各章细纲，再从它们排出叙事线；同步时也会从正文里认出新的线。'
       )
     );
   }
@@ -194,7 +194,7 @@ function buildLagRow(tree: ProjectTree, lag: NonNullable<ProjectTree['threads'][
 const RHYTHM_ROWS = 5;
 
 /**
- * 节奏体检（2026-11-27，设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：细纲看点里连着几章没兑现、同一类连用、
+ * 节奏体检（2026-11-27，设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：细纲看点里连着几章没兑现、同一类连用、
  * 章末没钩子、什么都没变，一处一行挂在线的上面（与「还没判」同一个样子）。只是提醒；数据是工程页那一份 `watch.rhythm`。
  */
 function buildRhythmRows(tree: ProjectTree): HTMLElement[] {
@@ -258,7 +258,7 @@ function startItems(tree: ProjectTree): MenuItem[] {
 }
 
 /**
- * 点一章、点一条 ⚠：有内置编辑器就打开时间线总览（带章号的展开那一章），没有（插件形态）打开时间线文件（⚑8）。看的是时间，不是正文。
+ * 点一章、点一条 ⚠：有内置编辑器就打开时间线总览（带章号的展开那一章），没有（插件形态）打开小说配置（⚑8）。看的是时间，不是正文。
  */
 function showInTimeline(tree: ProjectTree, chapter?: number): void {
   const tl = tree.threads.timeline;
@@ -391,7 +391,7 @@ function buildSegmentHead(seg: TimelineSegmentView, open: boolean, last: boolean
   return row;
 }
 
-/** 一章一行：状态点、章号与章名、那一天、比上一章、依据；点了在时间线总览里展开这一章（插件形态打开时间线文件），右键改时间与重推、打开正文。 */
+/** 一章一行：状态点、章号与章名、那一天、比上一章、依据；点了在时间线总览里展开这一章（插件形态打开小说配置），右键改时间与重推、打开正文。 */
 function buildTimeChapterRow(tree: ProjectTree, tl: TimelineGroupView, c: TimelineChapterView): HTMLElement {
   const row = mk('div', `row row-thread row-time-chapter time-${c.state}${c.issue ? ' has-issue' : ''}`);
   row.dataset.chapter = String(c.no);

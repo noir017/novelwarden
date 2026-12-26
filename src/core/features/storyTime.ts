@@ -1,5 +1,5 @@
 /**
- * 认时间（2026-10-24 重做，设计见 docs/design/plans/2026-10-24-story-timeline-rework.md「三」）：同步一章时单独一次（{@link recordChapterTime}），
+ * 认时间（2026-10-24 重做，设计见 docs/design/archive/plans/2026-10-24-story-timeline-rework.md「三」）：同步一章时单独一次（{@link recordChapterTime}），
  * 补推、重推几章一批（features/timelineBackfill.ts），都走 {@link judgeTimes}——同一份提示词（`TIME_SYSTEM`）、同一份输入。
  *
  * ```

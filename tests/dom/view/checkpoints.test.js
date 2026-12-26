@@ -237,7 +237,7 @@ describe('存档点 · 工具栏与列表', { skip: JSDOM_SKIP }, () => {
     assert.equal(h.rows().length, 0);
     assert.equal(
       h.$('.cp-list .cp-empty').textContent,
-      '还没有存档点。批量写章、全书替换这类批量动作之前会自动存一个；也可以现在存一个。'
+      '还没有存档点。全书替换、从已写正文补齐这类批量动作之前会自动存一个；也可以现在存一个。'
     );
   });
 

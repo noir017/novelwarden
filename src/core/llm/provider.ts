@@ -27,9 +27,9 @@ export type StreamEvent =
  * 上游报的收尾原因，归一成三档。
  *
  * 用它的是需要分清「模型自己收了尾」与「被输出上限截断」的调用方：单章正文的体检
- * （`generation/continuation.ts`）据 `maxTokens` 提示没写完；后台整理任务经 `collect.ts` 的 `collectText`
- * 收文本，`maxTokens` 一律抛 {@link TruncatedError}，不拿半截去写盘。
- * `undefined`（上游没说）与 `other` 都不敢当成任何一种。
+ * （`generation/continuation.ts`）据 `maxTokens` 提示没写完；转写（`features/transcribe.ts`）、提取文风
+ * （`features/stylePrompt.ts`）自己判截断；后台整理任务经 `collect.ts` 的 `collectText` 收文本，`maxTokens` 一律抛
+ * {@link TruncatedError}，不拿半截去写盘。`undefined`（上游没说）与 `other` 都不敢当成任何一种。
  */
 export type StopSignal = 'end' | 'maxTokens' | 'other';
 

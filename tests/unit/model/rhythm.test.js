@@ -1,5 +1,5 @@
 /**
- * 节奏体检（2026-11-27，设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：认看点的类型，逐章找节奏问题。
+ * 节奏体检（2026-11-27，设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：认看点的类型，逐章找节奏问题。
  *
  * | 断言 | 为什么 |
  * |---|---|

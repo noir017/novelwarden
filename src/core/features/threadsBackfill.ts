@@ -144,7 +144,7 @@ export async function runThreadsBackfill(
   const total = plan.chapters.length;
   if (plan.planFirst) {
     // 一条线都没有：先从情节大纲排一次（没排成不挡补记，失败挂在叙事线目录上，完成提示里说一句）。
-    report({ message: '先从情节大纲排叙事线', current: 0, total });
+    report({ message: '先从全书走向与各章细纲梗概排叙事线', current: 0, total });
     const planned = await planThreadsFromOutline(project, opts.planPool ?? opts.pool, signal);
     out.calls += planned.calls;
     out.planned = planned;
@@ -208,10 +208,10 @@ export function describeBackfill(o: ThreadsBackfillOutcome, plan: Pick<ThreadsBa
       : '一章都没判';
   const planned = o.planned
     ? o.planned.error
-      ? `先从情节大纲排线没排成（${o.planned.error}）`
+      ? `先从全书走向与各章细纲梗概排线没排成（${o.planned.error}）`
       : o.planned.cancelled
         ? ''
-        : `先从情节大纲${describePlanned(o.planned, rel).replace(/。$/, '')}`
+        : `先从全书走向与各章细纲梗概${describePlanned(o.planned, rel).replace(/。$/, '')}`
     : '';
   const stop = o.failed
     ? `第 ${o.failed.no} 章没判成（${o.failed.reason}），停在那里${o.left.length > 0 ? `，后面 ${o.left.length} 章没判` : ''}；再点一次「从正文补记」从第 ${o.failed.no} 章接着判`
@@ -254,12 +254,12 @@ export async function backfillThreads(project: NovelProject, run: TaskRunOptions
   const answer = await askCall({
     message:
       `从已写正文补记叙事线：${where}同步过、叙事线还没判，逐章认这一章在叙事线上发生了什么（每章 ${THREADS_JUDGE_CALLS.low}–${THREADS_JUDGE_CALLS.high} 次）` +
-      `${plan.planFirst ? '；还没有一条叙事线，先从情节大纲排一次（排 1 次）' : ''}，${describeCalls(plan.calls)}。现在补记？`,
+      `${plan.planFirst ? '；还没有一条叙事线，先从全书走向与各章细纲梗概排一次（排 1 次）' : ''}，${describeCalls(plan.calls)}。现在补记？`,
     actions: ['开始补记'],
     detail: [
       `共 ${n} 章，按章号一章一章往后判（后一章要看前一章记下的事件与新认出的线），可以随时停下，已经判过的留着；一章没判成就停在那里，再点一次从那一章接着判。`,
       `每章：${THREADS_JUDGE_CALLS.why}。把带原文证据的事件记进各章细纲「叙事线」一节，正文里认出的新线与新伏笔放进 ${rel}/；已有的一个字不动。`,
-      plan.planFirst ? '还没有一条叙事线：先从情节大纲排一次（排 1 次，算在上面的数里；没排成不挡补记，线照样能从正文里认出来）。' : '',
+      plan.planFirst ? '还没有一条叙事线：先从全书走向与各章细纲梗概排一次（排 1 次，算在上面的数里；没排成不挡补记，线照样能从正文里认出来）。' : '',
       plan.skipped.length > 0
         ? `${plan.skipped.map((s) => `第 ${s.no} 章${s.why}`).slice(0, 8).join('、')}${plan.skipped.length > 8 ? ` 等 ${plan.skipped.length} 章` : ''}，这一次不判——先同步，同步时会一并判。`
         : '',

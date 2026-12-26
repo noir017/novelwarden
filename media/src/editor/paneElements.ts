@@ -166,9 +166,9 @@ export function mainRefs(root: HTMLElement): PaneRefs {
 }
 
 /**
- * 现造一块编辑区的 DOM，结构与 html.ts 里的主区一致。
+ * 现造一块编辑区的 DOM，结构与 shells/standalone/page.ts 里的主区一致。
  *
- * 草稿区的结构不写进 html.ts：同一套四十行的 DOM 要在两个地方对齐，
+ * 草稿区的结构不写进 page.ts：同一套四十行的 DOM 要在两个地方对齐，
  * 迟早会分叉。这里克隆一份，引用直接握在手里——**不给 id**，省得与主区撞车。
  */
 export function createPaneElements(welcomeText: string): PaneRefs {

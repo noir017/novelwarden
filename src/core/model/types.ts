@@ -130,8 +130,8 @@ export const CHARACTER_BASE_KEYS: (keyof CharacterSections)[] = ['身份', '外�
 export const CHARACTER_HIDDEN_KEY = '暗设' satisfies keyof CharacterSections;
 
 /**
- * 角色图谱生成详情时各节的字数上限（第 15 条：角色卡不能无限膨胀）。「人物关系」不在里面：
- * 它由身份清单生成，不让模型写。提示词（context/prompts.ts）与解码（features/roster.ts）共用。
+ * 角色卡各节的字数上限（第 15 条：角色卡不能无限膨胀），「人物关系」「变化」不在里面。
+ * 排叙事线带「暗设」时按它截（features/threads.ts）。
  */
 export const CHARACTER_DETAIL_LIMITS: Record<Exclude<keyof CharacterSections, '人物关系' | '变化'>, number> = {
   身份: 200,

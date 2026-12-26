@@ -1,6 +1,6 @@
 /**
  * 「这一次」（runtime/callScope.ts）：作者在调模型之前的确认框上挑的模型与上下文详细度，怎么落到 `readConfig()` 与模型池上
- * （docs/design/plans/2026-10-20-call-choice.md）。
+ * （docs/design/archive/plans/2026-10-20-call-choice.md）。
  *
  * | 断言 | 为什么 |
  * |---|---|

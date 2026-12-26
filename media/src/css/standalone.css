@@ -1,5 +1,5 @@
 /*
- * 独立版专属样式。只由 src/standalone/html.ts 引入，插件的 webview 不加载，
+ * 独立版专属样式。只由 src/shells/standalone/page.ts 引入，插件的 webview 不加载，
  * 因此这里可以自由重排布局，不影响插件形态。
  * 由 scripts/build-media.js 打包成 media/standalone.css。
  *

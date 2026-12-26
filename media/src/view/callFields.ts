@@ -1,6 +1,6 @@
 /**
- * 调模型之前那两个下拉框（模型、上下文详细度）的前端一半：工程页批量表单（forms.ts）与独立版确认框（prompt.ts）
- * 共用。作者在这里挑的只管这一次，不改设置；后端怎么用它见 core 的 `model/callChoice.ts`。
+ * 调模型之前那两个下拉框（模型、上下文详细度）的前端一半，独立版确认框（prompt.ts）用。
+ * 作者在这里挑的只管这一次，不改设置；后端怎么用它见 core 的 `model/callChoice.ts`。
  */
 import { CONTEXT_DETAILS, CONTEXT_DETAIL_HINT, CONTEXT_DETAIL_LABEL, TIERED_LABEL, isContextDetail } from '../protocol';
 import type { CallChoice, CallPrompt, ContextDetail } from '../protocol';

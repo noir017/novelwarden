@@ -333,7 +333,7 @@ describe('features/bookReplace › 第 18 条：细纲在这一次里却被跳�
   });
 });
 
-// 情节大纲没有文件，是各章细纲梗概的汇总（docs/design/plans/2026-10-22-outline-from-plots.md）：不单列，换细纲就换了它。
+// 情节大纲没有文件，是各章细纲梗概的汇总（docs/design/archive/plans/2026-10-22-outline-from-plots.md）：不单列，换细纲就换了它。
 describe('features/bookReplace › 第 18 条：情节大纲（各章细纲的梗概）', () => {
   test('预览里没有 outline.md；梗概与其余几节在同一份细纲里一起换，上游对得上；汇总出来的大纲跟着变', async () => {
     const t = await setup('outline');

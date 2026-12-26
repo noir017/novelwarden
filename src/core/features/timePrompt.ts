@@ -1,6 +1,6 @@
 /**
- * 认时间的系统提示（2026-10-24 重做，设计见 docs/design/plans/2026-10-24-story-timeline-rework.md「三」）：同步一章（1 章）与补推、
- * 重推（连续几章一批）共用这一份，一章一节；转写模型照 {@link timeJsonContract} 搬成 `{"times":[…]}` 一章一项，
+ * 认时间的系统提示（2026-10-24 重做，设计见 docs/design/archive/plans/2026-10-24-story-timeline-rework.md「三」）：同步一章（1 章）与补推、
+ * 重推（连续几章一批）共用这一份，一章一节；转写模型照 `storyTime.ts` 的 `timeSpec` 搬成 `{"times":[…]}` 一章一项，
  * `model/timelineFile.ts` 的 `verifyTime` 校验。
  *
  * 上一稿把时间并进认事件那一次（`time` 一个字段），作者用下来推得不准：模型看不到上一章停在哪个时刻，章里跨了几天让它估一个

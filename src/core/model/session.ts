@@ -171,7 +171,7 @@ export interface ChatTurn {
    */
   mcp?: boolean;
   /**
-   * 仅 assistant 轮：这是托管 ACP agent 跑出来的回复（`controller/agent.ts`）。
+   * 仅 assistant 轮：这是托管 ACP agent 跑出来的回复（`extensions/acp/controller.ts`）。
    * 与 `mcp` 气泡和已移除的内置 agent 轮区分开（{@link isBuiltinAgentTurn} 不会误判它）。
    */
   agent?: boolean;
@@ -201,7 +201,7 @@ export interface AgentTurnError {
   stderrTail?: string;
 }
 
-/** 托管 agent 计划段里的一条任务（与 `acp/types.ts` 的 `AgentPlanEntry` 同形，数据层不反向 import acp）。 */
+/** 托管 agent 计划段里的一条任务（与 `extensions/acp/core/types.ts` 的 `AgentPlanEntry` 同形，数据层不反向 import 扩展）。 */
 export interface TurnPlanEntry {
   content: string;
   status: 'pending' | 'in_progress' | 'completed';
@@ -275,10 +275,8 @@ export interface TurnToolCall {
 /**
  * 一份随会话落盘的草稿。
  *
- * 与 `generation/drafts.ts` 的 `Draft` 同形，只是 `artifact` 在这一层是
- * **不透明的**：数据层不认识 `Artifact`（那是 `features/artifact.ts` 的类型，
- * 依赖方向不允许反过来），而这份快照只用于画卡片——采纳时会拿气泡里当下的
- * 文本重新解析。
+ * 与 `generation/generate.ts` 的 `Draft` 同形。这份快照只用于画卡片——采纳时
+ * 拿的是气泡里当下的文本。
  */
 export interface SessionDraft {
   id: string;
@@ -325,7 +323,7 @@ export interface ChatSession {
    */
   thinking?: ThinkingDepth;
   /**
-   * 这个会话绑定的托管 ACP agent。存在时对话页发出的消息走托管 agent（`controller/agent.ts`），
+   * 这个会话绑定的托管 ACP agent。存在时对话页发出的消息走托管 agent（`extensions/acp/controller.ts`），
    * 换 agent = 新会话。缺席 = 普通单步创作会话。
    */
   agent?: SessionAgent;

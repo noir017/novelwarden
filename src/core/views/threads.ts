@@ -42,7 +42,7 @@ import { volumeOf } from './quickOpen';
 import { TimelineProgress, buildTimelineMatrix, chapterDayLabels, timelineGroupOf } from './timeline';
 
 /**
- * 叙事线一览（叙事线重做第 8 个提交，设计见 docs/design/plans/2026-10-20-narrative-threads.md「七、工程页」）：工程页
+ * 叙事线一览（叙事线重做第 8 个提交，设计见 docs/design/archive/plans/2026-10-20-narrative-threads.md「七、工程页」）：工程页
  * 「叙事线」页签那一列——一条线一行，作者一眼看出各条线走到哪、哪条断了、哪条伏笔该收了。
  *
  * - **纯函数、不调模型、不落盘**（第 18 条：状态一律从磁盘推导）。读盘由调用方做：工程页刷新时 `projectView.ts`
@@ -87,7 +87,7 @@ export interface ThreadsProgress extends TimelineProgress {
 }
 
 /**
- * 节奏体检的取数（2026-11-27，设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：有细纲的章，细纲按路径配对
+ * 节奏体检的取数（2026-11-27，设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：有细纲的章，细纲按路径配对
  * （`NovelProject.plotFor`，同流水线）；同步过 = 细纲有 `sourceHash`、正文还在（同总览的 `finalized`），其余按计划算。
  * 读盘由调用方做（工程页、写前检查、总览各自那一趟已经读到的细纲与章节列表）。
  */
@@ -340,7 +340,7 @@ export async function buildThreadsOverview(project: NovelProject): Promise<Threa
 }
 
 /**
- * 编辑区「时间线总览」标签的数据（2026-10-24，设计稿 docs/design/plans/2026-10-24-timeline-page.md）：读时间线与叙事线（卡片上带这一章
+ * 编辑区「时间线总览」标签的数据（2026-10-24，设计稿 docs/design/archive/plans/2026-10-24-timeline-page.md）：读时间线与叙事线（卡片上带这一章
  * 在各条线上发生的事）、章节与细纲（章名、梗概、时间地点、同步过没有），交给 `views/timeline.ts` 的 `buildTimelineMatrix`。
  * 纯读盘、不调模型、不落盘；按需要（`requestTimelineOverview`），不进工程树（同叙事线总览）。
  */
@@ -545,10 +545,9 @@ function foreshadowRows(
  * 伏笔一行上的连线（设计稿：埋 ● 到收 ◆ 之间连一条线，没收的虚线延到计划回收章）：
  *
  * - 收了、弃了：从埋的那一章实线连到收（弃）的那一章；
- * - 埋了没收：虚线从埋的那一章延到计划回收章——伏笔那一行写的回收章、计划里收它的那一章、写明的「推迟到第 N 章收」**取晚的**
- *   （`resolveBy`；⚑，二期留的那个问题：两样都画，回收章那一格另有一道竖线，计划的收画空心 ◆）；逾期的延到「现在」；一样都没写
- *   也延到「现在」（它还挂着）；
- * - 还没埋：按计划从埋的那一章（伏笔那一行写的，没写取计划里埋它的那一章）到回收章画一条淡虚线；缺一头不画。
+ * - 埋了没收：虚线从埋的那一章延到计划回收章——各章细纲里计划「收」它的那几章**取晚的**（`resolveBy`；推迟就是把计划行挪到更晚的
+ *   那一章），那一格另有一道竖线，计划的收画空心 ◆；逾期的延到「现在」；没有计划也延到「现在」（它还挂着）；
+ * - 还没埋：按细纲里的计划从埋的那一章到回收章画一条淡虚线；缺一头不画。
  *
  * 超过最后一列的截到最后一列。
  */

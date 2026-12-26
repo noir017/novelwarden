@@ -1,6 +1,6 @@
 /**
  * 调模型之前的那一问（第 4 条的确认框）：按钮之外，让作者为**这一次**挑模型与上下文详细度
- * （docs/design/plans/2026-10-20-call-choice.md）。
+ * （docs/design/archive/plans/2026-10-20-call-choice.md）。
  *
  * 每个调模型之前的确认框都经这里问，于是两个下拉框的选项、缺省与「按分档时每项活交给谁」只拼一处。
  * 问完的活由调用方跑在 `withCallChoice(answer.choice, …)` 里（runtime/callScope.ts）——**确认框之前读的

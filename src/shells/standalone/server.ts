@@ -47,6 +47,7 @@ import { FileHost } from './fileHost';
 import { libraryDirsFromEnv } from './cli';
 import { buildMcpEndpoint, type McpEndpoint, type McpHttpEndpoint, type McpStdioEndpoint } from './mcpEndpoint';
 import { standalonePage } from './page';
+import { canOpenWithSystem } from './systemOpen';
 import { currentScope, ScopedHost } from './scopedHost';
 import { serve, ServeControl, ServerSocket } from './serve';
 import { WindowConn, WorkspaceHub } from './workspaceHub';
@@ -173,7 +174,7 @@ export function createStandaloneFetch(
         target.searchParams.set('project', fallback);
         return new Response(null, { status: 302, headers: { location: target.pathname + target.search } });
       }
-      const html = standalonePage(project, PRODUCT_VERSION);
+      const html = standalonePage(project, PRODUCT_VERSION, { systemOpen: canOpenWithSystem() });
       return conditionalResponse(req, packDynamicAsset('text/html; charset=utf-8', html), 'no-cache');
     }
     if (url.pathname.startsWith('/media/')) {

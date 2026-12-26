@@ -146,15 +146,15 @@ export interface ThreadsView {
   watch: ThreadWatch;
   /**
    * 「时间线」那一组（故事时间，2026-10-24；同日重做：从叙事线组里的一行改成叙事线页签里单独一组，排在叙事线组前面）。
-   * 时间线文件不在、也没有要补推的章时缺席。
+   * 一行故事时间都没有、也没有要补推的章时缺席。
    */
   timeline?: TimelineGroupView;
 }
 
 /**
- * 叙事线页签的「时间线」组（2026-10-24 重做，设计稿 docs/design/plans/2026-10-24-story-timeline-rework.md「五」）：标题、对账一条一行、
+ * 叙事线页签的「时间线」组（2026-10-24 重做，设计稿 docs/design/archive/plans/2026-10-24-story-timeline-rework.md「五」）：标题、对账一条一行、
  * 章按月（没起点按卷、卷也没有每 20 章）分段一章一行。文案都由后端给（`views/timeline.ts`），前端只渲染、只加 ⚠。同日「时间线总览」
- * （docs/design/plans/2026-10-24-timeline-page.md）：历法与起点那一行去掉（挪到组标题的悬停里），点一章打开总览。
+ * （docs/design/archive/plans/2026-10-24-timeline-page.md）：历法与起点那一行去掉（挪到组标题的悬停里），点一章打开总览。
  */
 export interface TimelineGroupView {
   /** `config.md`（历法与起点所在文件）。 */

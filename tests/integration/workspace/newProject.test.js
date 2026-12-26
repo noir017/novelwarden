@@ -95,7 +95,7 @@ describe('新建一个空工程', () => {
     assert.deepEqual([...created].sort(), [...TEMPLATE_RELS].sort());
   });
 
-  // 情节大纲是各章细纲梗概的汇总（docs/design/plans/2026-10-22-outline-from-plots.md），没有文件。
+  // 情节大纲是各章细纲梗概的汇总（docs/design/archive/plans/2026-10-22-outline-from-plots.md），没有文件。
   test('不建 outline.md', () => {
     assert.ok(!t.has('.novelwarden/outline.md'));
   });
