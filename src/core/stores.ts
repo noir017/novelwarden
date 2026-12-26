@@ -108,7 +108,9 @@ export class FileConfigStore implements ConfigStore {
     await queued(this.filePath, async () => {
       await fs.mkdir(homeDir(), { recursive: true });
       await readJsonObject(this.filePath);
-      await writeFileAtomic(this.filePath, `${JSON.stringify(settings, null, 2)}\n`);
+      // 里面有服务地址、托管 agent 的环境变量。以前建的是 0644，覆盖写会沿用原来的权限位，所以先收紧。
+      await fs.chmod(this.filePath, 0o600).catch(() => undefined);
+      await writeFileAtomic(this.filePath, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
     });
   }
 }

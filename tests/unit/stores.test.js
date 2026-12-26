@@ -79,6 +79,21 @@ describe('homeDir', () => {
   });
 });
 
+describe('config.json 只给自己读', { skip: process.platform === 'win32' && 'Windows 没有 POSIX 权限位' }, () => {
+  const mode = (p) => fs.statSync(p).mode & 0o777;
+
+  test('新建就是 0600；以前建的、别人也读得到的，存一次就收紧', async () => {
+    const store = new FileConfigStore();
+    await store.write({ model: 'a' });
+    assert.equal(mode(store.filePath), 0o600);
+
+    fs.chmodSync(store.filePath, 0o644);
+    await store.write({ model: 'b' });
+    assert.equal(mode(store.filePath), 0o600);
+    assert.equal(store.read().model, 'b');
+  });
+});
+
 describe('写坏了的 JSON 与同时写', () => {
   const file = (name) => path.join(home, '.novelwarden', name);
   const broken = (name) => fs.readdirSync(path.join(home, '.novelwarden')).filter((n) => n.startsWith(`${name}.broken-`));
