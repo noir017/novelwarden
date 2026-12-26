@@ -30,6 +30,7 @@
 import * as fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
+import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
 import { decodeFileText } from '../model/importText';
 import {
@@ -274,7 +275,7 @@ export class Workspace {
    * 1. `kindOfPath` 判种类 → 取 handler
    * 2. handler 定最终落点（场景的文件名由磁盘上那份的标题决定）
    * 3. `guardWrite` 过八条守卫（越界 / 回收站 / 大小 / 同名 / 乐观锁）
-   * 4. 覆盖前审阅（`mode: 'overwrite'` 且目标已有不同内容时）
+   * 4. 覆盖前审阅（`mode: 'overwrite'` 且目标已有不同内容时）；审阅期间别处又存过就拿最新的再审一次
    * 5. 落盘 → handler 记账与伴生
    */
   async write(rel: string, input: WriteInput, opts: WriteOptions = {}): Promise<WriteResult> {
@@ -299,11 +300,20 @@ export class Workspace {
     // 步骤 4：覆盖前审阅。**append 不走这一条**——追加不覆盖任何东西。
     // 独立版的合并视图可能交回作者挑过的那一份：写它，记账与伴生照常跑在最终文本上。
     if (mode === 'overwrite' && guarded.existed && opts.review !== false) {
-      const review = await reviewOverwrite(opts.what ?? target, target, guarded.current ?? '', text);
-      if (!review.ok) {
-        return { rel: target, skipped: true, message: `没有改动 ${target}。` };
+      for (;;) {
+        const review = await reviewOverwrite(opts.what ?? target, target, guarded.current ?? '', text);
+        if (!review.ok) {
+          return { rel: target, skipped: true, message: `没有改动 ${target}。` };
+        }
+        text = review.text ?? text;
+        // 对比可能开了几分钟（断线、去忙别的）：这期间别处存过，作者点头时看的就不是现在这一份，拿最新的再比一次（第 3 条）。
+        const now = await readTextIfExists(guarded.abs);
+        if (now === undefined || now === guarded.current) {
+          break;
+        }
+        guarded.current = now;
+        getHost().toast(`「${opts.what ?? target}」在对比的时候又被改过，请照最新的再对比一次。`);
       }
-      text = review.text ?? text;
     }
 
     const final = mode === 'append' ? appendText(guarded, text, ctx.path.kind) : text;

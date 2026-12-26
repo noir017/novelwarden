@@ -131,6 +131,26 @@ describe('acceptManuscript · 新建 / 追加 / 覆盖', () => {
     assert.ok(text.includes('确认覆盖的新版。'));
     assert.ok(!text.includes('第一段正文。'));
   });
+
+  test('对比开着的时候别处又存过：不盖，拿最新的与手改过的那一份再比一次', async () => {
+    t.write(ch1Rel, '旧的正文。\n');
+    project.invalidate();
+    h.expect();
+    h.setReviewVerdict((r) => {
+      if (h.reviewed.length === 1) {
+        t.write(ch1Rel, '别处刚写的正文。\n');
+        return { merged: '作者在合并视图里手改的。\n' };
+      }
+      return r.proposed.includes('手改的') ? 'discard' : 'apply';
+    });
+    const res = await bundle.accept.acceptManuscript(project, { kind: 'manuscript', plotRelPath: P1 }, '新版。', { writeMode: 'rewrite' });
+    h.setReviewVerdict('apply');
+    assert.equal(h.reviewed.length, 2);
+    assert.equal(h.reviewed[1].current, '别处刚写的正文。\n');
+    assert.equal(h.reviewed[1].proposed, '作者在合并视图里手改的。\n');
+    assert.ok(res.skipped);
+    assert.equal(t.read(ch1Rel), '别处刚写的正文。\n');
+  });
 });
 
 describe('经 controller 落盘门禁', () => {

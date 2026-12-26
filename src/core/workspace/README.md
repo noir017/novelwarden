@@ -42,7 +42,7 @@
 | 4 | `.trash/` 与 `.novelwarden/history/` 禁写入/搬入/复制入/建目录（均只读可读） | `WsError('inTrash')` / `WsError('inHistory')` |
 | 5 | 读写大小上限 2 MB（`copy` / `move` / `writeExport` 例外） | `WsError('tooLarge')` |
 | 6 | 同名不覆盖（`mode: 'create'`、目标已存在） | `WsError('exists')` |
-| 7 | 覆盖前审阅（`reviewReplace` 或合并视图 `opts.merge`；已确认调用方可传 `review: false`） | 拒绝 → `{ skipped: true }` |
+| 7 | 覆盖前审阅（`reviewReplace` 或合并视图 `opts.merge`；已确认调用方可传 `review: false`）；审阅期间别处又存过就拿最新的再审一次 | 拒绝 → `{ skipped: true }` |
 | 8 | 内容 hash 乐观锁（内置编辑器对磁盘消失更严，见 `files/fileEditing.ts`） | `WsConflictError(diskText, diskHash)` |
 
 - **写不进去的三处**：内部文件（`sessions/`、工程库、`checkpoints/`）、`.trash/`、`.novelwarden/history/`。区界限（如章节不能挪进角色目录）属工程页规则，由 `files/fileOps.ts` 先判再调网关。
