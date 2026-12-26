@@ -1,5 +1,5 @@
 /**
- * 编辑区「叙事线总览」标签（叙事线重做三期，设计见 docs/design/plans/2026-10-20-narrative-threads.md「八」）：章 × 线的
+ * 编辑区「叙事线总览」标签（叙事线重做三期，设计见 docs/design/archive/plans/2026-10-20-narrative-threads.md「八」）：章 × 线的
  * 时间轴，作者一眼看出每条线走到哪、哪条伏笔该收了、计划的事哪一章没发生。
  *
  * - **一个不对应文件的特殊标签**（`store.ts` 的 `SpecialTab`）：标签条上排在文件标签前面，切过去时这一块没有当前文件，
@@ -664,12 +664,11 @@ function foreRow(f: ThreadsOverviewForeshadow, relPath: string, cols: number, d:
           : `计划第 ${f.span.from} 章埋、第 ${f.span.to} 章前收`;
     track.appendChild(span);
   }
-  // 回收章（伏笔那一行写的）：没收的伏笔在它那一格画一道竖线（逾期的标红）。推迟过的另说推迟到哪，虚线越过竖线。
+  // 计划回收章：没收的伏笔在它那一格画一道竖线（逾期的标红）。
   if (!closed && f.resolve !== undefined && f.resolve <= cols) {
     const due = el('div', `tov-due${f.overdue ? ' tov-overdue' : ''}`);
     due.style.left = `${(f.resolve - 1) * CELL + CELL / 2}px`;
-    const deferred = f.resolveBy !== undefined && f.resolveBy !== f.resolve ? `，推迟到第 ${f.resolveBy} 章` : '';
-    due.title = `计划第 ${f.resolve} 章前收${deferred}${f.overdue ? `——叙事线判到第 ${d.through} 章，逾期` : ''}`;
+    due.title = `计划第 ${f.resolve} 章前收${f.overdue ? `——叙事线判到第 ${d.through} 章，逾期` : ''}`;
     track.appendChild(due);
   }
   for (const cell of f.cells) {

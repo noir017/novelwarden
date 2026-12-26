@@ -1396,7 +1396,7 @@ describe('水位：叙事线判到第几章（四期）', () => {
   });
 });
 
-// 2026-11-27 二期（设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md）：伏笔加「强化」，回收那一章带上种子。
+// 2026-11-27 二期（设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md）：伏笔加「强化」，回收那一章带上种子。
 describe('threadFile.ts · 伏笔的强化与回收时的种子（2026-11-27）', () => {
   const plant = ev(3, '埋', { foreshadowing: '玉佩', evidence: '他摸了摸怀里那块温润的青玉佩' });
   const touch = (chapter, evidence) => ev(chapter, '强化', { foreshadowing: '玉佩', evidence });

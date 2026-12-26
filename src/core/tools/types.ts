@@ -48,8 +48,7 @@ export interface ToolSpec {
 /**
  * 工具够得着的工程那一面。**由调用方绑定**（MCP 的每一次调用现绑当前工程与会话）。
  *
- * **没有 `history`**：工具调用不是作者的讨论，混进装配器会被当成创作要求
- * （见 [novel/generate.ts](novel/generate.ts)）。
+ * **没有 `history`**：工具调用不是作者的讨论，混进装配器会被当成创作要求。
  */
 export interface ToolEnv {
   project: NovelProject;

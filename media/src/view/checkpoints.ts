@@ -1,5 +1,5 @@
 /**
- * 工程页「存档点…」弹窗（2026-10-20，设计见 `docs/design/plans/2026-10-20-checkpoints.md`）：整本书存一版、看某个
+ * 工程页「存档点…」弹窗（2026-10-20，设计见 `docs/design/archive/plans/2026-10-20-checkpoints.md`）：整本书存一版、看某个
  * 存档点之后改了哪几份、单份对比、整本或单份退回。后端一半在 `core/controller/checkpoints.ts`。
  *
  * 复用 `providerModal` 那一层遮罩（同 `form.ts`：插件与独立版都装配了它），里面两页：

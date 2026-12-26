@@ -1,7 +1,7 @@
 /**
  * 批注：作者在内置编辑器里选中一段、标上「删除 / 修改 / 增加 / 其它」，外部 agent 读了去改，改完把这一条删掉（`done`）。
  *
- * **纯类型 + 纯函数**（与 review.ts 同类，只 import 同样零 import 的 review.ts、textHunks.ts）：前端要拿同一份模式表画菜单、
+ * **纯类型 + 纯函数**（只 import 同样零 import 的 quote.ts、textHunks.ts）：前端要拿同一份模式表画菜单、
  * 拿同一个定位函数在编辑区里找批注，给 agent 看的带标记全文也出自这里——界面上悬停看到的提示与 agent 收到的是同一句。
  *
  * ## 存在哪
@@ -547,7 +547,7 @@ function nearest(candidates: readonly number[], to: number): number {
  *    网关外挪动的字数超过两处同样的字之间一半的距离时会挑错——只有绕过网关的改动才走到这里，认这个代价，
  *    作者可以「圈选中的字」重新圈定。旧格式没有位置：挑前后文对得最多的那一处。
  * 3. **旧格式、原文被改过**：前文与后文都还在、中间隔着的字数说得过去，中间那段就是它。
- * 4. **差几个标点空格**：与审稿引文同一个归一化（`review.ts` 的 `locateQuote`）。
+ * 4. **差几个标点空格**：归一化之后再找（`quote.ts` 的 `locateQuote`）。
  *
  * 原文是空的：有位置就是那一个点（批的字被删光了），没有位置（手写的整份批注）不定位。
  */
@@ -822,7 +822,7 @@ export interface AnnotatedViewOptions {
   path: string;
   /** 给人看的称呼（「第 3 章 夜访」），可以不给。 */
   label?: string;
-  /** 末尾「怎么处理」那几行（模式的意思之后）：给 MCP 的是「用 edit 改、用 done 删」，给内置修稿的另写。 */
+  /** 末尾「怎么处理」那几行（模式的意思之后）：写着「用 edit 改、用 done 删」。 */
   how?: readonly string[];
   /** 全文超过这么多字只给批注前后的段落。缺省 {@link ANNOTATED_VIEW_MAX_CHARS}。 */
   maxChars?: number;

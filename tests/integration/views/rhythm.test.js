@@ -1,5 +1,5 @@
 /**
- * 节奏体检的取数（2026-11-27，设计稿 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「一期」），真临时工程：工程页「叙事线」页签的
+ * 节奏体检的取数（2026-11-27，设计稿 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「一期」），真临时工程：工程页「叙事线」页签的
  * `watch.rhythm`、叙事线总览的「看点」那一行、写前检查（`threadReminders` / `preflightChapter`）都从磁盘上的细纲现算，同一个口径。
  *
  * | 用例 | 钉的是什么 |

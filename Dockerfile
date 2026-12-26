@@ -3,7 +3,7 @@
 # 独立版 Web 服务的镜像：部署到服务器，从别的机器用浏览器访问。
 #
 # 构建：docker buildx build --platform linux/amd64,linux/arm64 .（CI 见 .github/workflows/docker.yml）
-# 运行：见 README「Docker 部署」。必须给 NOVELWARDEN_TOKEN（旧名 NOVELFORGE_TOKEN 仍兼容）——镜像里绑 0.0.0.0，没令牌服务拒绝启动。
+# 运行：见 docs/guide/getting-started.md「Docker（放到服务器上远程访问）」。必须给 NOVELWARDEN_TOKEN（旧名 NOVELFORGE_TOKEN 仍兼容）——镜像里绑 0.0.0.0，没令牌服务拒绝启动。
 #
 # 两段：
 # 1) 构建段**固定跑在构建机的架构上**（--platform=$BUILDPLATFORM），由 Bun 交叉编译出目标架构的

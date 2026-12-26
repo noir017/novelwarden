@@ -14,7 +14,7 @@
  * | 一条线都没有时说清先做什么 | 空页签不该只剩一个标题 |
  * | 叙事线落后于定稿（四期）：最上面一句「⚠ 第 a–b 章还没判」；标题旁与右键「从正文补记」发 backfillThreads，补记在跑时不给 | 拆进来的书、补记停在半路的书一眼看出差多少、从哪补 |
  * | 时间线单独一组排在叙事线前面：对账、按月分段（最后一段展开）、一章一行；右键改时间与重推；标题旁补推、重推 | 2026-10-24 重做：作者要它独立成组，能改能重推 |
- * | 时间线组没有「历法与起点」那一行：在组标题的悬停里，改走右键（起点建议那条 ⚠ 右键「填为起点」）；插件形态点一章、点 ⚠ 打开时间线文件，不开正文 | 同日时间线总览：作者嫌点了就弹设置、点章开正文反人类（独立版打开时间线总览，见 tests/dom/standalone/timelineOverview.test.js） |
+ * | 时间线组没有「历法与起点」那一行：在组标题的悬停里，改走右键（起点建议那条 ⚠ 右键「填为起点」）；插件形态点一章、点 ⚠ 打开小说配置，不开正文 | 同日时间线总览：作者嫌点了就弹设置、点章开正文反人类（独立版打开时间线总览，见 tests/dom/standalone/timelineOverview.test.js） |
  * | 「故事架构」组仍是 x/6 | 叙事线是可选的，不挡路 |
  */
 const { describe, test, before } = require('node:test');
@@ -253,9 +253,9 @@ describe('工程页 · 叙事线页签', { skip: JSDOM_SKIP }, () => {
   });
 
   // 故事时间（2026-10-24；同日重做成叙事线页签里单独一组，设计稿 2026-10-24-story-timeline-rework.md「五」；同日时间线总览，
-  // docs/design/plans/2026-10-24-timeline-page.md「二」）。这里是插件形态（只有 view.js，没有时间线总览）。
+  // docs/design/archive/plans/2026-10-24-timeline-page.md「二」）。这里是插件形态（只有 view.js，没有时间线总览）。
   describe('时间线一组', () => {
-    const TL = '.novelwarden/threads/时间线.md';
+    const TL = '.novelwarden/config.md';
     const chapter = (no, patch = {}) => ({
       no,
       title: `第${no}章`,
@@ -329,7 +329,7 @@ describe('工程页 · 叙事线页签', { skip: JSDOM_SKIP }, () => {
       ui.closeMenu();
     });
 
-    test('对账一条一行（⚠），点了打开时间线文件（插件形态没有时间线总览）；章行上对账报了的另挂一格 ⚠', () => {
+    test('对账一条一行（⚠），点了打开小说配置（插件形态没有时间线总览）；章行上对账报了的另挂一格 ⚠', () => {
       ui.post({ type: 'project', tree: withTimeline() });
       const issue = tlGroup().querySelector('.timeline-issue');
       assert.equal(issue.textContent, '⚠ 第 4 章：前面推下来是三月十一，正文写三月十四（差 3 天），已按正文对齐');
@@ -357,7 +357,7 @@ describe('工程页 · 叙事线页签', { skip: JSDOM_SKIP }, () => {
       ui.clickEl(heads()[1]);
     });
 
-    test('一章一行：状态点、章号章名、那一天 · 比上一章 · 依据；点了打开时间线文件，不开正文（打开正文在右键）', () => {
+    test('一章一行：状态点、章号章名、那一天 · 比上一章 · 依据；点了打开小说配置，不开正文（打开正文在右键）', () => {
       ui.post({ type: 'project', tree: withTimeline() });
       const row = chapterRow(4);
       assert.equal(row.querySelector('.dot').textContent, '◆');

@@ -203,7 +203,7 @@ export { locateQuote } from '../../src/core/model/quote';
 
 /**
  * 批注：模式表、定位与选区换算都与后端同源——编辑区里按没保存的字定位，用的是 agent 那边 `open` 同一个函数。
- * `annotation.ts` 是纯类型 + 纯函数（只 import 同样零 import 的 review.ts、textHunks.ts），打进浏览器产物是安全的。
+ * `annotation.ts` 是纯类型 + 纯函数（只 import 同样零 import 的 quote.ts、textHunks.ts），打进浏览器产物是安全的。
  */
 export {
   ANNOTATION_MODES,

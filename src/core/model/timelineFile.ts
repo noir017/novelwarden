@@ -1046,7 +1046,7 @@ export interface TimelineCalc {
  * 从第 1 章往后推（设计稿「推算」）：没有这一行的、`+?` 的、认不出的按紧接上一章（开头 = 上一章结尾）算；锚点就是那一天；回忆
  * 不推进时间；第一章（第一个不是回忆的章）的相对值不算，开头是第 1 天。`upTo` 只推到第几章（写第 N 章时传 N − 1）。
  *
- * 2026-10-24 重做多一步（docs/design/plans/2026-10-24-story-timeline-rework.md「二」）：有〔文中〕、填了起点时，按正文写明的那一天
+ * 2026-10-24 重做多一步（docs/design/archive/plans/2026-10-24-story-timeline-rework.md「二」）：有〔文中〕、填了起点时，按正文写明的那一天
  * 对齐（取离推算最近的那一个，⚑1），后面的章跟着顺延——一路累加的误差到这里清零。作者的锚点与第 1 章（就是起点）不对齐，对不上只记下来。
  */
 export function computeTimeline(tl: Timeline, upTo?: number): TimelineCalc {

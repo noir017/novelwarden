@@ -1,5 +1,5 @@
 /**
- * 托管 ACP agent 独立页前端界面（media/src/view/agent.ts、settings/agents.ts、对话页隔离与窄屏入口）：
+ * 托管 ACP agent 独立页前端界面（extensions/acp/media/agent.ts、settings.ts、对话页隔离与窄屏入口）：
  * 1. 对话页回归纯普通会话 & Agent 页签/新建选择器（全部不可用时页签仍在、展示原因与设置页入口）
  * 2. Agent 页头部（托管会话切换、agent 名称与状态、关闭进程）、动态选项（按 category 排序）与停止/用量
  * 3. 轮次渲染与按页隔离（托管流只进 #agentMessages、外部 MCP 气泡只进 #messages、轮尾用量/撤销这一轮/错误/notice）

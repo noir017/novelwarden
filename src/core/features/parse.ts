@@ -75,8 +75,7 @@ export function stripTrailingCommas(json: string): string {
  * 模型交回来的 JSON 里取那一组：`{"threads":[…]}` / `{"events":[…]}` / `{"conflicts":[…]}`，也认上游的
  * `{"candidates":[…]}` 与直接一个数组。解不出返回 undefined。
  *
- * 从前放在 features/threads.ts（七期排线与判事件用），写前冲突检查（features/plotCheck.ts）也借它；
- * 叙事线重做之后那一份要整个换掉，宽松取一组 JSON 这件事本来就属于这里。
+ * 排叙事线（features/threads.ts）用它。
  */
 export function jsonList(raw: string, key: string): unknown[] | undefined {
   const text = stripCodeFence(raw);

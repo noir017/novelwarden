@@ -1,5 +1,5 @@
 /**
- * 「时间线总览」（独立版内置编辑器里的一个特殊标签，2026-10-24，设计稿 docs/design/plans/2026-10-24-timeline-page.md）要的那份数据：
+ * 「时间线总览」（独立版内置编辑器里的一个特殊标签，2026-10-24，设计稿 docs/design/archive/plans/2026-10-24-timeline-page.md）要的那份数据：
  * 竖着按故事日子排，一个日子一项，那一天的几章一章一张卡片。
  *
  * 和「叙事线总览」同一个做法：标签显示出来时前端发 `requestTimelineOverview`，后端回 `timelineOverview`（同一个 `requestId`）——

@@ -151,9 +151,7 @@ export async function clearFailures(
 /**
  * 某个目标上某个动作还挂着的那一条（最新的）。没有、或库打不开时返回 undefined。
  *
- * 只有一处要它：定稿时作者改过的角色状态没被覆盖，黄 ❗ 的说明里带着机器给出的那一版，
- * 「对比…」入口从这里把它取回来（features/characterState.ts）。那一版是可以重新生成的
- * 痕迹，放在库里符合第 17 条；库没了只是这个入口说「没有待对比的」，卡本身不受影响。
+ * 从前给定稿时角色状态的「对比…」入口用，那个入口删了，现在只有测试读它。
  */
 export async function activeFailure(
   project: NovelProject,

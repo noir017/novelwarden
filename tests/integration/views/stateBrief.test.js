@@ -203,7 +203,7 @@ describe('target 是还没落盘的下一章细纲', () => {
 });
 
 describe('⟳ 上游变更提醒', () => {
-  // 细纲的上游是它自己的梗概（情节大纲里这一章那一条，docs/design/plans/2026-10-22-outline-from-plots.md）：
+  // 细纲的上游是它自己的梗概（情节大纲里这一章那一条，docs/design/archive/plans/2026-10-22-outline-from-plots.md）：
   // 记过的指纹对不上此刻梗概的指纹才标脏。
   async function stalePlot(no) {
     // 细纲记了 upstreamHash 才会标脏（手写的产物永不标脏）；'old-hash' 对不上梗概「x」的指纹。

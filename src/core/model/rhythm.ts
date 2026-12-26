@@ -6,7 +6,7 @@ export { describeRhythmIssue, rhythmTouches } from './pipeline';
 export type { RhythmIssue } from './pipeline';
 
 /**
- * 节奏体检（2026-11-27，设计见 docs/design/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：逐章读细纲的「看点」与「状态变更」，
+ * 节奏体检（2026-11-27，设计见 docs/design/archive/plans/2026-11-27-rhythm-and-foreshadow.md「一期」）：逐章读细纲的「看点」与「状态变更」，
  * 找出连着几章没有兑现、同一类看点连用、章末没有钩子、这一章什么都没变。
  *
  * - **纯函数、不调模型、不落盘**（第 18 条）：取数在 views/threads.ts，工程页「叙事线」页签、叙事线总览、写前检查共用这一份。

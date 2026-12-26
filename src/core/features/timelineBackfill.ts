@@ -1,6 +1,6 @@
 /**
- * 从正文补推、重推故事时间（2026-10-24，设计见 docs/design/plans/2026-10-24-story-timeline.md「二」，同日重做见
- * docs/design/plans/2026-10-24-story-timeline-rework.md「四」）：同步时单独一次推的是那一章；这里一批一批补上、重来。
+ * 从正文补推、重推故事时间（2026-10-24，设计见 docs/design/archive/plans/2026-10-24-story-timeline.md「二」，同日重做见
+ * docs/design/archive/plans/2026-10-24-story-timeline-rework.md「四」）：同步时单独一次推的是那一章；这里一批一批补上、重来。
  *
  * ```
  * 第 a–a+4 章（一批，最多 5 章，按字数切）→ 写 1 次（转写不计；features/storyTime.ts 的 judgeTimes）→ 写进各章细纲的「故事时间」一节 → 下一批 → ……
@@ -11,7 +11,7 @@
  * - **重推**（`refresh`）：同步过、正文没再改过、这一行不是作者写的章（没有的、机器写的），可以只要一段（`range`）。机器写的行照新推的换，
  *   作者写的、认不出的一行不动（第 28 条）。v0.2.6 推坏的那些用它重来。
  * - **串行**：后一批要看前一批推出来的「前面几章的时间」。
- * - **一批没成就停**（同补记 ⚑10）：已写的留着，失败挂在时间线文件上（第 16 条），再点一次从那一章接着；都成了才清。
+ * - **一批没成就停**（同补记 ⚑10）：已写的留着，失败挂在 `config.md` 上（第 16 条），再点一次从那一章接着；都成了才清。
  * - 走「定稿」档（`plotSummary`）的池，同同步；转写（2026-10-25 起）走「转写」那一档。不带思考深度（第 26 条）。开跑前存存档点。不给外部 agent（⚑8：MCP 的同步本来就推，这两样是
  *   工程页上的维护动作）。
  *
@@ -42,7 +42,7 @@ const log = scoped('故事时间');
 export const TIMELINE_BACKFILL_TASK = '从正文补推故事时间';
 /** 重推的任务名（同上）。 */
 export const TIMELINE_REFRESH_TASK = '重推故事时间';
-/** 失败记录的 op：补推、重推一批没成（挂在时间线文件上）。 */
+/** 失败记录的 op：补推、重推一批没成（挂在 `config.md` 上）。 */
 export const TIMELINE_BACKFILL_OP = 'timelineBackfill';
 /** 一批最多几章（⚑7）。 */
 export const TIME_BATCH_CHAPTERS = 5;
@@ -162,7 +162,7 @@ export interface TimelineRunOutcome {
   dated: number[];
   /** 模型漏了的章（这一批里没给它的那一项），再点一次会补。 */
   missed: number[];
-  /** 停在这一批：调用没成（失败挂在时间线文件上）。 */
+  /** 停在这一批：调用没成（失败挂在 `config.md` 上）。 */
   failed?: { from: number; reason: string };
   cancelled?: boolean;
   /** 停下时还没走到的章。 */

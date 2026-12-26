@@ -1,5 +1,5 @@
 /**
- * 编辑区「时间线总览」的数据（`views/timeline.ts` 的 `buildTimelineMatrix`，2026-10-24，设计稿 docs/design/plans/2026-10-24-timeline-page.md）：
+ * 编辑区「时间线总览」的数据（`views/timeline.ts` 的 `buildTimelineMatrix`，2026-10-24，设计稿 docs/design/archive/plans/2026-10-24-timeline-page.md）：
  * 竖着按故事日子排，一个日子一项、一章一张卡片。纯函数，输入是 `readThreads()` 读出来的整本（带时间线）与有细纲或正文的那几章。
  * 读盘那一半在 tests/integration/views/timelineOverview.test.js。
  *
@@ -206,7 +206,7 @@ describe('时间线总览 · 标题栏与动作', () => {
     assert.deepEqual(m.days.flatMap((d) => d.cards.map((c) => c.no)), [1, 2]);
   });
 
-  test('没有时间线文件、也没有要补推的：exists 为 false，什么都没有', () => {
+  test('一行故事时间都没有、也没有要补推的：exists 为 false，什么都没有', () => {
     const m = views.buildTimelineMatrix({ threads: [], unfiled: unfiled(), timeline: tl.emptyTimeline(REL) }, chapters(2).map((c) => ({ ...c, finalized: false })));
     assert.deepEqual([m.exists, m.days, m.issues, m.relPath], [false, [], [], REL]);
     // 手搭的整本没有时间线：一样。

@@ -1,6 +1,6 @@
 /**
- * 情节大纲的夹具。大纲一章一条（docs/design/plans/2026-10-21-outline-per-chapter.md），而且**没有文件**：它是各章细纲
- * 「梗概」的汇总（docs/design/plans/2026-10-22-outline-from-plots.md）。要「大纲覆盖到第 20 章」，就得有第 1–20 章
+ * 情节大纲的夹具。大纲一章一条（docs/design/archive/plans/2026-10-21-outline-per-chapter.md），而且**没有文件**：它是各章细纲
+ * 「梗概」的汇总（docs/design/archive/plans/2026-10-22-outline-from-plots.md）。要「大纲覆盖到第 20 章」，就得有第 1–20 章
  * 各一份带梗概的细纲——`writeOutline` 照一份大纲文本把它们写出来。
  *
  * ```js

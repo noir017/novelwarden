@@ -31,9 +31,9 @@ import {
 /**
  * 故事时间的两处界面（2026-10-24；同日从 `views/threads.ts` 挪出来）：
  *
- * - 工程页叙事线页签里的「时间线」组（{@link timelineGroupOf}，设计稿 docs/design/plans/2026-10-24-story-timeline-rework.md「五」）：
+ * - 工程页叙事线页签里的「时间线」组（{@link timelineGroupOf}，设计稿 docs/design/archive/plans/2026-10-24-story-timeline-rework.md「五」）：
  *   对账一条一行，章按月分段一章一行；
- * - 编辑区的「时间线总览」（{@link buildTimelineMatrix}，设计稿 docs/design/plans/2026-10-24-timeline-page.md）：竖着按故事日子排，
+ * - 编辑区的「时间线总览」（{@link buildTimelineMatrix}，设计稿 docs/design/archive/plans/2026-10-24-timeline-page.md）：竖着按故事日子排，
  *   一个日子一项、一章一张卡片，卡片上带这一章在各条线上实际发生的事。
  *
  * **纯函数、不调模型、不落盘**（第 18、28 条：日期、对账一律现算）。读盘由调用方做：工程页是 `projectView.ts`，总览是

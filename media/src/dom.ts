@@ -35,7 +35,7 @@ export function spacer(): HTMLSpanElement {
 }
 
 /**
- * 按 id 取一个必然存在的节点。取不到就抛——那说明 html.ts 与这里对不上，
+ * 按 id 取一个必然存在的节点。取不到就抛——那说明页面骨架（shells/shared/panes.ts、shells/standalone/page.ts）与这里对不上，
  * 静默返回 null 只会让错误在几十行之后以「读 null 的属性」的面目出现。
  */
 export function byId<T extends HTMLElement = HTMLElement>(id: string): T {

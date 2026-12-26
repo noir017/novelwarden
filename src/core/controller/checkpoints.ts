@@ -1,6 +1,6 @@
 /**
  * 工程页「存档点…」弹窗与编辑器「版本」侧栏「全书改动」的后端一半：列、存、写备注、跟现在比、退回。存储在
- * `workspace/checkpoints.ts`，退回的编排在 `features/checkpoint.ts`，设计见 `docs/design/plans/2026-10-20-checkpoints.md`。
+ * `workspace/checkpoints.ts`，退回的编排在 `features/checkpoint.ts`，设计见 `docs/design/archive/plans/2026-10-20-checkpoints.md`。
  * 单份对比在内置编辑器的对比标签里（`media/src/editor/versionDiff.ts`，全文经 `readVersion` 的 `cp:` 取），这里不管。
  */
 import type { ChatController } from './index';

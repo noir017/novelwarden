@@ -29,8 +29,8 @@
  * ## frontmatter
  *
  * - `targetWords`：这一章写多少字。没写就用 `config.md` 的每章字数。
- * - `upstreamHash`：排这份细纲（写下其余几节）时**这一章梗概**的指纹（{@link plotSynopsisHash}）。梗概就是情节大纲里
- *   这一章那一条（大纲是各章梗概的汇总，model/outlineFile.ts）：在大纲里改了它、其余几节没跟，这一章挂 ⟳（{@link isPlotUpstreamStale}）。
+ * - `upstreamHash`：排这份细纲（写下其余几节）时**这一章梗概**的指纹（{@link plotSynopsisHash}）。改了
+ *   梗概、其余几节没跟，这一章挂 ⟳（{@link isPlotUpstreamStale}）。
  * - `writtenFrom`：**正文据以写成的细纲指纹**，正文落盘那一步记，定稿时刷成反向更新之后的指纹。
  *   记在细纲这一侧，是因为章节是作者的文件、可以是 `.txt`、没有 frontmatter
  *   （第 9 条），这条链只能从这边指过去。与当前内容指纹对不上 = 细纲在正文（或定稿）之后
@@ -41,13 +41,9 @@
  *   「出场人物」一节写的是**计划**出场，只给装配器挑角色卡、算「后几章才出场的人」、做一致性预检，
  *   **不进出场统计**——计划与实际混在一起会污染它（D13）。
  * - `status: done`：作者手工宣布这一章过了。只允许向前覆盖推导值。
- * - `preflightOk`：一致性预检的**永久放行**（五期补遗 §2），一行一条「名字：理由」——作者说过
- *   「这一章里他出场是刻意的安排（回忆、幻象……）」的那几个人，写这一章之前不再为他们亮卡。
- *   按章记：第 8 章是回忆，不代表第 12 章再排他也是。**重新生成这一章的细纲会丢掉它**（handlers/plot.ts
- *   的渲染不带它）：重排过的出场是新的安排，要再问一次。改名、记账、定稿都原样留着。作者要撤销就删掉那一行。
- *   不进内容指纹（{@link PLOT_SECTION_KEYS} 之外的都不进），记下它不会让正文变成「细纲改过」。
- * - `factCheckOk: true`：批量写章写前冲突检查（features/plotCheck.ts）的放行。检查说本章细纲与前面
- *   定稿的事实矛盾、作者看过认为是刻意安排时手写这一行；与 `preflightOk` 一样不进内容指纹。
+ * - `preflightOk`（一行一条「名字：理由」）、`factCheckOk: true`：从前写前预检与冲突检查的放行记号。两样检查都删了
+ *   （2026-12-03），现在没有谁按它们放行；老细纲里写着的，改名、记账、定稿都原样留着。不进内容指纹
+ *   （{@link PLOT_SECTION_KEYS} 之外的都不进）。
  *
  * 老工程 `summaries/` 下的单章摘要（`001-楔子.md`、`第一卷/003-深处.md`）本来就是这几节、本来就镜像
  * 正文的路径，带着 `sourceHash` 与 `cast`，直接当成定稿过的细纲读；它 frontmatter 里的 `chapter:`
@@ -129,8 +125,8 @@ export type PlotSectionKey = (typeof PLOT_SECTION_KEYS)[number];
 export type PlotSections = Record<PlotSectionKey, string>;
 
 /**
- * 模型排一章细纲时各字段的长度上限（字）。提示词里的合同（context/prompts.ts）与
- * 解码（features/blueprint.ts）共用这一份。
+ * 一章细纲里各字段的长度上限（字）。同步改写梗概（features/summarize.ts）、认出场人物与按名字寻址
+ * （tools/novel/locator.ts）用它；其余几项是从前让模型排细纲时的合同，排细纲删掉之后没有谁读。
  *
  * 标题会变成文件名（`012-<标题>.md`），所以比上游（AI-Novel-Writer 的
  * `blueprint-semantic-contract.ts`，60 字）紧得多。关键事件是一条一件事的列表（与定稿时

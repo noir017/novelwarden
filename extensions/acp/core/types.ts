@@ -1,4 +1,4 @@
-// src/core/acp/types.ts —— 托管 ACP agent 的契约：acp/（实现）与 controller/agent.ts（消费）之间唯一的接口。
+// 托管 ACP agent 的契约：core/（实现）与 ../controller.ts（消费）之间唯一的接口。
 /** 给 agent 的一个 MCP 服务（ACP session/new 的 mcpServers 一项）。 */
 export type AgentMcpServer =
   | { type: 'http'; name: string; url: string; headers: { name: string; value: string }[] }

@@ -238,7 +238,7 @@ export type OutMessage =
   | { type: 'editorDiskGone'; path: string; requestId?: string }
   /**
    * 在编辑区里选中这一句并滚到它（五期 W10：点审稿报告上的引文）。紧跟在那一份的 `editorOpen`
-   * 之后推。定位按 model/review.ts 的 `locateQuote`（与引文校验同一个归一化）。
+   * 之后推。定位按 model/quote.ts 的 `locateQuote`（与引文校验同一个归一化）。
    */
   | { type: 'editorReveal'; path: string; quote: string }
   /**

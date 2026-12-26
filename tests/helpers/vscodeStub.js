@@ -3,7 +3,7 @@
  *
  * `src/core/` 是零 vscode 依赖的（见 tests/contract/corePurity.test.js），所以绝大多数
  * 测试用 `external: ['vscode']` 就够了。少数还没脱钩的路径（`project.ts` 的 readConfig、
- * `src/vscode/migrate.ts`、上下文装配走的 workspace.fs）需要这份桩。
+ * `src/shells/vscode/migrate.ts`、上下文装配走的 workspace.fs）需要这份桩。
  *
  * 四档能力，逐级包含——按需取用，别一上来就 `full`：
  *   'minimal'   仅占位，让 import 不炸

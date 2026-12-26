@@ -16,7 +16,7 @@
  *
  * 「详细」那一行逐项等于这个开关出现之前写死的常量。从前另有一项「更早章的细纲最多带最近几章」
  * （`summaryChapters`），2026-10-21 情节大纲一章一条之后写正文、写大纲都不再带更早几十章的细纲，那一项删了。
- * 2026-10-24 规划时又收了两样（docs/design/plans/2026-10-24-planning-roster-plotlist.md）：前序细纲一览从 100 章
+ * 2026-10-24 规划时又收了两样（docs/design/archive/plans/2026-10-24-planning-roster-plotlist.md）：前序细纲一览从 100 章
  * 降到 30 章（`plotListMax`，大纲的中段另成 `outlineBriefMax`、数不变），角色图谱只给近 20 章出场的带身份
  * （`rosterRecent`，从前全员）。
  *

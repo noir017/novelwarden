@@ -6,7 +6,7 @@
  * 等于每保存一次就白推一遍。总览开着时收到 `state`（磁盘上变过）再要一次。
  *
  * 构建见 `views/threads.ts` 的 `buildThreadsOverview`（纯读盘、不调模型、不落盘；状态现算，第 18、28 条），
- * 前端只画（`media/src/editor/threadsOverview.ts`）。设计见 docs/design/plans/2026-10-20-narrative-threads.md「八」。
+ * 前端只画（`media/src/editor/threadsOverview.ts`）。设计见 docs/design/archive/plans/2026-10-20-narrative-threads.md「八」。
  */
 import type { RhythmIssue } from '../model/pipeline';
 import type { ForeshadowStatus, ThreadEventType, ThreadKind, ThreadStatus } from '../model/threadFile';
@@ -81,7 +81,7 @@ export interface ThreadsOverviewSpan {
   to: number;
   /**
    * - `done`：埋了也收了（或弃了），实线连到收（弃）的那一章；
-   * - `open`：埋了还没收，虚线延到计划回收章（伏笔那一行写的与计划里收它的那一章取晚的；逾期的延到现在；都没写也延到现在）；
+   * - `open`：埋了还没收，虚线延到计划回收章（几章细纲都计划收它时取晚的；逾期的延到现在；没有计划也延到现在）；
    * - `planned`：还没埋，按计划从埋的那一章到回收章画一条淡的虚线。
    */
   kind: 'done' | 'open' | 'planned';
@@ -92,10 +92,10 @@ export interface ThreadsOverviewForeshadow {
   name: string;
   what: string;
   status: ForeshadowStatus;
-  /** 伏笔那一行写的计划：第几章埋、第几章前收。 */
+  /** 各章细纲里的计划：第几章埋、第几章前收（现算，几章都写了取晚的）。 */
   plant?: number;
   resolve?: number;
-  /** 按第几章前收算（推迟过的比 {@link resolve} 晚：计划里收它的那一章、写明的「推迟到第 N 章收」取晚的）。 */
+  /** 按第几章前收算逾期。与 {@link resolve} 同一个数。 */
   resolveBy?: number;
   /** 实际埋在第几章、收（弃）在第几章。 */
   plantedAt?: number;

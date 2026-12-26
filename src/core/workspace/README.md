@@ -24,7 +24,7 @@
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `after` / `companions` / `afterCopy` / `onRemove`。 |
-| [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md` / `world.md`）小节换新与配置 frontmatter 合并。 |
+| [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md`）按原文直接写，无记账。 |
 | [handlers/plot.ts](handlers/plot.ts) | 细纲渲染、写 `upstreamHash`、`renderFinalizedPlot` 定稿写回与副本清定稿指纹（`afterCopy`）。 |
 | [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）与写后 `syncManifest`（支持 `deferAfter`）。 |
 | [handlers/doc.ts](handlers/doc.ts) | `style` / `review` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
