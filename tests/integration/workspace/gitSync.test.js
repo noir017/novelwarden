@@ -7,6 +7,7 @@
  * - 不是 git 仓库
  * - pull --rebase 冲突时安全 abort、不丢数据不留冲突标记
  * - 推送失败（坏远端）时保留本地提交并报错提示
+ * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -298,6 +299,111 @@ describe('GitSyncManager 集成测试', () => {
       const count = Number(git(dir, ['rev-list', '--count', 'HEAD']));
       assert.equal(count, 2);
       assert.equal(git(dir, ['status', '--porcelain']), '');
+    } finally {
+      mgr.dispose();
+    }
+  });
+});
+
+describe('工程库不进 Git', () => {
+  const DB = '.novelwarden/novelwarden.db';
+  const RULES = ['/novelwarden.db*', '/novelforge.db*', '.*.nwtmp'];
+
+  /** 一本接了远端的书，库已经被提交过并推上去；之后本地又提交过一版带库的、还没推，库此刻又是脏的。 */
+  async function bookWithTrackedDb(prefix) {
+    const bare = makeTempDir(`${prefix}bare-`);
+    git(bare, ['init', '--bare', '-b', 'main']);
+    const dir = makeTempDir(`${prefix}work-`);
+    const project = await initNovelDir(dir);
+    initGitRepo(dir);
+    fs.writeFileSync(path.join(dir, DB), 'v0');
+    fs.writeFileSync(path.join(dir, `${DB}-wal`), 'wal0');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', 'init']);
+    git(dir, ['remote', 'add', 'origin', bare]);
+    git(dir, ['push', '-u', 'origin', 'main']);
+    fs.writeFileSync(path.join(dir, DB), 'v1');
+    git(dir, ['commit', '-am', '本地还没推的一版']);
+    fs.writeFileSync(path.join(dir, DB), 'v2 正在用的库');
+    fs.writeFileSync(path.join(dir, `${DB}-wal`), 'wal2');
+    return { bare, dir, project };
+  }
+
+  const inode = (p) => fs.statSync(p, { bigint: true }).ino;
+  const tracked = (repo) => git(repo, ['ls-tree', '-r', '--name-only', 'main']).split('\n');
+
+  test('新书：库与临时文件不会被提交，作者自己写的忽略规则留着、不重复追加', async () => {
+    const dir = makeTempDir('nw-gitsync-ignore-');
+    const project = await initNovelDir(dir);
+    initGitRepo(dir);
+    fs.writeFileSync(path.join(dir, DB), 'db');
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.0a1b2c.nwtmp'), '半截');
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), 'sessions/', 'utf8');
+
+    const mgr = new GitSyncManager(project, { throttleMs: 50 });
+    try {
+      await mgr.setEnabled(true);
+      assert.equal((await mgr.syncNow()).phase, 'localOnly');
+      const files = tracked(dir);
+      assert.ok(files.includes('chapters/001-雪夜.txt'));
+      assert.deepEqual(files.filter((f) => /\.db|\.nwtmp/.test(f)), []);
+
+      fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '又改了。\n', 'utf8');
+      await mgr.syncNow();
+      const lines = fs.readFileSync(path.join(dir, '.novelwarden', '.gitignore'), 'utf8').split('\n');
+      assert.equal(lines[0], 'sessions/');
+      for (const rule of RULES) {
+        assert.equal(lines.filter((l) => l === rule).length, 1, rule);
+      }
+    } finally {
+      mgr.dispose();
+    }
+  });
+
+  test('库已经被跟踪、又是脏的：移出跟踪后推得上去，本地的库不动', async () => {
+    const { bare, dir, project } = await bookWithTrackedDb('nw-gitsync-db-');
+    const before = inode(path.join(dir, DB));
+    const mgr = new GitSyncManager(project, { throttleMs: 50 });
+    try {
+      await mgr.setEnabled(true);
+      const status = await mgr.syncNow();
+      assert.equal(status.phase, 'synced', status.detail);
+      assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
+      assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'v2 正在用的库');
+      assert.equal(inode(path.join(dir, DB)), before);
+
+      // 库接着变，也不再挡住下一次
+      fs.writeFileSync(path.join(dir, DB), 'v3');
+      fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '第二次。\n', 'utf8');
+      assert.equal((await mgr.syncNow()).phase, 'synced');
+    } finally {
+      mgr.dispose();
+    }
+  });
+
+  test('远端还带着库、又有别人的新提交：变基之后本地的库还是原来那一份', async () => {
+    const { bare, dir, project } = await bookWithTrackedDb('nw-gitsync-dbpeer-');
+    const peer = makeTempDir('nw-gitsync-dbpeer-peer-');
+    git(peer, ['clone', bare, '.']);
+    git(peer, ['config', 'user.name', 'Peer']);
+    git(peer, ['config', 'user.email', 'peer@example.com']);
+    fs.writeFileSync(path.join(peer, 'chapters', '009-番外.txt'), '远端新增番外。\n', 'utf8');
+    git(peer, ['add', '-A']);
+    git(peer, ['commit', '-m', 'peer add 009']);
+    git(peer, ['push']);
+
+    const before = [DB, `${DB}-wal`].map((f) => inode(path.join(dir, f)));
+    const mgr = new GitSyncManager(project, { throttleMs: 50 });
+    try {
+      await mgr.setEnabled(true);
+      const status = await mgr.syncNow();
+      assert.equal(status.phase, 'synced', status.detail);
+      assert.ok(fs.existsSync(path.join(dir, 'chapters', '009-番外.txt')));
+      assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'v2 正在用的库');
+      assert.equal(fs.readFileSync(path.join(dir, `${DB}-wal`), 'utf8'), 'wal2');
+      assert.deepEqual([DB, `${DB}-wal`].map((f) => inode(path.join(dir, f))), before);
+      assert.deepEqual(fs.readdirSync(path.join(dir, '.novelwarden')).filter((n) => n.endsWith('.nwtmp')), []);
+      assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
     } finally {
       mgr.dispose();
     }

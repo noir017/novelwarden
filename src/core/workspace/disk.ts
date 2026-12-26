@@ -61,3 +61,31 @@ export async function unlinkOnDisk(project: NovelProject, abs: string): Promise<
   await noteChange(project, abs);
   await fs.unlink(abs);
 }
+
+/**
+ * 让几份内部文件（工程库）躲过一次外部改盘（`git pull --rebase`）：先各留一个硬链接，返回的函数事后核对——
+ * 原路径上的不见了、换成别的了，就把留着的那份改名换回去；没人动过就只收掉链接。
+ *
+ * 用硬链接而不是先改名挪走：这期间原路径一直在，正开着库的进程照常写，换回去的也还是它写着的那一份。
+ * 不支持硬链接的盘退回复制。留不下的跳过，绝不抛：库是可丢弃的痕迹（第 17 条），不能反过来挡住同步。
+ */
+export async function holdOnDisk(files: readonly string[]): Promise<() => Promise<void>> {
+  const held: Array<{ abs: string; kept: string; ino: bigint }> = [];
+  for (const abs of files) {
+    const kept = path.join(path.dirname(abs), `.${path.basename(abs)}.nwtmp`);
+    try {
+      const { ino } = await fs.stat(abs, { bigint: true });
+      await fs.rm(kept, { force: true });
+      await fs.link(abs, kept).catch(() => fs.copyFile(abs, kept));
+      held.push({ abs, kept, ino });
+    } catch {
+      // 留不下就算了
+    }
+  }
+  return async () => {
+    for (const { abs, kept, ino } of held) {
+      const now = await fs.stat(abs, { bigint: true }).catch(() => undefined);
+      await (now?.ino === ino ? fs.rm(kept, { force: true }) : fs.rename(kept, abs)).catch(() => undefined);
+    }
+  };
+}

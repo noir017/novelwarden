@@ -143,7 +143,7 @@ export function isProtectedPath(project: NovelProject, relPath: string): boolean
 }
 
 /** 工程库的文件名。改名前的库（`novelforge.db`）不删，也一样当内部文件。 */
-const DB_FILES = ['novelwarden.db', 'novelforge.db'];
+export const DB_FILES = ['novelwarden.db', 'novelforge.db'];
 const DB_SUFFIXES = ['', '-wal', '-shm', '-journal'];
 /** 三个元数据目录下的两种库文件名（连同 WAL 带出的后缀）。 */
 const DB_PATHS = new Set(

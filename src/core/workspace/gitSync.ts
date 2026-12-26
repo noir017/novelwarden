@@ -7,12 +7,17 @@
  * - **不丢数据、不卡编辑器**：所有 git 命令异步执行并带超时与 `GIT_TERMINAL_PROMPT=0`；`pull --rebase` 撞上冲突时
  *   立即 `git rebase --abort` 恢复工作区（本地提交与用户文件完好无损），并在界面上给出明确提示。
  * - **单飞排队**：同一工程同一时刻只跑一轮同步，同步期间又有新保存则记下待续跑，结束后按节流再跑一轮。
+ * - **工程库不进 Git**：它每记一条日志就变，提交进去之后工作区永远是脏的，`pull --rebase` 次次失败。每轮提交之前先补
+ *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}）；拉取前后保住本地那一份（{@link holdDatabase}）。
  */
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { readTextIfExists } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
+import { holdOnDisk, writeOnDisk } from './disk';
+import { DB_FILES } from './guard';
 
 const log = scoped('Git同步');
 
@@ -361,6 +366,43 @@ async function remoteBranchExists(root: string, remote: string, branch: string):
   }
 }
 
+/** 写进元数据目录 `.gitignore` 的规则：工程库（连同 `-wal` / `-shm`）与覆盖写用的临时文件。 */
+const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp'];
+
+/**
+ * 提交之前把工程库挡在 Git 外面：`.novelwarden/.gitignore` 缺哪条规则补哪条（作者写的留着），已经被跟踪的移出跟踪、
+ * 本地文件不动。没跟踪过、规则也齐时什么都不改。会话与回收站收不收由作者自己定，这里不管。
+ * `-f`：上一次 `add` 进暂存区、没提交成的那一版跟现在的库对不上，不加会拒绝；配着 `--cached` 只动暂存区。
+ */
+async function keepInternalsOut(project: NovelProject): Promise<void> {
+  try {
+    const file = path.join(project.novelDir, '.gitignore');
+    const text = (await readTextIfExists(file)) ?? '';
+    const have = new Set(text.split(/\r?\n/).map((line) => line.trim()));
+    const missing = IGNORE_RULES.filter((rule) => !have.has(rule));
+    if (missing.length > 0) {
+      const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+      await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
+    }
+    const tracked = IGNORE_RULES.map((rule) => `:(glob)${project.novelDirName}/${rule.replace(/^\//, '')}`);
+    const { stdout } = await runGit(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked]);
+    if (stdout.trim()) {
+      log.info('日志库已移出 Git 跟踪（本地文件还在）', stdout.trim());
+    }
+  } catch (err) {
+    log.warn('没能把日志库挡在 Git 外面，照常同步', errorText(err));
+  }
+}
+
+/**
+ * 拉取前后保住本地的工程库。移出跟踪的那次提交还没推上去、远端又有新提交时，变基会先检出带着库的旧版、再重放「移出跟踪」，
+ * 工作区里那份就被 git 换掉、删掉了。返回的函数在拉取（或中止变基）之后调。
+ */
+async function holdDatabase(project: NovelProject): Promise<() => Promise<void>> {
+  const names = await fs.readdir(project.novelDir).catch(() => [] as string[]);
+  return holdOnDisk(names.filter((n) => DB_FILES.some((db) => n.startsWith(db))).map((n) => path.join(project.novelDir, n)));
+}
+
 function defaultThrottleMs(explicit?: number): number {
   if (explicit !== undefined) {
     return Math.max(0, explicit);
@@ -600,6 +642,7 @@ export class GitSyncManager {
       let commitHash = this.status.lastCommit;
       let commitSubject = this.status.lastMessage;
 
+      await keepInternalsOut(this.project);
       const statusRes = await runGit(this.project.root, ['status', '--porcelain', '-uall']);
       const changedFiles = parsePorcelainPaths(statusRes.stdout);
       if (changedFiles.length > 0) {
@@ -703,6 +746,7 @@ export class GitSyncManager {
       }
 
       // 4a. pull --rebase
+      const restoreDatabase = await holdDatabase(this.project);
       try {
         if (remote.upstream) {
           await runGit(this.project.root, ['pull', '--rebase'], NETWORK_TIMEOUT_MS);
@@ -743,6 +787,8 @@ export class GitSyncManager {
         });
         this.opts.onNotify?.(classified.detail, 'error');
         return this.getStatus();
+      } finally {
+        await restoreDatabase();
       }
 
       const afterPullHead = await headRev(this.project.root);
