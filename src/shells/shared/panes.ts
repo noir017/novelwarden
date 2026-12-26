@@ -399,7 +399,7 @@ export function settingsPane(opts: PaneOptions = {}): string {
     <div class="pane-head"><span>Git 自动同步</span><span class="meta">当前工程</span></div>
     <div class="hint">
       开启后，保存文件或完成一次「同步章节」时，按节流（默认 30 秒内合并为一次）自动执行 <code>git add -A &amp;&amp; git commit</code>；
-      配了远端时在空闲时先 <code>pull --rebase</code> 再 <code>push</code>。遇到冲突会自动中止变基以保护本地文件。
+      配了远端时在空闲时先拉取、合进远端的新提交，再 <code>push</code>。两边改了同一处合不上时，你的文件不会动，会提示你去终端合并。
       此项记在当前工程的 <code>.novelwarden/project.json</code>，切换即刻生效。
     </div>
     <div class="grid">

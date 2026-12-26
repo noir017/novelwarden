@@ -9,7 +9,7 @@
  * - 推送失败（坏远端）时保留本地提交并报错提示
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
- * - 不丢作者的字：git 自己出错
+ * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -550,5 +550,93 @@ describe('不丢作者的字', () => {
     assert.equal(status.phase, 'error');
     assert.ok(status.detail.includes('index'), status.detail);
     assert.equal(notices.length, 1);
+  });
+
+  /** 合并途中（git 换出一版工作区的那一刻）作者存了一份：用 post-checkout 钩子卡在这个点上。 */
+  function saveDuringMerge(dir, rel, text) {
+    write(dir, '.git/author.txt', text);
+    const at = (p) => path.join(dir, p).replace(/\\/g, '/');
+    write(dir, '.git/hooks/post-checkout', `#!/bin/sh\ncp "${at('.git/author.txt')}" "${at(rel)}"\n`);
+    fs.chmodSync(path.join(dir, '.git', 'hooks', 'post-checkout'), 0o755);
+  }
+
+  /** 临时工作树用完就收，不在仓库里留东西。 */
+  function assertNoAside(dir) {
+    assert.equal(git(dir, ['worktree', 'list']).split('\n').length, 1);
+    assert.deepEqual(fs.readdirSync(path.join(dir, '.git')).filter((n) => /novelwarden|rebase/.test(n)), []);
+  }
+
+  test('合不上的那一轮里作者存了别的章：存的字还在，工作区没被退回去', async (t) => {
+    const { dir, peer, mgr } = await twoMachines(t, 'nw-gitsync-race1-');
+    peerPush(peer, { [ONE]: '远端改的第一章。\n' });
+    write(dir, ONE, '本地改的第一章。\n');
+    saveDuringMerge(dir, 'chapters/003-晴.txt', '合并途中刚存的第三章。\n');
+    assert.equal((await mgr.syncNow()).phase, 'conflict');
+    assert.equal(read(dir, 'chapters/003-晴.txt'), '合并途中刚存的第三章。\n');
+    assert.equal(read(dir, ONE), '本地改的第一章。\n');
+    assertNoAside(dir);
+  });
+
+  test('合得上的那一轮里作者又存了正要换的那一章：这一轮不动它，下一轮两边都在', async (t) => {
+    const { bare, dir, peer, mgr, notices } = await twoMachines(t, 'nw-gitsync-race2-');
+    peerPush(peer, { [ONE]: '风雪夜归人。\n一\n二\n三\n远端加的一行。\n' });
+    git(dir, ['pull']);
+    peerPush(peer, { [ONE]: '风雪夜归人。\n一\n二\n三\n远端又改的一行。\n' });
+    write(dir, 'chapters/002-雨夜.txt', '本地改的第二章。\n');
+    saveDuringMerge(dir, ONE, '作者刚改的第一行。\n一\n二\n三\n远端加的一行。\n');
+    assert.equal((await mgr.syncNow()).phase, 'pending');
+    assert.equal(read(dir, ONE), '作者刚改的第一行。\n一\n二\n三\n远端加的一行。\n');
+    assert.deepEqual(notices, []);
+
+    fs.rmSync(path.join(dir, '.git', 'hooks', 'post-checkout'));
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    const both = '作者刚改的第一行。\n一\n二\n三\n远端又改的一行。\n';
+    assert.equal(read(dir, ONE), both);
+    assert.equal(`${git(bare, ['show', `main:${ONE}`])}\n`, both);
+    assertNoAside(dir);
+  });
+
+  test('远端被退回旧版（强推、从备份恢复）：本地已经推过的字不跟着退回去', async (t) => {
+    const { bare, dir, mgr } = await twoMachines(t, 'nw-gitsync-rewind-');
+    const old = git(bare, ['rev-parse', 'main']);
+    write(dir, 'chapters/002-雨夜.txt', '写了一整章。\n');
+    assert.equal((await mgr.syncNow()).phase, 'synced');
+    git(bare, ['update-ref', 'refs/heads/main', old]);
+    assert.equal((await mgr.syncNow()).phase, 'synced');
+    assert.equal(read(dir, 'chapters/002-雨夜.txt'), '写了一整章。\n');
+    assert.equal(git(bare, ['show', 'main:chapters/002-雨夜.txt']), '写了一整章。');
+  });
+
+  test('作者在终端合并过、合并提交里有手写的内容：远端再有新提交，也不丢', async (t) => {
+    const { bare, dir, peer, mgr } = await twoMachines(t, 'nw-gitsync-evil-');
+    peerPush(peer, { [ONE]: '远端改的第一章。\n' });
+    write(dir, 'chapters/002-雨夜.txt', '本地改的第二章。\n');
+    commitAll(dir, '本地');
+    git(dir, ['fetch']);
+    git(dir, ['merge', '--no-commit', 'origin/main']);
+    write(dir, 'chapters/003-晴.txt', '合并时手写的第三章。\n');
+    commitAll(dir, '合并');
+    peerPush(peer, { 'chapters/009-番外.txt': '远端又加了番外。\n' });
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    assert.equal(read(dir, 'chapters/003-晴.txt'), '合并时手写的第三章。\n');
+    assert.equal(git(bare, ['show', 'main:chapters/003-晴.txt']), '合并时手写的第三章。');
+    assert.equal(read(dir, 'chapters/009-番外.txt'), '远端又加了番外。\n');
+    assertNoAside(dir);
+  });
+
+  test('远端被旧版本带进来一份工程库：本地那份不被换掉，远端那份移出跟踪', async (t) => {
+    const { bare, dir, peer, mgr } = await twoMachines(t, 'nw-gitsync-theirdb-');
+    write(dir, '.novelwarden/novelwarden.db', '本机的库');
+    assert.equal((await mgr.syncNow()).phase, 'synced');
+    git(peer, ['pull']);
+    write(peer, '.novelwarden/novelwarden.db', '另一台的库');
+    write(peer, 'chapters/009-番外.txt', '远端加了番外。\n');
+    git(peer, ['add', '-A', '-f']);
+    git(peer, ['commit', '-m', 'peer']);
+    git(peer, ['push']);
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    assert.equal(read(dir, '.novelwarden/novelwarden.db'), '本机的库');
+    assert.equal(read(dir, 'chapters/009-番外.txt'), '远端加了番外。\n');
+    assert.equal(git(bare, ['ls-tree', '-r', '--name-only', 'main']).includes('.db'), false);
   });
 });

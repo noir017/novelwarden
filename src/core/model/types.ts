@@ -193,7 +193,7 @@ export interface ProjectManifest {
   author: string;
   /** 上次重建全文大纲时，已覆盖到的最大章号。 */
   globalSummaryThrough?: number;
-  /** 工程级设置：开启后保存文件或同步章节按节流自动 git commit，有远端时在空闲时 pull --rebase && push。默认关闭。 */
+  /** 工程级设置：开启后保存文件或同步章节按节流自动 git commit，有远端时在空闲时合进远端的新提交再 push。默认关闭。 */
   gitAutoSync?: boolean;
   /**
    * 工程级设置：同步一章之前先问一次模型「这次改动影不影响剧情」（features/editJudge.ts）。缺省开；

@@ -3,22 +3,23 @@
  *
  * - **节流合并**：保存文件或完成一次「同步章节」后，按节流窗口（默认 30 秒，可用 `NOVELWARDEN_GIT_SYNC_MS` 覆盖）
  *   把多次改动合并为一次 `git add -A && git commit`，提交说明列出变更文件。
- * - **空闲推送**：配了远端时，若当前无长任务在跑则先 `git pull --rebase` 再 `git push`；忙碌时延后到空闲再推。
- * - **不丢数据、不卡编辑器**：所有 git 命令异步执行并带超时与 `GIT_TERMINAL_PROMPT=0`；`pull --rebase` 撞上冲突时
- *   立即 `git rebase --abort` 恢复工作区（本地提交与用户文件完好无损），并在界面上给出明确提示。
+ * - **空闲推送**：配了远端时，若当前无长任务在跑则先拉取、把远端的新提交合进来，再 `git push`；忙碌时延后到空闲再推。
+ * - **不丢数据、不卡编辑器**：所有 git 命令异步执行并带超时与 `GIT_TERMINAL_PROMPT=0`。合并**不在作者的工作区里做**：先在 `.git`
+ *   里的临时工作树合好（{@link mergeAside}），合得上才一步换过去（{@link takeTheirs}）；合不上只是扔掉那个工作树，在界面上说明。
  * - **单飞排队**：同一工程同一时刻只跑一轮同步，同步期间又有新保存则记下待续跑，结束后按节流再跑一轮。
  * - **只管自己的仓库**：工程根必须就是仓库根。在大仓库的子目录里时，`git add -A` 会把别处没写完的改动一起提交推送，别处有没提交的
- *   改动时 `pull --rebase` 又次次失败——所以拒绝开启；以前就开着的停在 `subdir`、只提示一次，作者在工程里自己建了仓库就接着同步。
- * - **工程库不进 Git**：它每记一条日志就变，提交进去之后工作区永远是脏的，`pull --rebase` 次次失败。每轮提交之前先补
- *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}）；拉取前后保住本地那一份（{@link holdDatabase}）。
+ *   改动时又次次合不进远端的新提交——所以拒绝开启；以前就开着的停在 `subdir`、只提示一次，作者在工程里自己建了仓库就接着同步。
+ * - **工程库不进 Git**：它每记一条日志就变，提交进去之后工作区永远是脏的，次次合不进远端的新提交。每轮提交之前先补
+ *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}）；远端带来的那份在合并时就摘掉，本地的库不会被换。
  */
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { readTextIfExists } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
-import { holdOnDisk, writeOnDisk } from './disk';
+import { writeOnDisk } from './disk';
 import { DB_FILES } from './guard';
 
 const log = scoped('Git同步');
@@ -30,6 +31,8 @@ export const DEFAULT_GIT_SYNC_IDLE_RETRY_MS = 5_000;
 
 const LOCAL_TIMEOUT_MS = 15_000;
 const NETWORK_TIMEOUT_MS = 60_000;
+/** 往工作区里写文件那一步：半路掐掉就剩一半新一半旧，给足时间。 */
+const CHECKOUT_TIMEOUT_MS = 10 * 60_000;
 const MAX_BUFFER = 4 * 1024 * 1024;
 
 export type GitSyncPhase =
@@ -86,7 +89,7 @@ export interface GitSyncOptions {
   onStatus?: (status: GitSyncStatus) => void;
   /** 需要主动弹出提示时回调（冲突、错误、非仓库等）。 */
   onNotify?: (message: string, level: 'info' | 'error') => void;
-  /** `pull --rebase` 拉回了远端新提交导致磁盘文件变化时回调（用于刷新界面状态）。 */
+  /** 合进了远端的新提交、磁盘文件变了时回调（用于刷新界面状态）。 */
   onExternalChange?: () => void;
 }
 
@@ -149,6 +152,14 @@ export function buildCommitMessage(files: readonly string[], trigger: GitSyncTri
   return `${head}\n\n变更文件：\n${listed.join('\n')}`;
 }
 
+/** 两边改了同一处。 */
+const MERGE_CONFLICT = {
+  phase: 'conflict' as const,
+  label: '同步冲突',
+  detail:
+    '远端与本地改了同一处，自动合不上。本地文件没有动，本地提交也都在。请在终端用 git pull --no-rebase 合并、解决冲突并提交，之后会接着同步。',
+};
+
 /** 将常见 git 报错翻译成简明人话，并区分冲突与普通错误。 */
 export function classifyGitError(
   stderr: string,
@@ -158,11 +169,7 @@ export function classifyGitError(
   const firstLine = raw.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? '';
 
   if (/CONFLICT|could not apply|Merge conflict|rebase in progress|needs merge/i.test(raw)) {
-    return {
-      phase: 'conflict',
-      label: '同步冲突',
-      detail: '远端与本地修改冲突，已自动中止变基以保护本地文件（本地提交已保留）。请在终端手动处理冲突后重试。',
-    };
+    return MERGE_CONFLICT;
   }
   if (/Please tell me who you are|unable to auto-detect email|Author identity unknown/i.test(raw)) {
     return {
@@ -329,24 +336,6 @@ export async function probeGitRemote(root: string): Promise<GitRemoteInfo> {
   return { branch, detached, upstream, remote };
 }
 
-async function isRebaseInProgress(root: string): Promise<boolean> {
-  for (const name of ['rebase-merge', 'rebase-apply']) {
-    try {
-      const { stdout } = await runGit(root, ['rev-parse', '--git-path', name]);
-      const p = stdout.trim();
-      if (!p) {
-        continue;
-      }
-      const abs = path.isAbsolute(p) ? p : path.resolve(root, p);
-      await fs.access(abs);
-      return true;
-    } catch {
-      // 不存在
-    }
-  }
-  return false;
-}
-
 async function headRev(root: string): Promise<string | undefined> {
   try {
     const { stdout } = await runGit(root, ['rev-parse', 'HEAD']);
@@ -375,12 +364,13 @@ async function aheadCount(root: string, upstream: string): Promise<number> {
   }
 }
 
-async function remoteBranchExists(root: string, remote: string, branch: string): Promise<boolean> {
+/** 引用（`@{u}`、`refs/remotes/…`）指着哪个提交；没有这个引用给 undefined。 */
+async function resolveCommit(root: string, ref: string): Promise<string | undefined> {
   try {
-    await runGit(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`]);
-    return true;
+    const { stdout } = await runGit(root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+    return stdout.trim() || undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -412,13 +402,104 @@ async function keepInternalsOut(project: NovelProject): Promise<void> {
   }
 }
 
+/** 工程库在仓库里的路径，写成 git 的 pathspec。 */
+function databaseSpecs(project: NovelProject): string[] {
+  return DB_FILES.map((name) => `:(glob)${project.novelDirName}/${name}*`);
+}
+
+/** 临时工作树的目录名前缀（在 `.git` 里）。 */
+const ASIDE_PREFIX = 'novelwarden-sync-';
+/** 这么久还在的临时工作树是上次进程被杀留下的（另一个窗口正用着的不会这么老）。 */
+const ASIDE_STALE_MS = 60 * 60_000;
+
 /**
- * 拉取前后保住本地的工程库。移出跟踪的那次提交还没推上去、远端又有新提交时，变基会先检出带着库的旧版、再重放「移出跟踪」，
- * 工作区里那份就被 git 换掉、删掉了。返回的函数在拉取（或中止变基）之后调。
+ * 把远端的新提交与本地还没推的合成一版，返回合好的提交；两边改了同一处、合不上时返回 undefined。
+ *
+ * **在 `.git` 里另开一个临时工作树做，作者的工作区一个字节不碰。** 从前直接在工程里 `pull --rebase`：变基先把整个工作区换成远端
+ * 那一版再一个个重放，中途作者存的字会让它停下，`rebase --abort` 又把工作区整个退回去，刚存的就没了；进程死在半路，正文里就
+ * 留着冲突标记。放到旁边做，这几种都不存在：没合成就扔掉，本地还是原样。
+ *
+ * - 本地没推的提交里有合并（作者在终端处理过冲突）时改用 `merge`：变基会丢掉合并提交，连同作者在里面手写的内容。
+ * - `--no-fork-point`：远端被退回旧版（强推、从备份恢复）时，缺省的算法会把已经推过的本地提交当成「远端不要了」一起丢掉。
+ * - 远端带着工程库（另一台还是旧版本）时在这里就摘掉，换过去时碰不到本地那一份。
  */
-async function holdDatabase(project: NovelProject): Promise<() => Promise<void>> {
-  const names = await fs.readdir(project.novelDir).catch(() => [] as string[]);
-  return holdOnDisk(names.filter((n) => DB_FILES.some((db) => n.startsWith(db))).map((n) => path.join(project.novelDir, n)));
+async function mergeAside(project: NovelProject, before: string, theirs: string, ahead: number): Promise<string | undefined> {
+  const { root } = project;
+  const gitDir = (await runGit(root, ['rev-parse', '--absolute-git-dir'])).stdout.trim();
+  await dropStaleAsides(root, gitDir);
+  const dir = path.join(gitDir, `${ASIDE_PREFIX}${randomBytes(4).toString('hex')}`);
+  const aside = (args: string[]) => runGit(dir, args, NETWORK_TIMEOUT_MS);
+  try {
+    await runGit(root, ['worktree', 'add', '--detach', dir, ahead > 0 ? before : theirs], NETWORK_TIMEOUT_MS);
+    if (ahead > 0) {
+      const merges = (await aside(['rev-list', '--merges', '--max-count=1', `${theirs}..HEAD`])).stdout.trim();
+      try {
+        await aside(merges ? ['merge', '--no-edit', theirs] : ['-c', 'rebase.updateRefs=false', 'rebase', '--no-fork-point', theirs]);
+      } catch (err) {
+        if ((await aside(['ls-files', '--unmerged'])).stdout.trim()) {
+          log.info('远端与本地改了同一处，没合上', errorText(err));
+          return undefined;
+        }
+        throw err;
+      }
+    }
+    if ((await aside(['rm', '--cached', '-f', '--ignore-unmatch', '--', ...databaseSpecs(project)])).stdout.trim()) {
+      await aside(['commit', '-m', '自动同步：日志库移出跟踪']);
+    }
+    return await headRev(dir);
+  } finally {
+    await removeAside(root, dir);
+  }
+}
+
+/** 两个 `--force`：建到一半被杀的带着锁。删不掉的留给下次（{@link dropStaleAsides}）。 */
+async function removeAside(root: string, dir: string): Promise<void> {
+  await runGit(root, ['worktree', 'remove', '--force', '--force', dir]).catch((err) => log.warn('临时工作树没删掉', errorText(err)));
+}
+
+async function dropStaleAsides(root: string, gitDir: string): Promise<void> {
+  for (const name of await fs.readdir(gitDir)) {
+    const dir = path.join(gitDir, name);
+    if (name.startsWith(ASIDE_PREFIX) && Date.now() - (await fs.stat(dir)).mtimeMs > ASIDE_STALE_MS) {
+      await removeAside(root, dir);
+    }
+  }
+}
+
+/** `conflict`：两边改了同一处；`moved`：这期间作者又存了要换的那几份（或另一个进程提交过），下一轮再来。两种都什么也没动。 */
+type TakeResult = 'ok' | 'conflict' | 'moved';
+
+/**
+ * 让工作区与当前分支跟上远端的 `theirs`（一个提交）。`before` 是现在的 HEAD，工作区刚提交过。
+ *
+ * 换过去用 `reset --keep`：只写两版之间不一样的文件，其中有作者刚存过、还没提交的就整个拒绝，一个字节不动。
+ */
+async function takeTheirs(project: NovelProject, before: string, theirs: string): Promise<TakeResult> {
+  const { root } = project;
+  const counts = (await runGit(root, ['rev-list', '--left-right', '--count', `${theirs}...${before}`])).stdout.trim();
+  const [behind, ahead] = counts.split(/\s+/).map(Number);
+  if (behind === 0) {
+    return 'ok';
+  }
+  const database = await runGit(root, ['diff', '--name-only', before, theirs, '--', ...databaseSpecs(project)]);
+  const target = ahead === 0 && !database.stdout.trim() ? theirs : await mergeAside(project, before, theirs, ahead);
+  if (!target) {
+    return 'conflict';
+  }
+  if ((await headRev(root)) !== before) {
+    return 'moved';
+  }
+  // 内容没变、只有时间或 inode 变了的（NAS 的共享目录常见）先对一遍，不然会被当成改过。真有改动时它以非 0 退出，不管。
+  await runGit(root, ['update-index', '-q', '--refresh']).catch(() => undefined);
+  try {
+    await runGit(root, ['reset', '--keep', target], CHECKOUT_TIMEOUT_MS);
+  } catch (err) {
+    if (/not uptodate|would be overwritten/i.test(errorText(err))) {
+      return 'moved';
+    }
+    throw err;
+  }
+  return 'ok';
 }
 
 function defaultThrottleMs(explicit?: number): number {
@@ -768,7 +849,7 @@ export class GitSyncManager {
         return this.getStatus();
       }
 
-      // 4. 配了远端：空闲时先 pull --rebase 再 push
+      // 4. 配了远端：空闲时先拉取合并，再 push
       if (!manual && this.opts.isBusy?.()) {
         const detail = committed
           ? `已提交到本地（${commitHash ?? ''}），当前有任务运行，将在空闲后拉取并推送到远端。`
@@ -800,50 +881,46 @@ export class GitSyncManager {
         return this.getStatus();
       }
 
-      // 4a. pull --rebase
-      const restoreDatabase = await holdDatabase(this.project);
+      // 4a. 拉取，把远端的新提交合进来
+      let trouble: { phase: GitSyncPhase; label: string; detail: string } | undefined;
       try {
-        if (remote.upstream) {
-          await runGit(this.project.root, ['pull', '--rebase'], NETWORK_TIMEOUT_MS);
-        } else if (remote.branch) {
-          await runGit(this.project.root, ['fetch', remote.remote], NETWORK_TIMEOUT_MS);
-          if (await remoteBranchExists(this.project.root, remote.remote, remote.branch)) {
-            await runGit(this.project.root, ['pull', '--rebase', remote.remote, remote.branch], NETWORK_TIMEOUT_MS);
-          }
+        await runGit(this.project.root, remote.upstream ? ['fetch'] : ['fetch', remote.remote], NETWORK_TIMEOUT_MS);
+        const theirs = await resolveCommit(
+          this.project.root,
+          remote.upstream ? '@{u}' : `refs/remotes/${remote.remote}/${remote.branch}`
+        );
+        const taken = theirs ? await takeTheirs(this.project, beforeHead, theirs) : 'ok';
+        if (taken === 'conflict') {
+          trouble = MERGE_CONFLICT;
+        } else if (taken === 'moved') {
+          this.rerunAfterSync = true;
+          this.setStatus({
+            enabled: true,
+            phase: 'pending',
+            label: '待同步',
+            detail: '拉取时又存了新内容，先不合并远端的改动，下一轮接着来。',
+            lastSyncAt: committed ? Date.now() : this.status.lastSyncAt,
+            lastCommit: commitHash,
+            lastMessage: commitSubject,
+            hasRemote: true,
+          });
+          return this.getStatus();
         }
       } catch (err) {
-        const stderr = errorText(err);
-        const rebasing = await isRebaseInProgress(this.project.root);
-        const classified = rebasing
-          ? {
-              phase: 'conflict' as const,
-              label: '同步冲突',
-              detail: '远端与本地修改冲突，已自动中止变基以保护本地文件（本地提交已保留）。请在终端手动处理冲突后重试。',
-            }
-          : classifyGitError(stderr, 'pull');
-
-        if (rebasing || classified.phase === 'conflict') {
-          try {
-            await runGit(this.project.root, ['rebase', '--abort']);
-          } catch {
-            // 已经不在 rebase 状态时忽略
-          }
-        }
-        log.error(`Git 拉取变基失败：${classified.detail}`, stderr);
+        trouble = classifyGitError(errorText(err), 'pull');
+        log.error(`Git 拉取失败：${trouble.detail}`, errorText(err));
+      }
+      if (trouble) {
         this.setStatus({
           enabled: true,
-          phase: classified.phase,
-          label: classified.label,
-          detail: classified.detail,
+          ...trouble,
           lastSyncAt: committed ? Date.now() : this.status.lastSyncAt,
           lastCommit: commitHash,
           lastMessage: commitSubject,
           hasRemote: true,
         });
-        this.opts.onNotify?.(classified.detail, 'error');
+        this.opts.onNotify?.(trouble.detail, 'error');
         return this.getStatus();
-      } finally {
-        await restoreDatabase();
       }
 
       const afterPullHead = await headRev(this.project.root);
