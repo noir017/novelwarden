@@ -10,7 +10,7 @@
  * | 会话文件、工程库复制不出来 | 内部文件读当不存在（守卫 `isInternalPath`） |
  * | 从回收站、历史版本里复制出来可以（⚑），原件一字不动 | 读得到就复制得出来：这是在工程里找回一份的唯一入口，回收站与历史都不被改 |
  * | 同名不覆盖 | 第 3 条 |
- * | 复制章节：manifest 同步；草稿与细纲**不跟**（⚑） | 副本是一章新的（第 8 条：按路径认细纲，旧细纲不冒认）；草稿是作者对原章的笔记 |
+ * | 复制章节：进章节清单；草稿与细纲**不跟**（⚑） | 副本是一章新的（第 8 条：按路径认细纲，旧细纲不冒认）；草稿是作者对原章的笔记 |
  * | 复制细纲：去掉定稿那一侧的指纹（`writtenFrom` / `sourceHash` / `cast`），`upstreamHash` 原样不刷新，换了章号就去掉 | 第 18 条：副本没写过、没定稿过；上游指纹不该被复制顺手刷新成新鲜 |
  * | 字节原样（GBK、二进制都不转码），不存历史版本 | 复制不是「读出来再写一份」；没覆盖任何东西 |
  */
@@ -160,11 +160,11 @@ describe('从受保护的地方复制出来', () => {
   let fromSession;
   let fromDb;
   let fromSessionsDir;
-  let manifestFiles;
+  let listed;
 
   before(async () => {
     fromTrash = (await bundle.projectFiles.copyInto(project, ['.novelwarden/.trash/chapters/009-删过的.md'], 'chapters'))[0];
-    manifestFiles = (await project.readManifest()).chapters.map((c) => c.file);
+    listed = (await project.listChapters()).map((c) => c.relPath);
     fromHistory = (
       await bundle.projectFiles.copyInto(project, ['.novelwarden/history/chapters/001-楔子.md/2026-10-18_14-32-05+0800.txt'], 'notes')
     )[0];
@@ -179,8 +179,8 @@ describe('从受保护的地方复制出来', () => {
     assert.equal(t.read('.novelwarden/.trash/chapters/009-删过的.md'), '# 删过的\n\n找回来的那一章。\n');
   });
 
-  test('找回进 chapters/ 的那一章进了 manifest', () => {
-    assert.ok(manifestFiles.includes('chapters/009-删过的.md'), JSON.stringify(manifestFiles));
+  test('找回进 chapters/ 的那一章进了章节清单', () => {
+    assert.ok(listed.includes('chapters/009-删过的.md'), JSON.stringify(listed));
   });
 
   test('⚑ 历史版本里的一份快照复制得出来，快照本身一字不动', () => {
@@ -256,7 +256,7 @@ describe('复制一章正文', () => {
   let plotBefore;
   let castBefore;
   let result;
-  let manifestFiles;
+  let listed;
   let castAfter;
 
   before(async () => {
@@ -271,7 +271,7 @@ describe('复制一章正文', () => {
     castBefore = (await bundle.cast.buildCastIndex(project)).summaryCount;
 
     result = (await bundle.projectFiles.copyInto(project, [CH], 'chapters/第二卷'))[0];
-    manifestFiles = (await project.readManifest()).chapters.map((c) => c.file);
+    listed = (await project.listChapters()).map((c) => c.relPath);
     project.invalidate();
     castAfter = (await bundle.cast.buildCastIndex(project)).summaryCount;
   });
@@ -282,9 +282,9 @@ describe('复制一章正文', () => {
     assert.equal(t.read(CH), BODY);
   });
 
-  test('manifest 同步：副本像新建的一章一样进了索引', () => {
-    assert.ok(manifestFiles.includes('chapters/第二卷/003-夜访.md'), JSON.stringify(manifestFiles));
-    assert.ok(manifestFiles.includes(CH), JSON.stringify(manifestFiles));
+  test('副本像新建的一章一样进了章节清单', () => {
+    assert.ok(listed.includes('chapters/第二卷/003-夜访.md'), JSON.stringify(listed));
+    assert.ok(listed.includes(CH), JSON.stringify(listed));
   });
 
   test('⚑ 细纲不跟着复制（副本是一章新的，旧细纲不冒认），原细纲一字不动', () => {
@@ -400,7 +400,7 @@ describe('复制整个目录：逐个文件过守卫，字节原样', () => {
   const GBK = Buffer.from([0xc4, 0xe3, 0xba, 0xc3, 0x0a]); // 「你好」+ 换行，GBK
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff]);
   let result;
-  let manifestFiles;
+  let listed;
   let summariesDir;
 
   before(async () => {
@@ -410,7 +410,7 @@ describe('复制整个目录：逐个文件过守卫，字节原样', () => {
     fs.writeFileSync(t.rel('卷稿/图/封面.png'), PNG);
     project.invalidate();
     result = (await bundle.projectFiles.copyInto(project, ['卷稿'], 'chapters'))[0];
-    manifestFiles = (await project.readManifest()).chapters.map((c) => c.file);
+    listed = (await project.listChapters()).map((c) => c.relPath);
 
     // 细纲目录整个复制：里面的每一份都去掉定稿那一侧的指纹。
     summariesDir = (await bundle.projectFiles.copyInto(project, ['.novelwarden/summaries/第一卷'], '.novelwarden/summaries/备份'))[0];
@@ -426,9 +426,9 @@ describe('复制整个目录：逐个文件过守卫，字节原样', () => {
     assert.deepEqual(bytes('chapters/卷稿/图/封面.png'), PNG);
   });
 
-  test('复制进 chapters/ 的两章都进了 manifest', () => {
-    assert.ok(manifestFiles.includes('chapters/卷稿/020-甲.md'), JSON.stringify(manifestFiles));
-    assert.ok(manifestFiles.includes('chapters/卷稿/021-乙.txt'), JSON.stringify(manifestFiles));
+  test('复制进 chapters/ 的两章都进了章节清单', () => {
+    assert.ok(listed.includes('chapters/卷稿/020-甲.md'), JSON.stringify(listed));
+    assert.ok(listed.includes('chapters/卷稿/021-乙.txt'), JSON.stringify(listed));
   });
 
   test('目录里的细纲同样去掉了定稿那一侧的指纹', async () => {

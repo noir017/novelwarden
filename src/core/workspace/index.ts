@@ -145,12 +145,6 @@ export interface WriteOptions {
   baseHash?: string;
   /** 覆盖审阅框里显示的名字，如「第 12 章的细纲」。 */
   what?: string;
-  /**
-   * 不跑写后的记账与伴生（`handler.after`），由调用方在一批写完之后补上。**只给一次写好几章的调用方用**——
-   * {@link Workspace.createChapters}（导入原稿）与全书替换（`features/bookReplace.ts`）：章节的 after 只是重算
-   * manifest，逐章重算是 O(n²) 次读盘；**只对章节生效**，别的种类的 after 记的是指纹，不能延后。
-   */
-  deferAfter?: boolean;
 }
 
 export interface WriteResult {
@@ -324,7 +318,7 @@ export class Workspace {
     await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
     this.project.invalidate();
 
-    const booked = handler.after && !(opts.deferAfter && ctx.path.kind === 'chapter') ? await handler.after(ctx, final) : undefined;
+    const booked = await handler.after?.(ctx, final);
     const side = booked?.side ?? [];
     if (side.length > 0) {
       log.debug(`写入 ${target} 时连带`, side.join('｜'));
@@ -443,19 +437,12 @@ export class Workspace {
   async remove(rel: string): Promise<WriteResult> {
     const abs = await guardMutate(this.project, rel);
     const normalized = normalizeRel(rel)!;
-    const ctx = this.ctxOf(normalized);
-    const handler = handlerFor(ctx.path.kind);
-
-    // 伴生先处理（有的 handler 删除时要连带搬东西或重算索引），主文件删完再做的话，
-    // 中途失败会留下一堆孤儿。
-    const side = handler.onRemove ? await handler.onRemove(ctx, normalized) : [];
-
     const dest = await trashPathFor(this.project, normalized);
     await renameOnDisk(this.project, abs, dest);
     this.project.invalidate();
 
     log.info(`已移到回收站：${normalized}`, `落点 ${this.project.relPath(dest)}`);
-    return { rel: normalized, message: `已移到回收站：${normalized}`, side };
+    return { rel: normalized, message: `已移到回收站：${normalized}` };
   }
 
   // ---------------------------------------------------------------- copy
@@ -473,8 +460,8 @@ export class Workspace {
    * 字节原样拷贝（`COPYFILE_EXCL`：竞态里也绝不盖掉别处刚建的文件）：GBK 的章节、图片都不转码。没有大小上限——与 `move`
    * 一样，复制不把内容读进编辑器或模型。目录里的符号链接不跟进去，跳过并在 `side` 里说出来（链到工程外的东西不该被抄进来）。
    *
-   * 拷完按**副本**的种类补账（handler 的 `afterCopy`）：细纲副本去掉定稿那一侧的指纹（`handlers/plot.ts`，第 18 条）；
-   * 复制进 `chapters/` 的章节最后统一同步一次 manifest，像新建一样。**没有伴生**：复制一章不带草稿、也不带细纲——副本是
+   * 拷完按**副本**的种类补账（handler 的 `afterCopy`）：细纲副本去掉定稿那一侧的指纹（`handlers/plot.ts`，第 18 条）。
+   * **没有伴生**：复制一章不带草稿、也不带细纲——副本是
    * 一章新的（第 8 条：细纲按路径认，旧细纲不冒认），草稿是作者对原章的笔记，跟着复制会变成两份各自漂移的东西。
    * 没覆盖任何东西，所以不存历史版本；原件的历史也不抄过去。
    */
@@ -508,20 +495,12 @@ export class Workspace {
     this.project.invalidate();
 
     const side = plan.skipped.map((rel) => `${rel} 是符号链接，没复制`);
-    let chapters = false;
     for (const file of plan.files) {
       const ctx = this.ctxOf(file.to);
-      if (ctx.path.kind === 'chapter') {
-        chapters = true;
-        continue;
-      }
       const handler = handlerFor(ctx.path.kind);
       if (handler.afterCopy) {
         side.push(...(await handler.afterCopy(ctx, file.from)));
       }
-    }
-    if (chapters) {
-      await this.project.syncManifest();
     }
     // 与 move 同一个口径：有连带的事才记一条（去掉了哪份细纲的指纹、跳过了哪个链接）。
     if (side.length > 0) {
@@ -555,7 +534,7 @@ export class Workspace {
    *
    * - **不跑 handler**（不渲染、不定落点、不记账）：退回要的是当时那一份一个字节不差——细纲 frontmatter 里的
    *   `upstreamHash` / `writtenFrom` / `sourceHash` 一起回到当时，不按大纲此刻的指纹重记（第 18 条：整本退回之后
-   *   就是当时那条链）。章节的 manifest 由调用方在一批写完之后同步一次（同 `deferAfter`）。
+   *   就是当时那条链）。
    * - **不弹覆盖审阅**：面板上点了两下「退回」就是那一问（第 3 条），乐观锁挡住这期间别处的改动。
    *
    * 守卫照过：越界、写不进去的三处（内部文件 / 回收站 / 历史版本）、大小上限、乐观锁——`absent: true` 表示作者看到时
@@ -866,7 +845,7 @@ export class Workspace {
   ): Promise<string> {
     const { rel, text } = this.chapterFileOf(order, title, content, dir, ext);
 
-    // 走 write：同名一律报错退出（第 3 条），manifest 由 chapter handler 同步。
+    // 走 write：同名一律报错退出（第 3 条）。
     await this.write(rel, { text }, { mode: 'create' });
     return rel;
   }
@@ -897,10 +876,9 @@ export class Workspace {
 
   /**
    * 一次新建好几章（导入原稿，features/importManuscript.ts）。每一章与 {@link createChapter} 走同一条
-   * `write`（同名报错退出、大小上限一样不少），只是 manifest **最后同步一次**——chapter handler 每写一章
-   * 就重扫全部章节，几百章逐章同步是 O(n²) 次读盘（三百章十几秒）。
+   * `write`（同名报错退出、大小上限一样不少），不重扫别的章。
    *
-   * 一章写不进去就抛（前面写好的留着，manifest 照样同步）；`signal` 取消了就停在下一章前面。
+   * 一章写不进去就抛（前面写好的留着）；`signal` 取消了就停在下一章前面。
    * `onEach` 每写好一章报一次。
    */
   async createChapters(
@@ -908,17 +886,11 @@ export class Workspace {
     opts: { signal?: AbortSignal; onEach?: (rel: string, index: number) => void } = {}
   ): Promise<string[]> {
     const out: string[] = [];
-    try {
-      for (let i = 0; i < items.length && !opts.signal?.aborted; i++) {
-        const { rel, text } = this.chapterFileOf(items[i].order, items[i].title, items[i].content);
-        await this.write(rel, { text }, { mode: 'create', deferAfter: true });
-        out.push(rel);
-        opts.onEach?.(rel, i);
-      }
-    } finally {
-      if (out.length > 0) {
-        await this.project.syncManifest();
-      }
+    for (let i = 0; i < items.length && !opts.signal?.aborted; i++) {
+      const { rel, text } = this.chapterFileOf(items[i].order, items[i].title, items[i].content);
+      await this.write(rel, { text }, { mode: 'create' });
+      out.push(rel);
+      opts.onEach?.(rel, i);
     }
     return out;
   }
@@ -1049,7 +1021,8 @@ export class Workspace {
     chapter: Chapter,
     opts: { firstTime: boolean; note: string }
   ): Promise<string | undefined> {
-    const plot = await this.project.plotOfChapter(chapter);
+    // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
+    const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
     if (!plot || (!opts.firstTime && !plot.sourceHash)) {
       return undefined;
     }
@@ -1174,7 +1147,7 @@ export class Workspace {
   }
 
   /**
-   * 撤销外部 agent 的一步时把 `project.json` 里的进度放回去（`features/agentUndo.ts`）：只换这个值，章节索引照旧。
+   * 撤销外部 agent 的一步时把 `project.json` 里的进度放回去（`features/agentUndo.ts`）：只换这个值，别的键照旧。
    * `expect` 是那一步结束时的值，现在已经不是它（之后又推过）就不动，返回 false。
    */
   async restoreMarks(marks: ProgressMarks, expect: ProgressMarks): Promise<boolean> {

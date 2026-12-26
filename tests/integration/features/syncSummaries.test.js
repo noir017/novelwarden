@@ -78,7 +78,6 @@ async function writeChapters(nos) {
     t.write(CH(no), `# 第${no}章\n\n${textOf(no)}\n`);
   }
   project.invalidate();
-  await project.syncManifest();
 }
 
 before(async () => {

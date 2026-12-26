@@ -16,17 +16,17 @@
 | [journal.ts](journal.ts) | 外部 agent 单步改动账（`withJournal`）：动文件前强制存历史快照，结账产出 `FileChange` 供撤销。 |
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
-| [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清。 |
+| [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清（一天最多清一遍）。 |
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
 | [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送。 |
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
-| [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy` / `onRemove`。 |
+| [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md` / `world.md`）小节换新与配置 frontmatter 合并。 |
 | [handlers/plot.ts](handlers/plot.ts) | 细纲渲染、写 `upstreamHash`、`renderFinalizedPlot` 定稿写回与副本清定稿指纹（`afterCopy`）。 |
-| [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）与写后 `syncManifest`（支持 `deferAfter`）。 |
+| [handlers/chapter.ts](handlers/chapter.ts) | 章节伴生跟随（草稿、细纲及各自历史快照）。 |
 | [handlers/doc.ts](handlers/doc.ts) | `style` / `review` / `globalSummary` / `threads` / `character` / `lore` 读写处理。 |
 | [handlers/plain.ts](handlers/plain.ts) | `other` / `draft` 纯文本直通处理，无记账。 |
 
@@ -77,7 +77,7 @@
 | `finalizePlot` | 定稿反向更新正文镜像细纲（无则新建），备份旧版进 `.trash/` 与历史并刷指纹。 |
 | `restoreBytes` | 存档点按原字节退回，过守卫与乐观锁、跳过节流存历史、不跑 handler。 |
 | `restoreMove` | 撤销外部 agent 的一次改名：搬回原路径（带乐观锁、历史版本与批注跟着回去），不带伴生——伴生在改动账上各有一条。 |
-| `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`，不写标题行：章名就是文件名）与空草稿镜像；批量导入用 `deferAfter` 延后单次同步 manifest。 |
+| `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`，不写标题行：章名就是文件名）与空草稿镜像。 |
 | `writeExport` | 导出全文到 `导出/<书名>.txt`，豁免 2 MB 上限、不存历史不审阅，仍拦越界与禁写区。 |
 | `writeCharacter` / `writeLore` / `writeStyleGuide` / `writeGlobalSummary` | 按各自 slug 或固定路径写入并存历史。 |
 | `createThread` / `updateThread` | 新建叙事线（同名跳过，第 19/28 条）；外科式更新单条线或「未归属的伏笔」。 |

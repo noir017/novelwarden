@@ -99,12 +99,22 @@ export async function readTextIfExists(absPath: string): Promise<string | undefi
   try {
     return await readText(absPath);
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') {
+    if (isMissingFile(err)) {
       return undefined;
     }
     throw err;
   }
+}
+
+/** 这个错误说的是「没有这份文件」（{@link readTextIfExists} 的三种）。 */
+export function isMissingFile(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR';
+}
+
+/** 一份文件动没动过的戳：大小 + mtime + ctime。写过、改过名的 ctime 一定变（`utimes` 改不了它）。 */
+export function fileStamp(st: Pick<Stats, 'size' | 'mtimeMs' | 'ctimeMs'>): string {
+  return `${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
 }
 
 export async function writeText(absPath: string, text: string, opts: { durable?: boolean } = {}): Promise<void> {

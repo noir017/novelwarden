@@ -71,7 +71,6 @@ function resetCtx() {
 
 async function refresh() {
   project.invalidate();
-  await project.syncManifest();
 }
 
 before(async () => {

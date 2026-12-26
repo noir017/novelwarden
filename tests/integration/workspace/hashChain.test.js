@@ -677,7 +677,7 @@ describe('定稿之后 · 改细纲正文挂 ⟳，改正文回到待定稿', ()
 });
 
 /** （从 workspace/split.test.js 挪过来）正文新建章节那条路的两条守卫。 */
-describe('章节 · 同名一律报错退出，manifest 跟着同步', () => {
+describe('章节 · 同名一律报错退出，章节清单跟着有', () => {
   let created;
 
   before(async () => {
@@ -693,15 +693,14 @@ describe('章节 · 同名一律报错退出，manifest 跟着同步', () => {
     assert.ok(!t.read(created).includes('不该写进去'), t.read(created));
   });
 
-  test('manifest 跟着同步', async () => {
-    const manifest = await project.readManifest();
-    assert.ok(manifest.chapters.some((c) => c.file === created), JSON.stringify(manifest.chapters));
+  test('章节清单跟着有了这一章', async () => {
+    const files = (await project.listChapters()).map((c) => c.relPath);
+    assert.ok(files.includes(created), JSON.stringify(files));
   });
 });
 
 /**
- * 一次新建好几章（导入原稿）：每章照样过网关，manifest 最后同步一次——逐章同步是 O(n²) 次读盘。
- * 撞了同名照样报错退出：前面写好的留着，manifest 也照样同步到它们。
+ * 一次新建好几章（导入原稿）：每章照样过网关。撞了同名照样报错退出：前面写好的留着，章节清单里也有它们。
  */
 describe('章节 · 一次新建好几章', () => {
   let made;
@@ -738,8 +737,8 @@ describe('章节 · 一次新建好几章', () => {
     assert.ok(!t.has('chapters/045-戊.txt'));
   });
 
-  test('manifest 同步到写好的每一章（包括报错之前那一章）', async () => {
-    const files = (await project.readManifest()).chapters.map((c) => c.file);
+  test('章节清单里有写好的每一章（包括报错之前那一章）', async () => {
+    const files = (await project.listChapters()).map((c) => c.relPath);
     for (const rel of ['chapters/041-甲.txt', 'chapters/042.txt', 'chapters/043-丙.txt']) {
       assert.ok(files.includes(rel), rel);
     }

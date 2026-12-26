@@ -9,7 +9,11 @@
  *
  * 1. 同一个文件在一次刷新里至多读一次——重复读盘一律是取数方各读各的，
  *    而不是真的需要读两遍；
- * 2. 每章的 fs 调用数有上限——挡住「新加一层产物顺手每章多扫一个目录」。
+ * 2. 每章的 fs 调用数有上限——挡住「新加一层产物顺手每章多扫一个目录」；
+ * 3. 没动过的章与细纲只看一眼（`stat`）、不重读（model/fileCache.ts）。
+ *
+ * 量两种：**刚打开**（`cold`，什么都没记着，每份看一眼、读一次）与**存盘之后的刷新**（缺省，都记着了，每份看一眼）。
+ * `Date.now` 拨快一小时：刚写的夹具要算「早就没人动了」才会被记着。
  *
  * 计数靠替换 `node:fs/promises` 上的方法。core 的读盘全部经 `model/fs.ts`，
  * 而那里只用 `fs.readFile` / `fs.stat` / `fs.readdir`，所以替换这三个就够。
@@ -36,6 +40,9 @@ let reads;
 let calls;
 let counting = false;
 let restore;
+/** 刚写的夹具算作一小时前写的。 */
+const realNow = Date.now;
+Date.now = () => realNow.call(Date) + 3600 * 1000;
 
 /** 把三个读方法换成会计数的版本，返回还原函数。 */
 function instrument() {
@@ -56,17 +63,21 @@ function instrument() {
     if (counting) calls++;
     return original.readdir.apply(fsp, args);
   };
-  return () => Object.assign(fsp, original);
+  return () => {
+    Object.assign(fsp, original);
+    Date.now = realNow;
+  };
 }
 
-/** 跑一次全量刷新并统计。`project.invalidate()` 模拟「磁盘变过了」。 */
-async function measure() {
-  project.invalidate();
+/** 跑一次全量刷新并统计。`project.invalidate()` 模拟「磁盘变过了」；`cold` 换一个什么都没记着的实例。 */
+async function measure({ cold = false } = {}) {
+  const target = cold ? bundle.project.NovelProject.open(t.dir) : project;
+  target.invalidate();
   reads = new Map();
   calls = 0;
   counting = true;
   try {
-    return await bundle.projectView.buildProjectTree(project);
+    return await bundle.projectView.buildProjectTree(target);
   } finally {
     counting = false;
   }
@@ -159,7 +170,8 @@ describe('工程页刷新 · 读盘次数', () => {
   // 一期大切换曾让 `config.md` 读两次：`buildPipelineIndex` 读一次，`buildBookFacts`
   // 的 `settingFilled()` 又读一次。现在后者吃索引里那一份。
   test('同一个文件在一次刷新里至多读一次（含 config.md）', async () => {
-    await measure();
+    await measure({ cold: true });
+    assert.ok(reads.size > PLOTS * 2, '刚打开时每章的正文与细纲都该读到');
     const repeated = repeatedReads().map(([rel, n]) => `${rel} ×${n}`);
     assert.deepEqual(
       repeated,
@@ -168,16 +180,33 @@ describe('工程页刷新 · 读盘次数', () => {
     );
   });
 
+  test('存盘之后的刷新：没动过的章与细纲一份都不重读', async () => {
+    await measure();
+    t.write('chapters/005-第5章.md', '# 第5章\n\n改过。');
+    await measure();
+    const rel = [...reads.keys()].map((p) => path.relative(t.dir, p).replace(/\\/g, '/'));
+    assert.deepEqual(
+      rel.filter((f) => /^(chapters|\.novelwarden\/summaries)\/\d/.test(f)),
+      ['chapters/005-第5章.md']
+    );
+  });
+
+  test('刚打开时每份文件看一眼、读一次，不再多', async () => {
+    await measure({ cold: true });
+    const perPlot = calls / PLOTS;
+    assert.ok(perPlot <= 5, `每章 ${perPlot.toFixed(1)} 次 fs 调用（共 ${calls} 次 / ${PLOTS} 章），上限 5`);
+  });
+
   test('每章的 fs 调用数不超过 3 次', async () => {
     await measure();
-    // 一章的下限是 2：细纲 1 + 同号章节 1，每份文件恰好读一次，再少就得砍功能了。
+    // 一章的下限是 2：细纲 1 + 同号章节 1，每份文件恰好看一眼，再少就得砍功能了。
     //
     // 从前是 3（定稿另写一份单章摘要），再往前是 4（还有中转站那一份正文），有场景层时是 9。
     // 细纲并进摘要之后定稿改的就是那份细纲，每章又少读一个文件——这份用例正是那笔收益的度量。
     //
     // 上限 3 是给全书那几次常数开销（大纲、配置与架构三件、manifest、角色/设定/
     // 草稿目录）摊下来的余量，它们不随章数增长，章数越多这个比值越贴近 2。
-    // 真正要挡的是「每章再多读一个文件」那类回潮：那会让这个数直接跳过 3。
+    // 真正要挡的是「每章再多碰一个文件」那类回潮：那会让这个数直接跳过 3。
     // （下限每降一档上限跟着收紧一档，否则多读一个文件也还在余量里，这条就挡不住了。）
     const perPlot = calls / PLOTS;
     assert.ok(
@@ -187,11 +216,12 @@ describe('工程页刷新 · 读盘次数', () => {
   });
 
   test('章数翻倍时读盘次数不超过线性增长', async () => {
+    await measure({ cold: true });
     const before = calls;
     for (let i = PLOTS + 1; i <= PLOTS * 2; i++) {
       await writePlot(i, { full: false });
     }
-    await measure();
+    await measure({ cold: true });
     // 二次项（每章都去扫一遍全书）会让这个比值远超 2。
     assert.ok(
       calls <= before * 2.2,

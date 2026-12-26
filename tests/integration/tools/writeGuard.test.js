@@ -76,7 +76,6 @@ before(async () => {
     sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭进入宗门' },
   });
   await ws.createChapter(2, '藏书阁', '林昀摸进藏书阁，在最底层翻到第三块令牌。');
-  await project.syncManifest();
   const chapter = (await project.listChapters()).find((c) => c.order === 2);
   await ws.finalizePlot(
     chapter,
@@ -349,7 +348,6 @@ describe('已同步细纲改了状态变更', () => {
   test('正文挂 ⟳，这一章仍是已同步', async () => {
     const ws = new bundle.ws.Workspace(project);
     await ws.createChapter(4, '下山', '林昭下山，左臂还缠着布。');
-    await project.syncManifest();
     const chapter = (await project.listChapters()).find((c) => c.order === 4);
     await ws.finalizePlot(chapter, { ...bundle.plotFile.emptyPlotSections(), 梗概: '下山。', 出场人物: '林昭' }, [
       { name: '林昭', aliases: [] },

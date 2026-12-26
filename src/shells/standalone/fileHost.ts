@@ -14,6 +14,7 @@ import {
 import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewVerdict } from '../../core/host';
 import { CallAnswer, CallPrompt, normalizeCallChoice } from '../../core/model/callChoice';
 import { isChapterFileName } from '../../core/model/chapterFile';
+import { fileStamp } from '../../core/model/fs';
 import { NovelProject } from '../../core/model/project';
 import { locateQuote } from '../../core/model/quote';
 import { Attachment } from '../../core/model/session';
@@ -27,6 +28,9 @@ import { PromptHub } from './promptHub';
 import { openWithSystem } from './systemOpen';
 
 const log = scoped('编辑器');
+
+/** 一份文件此刻的戳（model/fs.ts 的 `fileStamp`）；读不到是 undefined。 */
+const stampOf = (abs: string): Promise<string | undefined> => fsp.stat(abs).then(fileStamp, () => undefined);
 
 /**
  * 独立 Web 服务壳的 Host 实现。
@@ -46,6 +50,11 @@ export class FileHost implements Host {
   private project: NovelProject | undefined;
   /** 小说工程根目录；openFile 据此解析相对路径。空窗口时没有。 */
   private root: string | undefined;
+  /**
+   * 编辑器存下的几份：绝对路径 → 存完那一刻的戳。存完控制器当场就刷新（`saveFile`），监听随后报来的还是这一份、
+   * 戳也没变，就不必为它再整本刷一遍（{@link watch}）。
+   */
+  private readonly saved = new Map<string, string>();
 
   constructor(
     public readonly config: ConfigStore,
@@ -60,6 +69,7 @@ export class FileHost implements Host {
 
   /** 绑到一个工程目录。热换时由 WorkspaceHub 调用。 */
   bind(root: string): NovelProject {
+    this.saved.clear();
     this.root = root;
     this.project = NovelProject.open(root);
     return this.project;
@@ -160,24 +170,37 @@ export class FileHost implements Host {
     // 去抖：onChange 会触发 pushState，那是一次全量重扫（每章读盘算摘要新鲜度）。
     // 编辑器连续保存、Git 切分支这类操作会连着扔出十几个事件，逐个跑一遍没必要。
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const fire = (): void => {
+    let disposed = false;
+    /** 这一阵子报来的名字（相对工程根）。 */
+    const changed = new Set<string>();
+    const settle = async (): Promise<void> => {
+      const names = [...changed];
+      changed.clear();
+      if (!(await this.onlyJustSaved(project.root, names)) && !disposed) {
+        onChange();
+      }
+    };
+    const fire = (name: string): void => {
+      changed.add(name);
       if (timer) {
         clearTimeout(timer);
       }
-      timer = setTimeout(onChange, 250);
+      timer = setTimeout(() => void settle(), 250);
     };
 
     // 优先 fs.watch（recursive）；不支持时退化为 1s 轮询。
     // 「哪些改动值得刷新」由 core 的 watchPolicy 说，这里只管机制。
     try {
       const watcher = fs.watch(project.root, { recursive: true }, (_event, filename) => {
-        if (shouldIgnoreChange(String(filename ?? ''))) {
+        const name = String(filename ?? '');
+        if (shouldIgnoreChange(name)) {
           return;
         }
-        fire();
+        fire(name);
       });
       return {
         dispose: () => {
+          disposed = true;
           if (timer) {
             clearTimeout(timer);
           }
@@ -191,6 +214,21 @@ export class FileHost implements Host {
       }, 1000);
       return { dispose: () => clearInterval(timer2) };
     }
+  }
+
+  /**
+   * 变的是不是只有编辑器刚存下、存完就没人再动过的那几份。拿不准（没报名字、是个目录、读不到）一律当不是：
+   * 多刷一次只是慢，漏刷一次界面就停在旧内容上。
+   */
+  private async onlyJustSaved(root: string, names: readonly string[]): Promise<boolean> {
+    for (const name of names) {
+      const abs = path.resolve(root, name);
+      const stamp = this.saved.get(abs);
+      if (stamp === undefined || stamp !== (await stampOf(abs))) {
+        return false;
+      }
+    }
+    return names.length > 0;
   }
 
   /**
@@ -288,15 +326,21 @@ export class FileHost implements Host {
    */
   async saveFromEditor(relPath: string, text: string, baseHash?: string, opts?: { recreate?: boolean; requestId?: string }): Promise<boolean> {
     const reply = opts?.requestId !== undefined ? { requestId: opts.requestId } : {};
-    if (!this.root) {
+    const root = this.root;
+    if (!root) {
       this.broadcastMsg({ type: 'editorError', path: relPath, message: '请先打开文件夹', ...reply });
       return false;
     }
     try {
-      const file = await writeFileFromEditor(this.root, relPath, text, baseHash, opts);
+      const file = await writeFileFromEditor(root, relPath, text, baseHash, opts);
       // draftPath、kind 与 label 要一并带回：前端的保存分支只更新 text/hash，
       // 这里漏掉 draftPath 的话工具栏上的「草稿」按钮会在首次保存后消失。
       this.broadcastMsg({ type: 'editorSaved', file: this.viewOf(file), ...reply });
+      const abs = path.resolve(root, file.path);
+      const stamp = await stampOf(abs);
+      if (stamp !== undefined) {
+        this.saved.set(abs, stamp);
+      }
       return true;
     } catch (err) {
       if (err instanceof FileGoneError) {

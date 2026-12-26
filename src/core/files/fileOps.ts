@@ -205,7 +205,6 @@ export async function deletePlot(project: NovelProject, relPath: string): Promis
   }
 
   await new Workspace(project).deletePlot(relPath);
-  await project.syncManifest();
   project.invalidate();
   log.info(`已移到回收站：第 ${plot.no} 章的细纲`, relPath);
   getHost().toast(`已移到回收站：${relPath}${plans > 0 ? `；叙事线里第 ${plot.no} 章的计划一起删了` : ''}`);
@@ -268,7 +267,7 @@ async function renameEntryImpl(
   if (nextRel === rel) {
     return undefined;
   }
-  // 经网关搬：同名不覆盖、固定目录保护、草稿跟随（整卷改名时卷里的草稿、细纲跟着走）、manifest 同步都在那一层。
+  // 经网关搬：同名不覆盖、固定目录保护、草稿跟随（整卷改名时卷里的草稿、细纲跟着走）都在那一层。
   try {
     await new Workspace(project).move(rel, nextRel);
   } catch (err) {
@@ -468,8 +467,7 @@ export async function deleteEntry(project: NovelProject, relPath: string): Promi
     return false;
   }
 
-  // 经网关删：搬进 `.trash/` 并保留原相对路径、章节还要 syncManifest，
-  // 都在那一层。**草稿不跟着删**（第 10 条）——上面的确认框已经说过了。
+  // 经网关删：搬进 `.trash/` 并保留原相对路径，在那一层做。**草稿不跟着删**（第 10 条）——上面的确认框已经说过了。
   try {
     await new Workspace(project).remove(rel);
   } catch (err) {

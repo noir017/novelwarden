@@ -14,7 +14,7 @@
  *    兜底的退路是每份文件在「历史」里的替换前那一版。存不下（还不是小说工程、超过 2 MB、出错）就**不换这一份**，说出来。
  * 5. **经网关写**：`workspace.write`，`mode: 'overwrite'`、`review: false`（预览本身就是审阅，第 19 条：落盘前人看过了，
  *    网关不再弹第二次覆盖审阅）、带 `baseHash`。守卫照过、种类的记账照做（细纲照常记 `upstreamHash`）、覆盖前的那一版
- *    网关自己也会再试着存（与刚存的一样，不重复存）。章节的写后记账（重算 manifest）延到最后做一次（`deferAfter`）。
+ *    网关自己也会再试着存（与刚存的一样，不重复存）。
  *
  * 写的顺序按范围：其他创作文件 → 细纲 → 正文 → 草稿 → 角色卡 → 设定。情节大纲不单列：它是各章细纲梗概的汇总，
  * 没有文件，换细纲就换了它。
@@ -264,7 +264,6 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
   }
   const ws = new Workspace(project);
   const written = new Set<string>();
-  let wroteChapter = false;
   for (const p of [...prepared].sort((a, b) => WRITE_RANK[a.scope] - WRITE_RANK[b.scope])) {
     const snap = await snapshotNow(project, p.rel);
     if (!snap.saved && snap.skipped !== 'same') {
@@ -280,7 +279,6 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
         mode: 'overwrite',
         review: false,
         baseHash: p.lockHash,
-        deferAfter: p.kind === 'chapter',
       });
     } catch (err) {
       if (err instanceof WsConflictError) {
@@ -293,7 +291,6 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
       continue;
     }
     written.add(p.rel);
-    wroteChapter ||= p.kind === 'chapter';
     const done: BookReplaceDone = { path: p.rel, label: p.label, count: p.count };
     summary.replaced.push(done);
     summary.files++;
@@ -302,10 +299,6 @@ export async function replaceInBook(project: NovelProject, req: BookReplaceReque
     if (hit) {
       summary.nameHits.push(hit);
     }
-  }
-  if (wroteChapter) {
-    // 章节的写后记账（重算 manifest）延到这里做一次：逐章做是 O(n²) 次读盘。
-    await project.syncManifest();
   }
 
   // ---- 4. 指纹链收尾（第 18 条）

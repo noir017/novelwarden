@@ -987,7 +987,6 @@ describe('fileOps.ts', () => {
       project.invalidate();
       await wsOf(project).recordWrittenFrom(renamed, plotFile.plotContentHash(await project.readPlot(renamed)));
       const writtenFrom = (await project.readPlot(renamed)).writtenFrom;
-      await project.syncManifest();
       project.invalidate();
 
       // 有正文之后再改名：正文与细纲一起改名（章名就是共用的文件名），内容都不动。

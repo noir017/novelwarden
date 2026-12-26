@@ -218,9 +218,7 @@ describe('features/bookReplace › 乐观锁、未保存、范围、还不是小
     const summary = await replace(t, { ...request, files: [...request.files, ...extra] });
     assert.deepEqual(summary.skipped.map((s) => [s.path, s.reason]), [[plotRel, 'outOfScope'], ['.novelwarden/project.json', 'outOfScope']]);
     assert.equal(t.read(plotRel), plotBefore);
-    // project.json 会因为正文换了而重算一次章节清单（manifest），但第一个字没被当成「一处」换掉。
-    assert.doesNotThrow(() => JSON.parse(t.read('.novelwarden/project.json')));
-    assert.equal(t.read('.novelwarden/project.json')[0], projectJson[0]);
+    assert.equal(t.read('.novelwarden/project.json'), projectJson);
   });
 
   test('勾着的那几处对不上（不是一处匹配）：整份不写', async () => {

@@ -50,6 +50,8 @@ function metadataSubdirRe(sub: string): RegExp {
 const HISTORY_RE = metadataSubdirRe('history');
 /** 存档点目录同上。 */
 const CHECKPOINTS_RE = metadataSubdirRe('checkpoints');
+/** SQLite 的 `-wal` / `-shm` / `-journal`。 */
+const DB_SIDE_FILE_RE = /\.db-(?:wal|shm|journal)$/i;
 
 /**
  * 给吃事件流的宿主用的过滤：这条变更该不该忽略。
@@ -82,6 +84,10 @@ export function shouldIgnoreChange(name: string): boolean {
     return true;
   }
   if (HISTORY_RE.test(posix) || CHECKPOINTS_RE.test(posix)) {
+    return true;
+  }
+  // 工程库的附属文件：每记一条日志都会动它们，`.db` 本身由下面的扩展名挡。
+  if (DB_SIDE_FILE_RE.test(posix)) {
     return true;
   }
   const ext = path.extname(name).toLowerCase();

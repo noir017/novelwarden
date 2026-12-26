@@ -128,7 +128,6 @@ export async function newPlotFlow(project: NovelProject): Promise<string> {
     done: false,
     sections: emptyPlotSections(),
   });
-  await project.syncManifest();
   getHost().toast(`已新建第 ${no} 章的细纲：${relPath}`);
   return relPath;
 }
@@ -188,7 +187,6 @@ export async function newChapterFlow(project: NovelProject, dir?: string): Promi
   const ws = new Workspace(project);
   const relPath = await ws.createChapter(order, title, '', target);
   const plotRel = await attachPlot(project, ws, relPath, order, title, plan);
-  await project.syncManifest();
   getHost().toast(`已新建第 ${order} 章：${relPath}${plotRel ? `，细纲 ${plotRel}` : ''}`);
   return relPath;
 }

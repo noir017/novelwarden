@@ -91,7 +91,6 @@ before(async () => {
       sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: `第 ${no} 章要达成的事` },
     });
   }
-  await project.syncManifest();
 
   controller = new bundle.controller.ChatController(project);
   controller.attach({

@@ -13,7 +13,7 @@
  *
  * 写回走网关的 `restoreBytes`（守卫照过、乐观锁带着那一步结束时的指纹、不跑记账——细纲 frontmatter 里的指纹跟着回到
  * 当时，第 18 条）；写回之前把现在这一份（agent 改完的）也存一版，备注「撤销 … 之前」，撤销本身也退得回来。`project.json`
- * 里的两个进度只在之后没再推过时放回去。动过章节就同步一次 manifest。
+ * 里的两个进度只在之后没再推过时放回去。
  */
 import { hash, readText } from '../model/fs';
 import { NovelProject } from '../model/project';
@@ -22,7 +22,7 @@ import { Workspace, WsConflictError, WsError } from '../workspace';
 import { readSnapshotBytes, snapshotNow } from '../workspace/history';
 import { annotationFilesFirst } from '../workspace/annotationFollow';
 import type { AgentStepChanges, FileChange } from '../model/agentStep';
-import { kindOfPath, normalizeRel } from '../workspace/kind';
+import { normalizeRel } from '../workspace/kind';
 
 const log = scoped('撤销');
 
@@ -62,7 +62,6 @@ export async function undoAgentStep(
   const skip = (path: string, reason: UndoSkipReason, detail?: string) => out.skipped.push({ path, reason, ...(detail ? { detail } : {}) });
   const ws = new Workspace(project);
   const note = `撤销「${opts.label}」之前`;
-  let chapters = false;
 
   // 批注文件先放回：先放回正文的话，批注跟着挪会改写它，轮到它时被当成「之后又改过」跳过（annotationFollow.ts）。
   for (const change of annotationFilesFirst(project, step.files, (c) => c.path)) {
@@ -80,7 +79,6 @@ export async function undoAgentStep(
         const back = await undoMove(project, ws, change, rel, now, dirty, note);
         if (typeof back === 'string') {
           out.restored.push(back);
-          chapters ||= kindOfPath(project, back).kind === 'chapter';
         } else {
           skip(back.path, back.reason, back.detail);
         }
@@ -113,7 +111,6 @@ export async function undoAgentStep(
         await ws.restoreBytes(rel, bytes, change.status === 'deleted' ? { absent: true } : { baseHash: change.after });
         out.restored.push(rel);
       }
-      chapters ||= kindOfPath(project, rel).kind === 'chapter';
     } catch (err) {
       if (err instanceof WsConflictError) {
         skip(rel, 'changed');
@@ -132,9 +129,6 @@ export async function undoAgentStep(
       log.warn('撤销时没能放回进度', describeError(err));
       out.marks = 'moved';
     }
-  }
-  if (chapters) {
-    await project.syncManifest().catch((err) => log.warn('撤销之后同步章节清单失败', describeError(err)));
   }
   log.info(
     `撤销 Agent 的一步：${opts.label}`,

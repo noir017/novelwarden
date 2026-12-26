@@ -7,7 +7,7 @@ Wave 3 收敛后的极简生成层：只做「自由讨论（`discuss`）」与�
 | [generate.ts](generate.ts) | ★ 无状态单次流式生成（`generate`、`previewContext`）与写前本地准备（`planWriting`：`rewrite` 隔离旧正文、`continue` 读已写正文）。 |
 | [continuation.ts](continuation.ts) | ★ 写后零模型确定性体检（`checkManuscriptNotes`：禁用词、停在半句、比喻词、提前登场、重演）与手动「接着写」去重叠拼接（`joinContinuation`、`lowerBound`）。 |
 | [chapterCheck.ts](chapterCheck.ts) | ★ 一章正文的五项硬伤体检（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与「本章不出场」名单（`notYetFor`），MCP `check` 单章、`write` 落盘后的提示与 `planWriting` 共用。 |
-| [accept.ts](accept.ts) | ★ 仅正文落盘（`acceptManuscript`）：新建章节、追加（`continue`）或覆盖 diff 审阅（`write` / `rewrite`），落盘后在细纲记 `writtenFrom` 并同步 manifest。 |
+| [accept.ts](accept.ts) | ★ 仅正文落盘（`acceptManuscript`）：新建章节、追加（`continue`）或覆盖 diff 审阅（`write` / `rewrite`），落盘后在细纲记 `writtenFrom`。 |
 | [drafts.ts](drafts.ts) | ★ `DraftStore`：未落盘的正文草稿，按会话分桶存内存并随会话 JSON 落盘（单会话上限 `MAX_DRAFTS_PER_SESSION = 20`）。 |
 
 ## 核心约束

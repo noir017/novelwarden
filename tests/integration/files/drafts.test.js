@@ -3,7 +3,7 @@
  * 迁自 scripts/smoke-chapters.js 的草稿各节（40 条）。
  *
  * 分家说明：章节扫描/可编辑判定/createChapter 在同目录的 chapters.test.js；
- * 原 `== manifest 认得非 .md 章节 ==` 3 条里，只有「manifest 里没有草稿」在本文件
+ * 原 `== manifest 认得非 .md 章节 ==` 3 条里，只有「章节清单里没有草稿」在本文件
  * （它要求草稿真的存在才有意义），另两条在 chapters.test.js。3 = 1 + 2。
  *
  * 原脚本在草稿各节之前还跑过 `== createChapter ==` 一节（建 009/010 再删掉并 invalidate），
@@ -22,7 +22,7 @@ const { cleanup } = require('../../helpers/teardown');
 
 /**
  * 产物写入搬进了 `core/workspace/`：正文落盘要在细纲上记 `writtenFrom`、
- * 建章节要同名报错并同步 manifest、草稿按需创建但绝不覆盖。`NovelProject`
+ * 建章节要同名报错、草稿按需创建但绝不覆盖。`NovelProject`
  * 这一层只留领域查询。
  */
 let wsMod;
@@ -400,32 +400,26 @@ describe('草稿', () => {
   });
 
   /**
-   * 草稿不进 manifest。
+   * 草稿不进章节清单。
    *
-   * manifest 索引的是 `chapters/` 里的成品；`drafts/` 是它的镜像目录，
-   * 与正文一一同名，扫岔一层就会让每一章凭空多出一条索引。
+   * 清单扫的是 `chapters/` 里的成品；`drafts/` 是它的镜像目录，
+   * 与正文一一同名，扫岔一层就会让每一章凭空多出一条。
    */
-  describe('草稿不进 manifest', () => {
-    let manifest;
+  describe('草稿不进章节清单', () => {
+    let files;
 
     before(async () => {
       project.invalidate();
-      manifest = await project.syncManifest();
+      files = (await project.listChapters()).map((c) => c.relPath);
     });
 
-    test('manifest 里没有草稿', () => {
-      assert.ok(
-        !manifest.chapters.some((c) => c.file.startsWith('drafts/')),
-        JSON.stringify(manifest.chapters.map((c) => c.file))
-      );
+    test('清单里没有草稿', () => {
+      assert.ok(!files.some((f) => f.startsWith('drafts/')), JSON.stringify(files));
     });
 
-    // 反过来也要守：章节必须在，否则「不进草稿」可以靠索引全空来蒙混过关。
-    test('manifest 里有章节', () => {
-      assert.ok(
-        manifest.chapters.every((c) => c.file.startsWith('chapters/')) && manifest.chapters.length > 0,
-        JSON.stringify(manifest.chapters.map((c) => c.file))
-      );
+    // 反过来也要守：章节必须在，否则「不进草稿」可以靠清单全空来蒙混过关。
+    test('清单里有章节', () => {
+      assert.ok(files.every((f) => f.startsWith('chapters/')) && files.length > 0, JSON.stringify(files));
     });
   });
 });

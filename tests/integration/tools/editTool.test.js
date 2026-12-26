@@ -77,7 +77,6 @@ before(async () => {
     },
   });
   await ws.write(NOTE_REL, { text: '# 门派\n\n青云宗在北境。\n' }, { mode: 'create' });
-  await project.syncManifest();
   resetCtx();
 });
 
@@ -183,7 +182,6 @@ describe('改细纲之后，同号那一章的正文挂 ⟳', () => {
     const plot = await project.readPlot(PLOT_REL);
     writtenFromBefore = bundle.plotFile.plotContentHash(plot);
     await ws.recordWrittenFrom(PLOT_REL, writtenFromBefore);
-    await project.syncManifest();
     before_ = await bundle.views.buildPlotPipelineView(project, PLOT_REL);
 
     await run({ target: 'plot:1', old: '最后翻墙进去', new: '最后从后山溜进去' });
@@ -228,7 +226,6 @@ describe('改一份定稿过的细纲：正文挂 ⟳，这一章仍算定稿过
     resetCtx();
     const ws = new bundle.ws.Workspace(project);
     await ws.createChapter(2, '藏书阁', '林昀摸进藏书阁，在最底层翻到第三块令牌。');
-    await project.syncManifest();
     const chapter = (await project.listChapters()).find((c) => c.order === 2);
     await ws.finalizePlot(
       chapter,

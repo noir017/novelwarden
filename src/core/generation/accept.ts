@@ -31,7 +31,7 @@ export interface AcceptOptions {
  * - 章节还没有：新建章节并把细纲同步改名镜像；
  * - `continue` 且章节已有正文：追加在末尾（不覆盖任何内容）；
  * - 其余（`write` / `rewrite` 且章节已有正文）：走网关覆盖 diff 审阅（第 3 条），保留原文件标题行；
- * - 落盘后在细纲上记 `writtenFrom` 并同步 manifest。
+ * - 落盘后在细纲上记 `writtenFrom`。
  */
 export async function acceptManuscript(
   project: NovelProject,
@@ -75,7 +75,6 @@ export async function acceptManuscript(
   if (plot) {
     await ws.recordWrittenFrom(plot.relPath, plotContentHash(plot));
   }
-  await project.syncManifest();
 
   log.info(`已${how}第 ${dest.no} 章：${text.length} 字`, `${rel}｜同步过的话要重新同步`);
   return { relPath: rel, message: how === '追加' ? `已追加到 ${rel}` : `已写入 ${rel}` };

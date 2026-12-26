@@ -83,7 +83,7 @@ after(() => {
 });
 
 describe('GitSyncManager 集成测试', () => {
-  test('默认关闭；开启后持久化到 project.json 且 syncManifest 不冲掉', async () => {
+  test('默认关闭；开启后持久化到 project.json 且别处改 project.json 不冲掉', async () => {
     const dir = makeTempDir('nw-gitsync-cfg-');
     const project = await initNovelDir(dir);
     initGitRepo(dir);
@@ -99,8 +99,10 @@ describe('GitSyncManager 集成测试', () => {
       assert.equal(s1.enabled, true);
       assert.equal(await project.readGitAutoSync(), true);
 
-      // syncManifest 重写 project.json 后设置仍在
-      await project.syncManifest();
+      // 别处重写 project.json 后设置仍在
+      await project.updateManifest((m) => {
+        m.globalSummaryThrough = 3;
+      });
       assert.equal(await project.readGitAutoSync(), true);
 
       const s2 = await mgr.setEnabled(false);

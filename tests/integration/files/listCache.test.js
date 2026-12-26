@@ -12,6 +12,9 @@
  *
  * 两条都不会抛错、不会变红：第一条只是慢，第二条只是界面上的字数与「过期」
  * 标记停在上一版。只能靠断言守。
+ *
+ * 数的是**去磁盘上看了几份文件**（每份一次 `stat`），不是读了几份：没动过的看一眼就用记着的解析结果
+ * （model/fileCache.ts，见 parseCache.test.js），但扫一遍就得每份都看到。
  */
 const { describe, test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,23 +38,23 @@ let bundle;
 let t;
 let project;
 
-/** 本轮读了多少个章节正文文件。 */
-let chapterReads;
-/** 本轮读了多少个细纲文件。 */
-let plotReads;
+/** 本轮看了多少个章节正文文件。 */
+let chapterChecks;
+/** 本轮看了多少个细纲文件。 */
+let plotChecks;
 let restore;
 
 before(async () => {
-  const original = fsp.readFile;
+  const original = fsp.stat;
   restore = () => {
-    fsp.readFile = original;
+    fsp.stat = original;
   };
-  fsp.readFile = async (...args) => {
+  fsp.stat = async (...args) => {
     const p = String(args[0]).replace(/\\/g, '/');
     if (p.includes('/chapters/')) {
-      chapterReads++;
+      chapterChecks++;
     } else if (p.includes('/.novelwarden/summaries/')) {
-      plotReads++;
+      plotChecks++;
     }
     return original.apply(fsp, args);
   };
@@ -84,21 +87,21 @@ after(() => {
 
 beforeEach(() => {
   project.invalidate();
-  chapterReads = 0;
-  plotReads = 0;
+  chapterChecks = 0;
+  plotChecks = 0;
 });
 
 describe('章节列表缓存', () => {
-  test('串行的第二次调用不读盘', async () => {
+  test('串行的第二次调用不碰磁盘', async () => {
     await project.listChapters();
-    const afterFirst = chapterReads;
+    const afterFirst = chapterChecks;
     await project.listChapters();
-    assert.equal(chapterReads, afterFirst, '第二次应当直接命中缓存');
+    assert.equal(chapterChecks, afterFirst, '第二次应当直接命中缓存');
   });
 
   test('并发的两次调用只扫一遍全书', async () => {
     const [a, b] = await Promise.all([project.listChapters(), project.listChapters()]);
-    assert.equal(chapterReads, 12, `并发时读了 ${chapterReads} 个正文文件，应当只读 12 个`);
+    assert.equal(chapterChecks, 12, `并发时看了 ${chapterChecks} 个正文文件，应当只看 12 个`);
     // 搭同一班车，拿到的自然是同一份结果。
     assert.equal(a, b);
   });
@@ -113,23 +116,23 @@ describe('章节列表缓存', () => {
     );
   });
 
-  test('invalidate 之后重新读盘', async () => {
+  test('invalidate 之后每份重新看过', async () => {
     await project.listChapters();
     project.invalidate();
-    chapterReads = 0;
+    chapterChecks = 0;
     await project.listChapters();
-    assert.equal(chapterReads, 12, '失效之后应当重新扫一遍');
+    assert.equal(chapterChecks, 12, '失效之后应当重新扫一遍');
   });
 
   test('扫描途中 invalidate：新的调用方不搭旧车', async () => {
     const inFlight = project.listChapters();
     project.invalidate();
     // 变更之后进来的人必须自己再扫一遍，否则拿到的是变更之前的全书。
-    // 两轮各读 12 个文件：在途那一轮的读盘也落在计数清零之后，所以是 24 而不是 12
+    // 两轮各看 12 个文件：在途那一轮也落在计数清零之后，所以是 24 而不是 12
     // ——关键在于它确实是**两轮**，而不是第二个调用方搭了第一轮的车。
-    chapterReads = 0;
+    chapterChecks = 0;
     const [before, after] = await Promise.all([inFlight, project.listChapters()]);
-    assert.equal(chapterReads, 24, `读了 ${chapterReads} 个文件，两轮独立扫描应当是 24 个`);
+    assert.equal(chapterChecks, 24, `看了 ${chapterChecks} 个文件，两轮独立扫描应当是 24 个`);
     assert.notEqual(before, after, 'invalidate 之后的调用不该复用在途那一轮的结果');
   });
 
@@ -159,25 +162,25 @@ describe('章节列表缓存', () => {
  * 还挂着旧名字，而这两件事都不会报错。
  */
 describe('细纲列表缓存', () => {
-  test('串行的第二次调用不读盘', async () => {
+  test('串行的第二次调用不碰磁盘', async () => {
     await project.listPlots();
-    const afterFirst = plotReads;
+    const afterFirst = plotChecks;
     await project.listPlots();
-    assert.equal(plotReads, afterFirst, '第二次应当直接命中缓存');
+    assert.equal(plotChecks, afterFirst, '第二次应当直接命中缓存');
   });
 
   test('并发的两次调用只扫一遍', async () => {
     const [a, b] = await Promise.all([project.listPlots(), project.listPlots()]);
-    assert.equal(plotReads, PLOTS, `并发时读了 ${plotReads} 个细纲文件，应当只读 ${PLOTS} 个`);
+    assert.equal(plotChecks, PLOTS, `并发时看了 ${plotChecks} 个细纲文件，应当只看 ${PLOTS} 个`);
     assert.equal(a, b);
   });
 
-  test('invalidate 之后重新读盘', async () => {
+  test('invalidate 之后每份重新看过', async () => {
     await project.listPlots();
     project.invalidate();
-    plotReads = 0;
+    plotChecks = 0;
     await project.listPlots();
-    assert.equal(plotReads, PLOTS, '失效之后应当重新扫一遍');
+    assert.equal(plotChecks, PLOTS, '失效之后应当重新扫一遍');
   });
 
   test('扫描途中 invalidate：旧结果不回填缓存', async () => {

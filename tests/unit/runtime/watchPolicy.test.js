@@ -77,6 +77,13 @@ describe('shouldIgnoreChange（吃事件流的宿主）', () => {
     assert.ok(!globs.some((g) => g.startsWith('.novelwarden/history') || g === '.novelwarden/**'));
   });
 
+  test('挡掉工程库与它的附属文件——每记一条日志都会动它们，不挡会每条日志多一轮全量重扫', () => {
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
+      assert.equal(shouldIgnoreChange(`.novelwarden/novelwarden.db${suffix}`), true, suffix);
+    }
+    assert.equal(shouldIgnoreChange('chapters/012-wal'), false);
+  });
+
   test('挡掉 node_modules', () => {
     assert.equal(shouldIgnoreChange('node_modules/foo/index.js'), true);
   });
