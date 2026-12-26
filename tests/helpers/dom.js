@@ -14,6 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { after } = require('node:test');
 const { loadModule } = require('./load');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -27,6 +28,17 @@ try {
 } catch {
   hasJsdom = false;
 }
+
+/**
+ * 这份测试文件里挂过的窗口。用例全跑完才一起关：jsdom 窗口里还挂着的定时器（自动保存、心跳、提示条收起）会拖着进程不退，
+ * 每份文件空等近十秒。不用 `--test-force-exit`：它会把还没报完的用例一起掐掉。
+ */
+const mounted = [];
+after(() => {
+  for (const window of mounted.splice(0)) {
+    window.close();
+  }
+});
 
 /** 传给 `describe` 的 skip 选项：缺 jsdom 时是一句说明，否则 false。 */
 const JSDOM_SKIP = hasJsdom ? false : '未安装 jsdom（npm i -D jsdom）';
@@ -339,6 +351,7 @@ function mount({
   const pageUrl = url ?? (storage ? 'http://localhost/' : undefined);
   const dom = new JSDOM(html, { runScripts: 'outside-only', ...(pageUrl ? { url: pageUrl } : {}) });
   const { window } = dom;
+  mounted.push(window);
   for (const [key, value] of Object.entries(storage ?? {})) {
     window.localStorage.setItem(key, value);
   }

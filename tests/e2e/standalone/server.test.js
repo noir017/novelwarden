@@ -20,11 +20,10 @@
  * 这条绿灯长期是部分失效的。断言本身没问题，逐条原样迁过来了；
  * 换到 node:test 之后，被拒绝的异步用例就是一条失败，这个坑由结构本身堵上。
  *
- * ## 已知限制：两个服务关不掉
+ * ## 收尾
  *
- * `startServer()` 只返回端口号（src/shells/standalone/server.ts:30,146），拿不到
- * `Bun.serve` 句柄，所以 after() 只能关 WebSocket，HTTP 服务会挂到进程退出为止。
- * 原脚本靠 process.exit 收尾。真要修得改 startServer 的返回值，超出本次范围。
+ * 起的服务、建的临时目录都记下来，全部用例跑完在文件末尾的 after() 里先停服务（关库）再删目录——
+ * 库还开着时 Windows 上删不掉。
  *
  * ## 顺序是硬约束
  *
@@ -39,7 +38,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { startServer } from '../../../src/shells/standalone/server';
+import { startStandaloneServer } from '../../../src/shells/standalone/server';
 import { connect } from '../../helpers/ws.js';
 
 const PORT = 3999;
@@ -57,13 +56,33 @@ const base = `http://127.0.0.1:${PORT}`;
 
 const nameOf = (list) => list.map((e) => e.name);
 
+const servers = [];
+const tempDirs = [];
+const startServer = async (opts) => {
+  servers.push(await startStandaloneServer(opts));
+};
+const makeTempDir = (prefix) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+};
+
 let conn;
-const e2eWindowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-win-'));
+const e2eWindowDir = makeTempDir('nf-e2e-win-');
 
 before(async () => {
   await startServer({ root, port: PORT, windowDir: e2eWindowDir });
   conn = connect(PORT);
   await conn.ready;
+});
+
+after(async () => {
+  for (const server of servers) {
+    await server.stop();
+  }
+  for (const dir of tempDirs) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -487,16 +506,16 @@ describe('选中一章 → 切到单章目标并推状态', () => {
   let bookPipe;
 
   before(async () => {
-    // 连上时后端推过一轮全量状态，里面就有一条 session。不清掉的话
-    // 下面的 waitFor 会立刻拿到那条旧的，而不是这次切目标的结果。
+    // 后端随时会再推一轮状态（刚连上那轮、上一步迟到的）。清掉旧的还不够，迟到的在清完之后才来：
+    // 所以等「目标已经是这一步要的」那一条，而不是等下一条。
     conn.drain();
     conn.send({ type: 'selectPlot', plotRelPath: '.novelwarden/summaries/003-夜访.md' });
-    session = await conn.waitFor((m) => m.type === 'session', 'session');
-    pipe = await conn.waitFor((m) => m.type === 'pipeline', 'pipeline');
+    session = await conn.waitFor((m) => m.type === 'session' && m.session.target?.plotRelPath, 'session');
+    pipe = await conn.waitFor((m) => m.type === 'pipeline' && m.pipeline, 'pipeline');
 
     conn.send({ type: 'setTarget', target: { kind: 'book' } });
-    await conn.waitFor((m) => m.type === 'session', 'session（全书）');
-    bookPipe = await conn.waitFor((m) => m.type === 'pipeline', 'pipeline（全书）');
+    await conn.waitFor((m) => m.type === 'session' && m.session.target?.kind === 'book', 'session（全书）');
+    bookPipe = await conn.waitFor((m) => m.type === 'pipeline' && !m.pipeline, 'pipeline（全书）');
   });
 
   test('目标指向那一段', () => {
@@ -530,7 +549,7 @@ describe('临时工程（写入类用例）', () => {
   before(async () => {
     conn.ws.close();
 
-    work = fs.mkdtempSync(path.join(os.tmpdir(), 'novelwarden-server-'));
+    work = makeTempDir('novelwarden-server-');
     fs.mkdirSync(path.join(work, 'chapters'), { recursive: true });
     fs.writeFileSync(path.join(work, rel), '# 测试\n\n初始内容。\n', 'utf8');
     await startServer({ root: work, port: EDIT_PORT, windowDir: e2eWindowDir });
@@ -545,7 +564,6 @@ describe('临时工程（写入类用例）', () => {
 
   after(() => {
     edit?.ws.close();
-    fs.rmSync(work, { recursive: true, force: true });
   });
 
   describe('内置编辑器：读写往返', () => {
@@ -886,8 +904,8 @@ describe('空窗口', () => {
   let extraDir;
 
   before(async () => {
-    const emptyWin = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-empty-'));
-    extraDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-extra-'));
+    const emptyWin = makeTempDir('nf-e2e-empty-');
+    extraDir = makeTempDir('nf-e2e-extra-');
     await startServer({ port: EMPTY_PORT, windowDir: emptyWin });
     empty = connect(EMPTY_PORT);
     await empty.ready;
@@ -920,9 +938,6 @@ describe('空窗口', () => {
 
   after(() => {
     empty?.ws.close();
-    if (extraDir) {
-      fs.rmSync(extraDir, { recursive: true, force: true });
-    }
   });
 
   test('ready 后 currentId 为空', () => {
@@ -977,10 +992,10 @@ describe('多窗口：每个窗口各开一个工程', () => {
   let mcpByName;
 
   before(async () => {
-    const multiWin = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-multi-'));
-    other = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-other-'));
+    const multiWin = makeTempDir('nf-e2e-multi-');
+    other = makeTempDir('nf-e2e-other-');
     // 书库目录：两本已初始化的书，MCP 一条连接按书名就能访问，不必在网页里打开。
-    libDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-lib-'));
+    libDir = makeTempDir('nf-e2e-lib-');
     for (const name of ['lib-one', 'lib-two']) {
       fs.mkdirSync(path.join(libDir, name, '.novelwarden'), { recursive: true });
       fs.writeFileSync(path.join(libDir, name, '.novelwarden', 'project.json'), JSON.stringify({ name }));
@@ -1019,10 +1034,6 @@ describe('多窗口：每个窗口各开一个工程', () => {
   after(() => {
     winA?.ws.close();
     winB?.ws.close();
-    // 书库里的书被服务按需加载着（sqlite 开着），Windows 上删不掉（EBUSY）：删不掉就留给系统临时目录。
-    try {
-      fs.rmSync(libDir, { recursive: true, force: true });
-    } catch {}
   });
 
   test('不带工程的首页跳到最近操作的那个工程', () => {
@@ -1085,7 +1096,7 @@ describe('令牌鉴权', () => {
   let win;
 
   before(async () => {
-    const authWin = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-auth-'));
+    const authWin = makeTempDir('nf-e2e-auth-');
     await startServer({ root, port: AUTH_PORT, windowDir: authWin, token: TOKEN });
     const ok = await login(TOKEN, '/?from=login');
     cookie = ok.headers.get('set-cookie')?.split(';')[0];
@@ -1170,7 +1181,7 @@ describe('WS ?deferReady=1：首屏只推一次全量（第 3 项）', () => {
     // 那边还挂着别的测试触发的 fs.watch 事件，混进这个 300ms 的静默窗口里就会误判。
     // 连 .novelwarden/project.json（isInitialized 认的就是它）都提前写好，避免
     // 「这工程还没初始化过」在打开时触发一次自动建档的写盘，混进下面的静默窗口断言里。
-    deferRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-defer-root-'));
+    deferRoot = makeTempDir('nf-e2e-defer-root-');
     fs.mkdirSync(path.join(deferRoot, 'chapters'), { recursive: true });
     fs.mkdirSync(path.join(deferRoot, '.novelwarden'), { recursive: true });
     fs.writeFileSync(path.join(deferRoot, 'chapters', '001-开篇.md'), '# 开篇\n\n故事开始了。\n', 'utf8');
@@ -1179,15 +1190,12 @@ describe('WS ?deferReady=1：首屏只推一次全量（第 3 项）', () => {
       JSON.stringify({ version: 1, title: 'defer-test', author: '', chapters: [] }, null, 2),
       'utf8'
     );
-    const deferWindowDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-e2e-defer-'));
+    const deferWindowDir = makeTempDir('nf-e2e-defer-');
     await startServer({ root: deferRoot, port: DEFER_PORT, windowDir: deferWindowDir });
   });
 
   after(() => {
     deferWin?.ws.close();
-    try {
-      fs.rmSync(deferRoot, { recursive: true, force: true });
-    } catch {}
   });
 
   test('带 deferReady=1：连上之后不主动推，等客户端发 ready 才推一次 init', async () => {

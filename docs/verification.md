@@ -105,8 +105,6 @@ node scripts/gen-cli-skill.js --check
 - **边跑边改**：测试现场用 esbuild 打包 `src/`（`tests/helpers/load.js`），`npm test` 没跑完就改同一个工作区的源码，结果混着新旧代码；要边改边跑基线，就在另一个 checkout 里跑。
 - **本机绿 ≠ CI 绿**：Node / Bun 版本不同，见第 1 节。
 
-已知偶发红（假阴性）：e2e「选中一章 → 切到单章目标并推状态 › 全书讨论不带单章流水线」是测试自身竞态（上一步迟到的推送被当成本步的），约五次挂一次；单独重跑 `npm run test:e2e` 能过即可，连续挂才是真问题。
-
 ## 4. 高频模块功能索引
 
 | 模块 | 入口文件 | 对应测试 | 验证命令 |
@@ -131,7 +129,7 @@ node scripts/gen-cli-skill.js --check
 ## 5. 收尾清理清单
 
 - **进程**：按 pid 杀，`kill "$(cat /tmp/nw-verify-smoke/pid)"`；查残留用 `pgrep -af '[s]tandalone/main.ts'`，且要单独一条命令跑——同一条命令行里还出现字面 `standalone/main.ts` 时它会匹配到自己的 shell。禁止 `pkill -f <词>`。
-- **e2e 临时目录**：`tests/e2e/standalone/server.test.js` 每跑一次会在系统临时目录留下 `nf-e2e-win-*`、`nf-e2e-empty-*`、`nf-e2e-multi-*`、`nf-e2e-other-*`、`nf-e2e-auth-*` 各一个；跑前记下 `ls /tmp`，跑后用 `comm` 对出本次新增的确切路径再逐个删，不用通配符。
+- **e2e 临时目录**：跑完自己停服务、删目录；中途被杀掉时会在系统临时目录留下 `nf-e2e-*`、`novelwarden-server-*`、`nw-acp-e2e-*`，跑前记下 `ls /tmp`，用 `comm` 对出本次新增的确切路径再逐个删，不用通配符。
 - **手工烟测目录**：`rm -rf /tmp/nw-verify-smoke`（只删这一个确切路径）。
 - **名字过滤的残留**：带 `--test-name-pattern` 跑 unit 时部分用例的收尾被跳过，会留下 `novelwarden-edlabel-*`、`novelwarden-write-fm-*`、`novelwarden-wskind-*`，同样按 `comm` 对出的确切路径删。
 - **端口**：`ss -ltn | grep ':36899 '` 无输出才算回收。
