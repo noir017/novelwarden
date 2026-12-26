@@ -10,7 +10,7 @@
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
  * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容、
- *   仓库里有没做完的合并或变基
+ *   仓库里有没做完的合并或变基、本地被忽略的同名文件
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -672,4 +672,28 @@ describe('不丢作者的字', () => {
       assert.equal(git(bare, ['show', 'main:chapters/003-晴.txt']), '又写了一点。');
     });
   }
+
+  test('本地被忽略的文件、远端新增同名的一份：不盖掉，说明是哪一份；挪走之后接着同步', async (t) => {
+    const { dir, peer, mgr, notices } = await twoMachines(t, 'nw-gitsync-ignored-');
+    write(dir, '.gitignore', 'drafts/\n随记\n');
+    write(dir, 'drafts/001-雪 夜.txt', '只在这台机器上的草稿。\n');
+    write(dir, 'drafts/002-一样.txt', '两边一样。\n');
+    write(dir, '随记', '作者的随记。\n');
+    peerPush(peer, {
+      'drafts/001-雪 夜.txt': '另一台的草稿。\n',
+      'drafts/002-一样.txt': '两边一样。\n',
+      '随记/一.txt': '另一台把随记建成了目录。\n',
+    });
+    assert.equal((await mgr.syncNow()).phase, 'conflict');
+    assert.equal(read(dir, 'drafts/001-雪 夜.txt'), '只在这台机器上的草稿。\n');
+    assert.equal(read(dir, '随记'), '作者的随记。\n');
+    assert.ok(notices[0].msg.includes('drafts/001-雪 夜.txt') && notices[0].msg.includes('随记'), notices[0].msg);
+    assert.ok(!notices[0].msg.includes('一样.txt'), notices[0].msg);
+
+    fs.renameSync(path.join(dir, 'drafts/001-雪 夜.txt'), path.join(dir, 'drafts/001-本机.txt'));
+    fs.renameSync(path.join(dir, '随记'), path.join(dir, 'drafts/随记.txt'));
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    assert.equal(read(dir, 'drafts/001-雪 夜.txt'), '另一台的草稿。\n');
+    assert.equal(read(dir, 'drafts/001-本机.txt'), '只在这台机器上的草稿。\n');
+  });
 });

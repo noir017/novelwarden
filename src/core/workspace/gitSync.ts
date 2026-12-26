@@ -160,6 +160,14 @@ const MERGE_CONFLICT = {
     '远端与本地改了同一处，自动合不上。本地文件没有动，本地提交也都在。请在终端用 git pull --no-rebase 合并、解决冲突并提交，之后会接着同步。',
 };
 
+function blockedByIgnored(files: readonly string[]): typeof MERGE_CONFLICT {
+  const names = `${files.slice(0, 3).join('、')}${files.length > 3 ? ` 等 ${files.length} 份` : ''}`;
+  return {
+    ...MERGE_CONFLICT,
+    detail: `远端新增了 ${names}，本地同一个位置上已经有一份没进 Git 的（被忽略规则挡着），内容不一样。为了不盖掉它，这次没有合并；请先把本地那份改名或移走。`,
+  };
+}
+
 /** 将常见 git 报错翻译成简明人话，并区分冲突与普通错误。 */
 export function classifyGitError(
   stderr: string,
@@ -218,7 +226,7 @@ export function classifyGitError(
 
 // ---------------------------------------------------------------- git 执行
 
-function runGit(cwd: string, args: string[], timeoutMs = LOCAL_TIMEOUT_MS): Promise<{ stdout: string; stderr: string }> {
+function runGit(cwd: string, args: string[], timeoutMs = LOCAL_TIMEOUT_MS, input?: string): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
@@ -228,7 +236,7 @@ function runGit(cwd: string, args: string[], timeoutMs = LOCAL_TIMEOUT_MS): Prom
     if (!env.GIT_SSH_COMMAND) {
       env.GIT_SSH_COMMAND = 'ssh -o BatchMode=yes';
     }
-    execFile(
+    const child = execFile(
       'git',
       ['-c', 'core.quotepath=off', ...args],
       {
@@ -250,6 +258,10 @@ function runGit(cwd: string, args: string[], timeoutMs = LOCAL_TIMEOUT_MS): Prom
         }
       }
     );
+    if (input !== undefined) {
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -483,8 +495,44 @@ async function dropStaleAsides(root: string, gitDir: string): Promise<void> {
   }
 }
 
-/** `conflict`：两边改了同一处；`moved`：这期间作者又存了要换的那几份（或另一个进程提交过），下一轮再来。两种都什么也没动。 */
-type TakeResult = 'ok' | 'conflict' | 'moved';
+/** 一条带 `-z` 的命令列出的路径：中文、空格、引号都原样。 */
+async function gitPaths(root: string, args: string[], input?: string): Promise<string[]> {
+  return (await runGit(root, args, LOCAL_TIMEOUT_MS, input)).stdout.split('\0').filter(Boolean);
+}
+
+/**
+ * 换过去会被盖掉的本地文件：远端新增了它，本地这个位置上却有一份被忽略规则挡在 Git 外面、内容又不一样的。
+ * git 把被忽略的当成随手可以扔的，`reset` / `checkout` / `rebase` 都一声不吭地盖过去（没被忽略的会拒绝）。
+ */
+async function ignoredInTheWay(root: string, before: string, target: string): Promise<string[]> {
+  const inPlace: string[] = [];
+  for (const rel of await gitPaths(root, ['diff', '--name-only', '-z', '--no-renames', '--diff-filter=A', before, target])) {
+    // 上级目录的位置上是一份文件，同样会被换掉
+    for (let at = rel; at !== '.'; at = path.posix.dirname(at)) {
+      const st = await fs.lstat(path.join(root, at)).catch(() => undefined);
+      if (st) {
+        if (at === rel || !st.isDirectory()) {
+          inPlace.push(at);
+        }
+        break;
+      }
+    }
+  }
+  if (inPlace.length === 0) {
+    return [];
+  }
+  // 一份都没被忽略时 check-ignore 以 1 退出
+  const ignored = await gitPaths(root, ['check-ignore', '-z', '--stdin'], inPlace.join('\0')).catch(() => [] as string[]);
+  const blob = async (args: string[]) => (await runGit(root, args).catch(() => undefined))?.stdout.trim();
+  const differs = await Promise.all(
+    ignored.map(async (rel) => (await blob(['hash-object', '--', rel])) !== ((await blob(['rev-parse', `${target}:${rel}`])) ?? ''))
+  );
+  return ignored.filter((_, i) => differs[i]);
+}
+
+/** `conflict`：两边改了同一处；`moved`：这期间作者又存了要换的那几份（或另一个进程提交过），下一轮再来；
+ * `blocked`：会盖掉本地没进 Git 的这几份。三种都什么也没动。 */
+type TakeResult = 'ok' | 'conflict' | 'moved' | { blocked: string[] };
 
 /**
  * 让工作区与当前分支跟上远端的 `theirs`（一个提交）。`before` 是现在的 HEAD，工作区刚提交过。
@@ -502,6 +550,10 @@ async function takeTheirs(project: NovelProject, before: string, theirs: string)
   const target = ahead === 0 && !database.stdout.trim() ? theirs : await mergeAside(project, before, theirs, ahead);
   if (!target) {
     return 'conflict';
+  }
+  const blocked = await ignoredInTheWay(root, before, target);
+  if (blocked.length > 0) {
+    return { blocked };
   }
   if ((await headRev(root)) !== before) {
     return 'moved';
@@ -934,6 +986,8 @@ export class GitSyncManager {
             hasRemote: true,
           });
           return this.getStatus();
+        } else if (taken !== 'ok') {
+          trouble = blockedByIgnored(taken.blocked);
         }
       } catch (err) {
         trouble = classifyGitError(errorText(err), 'pull');
