@@ -81,6 +81,7 @@ drafts/                      章节草稿，路径镜像 chapters/，按需创�
 ├── config.md                小说配置（含分段格式 paragraphStyle、故事时间历法 calendar 与起点 start）
 ├── premise.md               全书走向（细纲还没排到的远期走向）
 ├── style.md                 文风指南
+├── review.md                审核指南（可选，工程页点开才建）：只给审核 agent 看，写前简报与写正文都不读
 ├── project.json             章节索引与全文大纲水位
 ├── sensitive.txt            敏感词表（只给编辑器的写作体检用）
 ├── annotations/             批注，路径镜像被批的那份文件、再加 .md，如 annotations/chapters/第二卷/003-夜访.txt.md
