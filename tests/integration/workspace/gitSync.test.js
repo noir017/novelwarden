@@ -363,6 +363,42 @@ describe('工程库不进 Git', () => {
     }
   });
 
+  test('正文目录里崩溃留下的临时文件不提交、以前提交过的移出跟踪；作者自己起的像临时文件的名字照样提交', async () => {
+    const dir = makeTempDir('nw-gitsync-tmp-');
+    const project = await initNovelDir(dir);
+    initGitRepo(dir);
+    const put = (rel) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), `${rel}\n`, 'utf8');
+    };
+    const old = 'chapters/卷 一/.aabbccddeeff.nwtmp';
+    put(old);
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', '旧版提交进去的']);
+    const ours = ['.012345abcdef.nwtmp', 'chapters/.0a1b2c3d4e5f.nwtmp', 'drafts/.ffffffffffff.nwtmp'];
+    const mgr = new GitSyncManager(project, { throttleMs: 50 });
+    try {
+      await mgr.setEnabled(true);
+      await mgr.syncNow();
+      assert.equal(tracked(dir).includes(old), false);
+      assert.ok(fs.existsSync(path.join(dir, old)), '本地那份不动');
+
+      const theirs = ['chapters/.草稿.nwtmp', 'chapters/.0a1b2c.nwtmp', 'chapters/0a1b2c3d4e5f.nwtmp', 'chapters/.0a1b2c3d4e5f.nwtmp.txt', 'chapters/004 临时.tmp', 'chapters/005-草稿~.txt'];
+      [...ours, ...theirs].forEach(put);
+      await mgr.syncNow();
+      const files = git(dir, ['ls-tree', '-r', '-z', '--name-only', 'main']).split('\0');
+      assert.deepEqual(theirs.filter((f) => !files.includes(f)), []);
+      assert.deepEqual(ours.filter((f) => files.includes(f)), []);
+
+      // 只剩临时文件时不算有改动，不多出空提交
+      const head = git(dir, ['rev-parse', 'HEAD']);
+      await mgr.syncNow();
+      assert.equal(git(dir, ['rev-parse', 'HEAD']), head);
+    } finally {
+      mgr.dispose();
+    }
+  });
+
   test('库已经被跟踪、又是脏的：移出跟踪后推得上去，本地的库不动', async () => {
     const { bare, dir, project } = await bookWithTrackedDb('nw-gitsync-db-');
     const before = inode(path.join(dir, DB));

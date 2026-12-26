@@ -124,6 +124,9 @@ export async function writeText(absPath: string, text: string, opts: { durable?:
 
 /** {@link writeFileAtomic} 的临时文件名：`.` 开头、`.nwtmp` 结尾，章节扫描、角色卡扫描与文件监听都不认它。 */
 export const TMP_FILE_RE = /(^|[\\/])\.[^\\/]*\.nwtmp$/;
+const TMP_ID_BYTES = 6;
+/** 同一批文件写成 git 的 glob，不管在哪一级目录。只认本程序起的那种名字（12 位十六进制）：作者自己叫 `.草稿.nwtmp` 的不算。 */
+export const TMP_FILE_GLOB = `**/.${'[0-9a-f]'.repeat(TMP_ID_BYTES * 2)}.nwtmp`;
 
 /**
  * 整份覆盖一个文件，**写到一半失败时原来那份一个字节不动**：先写同目录的临时文件、落盘，再改名盖过去。
@@ -140,7 +143,7 @@ export async function writeFileAtomic(absPath: string, data: string | Buffer, op
   const before: Stats | undefined = await fs.stat(target).catch(() => undefined);
   const mode = before ? before.mode & 0o777 : opts.mode;
   const direct = () => fs.writeFile(target, data, { encoding: 'utf8', ...(mode !== undefined ? { mode } : {}) });
-  const tmp = path.join(path.dirname(target), `.${crypto.randomBytes(6).toString('hex')}.nwtmp`);
+  const tmp = path.join(path.dirname(target), `.${crypto.randomBytes(TMP_ID_BYTES).toString('hex')}.nwtmp`);
   try {
     const handle = await fs.open(tmp, 'wx', mode);
     try {

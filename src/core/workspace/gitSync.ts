@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { exists, readTextIfExists } from '../model/fs';
+import { exists, readTextIfExists, TMP_FILE_GLOB } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
 import { writeOnDisk } from './disk';
@@ -400,11 +400,17 @@ async function resolveCommit(root: string, ref: string): Promise<string | undefi
 const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp'];
 
 /**
+ * 要提交的范围：整个工程，除了覆盖写到一半进程没了留下的临时文件（正文目录里也会有）。用 pathspec 排除，不往作者的 `.gitignore` 里写。
+ */
+const EVERYTHING = ['.', `:(exclude,glob)${TMP_FILE_GLOB}`];
+
+/**
  * 提交之前把工程库挡在 Git 外面：`.novelwarden/.gitignore` 缺哪条规则补哪条（作者写的留着），已经被跟踪的移出跟踪、
  * 本地文件不动。没跟踪过、规则也齐时什么都不改。会话与回收站收不收由作者自己定，这里不管。
+ * 以前提交进去的临时文件（{@link EVERYTHING}）一起移出。返回这次有没有移出东西。
  * `-f`：上一次 `add` 进暂存区、没提交成的那一版跟现在的库对不上，不加会拒绝；配着 `--cached` 只动暂存区。
  */
-async function keepInternalsOut(project: NovelProject): Promise<void> {
+async function keepInternalsOut(project: NovelProject): Promise<boolean> {
   try {
     const file = path.join(project.novelDir, '.gitignore');
     const text = (await readTextIfExists(file)) ?? '';
@@ -415,12 +421,14 @@ async function keepInternalsOut(project: NovelProject): Promise<void> {
       await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
     }
     const tracked = IGNORE_RULES.map((rule) => `:(glob)${project.novelDirName}/${rule.replace(/^\//, '')}`);
-    const { stdout } = await runGit(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked]);
+    const { stdout } = await runGit(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked, `:(glob)${TMP_FILE_GLOB}`]);
     if (stdout.trim()) {
-      log.info('日志库已移出 Git 跟踪（本地文件还在）', stdout.trim());
+      log.info('日志库与临时文件已移出 Git 跟踪（本地文件还在）', stdout.trim());
     }
+    return stdout.trim() !== '';
   } catch (err) {
     log.warn('没能把日志库挡在 Git 外面，照常同步', errorText(err));
+    return false;
   }
 }
 
@@ -953,13 +961,13 @@ export class GitSyncManager {
       let commitHash = this.status.lastCommit;
       let commitSubject = this.status.lastMessage;
 
-      await keepInternalsOut(this.project);
-      const statusRes = await runGit(this.project.root, ['status', '--porcelain', '-uall']);
+      const movedOut = await keepInternalsOut(this.project);
+      const statusRes = await runGit(this.project.root, ['status', '--porcelain', '-uall', '--', ...EVERYTHING]);
       const changedFiles = parsePorcelainPaths(statusRes.stdout);
-      if (changedFiles.length > 0) {
+      if (changedFiles.length > 0 || movedOut) {
         const message = buildCommitMessage(changedFiles, trigger);
         try {
-          await runGit(this.project.root, ['add', '-A']);
+          await runGit(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
           await runGit(this.project.root, ['commit', '-m', message]);
           committed = true;
           commitHash = await shortHead(this.project.root);
