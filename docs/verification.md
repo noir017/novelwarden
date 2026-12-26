@@ -24,7 +24,6 @@
 运行边界：
 
 - 推 main 触发 `docker.yml`：先跑 `npm test`，过了才出镜像；其余流水线只在手动触发或推 `v*` tag 时跑，手动触发的出包前也先跑 `npm test`；发版时 Linux 上只跑一遍（`release.yml` 的 `test`），推镜像与发 Release 都等它，Windows 另跑自己的一遍。
-- `tests/e2e/standalone/server.test.js` 写死监听 3995–3999，被占用时 e2e 会挂；别在这段端口上起手工服务，也别并行跑两份 e2e。
 - 本机与 CI 的 Node / Bun 版本不同，本机全绿不保证 CI 绿，发版后要盯 `release.yml`。
 - 生成文件（`dist/`、`src/shells/standalone/mediaAssets.ts`、`src/core/addons/generated.ts`、`media/src/addons/generated.ts`）都不入库，靠脚本钩子现生成，见第 3 节假阳性。
 
@@ -102,6 +101,7 @@ node scripts/gen-cli-skill.js --check
 - **ACP 组被跳过**：`extensions/acp/addon.ts` 不存在时 `acpAgents.test.js` 整组 skip，`0 fail` 不代表测过 ACP。
 - **取消类测试**：假模型不看 `signal`，取消后后续步骤照样拿到应答，断言要看调用次数而不只看结果。
 - **只跑了根 tsconfig**：单独 `npx tsc --noEmit` 漏掉 `media/`，要用 `npm run typecheck`。
+- **边跑边重新构建没关系**：`dist/media/` 与 `mediaAssets.ts` 内容没变不写、变了整份换上；载入独立版服务的 node 组测试用占位资源，不读 `mediaAssets.ts`。
 - **边跑边改**：测试现场用 esbuild 打包 `src/`（`tests/helpers/load.js`），`npm test` 没跑完就改同一个工作区的源码，结果混着新旧代码；要边改边跑基线，就在另一个 checkout 里跑。
 - **本机绿 ≠ CI 绿**：Node / Bun 版本不同，见第 1 节。
 

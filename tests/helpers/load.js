@@ -25,6 +25,13 @@ const ACP_SKIP = hasAcpAddon ? false : 'extensions/acp/ 不存在，跳过 ACP �
 
 // 单跑一条测试不经过 npm 的 pre 钩子，所以在这里探测扩展并生成注册表；内容没变就不写。
 detectAddons({ quiet: true });
+/**
+ * 独立版内嵌的前端资源（`src/shells/standalone/mediaAssets.ts`）是构建产物，不入库，由 `embed-media.js` 生成。这里一律用占位的：
+ * 刚建的工作树里还没有它，或者别处正跑着 typecheck（会重新生成它）时，载入独立版服务的那几份测试会整份挂掉。
+ * 真资源由 e2e 测。
+ */
+const STUB_MEDIA = { MEDIA_ASSETS: {}, PRODUCT_VERSION: '0.0.0' };
+
 /** bundle 一次要几十毫秒，同一个进程内重复加载同一组入口时直接复用。 */
 const cache = new Map();
 
@@ -35,10 +42,11 @@ function compile(key, buildOptions, sourcefile) {
     format: 'cjs',
     platform: 'node',
     write: false,
-    external: ['vscode'],
+    external: ['vscode', '*/mediaAssets'],
     ...buildOptions,
   });
   const m = new Module(sourcefile, null);
+  m.require = (id) => (/[\\/]mediaAssets$/.test(id) ? STUB_MEDIA : Module.prototype.require.call(m, id));
   m._compile(result.outputFiles[0].text, path.join(ROOT, sourcefile));
   cache.set(key, m.exports);
   return m.exports;

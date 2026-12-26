@@ -27,9 +27,9 @@
  *
  * ## 顺序是硬约束
  *
- * `startServer` 里调的 `initHost()` 是模块级单例：3998 的服务一起，全局 host
- * 就被换掉。所以 3999 的用例必须**全部跑完**，才能进临时工程那两节；
- * 空窗口（3997）必须再排在临时工程 after 之后。
+ * `startServer` 里调的 `initHost()` 是模块级单例：第二个服务一起，全局 host
+ * 就被换掉。所以第一个服务（sample-novel）的用例必须**全部跑完**，才能进临时工程那两节；
+ * 空窗口必须再排在临时工程 after 之后。
  * describe 按源码顺序执行，setup 放各自的 before()，这条约束自然成立。
  */
 import net from 'node:net';
@@ -41,16 +41,23 @@ import * as path from 'node:path';
 import { startStandaloneServer } from '../../../src/shells/standalone/server';
 import { connect } from '../../helpers/ws.js';
 
-const PORT = 3999;
-// 写入类用例不能碰 sample-novel（tests/contract/sampleNovel.test.js 对它有 hash
-// 断言），另开临时工程。
-const EDIT_PORT = 3998;
-/** 空窗口必须排在 3999/3998 之后：initHost 是进程单例。 */
-const EMPTY_PORT = 3997;
-/** 多窗口排在最后，理由同上。 */
-const MULTI_PORT = 3996;
-/** 令牌鉴权再排在多窗口之后，理由同上。 */
-const AUTH_PORT = 3995;
+/** 挑几个空端口：先一起占着、问到号再放开，免得同一个号给两次。写死的话，两份一起跑、或端口正被占着时整份挂掉。 */
+async function freePorts(n) {
+  const held = await Promise.all(
+    Array.from({ length: n }, () => new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => resolve(s));
+    }))
+  );
+  const ports = held.map((s) => s.address().port);
+  await Promise.all(held.map((s) => new Promise((resolve) => s.close(resolve))));
+  return ports;
+}
+
+// 写入类用例不能碰 sample-novel（tests/contract/sampleNovel.test.js 对它有 hash 断言），另开临时工程（EDIT_PORT）。
+// 空窗口、多窗口、令牌鉴权依次排在后面：initHost 是进程单例。
+const [PORT, EDIT_PORT, EMPTY_PORT, MULTI_PORT, AUTH_PORT, DEFER_PORT] = await freePorts(6);
 const root = path.join(import.meta.dir, '..', '..', '..', 'sample-novel');
 const base = `http://127.0.0.1:${PORT}`;
 
@@ -538,8 +545,8 @@ describe('选中一章 → 切到单章目标并推状态', () => {
 
 // ---------------------------------------------------------------------------
 
-// 从这里起换到临时工程（3998）：写入类用例一个字节都不能落到 sample-novel 上。
-// startServer 里的 initHost 是单例，所以 3999 的用例必须已经全部跑完。
+// 从这里起换到临时工程：写入类用例一个字节都不能落到 sample-novel 上。
+// startServer 里的 initHost 是单例，所以上面 sample-novel 的用例必须已经全部跑完。
 describe('临时工程（写入类用例）', () => {
   const rel = 'chapters/001-测试.md';
   let work;
@@ -889,7 +896,7 @@ describe('临时工程（写入类用例）', () => {
 
 // ---------------------------------------------------------------------------
 
-// 空窗口必须放在 3999/3998 都跑完之后：startServer 的 initHost 是单例。
+// 空窗口必须放在前面两个服务的用例都跑完之后：startServer 的 initHost 是单例。
 // 不传 root，并用独立的 windowDir，避免捡到前面两节写进 window.json 的 lastOpen。
 describe('空窗口', () => {
   let empty;
@@ -1171,7 +1178,6 @@ describe('令牌鉴权', () => {
 // ---------------------------------------------------------------------------
 
 describe('WS ?deferReady=1：首屏只推一次全量（第 3 项）', () => {
-  const DEFER_PORT = 3994;
   const deferBase = `http://127.0.0.1:${DEFER_PORT}`;
   let deferWin;
   let deferRoot;

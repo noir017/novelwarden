@@ -15,7 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const esbuild = require('esbuild');
-const { detectAddons } = require('./detect-addons');
+const { detectAddons, writeIfChanged } = require('./detect-addons');
 
 const ROOT = path.join(__dirname, '..');
 const SRC = path.join(ROOT, 'media', 'src');
@@ -85,6 +85,7 @@ async function buildMedia(opts = {}) {
   const contexts = await Promise.all([
     esbuild.context({
       ...COMMON,
+      write: watch,
       entryPoints: JS_ENTRIES,
       banner: { js: `// ${NOTICE}` },
       // 只在 watch 时给一份内联 sourcemap，devtools 里能直接落到 media/src 的
@@ -93,6 +94,7 @@ async function buildMedia(opts = {}) {
     }),
     esbuild.context({
       ...COMMON,
+      write: watch,
       entryPoints: cssEntries,
       banner: { css: `/* ${NOTICE} */` },
     }),
@@ -103,7 +105,12 @@ async function buildMedia(opts = {}) {
     return;
   }
   try {
-    await Promise.all(contexts.map((ctx) => ctx.rebuild()));
+    // 不让 esbuild 直接写：dom 测试正读着这几份时（一边跑测试一边 typecheck），读到的会是半截。
+    for (const { outputFiles } of await Promise.all(contexts.map((ctx) => ctx.rebuild()))) {
+      for (const file of outputFiles) {
+        writeIfChanged(file.path, file.text);
+      }
+    }
   } finally {
     await Promise.all(contexts.map((ctx) => ctx.dispose()));
   }

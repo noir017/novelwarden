@@ -511,6 +511,8 @@ describe('工程在大仓库的子目录里', () => {
       for (const text of ['一改。\n', '二改。\n']) {
         fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), text, 'utf8');
         mgr.notifyChange('save', 'chapters/001-雪夜.txt');
+        // 机器忙时 200 毫秒里那几条 git 不一定跑得完：等到提示出来，再留一会儿看它会不会多做什么
+        await waitFor(() => notices.length > 0);
         await sleep(200);
         assert.equal(mgr.getStatus().phase, 'subdir');
       }

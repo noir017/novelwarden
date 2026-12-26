@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const { buildMedia, MEDIA_OUT_DIR } = require('./build-media');
-const { detectAddons } = require('./detect-addons');
+const { detectAddons, writeIfChanged } = require('./detect-addons');
 
 const ROOT = path.join(__dirname, '..');
 const STATIC_DIR = path.join(ROOT, 'media');
@@ -55,8 +55,7 @@ async function main() {
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   lines.push('', '/** 仓库根 `package.json` 的版本号，「帮助 → 关于」显示它。 */');
   lines.push(`export const PRODUCT_VERSION = ${JSON.stringify(version)};`);
-  fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, lines.join('\n') + '\n', 'utf8');
+  writeIfChanged(OUT, lines.join('\n') + '\n');
   console.log(`✓ 生成 ${path.relative(ROOT, OUT)}（${assets.length} 个资源，版本 ${version}）`);
 }
 

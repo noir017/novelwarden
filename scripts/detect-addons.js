@@ -36,6 +36,7 @@ const KNOWN_ADDONS = [
   },
 ];
 
+/** 写一份生成文件：内容没变不碰，变了就写临时文件再改名。别的进程（并行跑着的测试）读到的总是完整的一份。 */
 function writeIfChanged(outPath, content) {
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   let current;
@@ -122,7 +123,7 @@ function detectAddons(opts = {}) {
   };
 }
 
-module.exports = { detectAddons, CORE_OUT, MEDIA_OUT, EXTENSIONS_DIR };
+module.exports = { detectAddons, writeIfChanged, CORE_OUT, MEDIA_OUT, EXTENSIONS_DIR };
 
 if (require.main === module) {
   try {
