@@ -125,7 +125,7 @@ export type InMessage =
   | { type: 'openChapter'; plotRelPath: string; preview?: boolean; beside?: boolean }
   /**
    * 章节工作台工具条上的按钮：对这一章做一件事。`write` / `continue` / `rewrite` 等于对这一章
-   * 按下主按钮（切到它的正文层、按那种写法发一轮生成），`finalize` 走定稿。
+   * 按下主按钮（切到它的正文层、按那种写法发一轮生成），`finalize` 走定稿。`plotRelPath` 给细纲路径或正文路径都认。
    */
   | { type: 'chapterAction'; plotRelPath: string; action: ChapterAction }
   /**

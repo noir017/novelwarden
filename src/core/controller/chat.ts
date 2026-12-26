@@ -384,7 +384,7 @@ export async function chapterAction(c: ChatController, plotRelPath: string, acti
   if (action === 'finalize') {
     const no = parsePlotFileName(basename(plotRelPath))?.no;
     const chapters = await c.project.listChapters();
-    const chapter = no !== undefined ? chapterOfPlotNo(chapters, no) : undefined;
+    const chapter = chapters.find((ch) => ch.relPath === plotRelPath) ?? (no !== undefined ? chapterOfPlotNo(chapters, no) : undefined);
     if (!chapter) {
       c.toast('这一章还没有正文，先写正文再同步。', 'info');
       return;
@@ -393,16 +393,16 @@ export async function chapterAction(c: ChatController, plotRelPath: string, acti
     await c.pushState();
     return;
   }
+  // 它认完之后，目标里记的是细纲路径与章号：落盘按细纲路径找章，拿正文路径去找会报认不出。
   await selectPlot(c, plotRelPath);
-  const no = parsePlotFileName(basename(plotRelPath))?.no ?? c.current.targetNo ?? 1;
   await send(
     c,
     {
       text: '',
       mode: 'write',
       writeMode: action,
-      target: { kind: 'manuscript', plotRelPath },
-      targetNo: no,
+      target: c.current.target,
+      targetNo: c.current.targetNo ?? 1,
       attachments: [],
       excludedIds: [],
     },
