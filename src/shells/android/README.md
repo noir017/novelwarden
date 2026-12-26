@@ -55,7 +55,7 @@ libnode.so --use-bundled-ca --disable-warning=ExperimentalWarning files/server/s
 | 环境变量 | 值 | 为什么 |
 |---|---|---|
 | `HOME` | 放书的目录 | 「新建一本书」的缺省位置、「打开文件夹」的起点都是家目录 |
-| `NOVELWARDEN_HOME` | `files/novelforge`（app 私有；旧名 `NOVELFORGE_HOME` 仍认） | 配置与 API Key 不能跟着家目录落到别的 app 也读得到的公共目录（`src/core/stores.ts`） |
+| `NOVELWARDEN_HOME` | `files/novelforge`（app 私有；旧名 `NOVELFORGE_HOME` 仍认） | 配置与 API Key 不能跟着家目录落到别的 app 也读得到的公共目录（`src/core/stores.ts`）；系统云备份排除其中的 `secrets.json`、两个令牌与登录 cookie（`res/xml/`） |
 | `NOVELWARDEN_TOKEN` | 每台设备随机 48 位 hex，存在 SharedPreferences（旧名 `NOVELFORGE_TOKEN` 仍认） | 手机上任何 app 都能连回环地址，包括 `/mcp` |
 | `LD_LIBRARY_PATH` | `nativeLibraryDir` | node 依赖的 `libssl_3.so` 等都在那里 |
 | `TMPDIR` / `TZ` | 缓存目录 / 系统时区 | node 在 Android 上取不到这两样 |

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 云备份不带走凭据：API Key（files/novelforge/secrets.json）、两个访问令牌（同一份 SharedPreferences 里的本机令牌与
+     远程服务端令牌）、WebView 里登录换来的 cookie。书与模型设置照常备份；换新机之后 Key 与远程地址要重新填。
+     Android 12 起用这份；新旧手机当面直传（device-transfer）没列，照旧全带过去 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="novelforge/secrets.json" />
+        <exclude domain="sharedpref" path="novelforge.xml" />
+        <exclude domain="root" path="app_webview" />
+    </cloud-backup>
+</data-extraction-rules>

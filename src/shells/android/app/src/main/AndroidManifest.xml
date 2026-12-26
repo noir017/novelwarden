@@ -19,8 +19,11 @@
         android:maxSdkVersion="29" />
 
     <!-- usesCleartextTraffic：内置服务端走 http://127.0.0.1，远程模式也允许局域网 http 服务端。
-         requestLegacyExternalStorage：Android 10 上没有「所有文件访问」，靠它按路径读写公共目录 -->
+         requestLegacyExternalStorage：Android 10 上没有「所有文件访问」，靠它按路径读写公共目录。
+         dataExtractionRules / fullBackupContent：系统备份排除 Key、令牌与登录 cookie（12 起认前一个，以下认后一个） -->
     <application
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:requestLegacyExternalStorage="true"
