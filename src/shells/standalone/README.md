@@ -20,7 +20,7 @@
 | [windowState.ts](windowState.ts) | `~/.novelwarden/window.json`：上次打开的目录与最近打开列表。 |
 | [hostFs.ts](hostFs.ts) | 本机一层目录列举与选择器「新建文件夹」。不进 core，agent 拿不到。 |
 | [fileHost.ts](fileHost.ts) | `Host` 的实现：弹窗经 `PromptHub` 变成网页 modal（确认框一个 action 一颗按钮，回的是按钮上的字；`confirmCall` 同一个确认框带 `call`，回答另带 `choice`——作者为这一次挑的模型与详细度）；`fs.watch` 监听工程（失败退化为轮询，带 250ms 去抖）；`openFile` 走内置编辑器；`openBeside` 开在第二块编辑区。`progress` 只提供 signal——进度由 `core/runtime/progress.ts` 结构化推给网页。`bind` / `unbind` 随 Hub 热换工程根。 |
-| [promptHub.ts](promptHub.ts) | 未决网页弹窗的排队与回执匹配：一次只推一个，窗口连上来时把没答的那个再推一遍；没有窗口满一分钟才按取消处理，之后再点的回一句「已经失效」，失效的是合并视图时把作者合并好的文字存成一份草稿（`workspaceHub.ts` 的 `keepMerged`）；窗口连上来时用 `promptSync` 说此刻在等哪一问，收到合并好的文字回一条 `promptSettled`，页面据此决定留的底是填回去、重新打开还是清掉（同一份重发过来只算一次）。 |
+| [promptHub.ts](promptHub.ts) | 未决网页弹窗的排队与回执匹配：一次只推一个，窗口连上来时把没答的那个再推一遍；没有窗口满一分钟才按取消处理，之后再点的回一句「已经失效」，失效的是合并视图时把作者合并好的文字存成一份草稿（`workspaceHub.ts` 的 `keepMerged`）；窗口连上来时用 `promptSync` 说此刻在等哪一问，合并好的文字写进去了（或存成草稿了）回一条 `promptSettled`，没写进去就拿它再问一次、先不回，页面据此决定留的底是填回去、重新打开还是清掉（同一份重发过来只算一次）。 |
 | [terminalHost.ts](terminalHost.ts) | `Host` 的终端实现，只给 `novelwarden init` 用：问答走 readline，`openFile` 报一句路径。有了它，CLI 只是「第三个宿主」，「初始化工程」这条流程仍然只有一份实现。 |
 | [page.ts](page.ts) | **布局**：标题栏（文件 / 编辑 / 视图 / 帮助）+ 活动栏 + 侧栏 + 内置编辑器；无工程时编辑器区是欢迎页（开始三条路——新建一本书、导入写好的书、打开文件夹——、最近、怎么上手，「帮助 → 欢迎页面」随时再打开）。六个 pane 的 DOM 全部取自 [../shared/panes.ts](../shared/panes.ts)（含只有这里装配的「文件」页），这里没有第二份。 |
 | [serve.ts](serve.ts) | 起 HTTP + WebSocket 服务、与运行时无关的那一面：形状照 `Bun.serve` 摆（`fetch(req, ctl)` + `websocket` 三个回调），有 `Bun` 这个全局就原样交给 `Bun.serve`，没有就交给 `nodeServe.ts`。 |

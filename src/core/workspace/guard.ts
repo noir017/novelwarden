@@ -424,6 +424,8 @@ export async function guardMutate(project: NovelProject, relPath: string): Promi
  *
  * 内容一模一样时不问——一字未变还弹个框，只会让人以为自己点错了。
  *
+ * `landed` 原样交给宿主：作者挑过的那一份之后写成了没有（`Host.reviewReplace`）。`discarded` 是作者说了不要（关掉、断线太久不算）。
+ *
  * 逐字搬自 `features/creation.ts` 的 `confirmOverwrite`：那两句文案
  * （`「${what}」已经有内容了，用新版本覆盖？`、`现有 N 字，新版 M 字`）
  * **是产品承诺的一部分，不要改措辞**。
@@ -432,14 +434,15 @@ export async function reviewOverwrite(
   what: string,
   relPath: string,
   current: string,
-  next: string
-): Promise<{ ok: boolean; text?: string }> {
+  next: string,
+  landed?: Promise<boolean>
+): Promise<{ ok: boolean; text?: string; discarded?: boolean }> {
   if (current.trim() === next.trim()) {
     return { ok: true };
   }
 
   const host = getHost();
-  const answer = host.reviewReplace ? await host.reviewReplace(what, current, next, relPath, { merge: true }) : undefined;
+  const answer = host.reviewReplace ? await host.reviewReplace(what, current, next, relPath, { merge: true, landed }) : undefined;
   if (typeof answer === 'object') {
     // 作者在合并视图里挑过：挑完与现有的一字不差（全保留原样）也照样算「写了」——落盘是幂等的。
     log.info(`按合并结果覆盖${what}`, `${answer.merged.length} 字（新版 ${next.length} 字，现有 ${current.length} 字）`);
@@ -456,7 +459,7 @@ export async function reviewOverwrite(
 
   if (verdict !== 'apply') {
     log.info(`未覆盖${what}`, verdict === 'discard' ? '用户选择保留原样' : '用户取消');
-    return { ok: false };
+    return { ok: false, discarded: verdict === 'discard' };
   }
   return { ok: true };
 }

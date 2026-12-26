@@ -131,13 +131,16 @@ export interface Host {
    * `opts.merge`：调用方收得下「作者挑过、改过的那一份」。给了的宿主**可以**交回 `{ merged }`
    * （独立版的合并视图）；不认它的宿主照旧只答采纳 / 放弃（VS Code 的 diff 编辑器）。
    * 没请求合并的调用方（角色卡、设定条目那几处）永远只拿到采纳 / 放弃。
+   *
+   * `opts.landed`：交回去的 `{ merged }` 有没有着落（写进文件了、作者又说不要了是 true）。作者手改的字这时只在内存里，
+   * 自己另留着底的宿主（独立版的网页）等它是 true 才清底。
    */
   reviewReplace?(
     name: string,
     currentText: string,
     proposedText: string,
     relPath?: string,
-    opts?: { merge?: boolean }
+    opts?: ReviewOptions
   ): Promise<ReviewVerdict>;
   /**
    * 两份还没落盘的文字逐段挑（删修饰：删之前 ↔ 删之后）。与 `reviewReplace` 的差别是左边不是磁盘上的
@@ -155,6 +158,12 @@ export interface Host {
   revealText?(relPath: string, quote: string): Promise<boolean>;
   /** 「在 VS Code 设置中打开」，仅插件实现。 */
   openNativeSettings?(): Promise<void>;
+}
+
+/** `Host.reviewReplace` 的可选项，说明见那里。 */
+export interface ReviewOptions {
+  merge?: boolean;
+  landed?: Promise<boolean>;
 }
 
 /** 覆盖审阅的回答：采纳新版、保留原样、取消，或者作者在合并视图里挑过、改过的那一份。 */

@@ -11,7 +11,7 @@ import {
   readFileForEditor,
   writeFileFromEditor,
 } from '../../core/files/fileEditing';
-import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewVerdict } from '../../core/host';
+import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewOptions, ReviewVerdict } from '../../core/host';
 import { CallAnswer, CallPrompt, normalizeCallChoice } from '../../core/model/callChoice';
 import { isChapterFileName } from '../../core/model/chapterFile';
 import { fileStamp } from '../../core/model/fs';
@@ -456,16 +456,19 @@ export class FileHost implements Host {
     currentText: string,
     proposedText: string,
     relPath?: string,
-    opts?: { merge?: boolean }
+    opts?: ReviewOptions
   ): Promise<ReviewVerdict> {
-    const { value } = await this.prompts.ask({
-      kind: 'merge',
-      title: `对比「${name}」：现有 ↔ 新版`,
-      message: relPath,
-      current: currentText,
-      proposed: proposedText,
-      mergeable: !!opts?.merge,
-    });
+    const { value } = await this.prompts.ask(
+      {
+        kind: 'merge',
+        title: `对比「${name}」：现有 ↔ 新版`,
+        message: relPath,
+        current: currentText,
+        proposed: proposedText,
+        mergeable: !!opts?.merge,
+      },
+      opts?.landed
+    );
     return parseMergeReply(value, !!opts?.merge);
   }
 

@@ -7,6 +7,7 @@ export type PromptReply = Pick<Extract<InMessage, { type: 'promptResult' }>, 'va
 interface Pending {
   msg: PromptRequest;
   done: (reply: PromptReply) => void;
+  landed?: Promise<boolean>;
 }
 
 /**
@@ -23,10 +24,11 @@ export class PromptHub {
 
   constructor(private readonly broadcast: (msg: OutMessage) => void) {}
 
-  ask(req: Omit<PromptRequest, 'type' | 'requestId'>): Promise<PromptReply> {
+  /** `landed`：回答里合并好的文字之后有没有着落（`Host.reviewReplace` 的 `opts.landed`），由 {@link landing} 交给收回答的那一方。 */
+  ask(req: Omit<PromptRequest, 'type' | 'requestId'>, landed?: Promise<boolean>): Promise<PromptReply> {
     const msg: PromptRequest = { type: 'prompt', requestId: `p${++this.seq}-${Date.now().toString(36)}`, ...req };
     return new Promise((resolve) => {
-      this.queue.push({ msg, done: resolve });
+      this.queue.push({ msg, done: resolve, landed });
       if (this.queue.length === 1) {
         this.broadcast(msg);
       }
@@ -41,6 +43,12 @@ export class PromptHub {
     this.queue.shift()!.done(reply);
     this.resend(this.broadcast);
     return true;
+  }
+
+  /** 正等回答的这一问，它的回答之后有没有着落；提问的那一方没说就当收下即有着落。要在 {@link resolve} 之前拿。 */
+  landing(requestId: string): Promise<boolean> {
+    const asked = this.queue[0];
+    return (asked?.msg.requestId === requestId ? asked.landed : undefined) ?? Promise.resolve(true);
   }
 
   /** 正等回答的那一个的号。 */

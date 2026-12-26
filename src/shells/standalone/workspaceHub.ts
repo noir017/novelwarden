@@ -239,7 +239,7 @@ export class WorkspaceHub {
 
   /**
    * 收下一个弹窗的回答；没人在等它就说一句失效，里面有合并好的文字的存成草稿。返回合并好的文字有没有着落（false 让页面接着
-   * 留底），回答里没有这种文字是 undefined。
+   * 留底），回答里没有这种文字是 undefined。要写进文件的等真写进去了才算：没写成会拿这份文字再问一次，这期间一直不回。
    *
    * 同一份合并结果又来一遍（断线时回执丢了，页面重发）只算一次：不再存第二份草稿，也不说失效。
    */
@@ -251,9 +251,11 @@ export class WorkspaceHub {
     if (before) {
       return before;
     }
-    const known = (conn.runtime?.host ?? conn.host).prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
+    const prompts = (conn.runtime?.host ?? conn.host).prompts;
+    const landed = prompts.landing(p.requestId);
+    const known = prompts.resolve(p.requestId, { value: p.value, choice: p.choice });
     if (merged !== undefined) {
-      const kept = known ? Promise.resolve(true) : this.keepMerged(conn, merged);
+      const kept = known ? landed : this.keepMerged(conn, merged);
       this.mergedAnswers.set(key, kept);
       for (const old of [...this.mergedAnswers.keys()].slice(0, -MERGED_ANSWERS)) {
         this.mergedAnswers.delete(old);

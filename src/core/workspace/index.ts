@@ -31,7 +31,7 @@ import * as fs from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import * as path from 'node:path';
 import { getHost } from '../host';
-import { scoped } from '../runtime/logger';
+import { describeError, scoped } from '../runtime/logger';
 import { decodeFileText } from '../model/importText';
 import {
   countWords,
@@ -294,36 +294,32 @@ export class Workspace {
       text: mode === 'append' ? undefined : text,
     });
 
+    const land = async (final: string): Promise<void> => {
+      if (guarded.existed) {
+        // 覆盖（含追加）之前先把磁盘上的旧内容存一版（history.ts：只管创作产物、有节流）。绝不抛——存不下也照常写盘。
+        await snapshotBeforeWrite(this.project, target, final);
+        // 盖掉的是一章同步那一版的正文、还没有同步基线：先存一份，之后才认得出微改（syncBase.ts）。
+        if (ctx.path.kind === 'chapter' && guarded.current !== undefined) {
+          await keepSyncBaseBeforeWrite(this.project, target, guarded.current);
+        }
+      }
+      await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
+      this.project.invalidate();
+    };
+
     // 步骤 4：覆盖前审阅。**append 不走这一条**——追加不覆盖任何东西。
     // 独立版的合并视图可能交回作者挑过的那一份：写它，记账与伴生照常跑在最终文本上。
     if (mode === 'overwrite' && guarded.existed && opts.review !== false) {
-      for (;;) {
-        const review = await reviewOverwrite(opts.what ?? target, target, guarded.current ?? '', text);
-        if (!review.ok) {
-          return { rel: target, skipped: true, message: `没有改动 ${target}。` };
-        }
-        text = review.text ?? text;
-        // 对比可能开了几分钟（断线、去忙别的）：这期间别处存过，作者点头时看的就不是现在这一份，拿最新的再比一次（第 3 条）。
-        const now = await readTextIfExists(guarded.abs);
-        if (now === undefined || now === guarded.current) {
-          break;
-        }
-        guarded.current = now;
-        getHost().toast(`「${opts.what ?? target}」在对比的时候又被改过，请照最新的再对比一次。`);
+      const reviewed = await this.landReviewed(opts.what ?? target, target, guarded, text, land);
+      if (reviewed === undefined) {
+        return { rel: target, skipped: true, message: `没有改动 ${target}。` };
       }
+      text = reviewed;
+    } else {
+      text = mode === 'append' ? appendText(guarded, text, ctx.path.kind) : text;
+      await land(text);
     }
-
-    const final = mode === 'append' ? appendText(guarded, text, ctx.path.kind) : text;
-    if (guarded.existed) {
-      // 覆盖（含追加）之前先把磁盘上的旧内容存一版（history.ts：只管创作产物、有节流）。绝不抛——存不下也照常写盘。
-      await snapshotBeforeWrite(this.project, target, final);
-      // 盖掉的是一章同步那一版的正文、还没有同步基线：先存一份，之后才认得出微改（syncBase.ts）。
-      if (ctx.path.kind === 'chapter' && guarded.current !== undefined) {
-        await keepSyncBaseBeforeWrite(this.project, target, guarded.current);
-      }
-    }
-    await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
-    this.project.invalidate();
+    const final = text;
 
     const booked = await handler.after?.(ctx, final);
     const side = booked?.side ?? [];
@@ -331,6 +327,56 @@ export class Workspace {
       log.debug(`写入 ${target} 时连带`, side.join('｜'));
     }
     return { rel: target, message: `已写入 ${target}`, side, text: booked?.text ?? final };
+  }
+
+  /**
+   * 审阅并写下去，返回写下去的那一份；作者没点头是 undefined，文件不动。
+   *
+   * 作者手改过的字这时只在内存里，写不进去就抛的话跟着就没了：说清原因，拿它再问一次——处理好了再点就是；宿主那边
+   * 也等有了着落才清它自己留的底（`Host.reviewReplace` 的 `opts.landed`）。没有手改的照旧抛给调用方。
+   */
+  private async landReviewed(
+    what: string,
+    target: string,
+    guarded: { abs: string; current?: string },
+    text: string,
+    land: (final: string) => Promise<void>
+  ): Promise<string | undefined> {
+    let settle!: (kept: boolean) => void;
+    const landed = new Promise<boolean>((resolve) => (settle = resolve));
+    let handEdited = false;
+    try {
+      for (;;) {
+        const review = await reviewOverwrite(what, target, guarded.current ?? '', text, landed);
+        if (!review.ok) {
+          settle(!!review.discarded);
+          return undefined;
+        }
+        handEdited ||= review.text !== undefined;
+        text = review.text ?? text;
+        try {
+          // 对比可能开了几分钟（断线、去忙别的）：这期间别处存过，作者点头时看的就不是现在这一份，拿最新的再比一次（第 3 条）。
+          const now = await readTextIfExists(guarded.abs);
+          if (now !== undefined && now !== guarded.current) {
+            guarded.current = now;
+            getHost().toast(`「${what}」在对比的时候又被改过，请照最新的再对比一次。`);
+            continue;
+          }
+          await land(text);
+          settle(true);
+          return text;
+        } catch (err) {
+          // 跟盘上一样的不用保（再问也不会弹出来，会一直转下去）。
+          if (!handEdited || text.trim() === (guarded.current ?? '').trim()) {
+            throw err;
+          }
+          log.error(`手改过的「${what}」没写进去，再问一次`, describeError(err));
+          getHost().toast(`「${what}」没写进去：${describeError(err)}。你改好的字都在，处理好之后再点一次「写入」。`, 'error');
+        }
+      }
+    } finally {
+      settle(false);
+    }
   }
 
   /** 把 `text` 写到 `rel`、记完账之后，磁盘上那一份的全文（细纲会多一笔梗概指纹）。只算不写。 */

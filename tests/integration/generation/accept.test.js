@@ -151,6 +151,62 @@ describe('acceptManuscript · 新建 / 追加 / 覆盖', () => {
     assert.ok(res.skipped);
     assert.equal(t.read(ch1Rel), '别处刚写的正文。\n');
   });
+
+  test('手改过的那一份没写进去（磁盘满了）：说清原因、拿它再问一次，再点就写成', async () => {
+    const fsp = require('node:fs/promises');
+    const { open } = fsp;
+    t.write(ch1Rel, '旧的正文。\n');
+    project.invalidate();
+    h.expect();
+    const mine = '作者在合并视图里手改的。\n';
+    h.setReviewVerdict(() => {
+      if (h.reviewed.length === 1) {
+        fsp.open = async () => {
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        };
+        return { merged: mine };
+      }
+      fsp.open = open;
+      return 'apply';
+    });
+    try {
+      await bundle.accept.acceptManuscript(project, { kind: 'manuscript', plotRelPath: P1 }, '新版。', { writeMode: 'rewrite' });
+    } finally {
+      fsp.open = open;
+      h.setReviewVerdict('apply');
+    }
+    assert.equal(h.reviewed.length, 2, '没再问');
+    assert.deepEqual([h.reviewed[1].current, h.reviewed[1].proposed], ['旧的正文。\n', mine]);
+    assert.ok(h.toasts.some((x) => /^error: .*没写进去.*no space left/.test(x)), JSON.stringify(h.toasts));
+    assert.equal(t.read(ch1Rel), mine);
+  });
+
+  for (const [name, verdict] of [['没有手改过的字', 'apply'], ['挑完跟盘上一字不差', { merged: '旧的正文。\n' }]]) {
+    test(`${name}、写不进去：没有字可丢，照旧报错，不再问`, async () => {
+      const fsp = require('node:fs/promises');
+      const { open } = fsp;
+      t.write(ch1Rel, '旧的正文。\n');
+      project.invalidate();
+      h.expect();
+      h.setReviewVerdict(() => {
+        fsp.open = async () => {
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        };
+        return verdict;
+      });
+      try {
+        await assert.rejects(
+          bundle.accept.acceptManuscript(project, { kind: 'manuscript', plotRelPath: P1 }, '新版。', { writeMode: 'rewrite' }),
+          /no space left/
+        );
+      } finally {
+        fsp.open = open;
+        h.setReviewVerdict('apply');
+      }
+      assert.equal(h.reviewed.length, 1);
+      assert.equal(t.read(ch1Rel), '旧的正文。\n');
+    });
+  }
 });
 
 describe('经 controller 落盘门禁', () => {

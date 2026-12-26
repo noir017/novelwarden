@@ -13,6 +13,7 @@
  * | 别的工程、没动过的、坏掉的 | 不留、不认 |
  * | 重开的页面（标签页标记换了） | 认得上一页留的；「放回编辑器」的放不回去了，存成草稿，还等着的那一问先放走 |
  * | 存不进浏览器 | 照样能改能写入，底下说一声别刷新 |
+ * | 点「写入」那一刻存满了 | 写成了就清掉先前那一份，刷新不再弹出来；没写成重新打开的是最新那一版 |
  * | 「放回编辑器」的，在没发起它的窗口里点 | 放不到那边去，存成草稿 |
  * | 「放回编辑器」的，后端收到了、放回去那一条没到就断了 | 底不清，连回来存成草稿；放回去了才清 |
  */
@@ -229,6 +230,46 @@ describe('合并视图的底', { skip: JSDOM_SKIP }, () => {
     c.ask({ applyLabel: '放回编辑器' });
     c.sync('p1');
     assert.equal(c.apply().textContent, '放回编辑器', '只是刷新的照旧放得回去');
+  });
+
+  /** 先存下一份底，之后浏览器就存满了，再改几个字、点「写入」。 */
+  const fullAtApply = () => {
+    const a = page();
+    a.ask();
+    a.edit();
+    a.hide();
+    assert.equal(a.kept().length, 1);
+    a.ui.window.Storage.prototype.setItem = () => {
+      throw new Error('满了');
+    };
+    const area = a.ui.doc.querySelector('.merge-result');
+    area.value = `${MINE}又补了一句。`;
+    area.dispatchEvent(new a.ui.window.Event('input'));
+    a.click('mergeApply');
+    return a;
+  };
+
+  test('点「写入」那一刻存满了：写成之后清掉先前那一份，刷新不再弹出旧的合并视图', () => {
+    const a = fullAtApply();
+    a.settle('p1');
+    assert.deepEqual(a.kept(), []);
+    const b = refresh(a);
+    b.sync();
+    assert.equal(b.shown(), false);
+  });
+
+  test('点「写入」那一刻存满了、又没写成：重新打开的是最新那一版，不是先前存下的', () => {
+    const a = fullAtApply();
+    a.settle('p1', true);
+    assert.ok(a.shown());
+    assert.deepEqual(a.results(), [`${MINE}又补了一句。`, '他没有回头。']);
+  });
+
+  test('点「写入」那一刻存满了、断线没送到：连回来照样重发', () => {
+    const a = fullAtApply();
+    const sent = a.answers();
+    a.sync();
+    assert.deepEqual(a.answers(), [...sent, ...sent]);
   });
 
   const OWNER = 'merge-thistab-1';

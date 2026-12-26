@@ -6,7 +6,7 @@
  *   留下的也拿得来用，但先不动它（那一页可能还开着）：自己这份了结时，它还是当时那个样子才一起清掉。
  * - 存的是那一问的原样加逐处的状态，不存「合并好的全文」：重画出来还能接着挑、接着改。两边怎么分段也一起存着：发新版改了分段
  *   的算法，手改的字也不会贴到别的段上。
- * - 清掉只有两处：作者点了「放弃」；点了「写入」而且有了着落——后端回了话（`promptSettled`），「放回编辑器」的是真放回编辑区了
+ * - 清掉只有两处：作者点了「放弃」；点了「写入」而且有了着落——后端真写进去了才回话（`promptSettled`），「放回编辑器」的是真放回编辑区了
  *   （`nf-merge-landed`）或存成了草稿。
  */
 import { projectStorageKey, tabTag } from '../globals';
@@ -28,20 +28,30 @@ export interface MergeBackup {
 
 const PREFIX = 'novelforge.merge:';
 
+/**
+ * 浏览器里存不下的那几份（满了、隐私模式），只活在这一页里，比同一个键下存着的新。不能只当没存：存着的是先前那一版，写成之后
+ * 认不出它已经了结，刷新又弹出来；没写成时拿出来的也是旧字。
+ */
+const unsaved = new Map<string, MergeBackup>();
+
 const ownKey = (requestId: string): string => projectStorageKey(`${PREFIX}${requestId}:${tabTag()}`);
 
-/** 存一份（盖掉这一问在这个标签页的上一份）。存不下（隐私模式、满了）是 false。 */
+/** 存一份（盖掉这一问在这个标签页的上一份）。存不下（隐私模式、满了）是 false：只留在这一页里，上一份还存着。 */
 export function saveMerge(backup: MergeBackup): boolean {
+  const key = ownKey(backup.prompt.requestId);
   try {
-    localStorage.setItem(ownKey(backup.prompt.requestId), JSON.stringify(backup));
+    localStorage.setItem(key, JSON.stringify(backup));
+    unsaved.delete(key);
     return true;
   } catch {
+    unsaved.set(key, backup);
     return false;
   }
 }
 
 /** 这一问了结了：清掉自己的底，连同它照着接着改的那一份。 */
 export function dropMerge(requestId: string, from?: MergeBackup['from']): void {
+  unsaved.delete(ownKey(requestId));
   try {
     localStorage.removeItem(ownKey(requestId));
     if (from && parse(localStorage.getItem(from.key))?.at === from.at) {
@@ -59,21 +69,19 @@ interface Stored {
 
 /** 这个工程留着的底：自己这一页的在前，其余新的在前。认不出的跳过。 */
 function stored(): Stored[] {
-  const out: Stored[] = [];
+  const suffix = projectStorageKey('');
+  const ours = (key: string): boolean => key.startsWith(PREFIX) && (suffix ? key.endsWith(suffix) : !key.includes('@'));
+  const out: Stored[] = [...unsaved].filter(([key]) => ours(key)).map(([key, backup]) => ({ key, backup }));
   try {
-    const suffix = projectStorageKey('');
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)!;
-      if (!key.startsWith(PREFIX) || (suffix ? !key.endsWith(suffix) : key.includes('@'))) {
-        continue;
-      }
-      const backup = parse(localStorage.getItem(key));
+      const backup = ours(key) && !unsaved.has(key) ? parse(localStorage.getItem(key)) : undefined;
       if (backup) {
         out.push({ key, backup });
       }
     }
   } catch {
-    return out;
+    /* 读不到存着的，手上那几份照样算 */
   }
   const own = (s: Stored): number => Number(s.key === ownKey(s.backup.prompt.requestId));
   return out.sort((a, b) => own(b) - own(a) || b.backup.at - a.backup.at);

@@ -19,6 +19,7 @@ const bundle = loadBundle({
   host: './src/core/host.ts',
   secrets: './src/core/llm/registry.ts',
   stores: './src/core/stores.ts',
+  workspace: './src/core/workspace/index.ts',
 });
 
 const { readWindowState, writeWindowState, rememberOpen, rememberClosed } = loadModule(
@@ -28,6 +29,7 @@ const { readWindowState, writeWindowState, rememberOpen, rememberClosed } = load
 
 const { WorkspaceHub } = bundle.workspaceHub;
 const { FileHost } = bundle.fileHost;
+const { Workspace } = bundle.workspace;
 const { ScopedHost, currentScope, runInScope } = bundle.scopedHost;
 
 let windowDir;
@@ -877,6 +879,85 @@ describe('WorkspaceHub：弹窗开着时断线', () => {
       }
       assert.deepEqual(await pending, { merged: '甲。' });
       assert.deepEqual(drafts(), []);
+    });
+
+    describe('写进原来的文件', () => {
+      const fsp = require('node:fs/promises');
+      const { open } = fsp;
+      const CH = 'chapters/001.md';
+      const full = () => {
+        fsp.open = async () => {
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        };
+      };
+      const write = (rt) =>
+        runInScope(rt.scope, () => new Workspace(rt.project).write(CH, { text: '新。' }, { mode: 'overwrite', what: '第1章' }));
+      const until = async (pred) => {
+        for (let i = 0; i < 200 && !pred(); i++) await sleep(10);
+        assert.ok(pred(), '没等到');
+      };
+      const settled = (w, shown) => w.ofType('promptSettled').filter((m) => m.requestId === shown.requestId).map((m) => m.lost);
+      beforeEach(() => {
+        fs.mkdirSync(path.join(projA, 'chapters'), { recursive: true });
+        fs.writeFileSync(path.join(projA, CH), '旧。');
+      });
+      afterEach(() => {
+        fsp.open = open;
+        fs.rmSync(path.join(projA, 'chapters'), { recursive: true, force: true });
+      });
+
+      test('没写成：不回「收到了」（页面接着留底），带着合并好的字再问；写成了才回', async () => {
+        const w = await openWindow(projA);
+        const pending = write(w.conn.runtime);
+        await until(() => w.last('prompt'));
+        const first = w.last('prompt');
+        full();
+        const answered = answer(w, first, merged('作者手改的。'));
+        await until(() => w.last('prompt') !== first);
+        assert.deepEqual(settled(w, first), [], '还没写成就让页面清底了');
+        assert.match(w.last('toast').message, /没写进去.*no space left/);
+        const second = w.last('prompt');
+        assert.deepEqual([second.current, second.proposed], ['旧。', '作者手改的。']);
+        fsp.open = open;
+        await answer(w, second, JSON.stringify({ verdict: 'apply' }));
+        await pending;
+        await answered;
+        assert.equal(fs.readFileSync(path.join(projA, CH), 'utf8'), '作者手改的。');
+        assert.deepEqual(settled(w, first), [undefined]);
+        assert.deepEqual(drafts(), []);
+      });
+
+      test('没写成、再问的时候断线太久：连回来重发那一份，存成草稿', async () => {
+        const w = await openWindow(projA);
+        const pending = write(w.conn.runtime);
+        await until(() => w.last('prompt'));
+        const first = w.last('prompt');
+        full();
+        void answer(w, first, merged('作者手改的。'));
+        await until(() => w.last('prompt') !== first);
+        fsp.open = open;
+        hub.disconnect(w.conn);
+        assert.ok((await pending).skipped);
+        const back = await openWindow(projA);
+        await answer(back, first, merged('作者手改的。'));
+        assert.deepEqual(drafts().map((f) => fs.readFileSync(path.join(DRAFTS(), f), 'utf8')), ['作者手改的。']);
+        assert.deepEqual(settled(back, first), [undefined]);
+      });
+
+      test('没写成、再问时作者放弃：不要了，底可以清', async () => {
+        const w = await openWindow(projA);
+        const pending = write(w.conn.runtime);
+        await until(() => w.last('prompt'));
+        const first = w.last('prompt');
+        full();
+        const answered = answer(w, first, merged('作者手改的。'));
+        await until(() => w.last('prompt') !== first);
+        await answer(w, w.last('prompt'), JSON.stringify({ verdict: 'discard' }));
+        assert.ok((await pending).skipped);
+        await answered;
+        assert.deepEqual(settled(w, first), [undefined]);
+        assert.deepEqual(drafts(), []);
+      });
     });
 
     test('已经失效的，同一份前后脚来两遍：只存一份草稿，两遍都有回执', async () => {

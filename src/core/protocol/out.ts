@@ -310,7 +310,8 @@ export type OutMessage =
    */
   | { type: 'promptSync'; requestId?: string }
   /**
-   * 带着合并好的文字的那条 `promptResult` 收到了（独立版）：手改的字在浏览器里留着底，等到这一条才清掉。
+   * 带着合并好的文字的那条 `promptResult` 有着落了（独立版）：手改的字在浏览器里留着底，等到这一条才清掉。要写进文件的等写进去
+   * 才发；没写进去会拿那份文字再推一条 `prompt`，这一条先不来。
    * `lost`：既没人在等、也没能存成草稿——底接着留。
    */
   | { type: 'promptSettled'; requestId: string; lost?: true }

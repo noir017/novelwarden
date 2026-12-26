@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConfigStore } from '../../core/config';
-import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewVerdict } from '../../core/host';
+import { Disposable, Host, InputOptions, MergeTextsOptions, PickChoice, ReviewOptions, ReviewVerdict } from '../../core/host';
 import { CallAnswer, CallPrompt } from '../../core/model/callChoice';
 import { NovelProject } from '../../core/model/project';
 import { Attachment } from '../../core/model/session';
@@ -119,7 +119,7 @@ export class ScopedHost implements Host {
     currentText: string,
     proposedText: string,
     relPath?: string,
-    opts?: { merge?: boolean }
+    opts?: ReviewOptions
   ): Promise<ReviewVerdict> {
     return this.target.reviewReplace(name, currentText, proposedText, relPath, opts);
   }
