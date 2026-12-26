@@ -105,6 +105,7 @@ describe('mergeWithDisk：冲突时对比合并', () => {
   test('两栏的称呼说清哪边是哪边，采纳按钮是「放回编辑器」', () => {
     assert.deepEqual(call.opts.sides, { before: '磁盘上的', after: '编辑器里的' });
     assert.equal(call.opts.applyLabel, '放回编辑器');
+    assert.equal(call.opts.owner, 'r-merge-1', '别的窗口要据此知道结果收不到自己这里');
     assert.ok(call.title.includes('磁盘上的') && call.title.includes('编辑器里的'), call.title);
     assert.ok(call.opts.message.includes(CHAPTER), call.opts.message);
   });

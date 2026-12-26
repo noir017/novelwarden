@@ -49,6 +49,7 @@ export async function mergeWithDisk(c: ChatController, rel: string, text: string
   const verdict = await host.mergeTexts(`对比合并「${path.posix.basename(rel)}」：磁盘上的 ↔ 编辑器里的`, disk.text, text, {
     sides: { before: '磁盘上的', after: '编辑器里的' },
     applyLabel: '放回编辑器',
+    owner: requestId,
     message: `${rel}　·　放回之后仍是未保存，照常 Ctrl+S 保存即可（不必强制保存）`,
   });
   const merged = typeof verdict === 'object' ? verdict.merged : verdict === 'apply' ? text : undefined;

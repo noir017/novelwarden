@@ -301,6 +301,8 @@ export type OutMessage =
       mergeable?: boolean;
       sides?: { current: string; proposed: string };
       applyLabel?: string;
+      /** 结果由 `editorReplace` 交回，只有发起的那一页认：它的 `requestId`（`Host.mergeTexts` 的 `owner`）。 */
+      owner?: string;
     }
   /**
    * 窗口连上来、全量状态推完之后（独立版）：后端此刻在等回答的是哪一问，没有就不带。没答的那一问在它前面已经重推过；

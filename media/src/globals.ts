@@ -126,6 +126,8 @@ declare global {
     'nf-editor-query': CustomEvent<EditorStatus>;
     'nf-editor-command': CustomEvent<{ name: EditorCommandName }>;
     'nf-workspace-reset': Event;
+    /** 「对比合并…」的结果放回编辑区了（`editor/replace.ts` 发，带发起那次的号）：`view/prompt.ts` 据此清掉留的底。 */
+    'nf-merge-landed': CustomEvent<{ owner: string }>;
     /** 独立版的 WebSocket 断了 / 重连上了（`bridge/socket.ts` 发）。断开之前发出去的消息可能没人处理，要紧的那几样据此重发。 */
     'nf-connection': CustomEvent<{ state: 'lost' | 'restored' }>;
     'nf-paragraph-query': CustomEvent<ParagraphStatus>;
@@ -242,6 +244,9 @@ export function projectStorageKey(base: string): string {
 
 const TAB_KEY = 'novelforge.tab';
 let memoryTag: string | undefined;
+
+/** 这一页发起的「对比合并…」的号都这样开头：带着标签页的标记，刷新之后还认得。 */
+export const mergeOwnerPrefix = (): string => `merge-${tabTag()}-`;
 
 /** 这个标签页的标记：刷新之后还是它；别的标签页、关掉重开的页面不是。读写不了时只管到这一次加载。 */
 export function tabTag(): string {

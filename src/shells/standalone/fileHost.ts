@@ -479,6 +479,7 @@ export class FileHost implements Host {
       mergeable: true,
       sides: opts?.sides && { current: opts.sides.before, proposed: opts.sides.after },
       applyLabel: opts?.applyLabel,
+      owner: opts?.owner,
     });
     return parseMergeReply(value, true);
   }

@@ -8,7 +8,7 @@
  * - **带 `base` 时先 `rebase` 再换内容**：乐观锁基线换成磁盘上那一份、冲突条收起；顺序反过来的话，换内容
  *   那一刻的脏标记与标签圆点是对着旧基线算的。
  */
-import { tabTag, toast } from '../globals';
+import { mergeOwnerPrefix, toast } from '../globals';
 import type { OutMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { paneOwning, postToHost } from './store';
@@ -28,7 +28,7 @@ export function newRequestId(prefix: string): string {
 
 /** 同 {@link newRequestId}，给「对比合并…」用：那个视图能开很久，中间刷新过页面，{@link claimRequest} 照样认得是这个标签页发的。 */
 export function newMergeRequestId(): string {
-  return newRequestId(`merge-${tabTag()}`);
+  return newRequestId(mergeOwnerPrefix().slice(0, -1));
 }
 
 /** 认过的「对比合并…」：刷新之前发的那几个不在 `pending` 里，认过一次的记在这里。 */
@@ -36,7 +36,7 @@ const merged = new Set<string>();
 
 /** 这个 `requestId` 是不是本页发的（认过一次就划掉）；「对比合并…」的刷新之前发的也算。 */
 export function claimRequest(id: string): boolean {
-  const mine = pending.delete(id) || (id.startsWith(`merge-${tabTag()}-`) && !merged.has(id));
+  const mine = pending.delete(id) || (id.startsWith(mergeOwnerPrefix()) && !merged.has(id));
   merged.add(id);
   return mine;
 }
@@ -73,6 +73,7 @@ function handle(msg: ReplaceMessage): void {
     postToHost({ type: 'promptResult', requestId: msg.requestId, value: JSON.stringify({ verdict: 'apply', merged: msg.text }) });
     return;
   }
+  window.dispatchEvent(new CustomEvent('nf-merge-landed', { detail: { owner: msg.requestId } }));
   const file = paneOwning(msg.path)?.files.get(msg.path);
   const dirty = !!file && file.draft !== file.text;
   if (msg.base) {

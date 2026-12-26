@@ -94,11 +94,13 @@ describe('FileHost.mergeTexts', () => {
     const pending = host.mergeTexts('对比合并', '磁盘', '编辑器', {
       sides: { before: '磁盘上的', after: '编辑器里的' },
       applyLabel: '放回编辑器',
+      owner: 'merge-a-1',
       message: 'chapters/001-雨夜.md',
     });
     const msg = sent.find((m) => m.type === 'prompt');
     assert.deepEqual(msg.sides, { current: '磁盘上的', proposed: '编辑器里的' });
     assert.equal(msg.applyLabel, '放回编辑器');
+    assert.equal(msg.owner, 'merge-a-1');
     assert.equal(msg.message, 'chapters/001-雨夜.md');
     assert.equal(msg.current, '磁盘');
     assert.equal(msg.proposed, '编辑器');

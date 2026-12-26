@@ -13,6 +13,8 @@
  * - 那一问还在等（一分钟内刷新、重连，后端会重推）：照底填回去接着改；点过「写入」而回答没送到的，直接再发一遍。
  * - 已经没在等了（`promptSync` 说的不是它）：开着的改成「存成草稿」；没开着的（刷新过、被后面的弹窗顶掉了）等手上没有别的弹窗时
  *   重新打开。存成草稿由后端另建一份文件，原来的文件不碰——那里可能已经有别人新写的。
+ * - 「放回编辑器」的（带 `owner`）只有发起的那一页收得到结果：别的窗口里打开就只能存成草稿；发起的那一页收到后端的回执还不算，
+ *   真放回编辑区了（`nf-merge-landed`）才清底——放回去的那一条可能跟着断掉的线一起没了。
  */
 import { el as mk, setHidden } from '../dom';
 import type { CallChoice, OutMessage } from '../protocol';
@@ -20,6 +22,7 @@ import { primaryBtn, secondaryBtn } from './buttons';
 import { buildCallPicker } from './callFields';
 import { openHostFilePicker } from './folderPicker';
 import { flushMerge, renderMerge } from './merge';
+import { mergeOwnerPrefix } from '../globals';
 import { dropMerge, findMerge, saveMerge, unsettledMerges } from './mergeBackup';
 import type { MergeBackup } from './mergeBackup';
 import { el } from './refs';
@@ -65,8 +68,9 @@ export function renderPrompt(msg: PromptMessage): void {
     recoverMerge();
     return;
   }
-  // 「放回编辑器」的结果只交给发起的那一页，而这份底是重开之前那一页留的：放不回去了，存成草稿。
-  show(msg, saved, !!saved?.from && !!msg.applyLabel);
+  // 「放回编辑器」的结果只交给发起的那一页：不是这一页发起的，或这份底是重开之前那一页留的，都放不回去，存成草稿。
+  const elsewhere = msg.owner !== undefined && !msg.owner.startsWith(mergeOwnerPrefix());
+  show(msg, saved, elsewhere || (!!saved?.from && !!msg.applyLabel));
 }
 
 function show(msg: PromptMessage, saved?: MergeBackup, expired = false): void {
@@ -87,7 +91,7 @@ function show(msg: PromptMessage, saved?: MergeBackup, expired = false): void {
       send(mine.requestId);
     }
     if (!mine.expired || value !== undefined) {
-      send(mine.requestId, value, choice);
+      send((mine.expired && msg.owner) || mine.requestId, value, choice);
     }
     recoverMerge();
   };
@@ -123,7 +127,8 @@ export function syncPrompts(requestId: string | undefined): void {
   }
   for (const b of unsettledMerges()) {
     if (b.prompt.requestId !== waiting) {
-      send(b.prompt.requestId, b.answer);
+      // 要放回编辑区的还留着底，就是没放回去：换成发起那次的号，后端认作没人在等的，存成草稿（弹窗那个号会被当成重发的）。
+      send(b.prompt.owner ?? b.prompt.requestId, b.answer);
     }
   }
   recoverMerge();
@@ -131,17 +136,20 @@ export function syncPrompts(requestId: string | undefined): void {
 
 /** 后端收到了一条回答：留着的底可以清了；没处放的接着留，重新打开给他看。 */
 export function settlePrompt(requestId: string, lost: boolean): void {
-  const sent = findMerge((b) => b.prompt.requestId === requestId && b.answer !== undefined);
+  const sent = findMerge((b) => (b.prompt.requestId === requestId || b.prompt.owner === requestId) && b.answer !== undefined);
   if (!sent) {
     return;
   }
   if (!lost) {
-    dropMerge(requestId, sent.from);
+    // 「放回编辑器」的：弹窗那个号的回执只是说收到了，存成草稿的那条（用发起那次的号）才算有着落。
+    if (sent.prompt.owner === undefined || sent.prompt.owner === requestId) {
+      dropMerge(sent.prompt.requestId, sent.from);
+    }
     return;
   }
   const { answer: _answer, ...rest } = sent;
   saveMerge(rest);
-  answered.delete(requestId);
+  answered.delete(sent.prompt.requestId);
   waiting = waiting === requestId ? undefined : waiting;
   recoverMerge();
 }
@@ -230,6 +238,12 @@ function draw(msg: PromptMessage, answer: PromptReply): () => void {
  */
 export function installPrompt(): void {
   window.addEventListener('pagehide', flushMerge);
+  window.addEventListener('nf-merge-landed', (e) => {
+    const landed = findMerge((b) => b.prompt.owner === e.detail.owner && b.answer !== undefined);
+    if (landed) {
+      dropMerge(landed.prompt.requestId, landed.from);
+    }
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       flushMerge();

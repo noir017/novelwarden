@@ -13,10 +13,12 @@
  * | 别的工程、没动过的、坏掉的 | 不留、不认 |
  * | 重开的页面（标签页标记换了） | 认得上一页留的；「放回编辑器」的放不回去了，存成草稿，还等着的那一问先放走 |
  * | 存不进浏览器 | 照样能改能写入，底下说一声别刷新 |
+ * | 「放回编辑器」的，在没发起它的窗口里点 | 放不到那边去，存成草稿 |
+ * | 「放回编辑器」的，后端收到了、放回去那一条没到就断了 | 底不清，连回来存成草稿；放回去了才清 |
  */
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mount, JSDOM_SKIP } = require('../../helpers/dom');
+const { mount, JSDOM_SKIP, file } = require('../../helpers/dom');
 
 const CURRENT = '雨下了一整夜。\n\n她收进袖中。\n\n天亮了。\n\n他没有回头。';
 const PROPOSED = '雨下了一整夜。\n\n她什么也没问。\n\n天亮了。\n\n他回头看了一眼。';
@@ -227,6 +229,53 @@ describe('合并视图的底', { skip: JSDOM_SKIP }, () => {
     c.ask({ applyLabel: '放回编辑器' });
     c.sync('p1');
     assert.equal(c.apply().textContent, '放回编辑器', '只是刷新的照旧放得回去');
+  });
+
+  const OWNER = 'merge-thistab-1';
+  const PUT_BACK = { applyLabel: '放回编辑器', owner: OWNER };
+  const initiator = () => page({ session: { 'novelforge.tab': 'thistab' } });
+
+  test('「放回编辑器」的在没发起它的窗口里打开：放回去那一条只有发起的那一页认，这里存成草稿', () => {
+    const b = page();
+    b.ask(PUT_BACK);
+    assert.equal(b.apply().textContent, '存成草稿');
+    b.edit();
+    b.click('mergeApply');
+    assert.deepEqual(b.answers(), [
+      ['p1', undefined],
+      [OWNER, { verdict: 'apply', merged: MERGED }],
+    ]);
+    b.settle(OWNER);
+    assert.deepEqual(b.kept(), []);
+  });
+
+  test('「放回编辑器」的：后端收到了、放回去那一条没到就断了，底不清，连回来存成草稿', () => {
+    const a = initiator();
+    a.ask(PUT_BACK);
+    assert.equal(a.apply().textContent, '放回编辑器');
+    a.edit();
+    a.click('mergeApply');
+    a.settle('p1');
+    assert.equal(a.kept().length, 1, '还没放回编辑区，底就清了');
+    a.sync();
+    assert.deepEqual(a.answers().at(-1), [OWNER, { verdict: 'apply', merged: MERGED }], '换成发起那次的号：原来那个号后端会当成重发的');
+    a.settle(OWNER);
+    assert.deepEqual(a.kept(), []);
+    assert.equal(a.shown(), false);
+  });
+
+  test('「放回编辑器」的放回去了：底清掉，不再存草稿', () => {
+    const a = initiator();
+    a.ui.post({ type: 'editorOpen', file: file('chapters/002.md', PROPOSED, { kind: 'chapter', hash: 'h1' }) });
+    a.ask(PUT_BACK);
+    a.edit();
+    a.click('mergeApply');
+    a.settle('p1');
+    a.ui.post({ type: 'editorReplace', requestId: OWNER, path: 'chapters/002.md', text: MERGED, base: { text: CURRENT, hash: 'h2' } });
+    assert.equal(a.ui.doc.getElementById('edArea').value, MERGED);
+    assert.deepEqual(a.kept(), []);
+    a.sync();
+    assert.equal(a.answers().length, 1);
   });
 
   test('存不进浏览器：照样能改能写入，底下说一声别刷新', () => {

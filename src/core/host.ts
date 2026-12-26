@@ -168,6 +168,11 @@ export interface MergeTextsOptions {
   applyLabel?: string;
   /** 标题下面那一行（文件路径之类）。 */
   message?: string;
+  /**
+   * 结果不写盘、只交回发起的那一页（`editorReplace`）时，那一页发请求用的号。别的窗口据此知道自己收不到，改成存草稿；发起的那一页
+   * 据此等真放回去了才算数。
+   */
+  owner?: string;
 }
 
 /**

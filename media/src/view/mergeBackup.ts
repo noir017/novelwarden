@@ -6,7 +6,8 @@
  *   留下的也拿得来用，但先不动它（那一页可能还开着）：自己这份了结时，它还是当时那个样子才一起清掉。
  * - 存的是那一问的原样加逐处的状态，不存「合并好的全文」：重画出来还能接着挑、接着改。两边怎么分段也一起存着：发新版改了分段
  *   的算法，手改的字也不会贴到别的段上。
- * - 清掉只有两处：作者点了「放弃」；点了「写入」而且后端回了话（`promptSettled`）。
+ * - 清掉只有两处：作者点了「放弃」；点了「写入」而且有了着落——后端回了话（`promptSettled`），「放回编辑器」的是真放回编辑区了
+ *   （`nf-merge-landed`）或存成了草稿。
  */
 import { projectStorageKey, tabTag } from '../globals';
 import type { MergeSegment, OutMessage } from '../protocol';
