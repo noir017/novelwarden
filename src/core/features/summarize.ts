@@ -54,7 +54,7 @@ import { checkLore, loreHint } from './loreRecord';
 import { ThreadsAndTimeOutcome, updateThreadsAndTime } from './finalizeSteps';
 import { THREADS_OP, ThreadsBefore, threadsBeforeOf } from './threads';
 import { checkpointBefore } from './checkpoint';
-import { describeUsage, estimateTokens, recordUsage, takeHead } from '../context/tokenizer';
+import { describeUsage, estimateTokens, takeHead } from '../context/tokenizer';
 import { extractJsonObject, stripCodeFence, stripTrailingCommas } from './parse';
 import { formatSections, itemsOf } from './formatParse';
 import { GLOBAL_SYSTEM, REFINE_SYSTEM, STAGE_SYSTEM, SUMMARY_JSON_CONTRACT, SUMMARY_SYSTEM } from './summarizePrompt';
@@ -415,9 +415,6 @@ export async function summarizeChapter(
   // 批量写章停在这一章时挂在细纲上的黄 ❗（「写进去了，但没写够八成……没有定稿」）：作者看过、定稿了，它就过时了
   // （定稿是人工闸口，第 23 条）。从前只有批量把这一章写成才清，单章定稿、立即同步之后一直挂着（试跑报告第 11 条）。
   await clearFailures(project, 'plot', relPath, 'manuscript');
-  // 批量同步一次要跑几十章，是最烧 token 的动作之一；有实测用量就记一笔，
-  // 供 tokenCounter 的校准统计使用。
-  recordUsage('同步', estimated, usage);
   const usageNote = describeUsage(estimated, usage);
   log.info(
     `第 ${chapter.order} 章《${chapter.title}》细纲已照正文更新`,

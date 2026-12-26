@@ -560,7 +560,7 @@ export const evidence: LayerFn = async (a, spec) => {
  *
  * 移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`generate-draft.command.ts` 的
  * `readActiveNarrativeThreads`（GD:1452-1498）。挑哪几条、怎么排、一行怎么写都在
- * model/threadFile.ts（`manuscriptThreads` / `reviewForeshadowing`）；这一层只管登记：
+ * model/threadFile.ts（`manuscriptThreads`）；这一层只管登记：
  *
  * - 一条一个条目，按要紧程度排好（本章有计划的在最前）；note 写状态与为什么带它，来源是那条线自己的文件。
  * - 条数与字数按上下文详细度（缺省 6 条 / 1200 字；审稿按 `foreshadowJudge` 条），放不下的 dropped 并写原因（第 2 条）。

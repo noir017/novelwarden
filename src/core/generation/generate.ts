@@ -10,7 +10,7 @@ import { basename } from 'node:path';
 import { BuildRequest, BuiltContext, buildContext } from '../context/builder';
 import { PLOT_AHEAD } from '../context/layers/focus';
 import { previousEnding } from '../context/replay';
-import { describeUsage, recordUsage } from '../context/tokenizer';
+import { describeUsage } from '../context/tokenizer';
 import { readBudgetFallback, readConfig } from '../config';
 import { cleanOutput } from '../features/creation';
 import { CancelledError, LlmProvider, StopSignal, TokenUsage } from '../llm/provider';
@@ -215,7 +215,6 @@ export async function generate(
   }
 
   if (usage) {
-    recordUsage('创作', built.usedTokens, usage);
     const usageLine = describeUsage(built.usedTokens, usage);
     if (usageLine) {
       log.debug(usageLine);

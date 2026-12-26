@@ -1,5 +1,5 @@
 /**
- * 可替换的 token 计数器：注册/切换、`prepare` 抛错时不带崩、用量校准统计。
+ * 可替换的 token 计数器：注册/切换、`prepare` 抛错时不带崩、实测用量那一句日志。
  * 迁自 scripts/smoke.js 的 `== tokenCounter.ts · 可替换实现 ==` 一节。
  *
  * 这一节改的是模块级单例，用例之间有先后依赖——node:test 同文件内默认串行执行，
@@ -112,43 +112,7 @@ describe('tokenCounter.ts · 可替换实现', () => {
     });
   });
 
-  describe('校准回路：只收真实用量，不拿估算冒充', () => {
-    before(() => {
-      tc.resetUsageStats();
-    });
-
-    test('没有样本时比值为 1', () => {
-      assert.equal(tc.usageStats().ratio, 1);
-    });
-
-    test('记下一个样本', () => {
-      tc.recordUsage('续写', 1200, { inputTokens: 1000, outputTokens: 500 });
-      assert.equal(tc.usageStats().samples, 1);
-    });
-
-    test('比值 = 估算/实测', () => {
-      assert.ok(Math.abs(tc.usageStats().ratio - 1.2) < 1e-9, String(tc.usageStats().ratio));
-    });
-
-    test('输出 token 累计', () => {
-      assert.equal(tc.usageStats().outputTotal, 500);
-    });
-
-    // 服务商没给 usage 时什么都不记——否则比值会被污染成 1。
-    test('没有 inputTokens 则不计样本', () => {
-      tc.recordUsage('摘要', 800, {});
-      assert.equal(tc.usageStats().samples, 1);
-    });
-
-    test('只有输出时不计输入样本', () => {
-      tc.recordUsage('摘要', 800, { outputTokens: 200 });
-      assert.equal(tc.usageStats().samples, 1);
-    });
-
-    test('但输出仍累计', () => {
-      assert.equal(tc.usageStats().outputTotal, 700);
-    });
-
+  describe('估算与实测的偏差（日志里那一句）', () => {
     test('describeUsage 报出实测与偏差', () => {
       const note = tc.describeUsage(1200, { inputTokens: 1000, outputTokens: 500 });
       assert.ok(note.includes('实测 1000') && note.includes('+20%'), note);
@@ -156,7 +120,6 @@ describe('tokenCounter.ts · 可替换实现', () => {
 
     test('没有用量时 describeUsage 为空', () => {
       assert.equal(tc.describeUsage(1200, {}), undefined);
-      tc.resetUsageStats();
     });
   });
 });

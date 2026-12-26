@@ -15,7 +15,7 @@ Wave 3 收敛后的极简生成层：只做「自由讨论（`discuss`）」与�
 - **生成不写盘，落盘必过人（第 3 / 7 / 19 条）**：`generate()` 只返回 `Draft`，不写内容文件（仅在出错时经 `errorLog` 记失败、成功时 `clearFailures`，第 16 / 17 条）；作者在当场权限卡点「写入」后，取气泡当下文本（允许落盘前手改）交 `acceptManuscript()` 经 `workspace/` 写盘。
 - **重写彻底隔离旧稿**：`writeMode === 'rewrite'` 时 `planWriting` 不读取也不传递旧正文，`write` 配方不含旧稿层，避免模型顺着写僵的旧文惯性复写。
 - **单次出稿 + 手动接着写**：每次 `generate()` 恒为 1 次模型调用；若字数未达 `targetWords * 0.8` 或被截断，仅在体检说明中提示，由作者手动点「接着写（`continue`）」去重叠追加。
-- **输出清洗与实测校准**：`cleanOutput` 仅作用于 `write` 模式；实测 `usage` 经 `recordUsage` 校准估算器；日志绝不记录 prompt 或正文全文（第 11 条）。
+- **输出清洗与实测用量**：`cleanOutput` 仅作用于 `write` 模式；实测 `usage` 只在日志里跟估算比一句；日志绝不记录 prompt 或正文全文（第 11 条）。
 - **并发控制不在本层**：生成锁由 `controller/index.ts` 持有，`generate()` 只透传 `AbortSignal`。
 
 ## 依赖关系

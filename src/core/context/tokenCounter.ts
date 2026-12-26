@@ -14,11 +14,9 @@
  * 3. `HeuristicTokenCounter` —— 默认实现，就是原来那套系数，零依赖、同步、
  *    永不失败。它是兜底：任何更准的实现加载失败都退回它。
  *
- * 另有一条**校准回路**：服务商返回真实用量时调 `recordUsage`，这里记下
- * 「估算 / 实际」的比值。目前只用于日志与统计展示，**不自动修正估算值**——
+ * 服务商返回真实用量时，`describeUsage` 说一句估算与实测差多少，只进日志，**不修正估算值**——
  * 估算必须是纯函数，否则同一份上下文两次装配会得出不同的预算判断，
- * 「不静默截断」的明细也就不可复现了。将来要做自适应计数器，`usageStats()`
- * 就是它的输入。
+ * 「不静默截断」的明细也就不可复现了。
  */
 
 /** 一次真实请求的 token 用量，由服务商返回。字段缺席表示该服务商没给。 */
@@ -167,67 +165,7 @@ export function charsForTokens(tokens: number): number {
   return Math.max(0, active.charsFor(tokens));
 }
 
-// ---------------------------------------------------------------- 校准统计
-
-export interface UsageSample {
-  /** 来源，如「续写」「摘要」。 */
-  scope: string;
-  /** 发出请求前我们估的输入 token。 */
-  estimated: number;
-  /** 服务商返回的真实输入 token。 */
-  actual: number;
-}
-
-export interface UsageStats {
-  samples: number;
-  /** 累计估算值 / 累计真实值。>1 表示我们高估（安全方向）。 */
-  ratio: number;
-  estimatedTotal: number;
-  actualTotal: number;
-  /** 服务商真实计费的输出 token 累计。 */
-  outputTotal: number;
-}
-
-const MAX_SAMPLES = 200;
-const samples: UsageSample[] = [];
-let outputTotal = 0;
-
-/**
- * 记一次真实用量。
- *
- * 只在服务商确实返回了 usage 时调用（OpenAI 需要 `stream_options.include_usage`，
- * Anthropic 在 message_start / message_delta 里给）。没有 usage 的服务商
- * 什么都不记——宁可样本少，也不能拿估算值冒充实测把比值污染掉。
- */
-export function recordUsage(scope: string, estimated: number, usage: TokenUsage): void {
-  if (usage.outputTokens !== undefined) {
-    outputTotal += usage.outputTokens;
-  }
-  if (usage.inputTokens === undefined || usage.inputTokens <= 0 || estimated <= 0) {
-    return;
-  }
-  samples.push({ scope, estimated, actual: usage.inputTokens });
-  if (samples.length > MAX_SAMPLES) {
-    samples.shift();
-  }
-}
-
-export function usageStats(): UsageStats {
-  const estimatedTotal = samples.reduce((sum, s) => sum + s.estimated, 0);
-  const actualTotal = samples.reduce((sum, s) => sum + s.actual, 0);
-  return {
-    samples: samples.length,
-    ratio: actualTotal > 0 ? estimatedTotal / actualTotal : 1,
-    estimatedTotal,
-    actualTotal,
-    outputTotal,
-  };
-}
-
-export function resetUsageStats(): void {
-  samples.length = 0;
-  outputTotal = 0;
-}
+// ---------------------------------------------------------------- 实测用量
 
 /**
  * 一句话描述本次估算与实测的偏差，供日志用。没有实测数据时返回 undefined。

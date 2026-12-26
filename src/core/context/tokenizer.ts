@@ -19,14 +19,11 @@ export {
   describeUsage,
   HeuristicTokenCounter,
   listTokenCounters,
-  recordUsage,
   registerTokenCounter,
   resetTokenCounter,
-  resetUsageStats,
   useTokenCounter,
-  usageStats,
 } from './tokenCounter';
-export type { TokenCounter, TokenUsage, UsageStats } from './tokenCounter';
+export type { TokenCounter, TokenUsage } from './tokenCounter';
 
 /**
  * 数一段文本的 token 数。

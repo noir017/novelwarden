@@ -16,7 +16,7 @@
 | [layers/brief.ts](layers/brief.ts) | `brief` 那一份的候选（按块渲染的正文）与只进 `brief` 的 `onstage` / `facts` / `threadAlerts` 层、前文正文独立预算槽。 |
 | [layers/recap.ts](layers/recap.ts) | ★ 远景 `globalSummary`（分段全文大纲只带区间整段在第 N 章之前的段，和前几章细纲窗口重叠的只给一行）与中景 `recap`（更早没进全文大纲的章一章一行梗概，不调模型）。 |
 | [prompts.ts](prompts.ts) | ★ `write` 与 `discuss` 两种模式的系统提示与输出契约（含年代用词与暗设隔离规则）。 |
-| [tokenCounter.ts](tokenCounter.ts) | ★ `TokenCounter` 可插拔接口、注册表、`HeuristicTokenCounter` 默认实现与实测校准统计。 |
+| [tokenCounter.ts](tokenCounter.ts) | ★ `TokenCounter` 可插拔接口、注册表、`HeuristicTokenCounter` 默认实现与估算、实测差多少的那句日志。 |
 | [tokenizer.ts](tokenizer.ts) | `estimateTokens` 与按预算截断的 `takeHead` / `takeTail` 门面。 |
 | [replay.ts](replay.ts) | 重演检测纯函数：8 字 n-gram 比对上一章结尾与新稿开头，连续覆盖 ≥ 80 字判重演。 |
 | [types.ts](types.ts) | `ContextMode` / `isProseMode` / `BuildRequest` / `BuiltContext` / `ContextItem` / `LayerId` / `LayerSpec` / `Recipe` 类型定义。 |
@@ -61,7 +61,7 @@
 
 ## 核心契约与不变量
 
-- **Token 计数纯函数与可替换**：`useTokenCounter` 失败保持原计数器并退回 `HeuristicTokenCounter`；真实 `usage` 校准仅用于日志展示，绝不改估算值，保证明细可复现。
+- **Token 计数纯函数与可替换**：`useTokenCounter` 失败保持原计数器并退回 `HeuristicTokenCounter`；真实 `usage` 只进日志，绝不改估算值，保证明细可复现。
 - **不静默截断（第 2 条）**：每条 `ContextItem` 带 `status` 与人类可读 `note`；上一章未定稿或过期时明细明示（D23）；对话页首轮 `built.messages` 原样存进 `ChatTurn.contextMessages` 供复制。
 - **按配方读盘与去重**：`resolveFocus` 只读配方需要的磁盘文件；整章正文已装入时自动撤掉该章的结尾片段与 `evidence` 去重。
 - **讨论不写盘**：`discuss` 模式只用于构思与问答，系统提示不要求产出可落盘正文，也不触发落盘卡。

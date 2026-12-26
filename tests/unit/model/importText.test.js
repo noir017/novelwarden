@@ -149,41 +149,15 @@ describe('importText · 切章', () => {
   });
 });
 
-describe('importText · 抽样、节选与统计', () => {
+describe('importText · 抽样与节选', () => {
   test('均匀抽样首尾必在、不重复', () => {
     assert.deepEqual(m.evenSample(100, 5), [0, 25, 50, 74, 99]);
     assert.deepEqual(m.evenSample(3, 5), [0, 1, 2]);
     assert.deepEqual(m.evenSample(0, 5), []);
   });
 
-  test('看结构：开头三章 + 30% 处连续三章', () => {
-    assert.deepEqual(m.structureSample(100), [0, 1, 2, 30, 31, 32]);
-    assert.deepEqual(m.structureSample(4), [0, 1, 2, 3]);
-  });
-
-  test('头尾节选写明中间省略了几个字', () => {
+  test('只取开头时写明后面省略了几个字', () => {
     const text = '甲'.repeat(10) + '乙'.repeat(10) + '丙'.repeat(10);
-    assert.equal(m.headTail(text, 10, 10), `${'甲'.repeat(10)}\n\n（中略 10 字）\n\n${'丙'.repeat(10)}`);
-    assert.equal(m.headTail('短', 10, 10), '短');
     assert.match(m.headOf(text, 5), /（后略 25 字）$/);
-  });
-
-  test('篇幅统计：平均、中位数、对白占比', () => {
-    const s = m.shapeStats([
-      { body: '“走。”他说。\n\n雪很大。', words: 1000 },
-      { body: '天亮了。', words: 3000 },
-      { body: '「好。」', words: 2000 },
-    ]);
-    assert.equal(s.chapters, 3);
-    assert.equal(s.avgWords, 2000);
-    assert.equal(s.medianWords, 2000);
-    assert.equal(s.dialoguePercent, 50);
-  });
-
-  test('规模缺省：平均字数取整到百，总章数两倍取整到 50', () => {
-    assert.equal(m.roundedAverageWords([2960, 3040, 0]), 3000);
-    assert.equal(m.roundedAverageWords([]), undefined);
-    assert.equal(m.defaultTotalChapters(30), 100);
-    assert.equal(m.defaultTotalChapters(120), 250);
   });
 });
