@@ -39,7 +39,7 @@ import { vscode } from './store';
 type CheckpointsMessage = Extract<OutMessage, { type: 'checkpoints' }>;
 type CheckpointDiffMessage = Extract<OutMessage, { type: 'checkpointDiff' }>;
 
-const EMPTY_TEXT = '还没有存档点。批量写章、全书替换这类批量动作之前会自动存一个；也可以现在存一个。';
+const EMPTY_TEXT = '还没有存档点。全书替换、从已写正文补齐这类批量动作之前会自动存一个；也可以现在存一个。';
 const RESTORE_HINT = '退回之前会先自动存一个存档点，退回也能撤回；编辑器里没保存的文件会跳过。';
 
 /** 三组的先后与叫法。 */
@@ -323,7 +323,7 @@ function buildRow(p: Panel, cp: CheckpointView): HTMLElement {
   return row;
 }
 
-/** 写备注：摊开 / 收起那一格。缺省填着原来那句备注（自动存的都有一句「批量写章之前（第 12–20 章）」）。 */
+/** 写备注：摊开 / 收起那一格。缺省填着原来那句备注（自动存的都有一句「同步章节细纲之前（3 章）」）。 */
 function toggleNote(cp: CheckpointView): void {
   const p = panel;
   if (!p) {

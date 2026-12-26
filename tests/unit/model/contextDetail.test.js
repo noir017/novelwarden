@@ -128,8 +128,10 @@ describe('model/contextDetail · 容错与解析', () => {
     assert.match(m.describeContextDetail(1), /原文片段 不带/);
     assert.match(m.describeContextDetail(1), /角色卡只带要点/);
     assert.match(m.describeContextDetail(1), /前几章细纲 1 章/);
-    assert.match(m.describeContextDetail(3), /大纲一章一行 100 章 · 细纲一览 30 章 · 角色图谱 近 20 章出场的/);
-    assert.match(m.describeContextDetail(4), /大纲一章一行 不限 · 细纲一览 不限 · 角色图谱 全员/);
+    assert.equal(
+      m.describeContextDetail(3),
+      '近章全文 2 章 · 上一章结尾 1500 字 · 前几章细纲 3 章 · 前情梗概 20 章 · 原文片段 12 章内 6000 字 · 叙事线 6 条 · 对话历史 30%'
+    );
     assert.doesNotMatch(m.describeContextDetail(4), /Infinity/);
   });
 
@@ -137,6 +139,13 @@ describe('model/contextDetail · 容错与解析', () => {
   test('设置页的说明不提已经删掉的细纲封顶', () => {
     for (const d of m.CONTEXT_DETAILS) {
       assert.doesNotMatch(m.CONTEXT_DETAIL_HINT[d], /60 章|细纲不封顶/);
+    }
+  });
+
+  // 写大纲、写细纲 2026-12-03 起删掉了：说明里不再报只有那两步才用的「一章一行带几章」「角色图谱带几个人」。
+  test('设置页的说明不提已经删掉的写大纲、写细纲', () => {
+    for (const d of m.CONTEXT_DETAILS) {
+      assert.doesNotMatch(`${m.CONTEXT_DETAIL_HINT[d]}${m.describeContextDetail(d)}`, /规划|大纲|细纲一览|角色图谱/);
     }
   });
 });

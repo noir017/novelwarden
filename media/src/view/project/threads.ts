@@ -104,7 +104,7 @@ function overviewItems(tree: ProjectTree, relPath: string): MenuItem[] {
   return canOverview(tree) ? [{ label: '在总览里看', run: () => commandThreadsOverview(relPath) }] : [];
 }
 
-/** 组标题与页里空白处的右键：补记（落后时才有）、排线那一项（有情节大纲才有）、打开总览（有内置编辑器才有）。 */
+/** 组标题与页里空白处的右键：补记（落后时才有）、排线那一项（写了全书走向或有章节才有）、打开总览（有内置编辑器才有）。 */
 export function threadsMenuItems(tree: ProjectTree): MenuItem[] {
   const items: MenuItem[] = [];
   if (canBackfill(tree)) {
@@ -134,7 +134,7 @@ export function threadsHead(tree: ProjectTree): HTMLElement | undefined {
   }
   if (canPlan(tree) && !hasTask(PLAN_TASK)) {
     const btn = linkBtn(planVerb(tree), () => projectAction('generateThreads'));
-    btn.title = `从情节大纲排叙事线（先弹确认框，调用模型 ${THREAD_PLAN_CALLS.low} 次：排 1 次、转写 1 次）；已有的线不动，同名跳过`;
+    btn.title = `从全书走向与各章细纲梗概排叙事线（先弹确认框，调用模型 ${THREAD_PLAN_CALLS.low} 次：排 1 次、转写 1 次）；已有的线不动，同名跳过`;
     box.appendChild(btn);
   }
   if (canOverview(tree)) {
@@ -161,8 +161,8 @@ export function buildThreadRows(tree: ProjectTree): HTMLElement[] {
     rows.push(
       emptyRow(
         canPlan(tree)
-          ? '还没有叙事线。点标题旁的「从大纲排出」，从情节大纲排出主线、支线、感情线、人物线；同步时也会从正文里认出新的线。'
-          : '还没有叙事线。先排出情节大纲，再从大纲排出叙事线；同步时也会从正文里认出新的线。'
+          ? '还没有叙事线。点标题旁的「从大纲排出」，从全书走向与各章细纲梗概排出主线、支线、感情线、人物线；同步时也会从正文里认出新的线。'
+          : '还没有叙事线。先写全书走向或各章细纲，再从它们排出叙事线；同步时也会从正文里认出新的线。'
       )
     );
   }

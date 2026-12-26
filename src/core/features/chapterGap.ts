@@ -47,7 +47,7 @@ export async function explainChapterGap(project: NovelProject): Promise<void> {
   }
   const duplicates = describeDuplicates(chapters);
   const detail = [
-    `工程只按文件名开头的数字认章号，从第 1 章起连续有正文才算写到那里。照现在的编号，从已写正文补齐与情节大纲只认得${gap.from > 1 ? range(1, gap.from - 1) : '前面那一截'}，第 ${gap.to + 1} 章以后会被当成没写过。`,
+    `工程只按文件名开头的数字认章号，从第 1 章起连续有正文才算写到那里。照现在的编号，从已写正文补齐只认得${gap.from > 1 ? range(1, gap.from - 1) : '前面那一截'}，第 ${gap.to + 1} 章以后会被当成没写过。`,
     ...(duplicates.length > 0
       ? ['', '下面这些章号不止一个文件，会抢同一章（作话、设定、备份之类不是正文的，挪出章节目录）：', ...duplicates]
       : []),
@@ -72,7 +72,7 @@ export async function confirmDespiteGap(chapters: Chapter[], what: string): Prom
     modal: true,
     detail:
       `${what}这一次${basis}，第 ${gap.to + 1} 章以后会被当成没写过——多半是文件名开头的章号没接上。` +
-      '先把章号接上再来更好（主按钮上的说明框里列着缺哪几号、哪几号重复）。',
+      '先把章号接上再来更好：在工程页给章节文件改名，让开头的数字一章一个、连着排。',
   });
   return pick === '仍然继续';
 }

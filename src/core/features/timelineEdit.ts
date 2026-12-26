@@ -32,7 +32,7 @@ export async function editTimelineEntry(project: NovelProject, no: number): Prom
   const tl = (await project.readThreads()).timeline ?? emptyTimeline(rel);
   const plot = await project.getPlot(no);
   if (!plot) {
-    host.toast(`第 ${no} 章还没有细纲，先拆细纲或同步后再改时间。`, 'error');
+    host.toast(`第 ${no} 章还没有细纲，先新建细纲或同步这一章，再改时间。`, 'error');
     return;
   }
   const e = tl.entries.find((x) => x.chapter === no);

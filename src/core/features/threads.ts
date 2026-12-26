@@ -1147,7 +1147,7 @@ export async function markThreadEnded(project: NovelProject, relPath: string, ty
     modal: true,
     detail: [
       `在第 ${chapter} 章${last !== undefined ? '（它最近一次有动静的那一章）' : '（叙事线判到的那一章）'}记一条「${type}」，不调模型。`,
-      '之后它不再算断了、不再送去同步认事件，写正文与拆细纲也不再带它。',
+      '之后它不再算断了、不再送去同步认事件，写正文也不再带它。',
       open > 0 ? `挂在它下面还有 ${open} 条伏笔没收，这里不动，要收要弃在文件里记。` : '',
       `想撤销，打开第 ${chapter} 章的细纲，删掉「叙事线」一节里那一行。`,
     ]

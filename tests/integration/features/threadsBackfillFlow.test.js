@@ -196,7 +196,7 @@ describe('叙事线重做四期验收：一本已写 5 章、没有任何线的�
   test('确认框写明章数与次数：先排线 1 次 + 5 章 × 1–2 次', () => {
     assert.match(confirm.message, /^从已写正文补记叙事线：第 1–5 章同步过、叙事线还没判/);
     assert.ok(
-      confirm.message.includes('先从情节大纲排一次（排 1 次）') && confirm.message.includes('预计 6–11 次调用，最多 21 次'),
+      confirm.message.includes('先从全书走向与各章细纲梗概排一次（排 1 次）') && confirm.message.includes('预计 6–11 次调用，最多 21 次'),
       confirm.message
     );
     assert.deepEqual(confirm.actions, ['开始补记']);

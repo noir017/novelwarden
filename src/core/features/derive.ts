@@ -415,8 +415,7 @@ function tasksOf(plan: DerivePlan): LlmTask[] {
 function describePlan(plan: DerivePlan, through: number): string {
   const lines: string[] = [];
   lines.push(
-    '按 角色卡 → 设定条目 → 全文大纲 → 叙事线 的顺序一件一件来，每件都照已写正文整理；已经有的不会被改动。一件失败就停，已经写好的留着（设定条目、叙事线没补成不停）。' +
-      '情节大纲不用另外整理：它是各章细纲梗概的汇总，细纲齐了它就齐了。'
+    '按 角色卡 → 设定条目 → 全文大纲 → 叙事线 的顺序一件一件来，每件都照已写正文整理；已经有的不会被改动。一件失败就停，已经写好的留着（设定条目、叙事线没补成不停）。'
   );
   if (plan.cards) {
     const names = plan.cards.plans.map((p) => p.member.name);
@@ -438,7 +437,7 @@ function describePlan(plan: DerivePlan, through: number): string {
   if (plan.threads) {
     const t = plan.threads;
     lines.push(
-      `叙事线：${t.planFirst ? '还没有一条线，先从情节大纲排一次（排 1 次）；再' : ''}逐章认${describeChapterRuns(t.chapters.map((c) => c.order))}在叙事线上发生了什么` +
+      `叙事线：${t.planFirst ? '还没有一条线，先从全书走向与各章细纲梗概排一次（排 1 次）；再' : ''}逐章认${describeChapterRuns(t.chapters.map((c) => c.order))}在叙事线上发生了什么` +
         `（${t.chapters.length} 章，每章 ${THREADS_JUDGE_CALLS.low}–${THREADS_JUDGE_CALLS.high} 次，按章号串行）；一章没判成就停在那里，不算补齐失败，之后在叙事线页签点「从正文补记」接着来。`
     );
   }

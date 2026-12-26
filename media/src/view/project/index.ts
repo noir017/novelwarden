@@ -95,7 +95,7 @@ function buildProjectPage(tree: ProjectTree): void {
 
   // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。
   const deriveItems = () => [
-    { label: '从已写正文补齐（细纲、角色卡、设定、大纲、叙事线）…', run: () => projectAction('deriveFromText') },
+    { label: '从已写正文补齐（细纲、角色卡、设定、全文大纲、叙事线）…', run: () => projectAction('deriveFromText') },
     { sep: true as const },
   ];
   if (inNav) {

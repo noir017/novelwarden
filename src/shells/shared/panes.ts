@@ -249,7 +249,7 @@ export function agentPane(opts: PaneOptions = {}): string {
 }
 
 /**
- * 页头的长任务条（W8、D24）：正在跑的长任务（批量写章、定稿、同步细纲……）。**所有页签都看得见**
+ * 页头的长任务条（W8、D24）：正在跑的长任务（定稿、同步细纲、从已写正文补齐……）。**所有页签都看得见**
  * ——从前它长在工程页里，从对话页点的定稿、批量跑起来之后切回对话页就什么都看不见了。
  * 没有任务时整块隐藏。两个壳各自把它放在页签之上的那一处（插件在标签栏下面，独立版在侧栏顶上）。
  */
@@ -264,7 +264,7 @@ export function taskBar(): string {
  * `#projectTabs` 仍是这一条（id 不换，前端照旧在它上面找刷新与存档点），`data-project-nav` 告诉前端页签不在这里。
  */
 export function projectPane(opts: PaneOptions = {}): string {
-  const tools = `    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。批量写章、全书替换这类批量动作之前会自动存一个">⚑</button>
+  const tools = `    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。全书替换、从已写正文补齐这类批量动作之前会自动存一个">⚑</button>
     <button class="icon-btn" data-action="refresh" title="刷新">⟳</button>`;
   if (opts.projectNav) {
     return `<section class="pane" id="pane-project" data-project-nav="activity">
@@ -279,8 +279,7 @@ ${tools}
   return `<section class="pane" id="pane-project">
   <div class="project-tabs" id="projectTabs" role="tablist" aria-label="工程分类">
     <!-- 五个页签：章节、角色、设定、叙事线各占一页，其余（故事架构、文风与摘要）留在「概览」。各页的内容由
-         view/project/index.ts 装进 #projectBody 里对应的 .project-panel。从前这一行是五颗按钮（补齐架构、
-         拆细纲、批量写章、＋ 角色卡、＋ 设定），每一颗在对应分组的右键里都有，拿掉了。
+         view/project/index.ts 装进 #projectBody 里对应的 .project-panel。新建角色卡、设定在对应分组的右键里。
          右边刷新的左边是存档点（⚑，2026-10-20）：整本书存一版、看改了什么、整本或单份退回，不调模型；
          弹窗在 media/src/view/checkpoints.ts。只放一个图标，与刷新并排（独立版的「文件」菜单里另有一项「存档点…」）。 -->
     <button class="project-tab active" id="projectTab-overview" data-project-tab="overview" role="tab" aria-selected="true">概览</button>
@@ -492,14 +491,14 @@ ${opts.hostedAgents ? '    <button class="settings-subtab" id="settingsTabAgents
 
   <div class="settings-panel" id="settingsPanelContext" data-settings-panel="context" role="tabpanel" aria-labelledby="settingsTabContext">
     <div class="pane-head"><span>上下文详细度</span></div>
-    <div class="hint">每一次调用带多少前文与设定：写架构、大纲、细纲、正文，以及提取文风与角色、排叙事线、同步判线都按它。级别越高带得越多、越贵；任何一级都不改调用次数。预算不足时仍会按明细中说明的顺序降级或省略。</div>
+    <div class="hint">每一次调用带多少前文与设定：写正文、自由讨论，以及提取文风与角色、排叙事线、同步判线都按它。级别越高带得越多、越贵；任何一级都不改调用次数。预算不足时仍会按明细中说明的顺序降级或省略。</div>
     <div class="grid">
       <label class="field"><span>上下文详细度</span><select id="setContextDetail"></select></label>
     </div>
     <div class="hint" id="contextDetailHint"></div>
 
     <div class="pane-head"><span>全文大纲</span></div>
-    <div class="hint">重建全文大纲时，同步过的各章细纲先按此数量分批汇总，再合并成全文大纲。</div>
+    <div class="hint">重建全文大纲时，同步过的各章细纲按这个数量分批，每批写成一段，按章号拼成全文大纲。</div>
     <div class="grid">
       <label class="field"><span>每批章数</span><input type="number" id="setSummaryBatchSize" min="3"></label>
     </div>

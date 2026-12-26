@@ -177,7 +177,7 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
   test('确认框写明章数与次数，先排线算进去；走「定稿」档与「剧情细纲」档，看详细度', () => {
     const c = h.confirms.at(-1);
     assert.match(c.message, /^从已写正文补记叙事线：第 1–6 章同步过、叙事线还没判/);
-    assert.ok(c.message.includes('先从情节大纲排一次（排 1 次）'), c.message);
+    assert.ok(c.message.includes('先从全书走向与各章细纲梗概排一次（排 1 次）'), c.message);
     assert.ok(c.message.includes('（每章 1–2 次）') && c.message.includes('预计 7–13 次调用，最多 25 次'), c.message);
     assert.deepEqual(c.actions, ['开始补记']);
     assert.ok(c.detail.includes('共 6 章，按章号一章一章往后判'), c.detail);
@@ -212,7 +212,7 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
   test('完成提示：先排线、判了几章、记了多少事件、新认出几条线；第 4 章没判成、后面 2 章没判；判到第 3 章', () => {
     const toast = h.toasts.at(-1);
     assert.ok(toast.startsWith('error: '), toast);
-    assert.ok(toast.includes('先从情节大纲排出 1 条叙事线'), toast);
+    assert.ok(toast.includes('先从全书走向与各章细纲梗概排出 1 条叙事线'), toast);
     assert.ok(toast.includes('叙事线补记：判了 3 章（第 1–3 章），记下 4 个事件，新认出 1 条线'), toast);
     assert.ok(toast.includes('第 4 章没判成（模型返回的叙事线事件解析不出来），停在那里，后面 2 章没判'), toast);
     assert.ok(toast.includes('叙事线判到第 3 章（同步到第 6 章）'), toast);
@@ -225,7 +225,7 @@ describe('补记：按章串行，第 4 章没判成就停', () => {
     await bundle.backfill.backfillThreads(project);
     const c = h.confirms.at(-1);
     assert.match(c.message, /^从已写正文补记叙事线：第 4–6 章同步过/);
-    assert.ok(!c.message.includes('先从情节大纲排一次'), c.message);
+    assert.ok(!c.message.includes('先从全书走向与各章细纲梗概排一次'), c.message);
     assert.deepEqual(asked.map((a) => a.no), [4, 5, 6]);
     assert.deepEqual(await project.readThreadsMark(), { through: 6, judged: [] });
     assert.deepEqual(await failuresOf(CH(4)), []);
