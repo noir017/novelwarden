@@ -1121,13 +1121,22 @@ export class Workspace {
    */
   async writeGlobalSummary(content: string, through: number): Promise<string> {
     const rel = this.project.relPath(this.project.globalSummaryPath);
-    const fm = stringifyFrontmatter({ through, generatedBy: 'novelwarden' });
-    await this.overwrite(rel, `${fm}\n\n# 全文大纲\n\n${content.trim()}\n`);
+    await this.overwrite(rel, this.globalSummaryText(content, through));
+    await this.markGlobalSummary(through);
+    return rel;
+  }
+
+  /** {@link writeGlobalSummary} 写下去的全文。重建要先跟盘上的比过再写（features/summarize.ts），所以单给。 */
+  globalSummaryText(content: string, through: number): string {
+    return `${stringifyFrontmatter({ through, generatedBy: 'novelwarden' })}\n\n# 全文大纲\n\n${content.trim()}\n`;
+  }
+
+  /** 把全文大纲的水位记进 manifest。 */
+  async markGlobalSummary(through: number): Promise<void> {
     await noteMarks(this.project);
     await this.project.updateManifest((manifest) => {
       manifest.globalSummaryThrough = through;
     });
-    return rel;
   }
 
   /**

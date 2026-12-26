@@ -1,11 +1,13 @@
 /**
- * 把机器改好的整份新版写回一份作者也在改的文件（角色卡、设定条目）。
+ * 把机器改好的整份新版写回一份作者也在改的文件（角色卡、设定条目、重建的全文大纲）。
  *
  * 新版是照**读到的那一版**写的，而等模型、排队、开着对比要几十秒到几分钟，作者可能在这期间存过这份文件——不带指纹直接写，
  * 他刚存的字就没了（第 3 条）。所以这里写盘一律带指纹（网关的守卫 8）：
  *
  * - 作者已经选了「直接采纳」（`over` 给的是生成新版时读到的原文）：盘上还是那一版就直接写；变过就不写，说一声，转成先对比。
  * - 其余的先对比，左边是此刻盘上的。点了采纳、开着对比的时候又被改过：拿最新的再比一次。
+ *
+ * 写之前先存一版历史，不受节流：换掉的是整份，刚存过一版、改动又小时平常那一道不存。
  *
  * 对比经 `serialize` 排队：几份同时分析完，同时弹三个 diff，作者不知道自己在看谁。
  */
@@ -14,6 +16,7 @@ import { hash, readTextIfExists } from '../model/fs';
 import { NovelProject } from '../model/project';
 import { serialize } from '../runtime/concurrency';
 import { Workspace, WsConflictError } from '../workspace';
+import { snapshotNow } from '../workspace/history';
 
 export interface ProposedTarget {
   relPath: string;
@@ -45,6 +48,7 @@ export async function applyProposed(
    */
   const writeOver = async (base: string): Promise<boolean> => {
     try {
+      await snapshotNow(project, target.relPath);
       await new Workspace(project).write(target.relPath, { text: proposed }, { mode: 'overwrite', review: false, baseHash: hash(base) });
       return true;
     } catch (err) {
