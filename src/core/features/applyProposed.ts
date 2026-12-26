@@ -1,5 +1,5 @@
 /**
- * 把机器改好的整份新版写回一份作者也在改的文件（角色卡、设定条目、重建的全文大纲）。
+ * 把机器改好的整份新版写回一份作者也在改的文件（角色卡、设定条目、重建的全文大纲、文风指南）。
  *
  * 新版是照**读到的那一版**写的，而等模型、排队、开着对比要几十秒到几分钟，作者可能在这期间存过这份文件——不带指纹直接写，
  * 他刚存的字就没了（第 3 条）。所以这里写盘一律带指纹（网关的守卫 8）：
@@ -82,6 +82,24 @@ export async function applyProposed(
       getHost().toast(`「${target.name}」在对比的时候又被改过，请照最新的再对比一次。`);
     }
   });
+}
+
+/**
+ * 整份重写一个固定位置的文件（全文大纲、文风指南）：`agreed` 是作者点头时盘上的那一版，那时还没有这份文件是 undefined。
+ * 盘上还是那一版就直接写、还没有就新建；这期间变过、冒出来的，先对比（{@link applyProposed}）。
+ */
+export async function replaceWhole(
+  project: NovelProject,
+  target: ProposedTarget,
+  proposed: string,
+  agreed: string | undefined,
+  signal?: AbortSignal
+): Promise<'apply' | 'discard' | undefined> {
+  if ((await readTextIfExists(project.pathOf(target.relPath))) === undefined) {
+    await new Workspace(project).write(target.relPath, { text: proposed }, { mode: 'create' });
+    return 'apply';
+  }
+  return applyProposed(project, target, proposed, { over: agreed ?? '', signal });
 }
 
 async function ask(target: ProposedTarget, current: string, proposed: string): Promise<'apply' | 'discard' | undefined> {

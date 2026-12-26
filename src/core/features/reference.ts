@@ -30,7 +30,8 @@ import { askCall } from './askCall';
 import { describeError, elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { estimateTokens, takeHead } from '../context/tokenizer';
-import { Workspace } from '../workspace';
+import { readTextIfExists } from '../model/fs';
+import { replaceStyleGuide } from './style';
 import { formatWordCount, pickBookText, readBookText } from './bookText';
 import { INCOMPLETE_RETRIES, REFERENCE_STYLE_SYSTEM, collectComplete } from './stylePrompt';
 
@@ -73,6 +74,7 @@ export async function learnFromReference(
   // 抽哪几章在确认框之前就定了（框里写着），所以那一问不给详细度下拉框。
   const styleIdx = evenSample(chapters.length, contextLimitsOf(readConfig()).referenceSamples);
   const styleTouched = !(await project.styleGuideUntouched());
+  const agreed = await readTextIfExists(project.stylePath);
   const estimate: CallEstimate = { low: 1, high: 1, max: 1 };
   const unit = bySize ? '段' : '章';
   const nos = (idx: number[]) => idx.map((i) => i + 1).join('、');
@@ -138,7 +140,6 @@ export async function learnFromReference(
       );
     };
 
-    const ws = new Workspace(project);
     await runTask(
       '从参考书学写法',
       async ({ signal, report }) => {
@@ -153,8 +154,10 @@ export async function learnFromReference(
           if (!text) {
             throw new Error('模型返回的文风指南是空的');
           }
-          outcome.style = await ws.writeStyleGuide(text);
-          log.info('参考书的文风已写进文风指南', outcome.style);
+          outcome.style = await replaceStyleGuide(project, text, agreed, signal);
+          if (outcome.style) {
+            log.info('参考书的文风已写进文风指南', outcome.style);
+          }
         } catch (err) {
           if (signal.aborted) {
             return;

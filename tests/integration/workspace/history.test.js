@@ -324,7 +324,7 @@ describe('各条覆盖路径都存：编辑器保存、MCP 的 edit、领域写�
     assert.equal(snapText(t, '.novelwarden/characters/林昭.md', snaps(t, '.novelwarden/characters/林昭.md')[0]), '# 林昭\n\n旧卡。');
 
     t.write('.novelwarden/style.md', '# 文风指南\n\n旧的文风。');
-    await ws.writeStyleGuide('新的文风。');
+    await ws.write('.novelwarden/style.md', { text: '# 文风指南\n\n新的文风。\n' }, { mode: 'overwrite', review: false });
     assert.equal(snaps(t, '.novelwarden/style.md').length, 1);
 
     const thread = '.novelwarden/threads/玉佩.md';

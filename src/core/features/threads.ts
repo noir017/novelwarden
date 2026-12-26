@@ -918,7 +918,7 @@ export async function recordThreads(
   }
   finds = completeFinds(finds, no);
 
-  await writeFinds(project, chapter, finds, before, out);
+  await writeFinds(project, chapter, finds, out);
 
   log.info(
     `第 ${no} 章的叙事线已处理`,
@@ -950,7 +950,7 @@ function sameKind(a: PlotThreadLine, b: PlotThreadLine): boolean {
  * 这一章细纲的「叙事线」一节换成：作者手写的行 + 认出来的事件 + 计划了却没发生的（标〔未发生〕）。线文件都在写之前那一刻重读
  * （`updateThread`）：这几十秒里作者删了哪条线，落在它上面的事件就记不上、说出来。
  */
-async function writeFinds(project: NovelProject, chapter: Chapter, finds: ThreadFinds, before: ThreadsBefore, out: ThreadsOutcome): Promise<void> {
+async function writeFinds(project: NovelProject, chapter: Chapter, finds: ThreadFinds, out: ThreadsOutcome): Promise<void> {
   const ws = new Workspace(project);
   const no = chapter.order;
   const fores = new Map<string, FoundForeshadow[]>();
@@ -1060,15 +1060,17 @@ async function writeFinds(project: NovelProject, chapter: Chapter, finds: Thread
     });
     out.recorded.push(e);
   }
-  const missed = before.plan
-    .filter((p) => !actual.some((a) => sameKind(a, p)))
-    .map(({ evidence: _evidence, ...p }) => ({ ...p, missed: true }));
-  out.missed = missed.length;
-  const plot = await project.plotOfChapter(chapter);
+  // 计划与手写的行照此刻盘上的（直接读盘，不走全书细纲的缓存）：调用之前拿的那一份，等模型的时候可能已经改过。
+  const plot = await project.readPlot(project.plotPathForChapter(chapter.relPath));
   if (!plot) {
     throw new Error(`第 ${no} 章的细纲找不到了，叙事线没处记`);
   }
-  await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...actual, ...missed], before.kept));
+  const onDisk = threadsBeforeOf(plot);
+  const missed = onDisk.plan
+    .filter((p) => !actual.some((a) => sameKind(a, p)))
+    .map(({ evidence: _evidence, ...p }) => ({ ...p, missed: true }));
+  out.missed = missed.length;
+  await ws.updatePlotSection(plot.relPath, PLOT_THREADS_KEY, renderPlotThreadLines([...actual, ...missed], onDisk.kept));
 }
 
 /**

@@ -1106,13 +1106,6 @@ export class Workspace {
     return created;
   }
 
-  /** 写文风指南。同样在链外——它约束怎么写，不由任何一层产物生出来。 */
-  async writeStyleGuide(content: string): Promise<string> {
-    const rel = this.project.relPath(this.project.stylePath);
-    await this.overwrite(rel, `# 文风指南\n\n${content.trim()}\n`);
-    return rel;
-  }
-
   /**
    * 写全文大纲，并把水位线记进 manifest。
    *

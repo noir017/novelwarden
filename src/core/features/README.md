@@ -23,10 +23,10 @@
 | [chapterGap.ts](chapterGap.ts) | 章节号缺口检查。 |
 | [characters.ts](characters.ts) / [charactersPrompt.ts](charactersPrompt.ts) | 选定多章正文批量提取/更新角色卡及其提示词与转写合同。 |
 | [characterCard.ts](characterCard.ts) / [characterCardParse.ts](characterCardParse.ts) / [characterCardPrompt.ts](characterCardPrompt.ts) | ★ 单个角色按出场索引分批精炼档案（控各节字数上限，第 15 条）及解析与提示词。 |
-| [applyProposed.ts](applyProposed.ts) | ★ 机器改好的整份新版写回角色卡、设定、重建的全文大纲：写盘一律带指纹、先存一版历史，等模型或对比期间文件被改过就不直接盖、拿最新的再对比（第 3 条）。 |
+| [applyProposed.ts](applyProposed.ts) | ★ 机器改好的整份新版写回角色卡、设定、重建的全文大纲、文风指南：写盘一律带指纹、先存一版历史，等模型或对比期间文件被改过就不直接盖、拿最新的再对比（第 3 条）。 |
 | [characterMaintenance.ts](characterMaintenance.ts) | 零调用角色卡整理：清理非专属别名、合并重复卡（只改 frontmatter）。 |
 | [lore.ts](lore.ts) / [loreRecord.ts](loreRecord.ts) / [lorePrompt.ts](lorePrompt.ts) | ★ 设定建条目/整合/按目录整理、定稿与补记设定及提示词（第 27 条字数锚点）。 |
-| [style.ts](style.ts) / [stylePrompt.ts](stylePrompt.ts) | 从样章归纳 `style.md` 与参考书学文风提示词（只学技法不复述情节）。 |
+| [style.ts](style.ts) / [stylePrompt.ts](stylePrompt.ts) | 从样章归纳 `style.md` 与参考书学文风提示词（只学技法不复述情节）；等模型时 `style.md` 被改过就先对比再写。 |
 | [bookText.ts](bookText.ts) / [importManuscript.ts](importManuscript.ts) / [derive.ts](derive.ts) / [reference.ts](reference.ts) | ★ 拆书全套：取 txt（上限 64 MiB）、导入原稿切章、从已写正文补齐档案（细纲→角色卡→设定→全文大纲→叙事线）、参考书学文风写进 `style.md`。 |
 | [exportBook.ts](exportBook.ts) | 零调用导出全文 `导出/<书名>.txt`。 |
 | [bookReplace.ts](bookReplace.ts) | ★ 零调用全书替换：跳过未保存与 hash 变动项，逐份强制快照后经网关写盘并修复指纹链；不改名，碰到谁的名字（文件名）汇总里提醒去重命名。 |

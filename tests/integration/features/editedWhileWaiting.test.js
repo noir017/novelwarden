@@ -6,6 +6,8 @@
  * |---|---|
  * | 同步：计划区、梗概、状态变更、设定这期间改过的照盘上的留，没改的照正文更新 | 模型照的是改之前那一版，抄回来的旧梗概会盖掉新的 |
  * | 全文大纲：追加的一段接在此刻盘上的后面 | 同上 |
+ * | 认叙事线：这期间写进这一章「叙事线」一节的行照留，新加的计划没认出来的标〔未发生〕 | 那一节整节重写，照调用之前读的那份写就没了 |
+ * | 文风指南（从正文提取、从参考书学）：变过就转成对比；本来没有、这期间冒出来的也是 | 作者点「覆盖」时说的不是这几个字；没问过覆盖的更不能盖 |
  * | 角色卡、设定选了「直接采纳」：变过就不直接写，转成对比，左边是此刻盘上的 | 作者点「直接采纳」时说的不是这几个字 |
  * | 批量更新角色卡：排到这张卡之前改的，模型看得到、直接写也不丢 | 计划是确认框之前排的，轮到它可能已是几分钟之后 |
  * | 对比开着的时候又改过：拿最新的再比一次 | 他点「采纳」时看的不是现在这一份 |
@@ -45,6 +47,9 @@ before(async () => {
     characterCard: './src/core/features/characterCard.ts',
     characters: './src/core/features/characters.ts',
     lore: './src/core/features/lore.ts',
+    threads: './src/core/features/threads.ts',
+    style: './src/core/features/style.ts',
+    reference: './src/core/features/reference.ts',
     db: './src/core/runtime/db.ts',
     fs: './src/core/model/fs.ts',
   });
@@ -150,6 +155,64 @@ test('更新全文大纲：等的时候作者改了前面的段，新的一段�
   await bundle.summarize.updateGlobalSummary(project, await bundle.pool.createModelPool({ task: 'globalSummaryStage' }));
   const text = t.read(GLOBAL);
   assert.ok(text.includes('作者补了一句') && text.includes('## 第 2 章\n\n林昭离开青崖镇。'), text);
+});
+
+test('认叙事线：等的时候作者在这一节里加了行，照留', async () => {
+  const [chapter] = await project.listChapters();
+  t.write(PLOT(1), `${t.read(PLOT(1))}\n## 叙事线\n\n- 作者原来的备注\n`);
+  project.invalidate();
+  answer = () => JSON.stringify({ events: [], newThreads: [], newForeshadowing: [] });
+  during = () => edit(PLOT(1), '- 作者原来的备注', '- 作者原来的备注\n- 作者刚加的备注');
+  const pool = await bundle.pool.createModelPool({ task: 'plotSummary' });
+  const before = bundle.threads.threadsBeforeOf(await project.readPlot(PLOT(1)));
+  await bundle.threads.recordThreads(project, chapter, { run: (what, fn) => pool.run(what, fn), budget: pool.primaryBudget, before });
+  const text = t.read(PLOT(1));
+  assert.ok(text.includes('- 作者原来的备注') && text.includes('- 作者刚加的备注'), text);
+});
+
+describe('文风指南', () => {
+  const STYLE = '.novelwarden/style.md';
+  const HEADS = ['叙事视角', '句式节奏', '遣词特征', '对白风格', '描写偏好', '修辞习惯', '禁用清单'];
+  const full = HEADS.map((x) => `## ${x}\n\n模型写的。`).join('\n\n');
+  const OLD = '# 文风指南\n\n## 叙事视角\n\n旧的。\n';
+  const MINE = '# 文风指南\n\n## 叙事视角\n\n作者刚写的。\n';
+  const ways = {
+    从正文提取: (button) => (h.expect('1', button), bundle.style.extractStyle(project)),
+    从参考书学: (button) => {
+      t.write('参考/书.txt', '第1章 雨夜\n门开了，雨还在下。\n第2章 天亮\n他走出客栈，没有回头。\n');
+      h.expect('参考/书.txt', button === '覆盖' ? '覆盖 style.md 并开始' : '开始学');
+      return bundle.reference.learnFromReference(project);
+    },
+  };
+  beforeEach(() => {
+    answer = () => full;
+    t.remove(STYLE);
+  });
+
+  for (const [name, run] of Object.entries(ways)) {
+    test(`${name}：没人改过，照作者点的直接写`, async () => {
+      t.write(STYLE, OLD);
+      await run('覆盖');
+      assert.equal(h.reviewed.length, 0);
+      assert.match(t.read(STYLE), /模型写的/);
+    });
+
+    test(`${name}：等的时候改过，转成对比，放弃就一个字不动`, async () => {
+      t.write(STYLE, OLD);
+      during = () => t.write(STYLE, MINE);
+      h.setReviewVerdict('discard');
+      await run('覆盖');
+      assert.equal(h.reviewed[0]?.current, MINE);
+      assert.equal(t.read(STYLE), MINE);
+    });
+
+    test(`${name}：本来没有、等的时候作者写了一份，也先对比`, async () => {
+      during = () => t.write(STYLE, MINE);
+      h.setReviewVerdict('discard');
+      await run(name === '从正文提取' ? '开始提取' : '开始');
+      assert.equal(t.read(STYLE), MINE);
+    });
+  }
 });
 
 describe('更新角色卡', () => {

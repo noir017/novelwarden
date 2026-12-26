@@ -79,7 +79,7 @@
 | `restoreMove` | 撤销外部 agent 的一次改名：搬回原路径（带乐观锁、历史版本与批注跟着回去），不带伴生——伴生在改动账上各有一条。 |
 | `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`，不写标题行：章名就是文件名）与空草稿镜像。 |
 | `writeExport` | 导出全文到 `导出/<书名>.txt`，豁免 2 MB 上限、不存历史不审阅，仍拦越界与禁写区。 |
-| `writeCharacter` / `writeLore` / `writeStyleGuide` / `writeGlobalSummary` | 按各自 slug 或固定路径写入并存历史。 |
+| `writeCharacter` / `writeLore` / `writeGlobalSummary` | 按各自 slug 或固定路径写入并存历史。 |
 | `createThread` / `updateThread` | 新建叙事线（同名跳过，第 19/28 条）；外科式更新单条线或「未归属的伏笔」。 |
 | `setParagraphStyle` | 仅改 `config.md` frontmatter 的 `paragraphStyle`，带乐观锁、不弹覆盖审阅。 |
 | `initializeProject` | 建固定目录 → 经网关 `create` 写空模板（已有不动）→ 最后写 manifest。 |

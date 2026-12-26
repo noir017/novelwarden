@@ -64,7 +64,7 @@ import { Workspace } from '../workspace';
 import { JUDGE_CALLS, describeJudgeCall, judgeBeforeSync, planEditJudge } from './editJudge';
 import { describeChapterRuns } from '../model/threadFile';
 import { readTextIfExists } from '../model/fs';
-import { applyProposed } from './applyProposed';
+import { replaceWhole } from './applyProposed';
 
 const log = scoped('同步');
 const globalLog = scoped('全文大纲');
@@ -1158,7 +1158,7 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
   return withCallChoice(choice, async () => {
     const config = readConfig();
     /** 作者答应盖掉的是这一版。 */
-    const agreed = (await readTextIfExists(project.globalSummaryPath)) ?? '';
+    const agreed = await readTextIfExists(project.globalSummaryPath);
     const { units, missing } = await collectDigests(project, chapters);
     if (units.length === 0) {
       globalLog.error('没有任何同步过的章，重建中止');
@@ -1294,21 +1294,18 @@ export async function rebuildGlobalSummary(project: NovelProject, run: TaskRunOp
         const finalText = [own, ...segments.map(renderGlobalSegment)].filter(Boolean).join('\n\n');
         const through = await coveredThrough(project, chapters, finalText, globalSummaryThrough);
         const ws = new Workspace(project);
-        if ((await readTextIfExists(project.globalSummaryPath)) === undefined) {
-          await ws.writeGlobalSummary(finalText, through);
-        } else {
-          const verdict = await applyProposed(
-            project,
-            { relPath, name: '全文大纲', question: '等模型的时候全文大纲被改过。用重建的这一份换掉它？' },
-            ws.globalSummaryText(finalText, through),
-            { over: agreed, signal }
-          );
-          if (verdict !== 'apply') {
-            globalLog.info('没采纳重建的全文大纲，没有改动', verdict === 'discard' ? '作者放弃' : '作者取消');
-            return;
-          }
-          await ws.markGlobalSummary(through);
+        const verdict = await replaceWhole(
+          project,
+          { relPath, name: '全文大纲', question: '等模型的时候全文大纲被改过。用重建的这一份换掉它？' },
+          ws.globalSummaryText(finalText, through),
+          agreed,
+          signal
+        );
+        if (verdict !== 'apply') {
+          globalLog.info('没采纳重建的全文大纲，没有改动', verdict === 'discard' ? '作者放弃' : '作者取消');
+          return;
         }
+        await ws.markGlobalSummary(through);
         report({ message: '完成', current: steps, total: steps });
         globalLog.info(
           `全文大纲已重建：${segments.length} 段，覆盖至第 ${through} 章`,

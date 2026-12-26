@@ -7,13 +7,14 @@ import { contextLimitsOf } from '../model/contextDetail';
 import { elapsed, scoped } from '../runtime/logger';
 import { TaskRunOptions, runTask } from '../runtime/progress';
 import { NovelProject } from '../model/project';
+import { readTextIfExists } from '../model/fs';
 import { estimateTokens, takeHead } from '../context/tokenizer';
-import { Workspace } from '../workspace';
 import { pickPlotsByInput } from './pickPlots';
 import { INCOMPLETE_RETRIES, STYLE_SYSTEM, collectComplete } from './stylePrompt';
 import { describeCalls } from '../model/pipeline';
 import { withCallChoice } from '../runtime/callScope';
 import { askCall } from './askCall';
+import { replaceWhole } from './applyProposed';
 
 const log = scoped('文风');
 
@@ -49,6 +50,7 @@ export async function extractStyle(project: NovelProject, run: TaskRunOptions = 
 
   const samples = picked.slice(0, 3);
   const existing = await project.readStyleGuide();
+  const agreed = await readTextIfExists(project.stylePath);
   // 已有作者调过的文风指南时那颗按钮是「覆盖」，说清会盖掉什么。
   const overwrite = !!existing.trim() && !isTemplate(existing);
   const button = overwrite ? '覆盖' : '开始提取';
@@ -142,8 +144,11 @@ export async function extractStyle(project: NovelProject, run: TaskRunOptions = 
           return;
         }
 
-        const relPath = await new Workspace(project).writeStyleGuide(raw);
+        const relPath = await replaceStyleGuide(project, raw, agreed, signal);
         report({ message: '完成', current: 2, total: 2 });
+        if (!relPath) {
+          return;
+        }
         log.info('文风指南已写入', `${relPath}｜总耗时 ${elapsed(startedAt)}`);
         getHost().toast('文风指南已生成，建议人工过一遍再用。');
         await getHost().openFile(project.relPath(project.stylePath));
@@ -151,6 +156,26 @@ export async function extractStyle(project: NovelProject, run: TaskRunOptions = 
       { scope: '文风', signal: run.signal }
     );
   });
+}
+
+/**
+ * 把归纳好的文风指南整份写进 style.md。`agreed` 是作者点「覆盖」「开始」时盘上的那一版：等模型的时候又改过的先对比
+ * （applyProposed.ts）。没采纳是 undefined，文件不动。
+ */
+export async function replaceStyleGuide(
+  project: NovelProject,
+  content: string,
+  agreed: string | undefined,
+  signal: AbortSignal
+): Promise<string | undefined> {
+  const relPath = project.relPath(project.stylePath);
+  const target = { relPath, name: '文风指南', question: '等模型的时候文风指南被改过。用新归纳的这一份换掉它？' };
+  const verdict = await replaceWhole(project, target, `# 文风指南\n\n${content.trim()}\n`, agreed, signal);
+  if (verdict !== 'apply') {
+    log.info('没采纳新的文风指南，没有改动', verdict === 'discard' ? '作者放弃' : '作者取消');
+    return undefined;
+  }
+  return relPath;
 }
 
 function isTemplate(text: string): boolean {
