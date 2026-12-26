@@ -2,7 +2,7 @@
  * ACP 权限与表单询问（elicitation）策略。
  *
  * 写盘边界（设计决定 2）：
- * 1. 本工程 MCP（ownMcp=true）→ 自动放行（选 allow_once）；写盘照旧走 controller/mcp.ts 的代答+改动账+撤销。
+ * 1. 本工程 MCP（ownMcp=true，判据见 harness.ts：先认结构化字段，标题里夹着名字不算）→ 自动放行（选 allow_once）；写盘照旧走 controller/mcp.ts 的代答+改动账+撤销。
  * 2. 只读/检索/思考/抓取（read / search / think / fetch）→ 自动放行（选 allow_once）。
  * 3. 原生写盘/删除/移动/执行（edit / delete / move / execute）→ 直接拒绝并发 warn 级 notice。
  * 4. 其余未知类型 → 交给 handlers.onPermission 问作者；问不到或异常一律拒绝。

@@ -76,10 +76,23 @@ interface BuiltinRecipe {
 
 const PROJECT_PREFIX_UNDERSCORE = PROJECT_MCP_NAME.replace(/-/g, '_');
 
+/** 标题整个就是一个本工程工具名的几种写法（`mcp__服务__工具`、`服务_工具`、`服务:工具`、`工具 (服务)`）。 */
+const OWN_TOOL_TITLE = new RegExp(
+  `^(?:[\\w.:/-]*mcp__?(?:${PROJECT_MCP_NAME}|${PROJECT_PREFIX_UNDERSCORE})__?[\\w-]+|${PROJECT_MCP_NAME}[_:/][\\w-]+|[\\w-]+ \\(${PROJECT_MCP_NAME}\\))$`
+);
+/** 原生写盘与执行：标题多半就是命令、文件名，是模型（或它读到的网页、文件）写的字，不能当凭据。 */
+const NATIVE_WRITE_KINDS = new Set(['edit', 'delete', 'move', 'execute']);
+
+/**
+ * 是不是本工程注入的 MCP 工具——是就自动放行，所以先认结构化字段（工具名、`_meta`、`rawInput` 里的服务名）。
+ * 有的 agent 只在标题里给工具名：没说是写盘或执行、且整个标题就是一个工具名时才认，标题里夹着我们的名字不算。
+ */
 function matchesGenericOwnMcp(tool: ToolProbe): boolean {
+  if (tool.title && !NATIVE_WRITE_KINDS.has(tool.kind ?? '') && OWN_TOOL_TITLE.test(tool.title)) {
+    return true;
+  }
   const candidates: string[] = [];
   if (typeof tool.name === 'string') candidates.push(tool.name);
-  if (typeof tool.title === 'string') candidates.push(tool.title);
 
   // 检查 _meta 里常见的 MCP 服务名字段。
   if (tool.meta) {
@@ -111,7 +124,6 @@ function matchesGenericOwnMcp(tool: ToolProbe): boolean {
       s.startsWith(`${PROJECT_MCP_NAME}_`) ||
       s.startsWith(`${PROJECT_MCP_NAME}:`) ||
       s.startsWith(`${PROJECT_MCP_NAME}/`) ||
-      s.includes(`(${PROJECT_MCP_NAME})`) ||
       s.includes(`mcp__${PROJECT_MCP_NAME}__`)
     ) {
       return true;

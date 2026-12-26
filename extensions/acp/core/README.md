@@ -8,7 +8,7 @@
 | [jsonrpc.ts](jsonrpc.ts) | 双向 NDJSON JSON-RPC 2.0 传输、请求关联、断连收尾与坏报文容错 |
 | [process.ts](process.ts) | PATH / Windows PATHEXT 解析、`.cmd` 防注入垫片、环境变量白名单、4KB stderr 尾缓冲与进程树清理 |
 | [transport.ts](transport.ts) | 远程 TCP ACP 连接（每会话独立 socket、半关闭收尾）与握手 `_meta` 令牌读取 |
-| [harness.ts](harness.ts) | 内置五家与自定义 agent 配方、版本探测、锁写盘策略与 `ownMcp` 判定 |
+| [harness.ts](harness.ts) | 内置五家与自定义 agent 配方、版本探测、锁写盘策略与 `ownMcp` 判定（先认结构化字段，标题整个就是工具名才算） |
 | [options.ts](options.ts) | 新版 `configOptions` 与旧版 `modes` / `models` 归一为 `AgentOption[]` |
 | [translate.ts](translate.ts) | `session/update` 翻译为 `AgentEvent`，合并 `tool_call` / `tool_call_update` |
 | [policy.ts](policy.ts) | `session/request_permission`（本工程 MCP 与只读放行、写盘/执行直接拒、其余问作者）与 `elicitation/create` |
