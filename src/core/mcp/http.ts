@@ -6,7 +6,7 @@
  * - `POST` 一条（或一批）JSON-RPC 消息 → 有请求就回 `application/json`（`tools/call` 见下），只有通知回 202；
  * - `initialize` 的响应带 `Mcp-Session-Id`，之后的请求带着它来；认不出的 id 回 404，
  *   客户端据此重新 `initialize`（服务重启过就是这样）；
- * - `DELETE` 结束会话；
+ * - `DELETE` 结束会话；不发 DELETE 就走掉的（关终端、崩了）一天没动静就清掉（{@link SESSION_IDLE_MS}）；
  * - `GET`（服务端主动推的那条 SSE 流）回 405——我们从不主动推东西。
  *
  * 带 `tools/call` 的请求、客户端又收 `text/event-stream` 时回 SSE：一次调用可能跑几分钟（写一章、
@@ -42,6 +42,12 @@ const SESSION_HEADER = 'mcp-session-id';
 /** SSE 上多久发一次保活：远小于客户端的空闲上限（HTTP 缺省 5 分钟）。 */
 export const HEARTBEAT_MS = 15_000;
 
+/**
+ * 会话多久没动静就清掉。清掉之后那个客户端再来会收到 404、要重新 `initialize`，所以给得宽：隔一夜接着用不该断；
+ * 会话本身很小（几份简报与小本子），攒一天不要紧。
+ */
+const SESSION_IDLE_MS = 24 * 3600_000;
+
 export interface McpHttpOptions {
   /** 浏览器发来的 `Origin` 认不认（`req` 给壳比对 `Host` 用）。不给就一律放过（测试用）。 */
   allowOrigin?(origin: string | null, req: Request): boolean;
@@ -53,7 +59,8 @@ export interface McpHttpOptions {
 export type McpRequestContext = McpDispatchContext;
 
 export class McpHttpHandler {
-  private readonly sessions = new Map<string, McpSession>();
+  /** `usedAt` 是最近一次请求到的时刻。 */
+  private readonly sessions = new Map<string, { session: McpSession; usedAt: number }>();
 
   constructor(private readonly server: McpServer, private readonly opts: McpHttpOptions = {}) {}
 
@@ -74,8 +81,8 @@ export class McpHttpHandler {
 
   /** 服务停掉时调：还在跑的调用全中断。 */
   closeAll(): void {
-    for (const s of this.sessions.values()) {
-      s.close();
+    for (const { session } of this.sessions.values()) {
+      session.close();
     }
     this.sessions.clear();
   }
@@ -97,15 +104,18 @@ export class McpHttpHandler {
     const sid = req.headers.get(SESSION_HEADER);
     let session: McpSession;
     if (initializing) {
+      // 只有连上来才会多出会话，所以在这里清就够了，不另起定时器。
+      this.dropIdle();
       session = new McpSession(randomUUID());
-      this.sessions.set(session.id, session);
+      this.sessions.set(session.id, { session, usedAt: Date.now() });
     } else if (sid) {
       const found = this.sessions.get(sid);
       if (!found) {
         // 规范：认不出的会话回 404，客户端会重新 initialize。
         return json(rpcError(null, RPC.invalidRequest, '会话不存在或已过期，请重新 initialize。'), 404);
       }
-      session = found;
+      found.usedAt = Date.now();
+      session = found.session;
     } else {
       // 不带会话 id 的客户端也放过：只是没法按会话省掉重复的状态简报。
       session = new McpSession('');
@@ -191,9 +201,24 @@ export class McpHttpHandler {
     });
   }
 
+  /** 清掉很久没动静的会话；还有调用在跑的不动。 */
+  private dropIdle(): void {
+    const before = Date.now() - SESSION_IDLE_MS;
+    let dropped = 0;
+    for (const [id, { session, usedAt }] of this.sessions) {
+      if (usedAt < before && session.inflight.size === 0) {
+        this.sessions.delete(id);
+        dropped++;
+      }
+    }
+    if (dropped > 0) {
+      log.info(`清掉 ${dropped} 个一天没动静的 MCP 会话`, `还剩 ${this.sessions.size} 个`);
+    }
+  }
+
   private remove(req: Request): Response {
     const sid = req.headers.get(SESSION_HEADER);
-    const session = sid ? this.sessions.get(sid) : undefined;
+    const session = sid ? this.sessions.get(sid)?.session : undefined;
     if (!session) {
       return new Response(null, { status: 404 });
     }
