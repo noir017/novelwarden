@@ -20,6 +20,7 @@ function phaseTone(phase: GitSyncPhase): 'ok' | 'warn' | 'error' | 'busy' | 'mut
       return 'busy';
     case 'localOnly':
     case 'notRepo':
+    case 'subdir':
       return 'warn';
     case 'conflict':
     case 'error':
@@ -99,7 +100,7 @@ function render(): void {
 
   const syncNowBtn = maybeById<HTMLButtonElement>('gitSyncNowBtn');
   if (syncNowBtn) {
-    const showBtn = ready && status.enabled && status.phase !== 'notRepo';
+    const showBtn = ready && status.enabled && status.phase !== 'notRepo' && status.phase !== 'subdir';
     setHidden(syncNowBtn, !showBtn);
     syncNowBtn.disabled = status.phase === 'syncing';
   }

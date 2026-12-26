@@ -31,6 +31,21 @@ function initProjectState(ui, initialized = true) {
 }
 
 describe('Git 自动同步前端界面', { skip: JSDOM_SKIP }, () => {
+  test('后端拒绝开启时勾自己退回去，原因写在下面', () => {
+    const ui = mount({ body: 'standalone' });
+    initProjectState(ui, true);
+    const checkbox = ui.doc.getElementById('setGitAutoSync');
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    ui.post({
+      type: 'gitSync',
+      status: { enabled: false, phase: 'off', label: '已关闭', detail: '这本书在另一个 Git 仓库的子目录里' },
+    });
+    assert.equal(checkbox.checked, false);
+    assert.match(ui.doc.getElementById('gitSyncDetail').textContent, /子目录/);
+    assert.equal(ui.doc.getElementById('wbGitSync').classList.contains('hidden'), true);
+  });
+
   test('默认关闭；勾选发送 setGitAutoSync；点击立即同步发送 gitSyncNow', () => {
     const ui = mount({ body: 'standalone' });
     initProjectState(ui, true);
@@ -89,6 +104,15 @@ describe('Git 自动同步前端界面', { skip: JSDOM_SKIP }, () => {
       status: { enabled: true, phase: 'notRepo', label: '非 Git 仓库', detail: '当前工程目录不是 Git 仓库' },
     });
     assert.equal(badge.textContent, '非 Git 仓库');
+    assert.ok(badge.classList.contains('is-warn'));
+    assert.equal(nowBtn.classList.contains('hidden'), true);
+    assert.ok(pill.classList.contains('is-warn'));
+
+    ui.post({
+      type: 'gitSync',
+      status: { enabled: true, phase: 'subdir', label: '已停用', detail: '这本书在另一个 Git 仓库的子目录里' },
+    });
+    assert.equal(badge.textContent, '已停用');
     assert.ok(badge.classList.contains('is-warn'));
     assert.equal(nowBtn.classList.contains('hidden'), true);
     assert.ok(pill.classList.contains('is-warn'));

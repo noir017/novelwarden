@@ -7,6 +7,7 @@
  * - 不是 git 仓库
  * - pull --rebase 冲突时安全 abort、不丢数据不留冲突标记
  * - 推送失败（坏远端）时保留本地提交并报错提示
+ * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
  */
 const { describe, test, before, after } = require('node:test');
@@ -404,6 +405,88 @@ describe('工程库不进 Git', () => {
       assert.deepEqual([DB, `${DB}-wal`].map((f) => inode(path.join(dir, f))), before);
       assert.deepEqual(fs.readdirSync(path.join(dir, '.novelwarden')).filter((n) => n.endsWith('.nwtmp')), []);
       assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
+    } finally {
+      mgr.dispose();
+    }
+  });
+});
+
+describe('工程在大仓库的子目录里', () => {
+  /** 一个接了远端的大仓库，书在 `books/雪夜/`；仓库别处有一份没提交的改动、一份没跟踪的文件。 */
+  async function bookInsideRepo(prefix) {
+    const bare = makeTempDir(`${prefix}bare-`);
+    git(bare, ['init', '--bare', '-b', 'main']);
+    const repo = makeTempDir(`${prefix}repo-`);
+    initGitRepo(repo);
+    const dir = path.join(repo, 'books', '雪夜');
+    fs.mkdirSync(dir, { recursive: true });
+    const project = await initNovelDir(dir);
+    fs.writeFileSync(path.join(repo, '别的项目.md'), '原来的\n', 'utf8');
+    git(repo, ['add', '-A']);
+    git(repo, ['commit', '-m', 'init']);
+    git(repo, ['remote', 'add', 'origin', bare]);
+    git(repo, ['push', '-u', 'origin', 'main']);
+    fs.writeFileSync(path.join(repo, '别的项目.md'), '改到一半\n', 'utf8');
+    fs.writeFileSync(path.join(repo, '没跟踪的.md'), '私人笔记\n', 'utf8');
+    return { bare, repo, dir, project };
+  }
+
+  test('拒绝开启：说明原因，开关不写进 project.json，仓库一个字节不动', async () => {
+    const { bare, repo, project } = await bookInsideRepo('nw-gitsync-sub-');
+    const before = [git(repo, ['status', '--porcelain']), git(repo, ['rev-parse', 'HEAD'])];
+    const notices = [];
+    const mgr = new GitSyncManager(project, { throttleMs: 20, onNotify: (msg, level) => notices.push({ msg, level }) });
+    try {
+      const status = await mgr.setEnabled(true);
+      assert.equal(status.enabled, false);
+      assert.equal(status.phase, 'off');
+      assert.match(status.detail, /子目录/);
+      assert.equal(await project.readGitAutoSync(), false);
+      assert.equal(notices.length, 1);
+      assert.equal(notices[0].level, 'error');
+      assert.ok(notices[0].msg.includes(path.basename(repo)), notices[0].msg);
+
+      mgr.notifyChange('save', 'chapters/001-雪夜.txt');
+      await mgr.syncNow();
+      await sleep(120);
+      assert.deepEqual([git(repo, ['status', '--porcelain']), git(repo, ['rev-parse', 'HEAD'])], before);
+      assert.equal(git(bare, ['rev-parse', 'main']), before[1]);
+    } finally {
+      mgr.dispose();
+    }
+  });
+
+  test('以前就开着的：停下并提示一次，存多少次都不提交；自己建了仓库就接着同步', async () => {
+    const { bare, repo, dir, project } = await bookInsideRepo('nw-gitsync-subon-');
+    await project.setGitAutoSync(true);
+    const head = git(repo, ['rev-parse', 'HEAD']);
+    const notices = [];
+    const mgr = new GitSyncManager(project, { throttleMs: 20, onNotify: (msg, level) => notices.push({ msg, level }) });
+    try {
+      const status = await mgr.init();
+      assert.equal(status.phase, 'subdir');
+      assert.equal(status.enabled, true);
+      assert.match(status.detail, /子目录/);
+      // 刚打开工程时窗口还没连上来，弹了没人看见：留到第一次存盘
+      assert.equal(notices.length, 0);
+
+      for (const text of ['一改。\n', '二改。\n']) {
+        fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), text, 'utf8');
+        mgr.notifyChange('save', 'chapters/001-雪夜.txt');
+        await sleep(200);
+        assert.equal(mgr.getStatus().phase, 'subdir');
+      }
+      assert.equal(git(repo, ['rev-parse', 'HEAD']), head);
+      assert.equal(git(bare, ['rev-parse', 'main']), head);
+      assert.equal(git(repo, ['diff', '--cached', '--name-only']), '');
+      assert.equal(fs.existsSync(path.join(dir, '.novelwarden', '.gitignore')), false);
+      assert.equal(notices.length, 1, JSON.stringify(notices));
+
+      initGitRepo(dir);
+      mgr.notifyChange('save', 'chapters/001-雪夜.txt');
+      await waitFor(() => mgr.getStatus().phase === 'localOnly');
+      assert.equal(git(dir, ['rev-list', '--count', 'HEAD']), '1');
+      assert.equal(git(repo, ['rev-parse', 'HEAD']), head);
     } finally {
       mgr.dispose();
     }

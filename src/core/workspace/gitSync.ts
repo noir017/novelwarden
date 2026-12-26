@@ -7,6 +7,8 @@
  * - **不丢数据、不卡编辑器**：所有 git 命令异步执行并带超时与 `GIT_TERMINAL_PROMPT=0`；`pull --rebase` 撞上冲突时
  *   立即 `git rebase --abort` 恢复工作区（本地提交与用户文件完好无损），并在界面上给出明确提示。
  * - **单飞排队**：同一工程同一时刻只跑一轮同步，同步期间又有新保存则记下待续跑，结束后按节流再跑一轮。
+ * - **只管自己的仓库**：工程根必须就是仓库根。在大仓库的子目录里时，`git add -A` 会把别处没写完的改动一起提交推送，别处有没提交的
+ *   改动时 `pull --rebase` 又次次失败——所以拒绝开启；以前就开着的停在 `subdir`、只提示一次，作者在工程里自己建了仓库就接着同步。
  * - **工程库不进 Git**：它每记一条日志就变，提交进去之后工作区永远是脏的，`pull --rebase` 次次失败。每轮提交之前先补
  *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}）；拉取前后保住本地那一份（{@link holdDatabase}）。
  */
@@ -38,6 +40,8 @@ export type GitSyncPhase =
   | 'synced'
   | 'localOnly'
   | 'notRepo'
+  /** 工程只是某个仓库里的一个子目录：不提交、不推送。 */
+  | 'subdir'
   | 'conflict'
   | 'error';
 
@@ -253,14 +257,28 @@ function errorText(err: unknown): string {
   return [e.stderr, e.stdout, e.message].filter((s) => typeof s === 'string' && s.trim()).join('\n');
 }
 
-export async function probeGitRepo(root: string): Promise<{ ok: true } | { ok: false; reason: 'notInstalled' | 'notRepo' }> {
+type GitRepoProbe = { ok: true } | { ok: false; reason: 'notInstalled' | 'notRepo' } | { ok: false; reason: 'subdir'; top: string };
+
+export async function probeGitRepo(root: string): Promise<GitRepoProbe> {
   try {
     const { stdout } = await runGit(root, ['rev-parse', '--is-inside-work-tree']);
-    return stdout.trim() === 'true' ? { ok: true } : { ok: false, reason: 'notRepo' };
+    if (stdout.trim() !== 'true') {
+      return { ok: false, reason: 'notRepo' };
+    }
+    // 仓库根到这里的相对路径：在仓库根上是空的。不拿 --show-toplevel 跟工程根比字符串，符号链接、Windows 的盘符与斜杠都会对不上。
+    if (!(await runGit(root, ['rev-parse', '--show-prefix'])).stdout.trim()) {
+      return { ok: true };
+    }
+    const top = await runGit(root, ['rev-parse', '--show-toplevel']);
+    return { ok: false, reason: 'subdir', top: top.stdout.trim() };
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code;
     return { ok: false, reason: code === 'ENOENT' ? 'notInstalled' : 'notRepo' };
   }
+}
+
+function subdirDetail(top: string): string {
+  return `这本书在另一个 Git 仓库（${top}）的子目录里，自动同步会把仓库别处的改动一起提交推送，所以不启用。请在工程目录里单独 git init，或把工程搬出那个仓库。`;
 }
 
 export async function probeGitRemote(root: string): Promise<GitRemoteInfo> {
@@ -435,6 +453,7 @@ export class GitSyncManager {
   private throttleTimer: ReturnType<typeof setTimeout> | undefined;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
+  private subdirNotified = false;
 
   constructor(
     private readonly project: NovelProject,
@@ -469,6 +488,16 @@ export class GitSyncManager {
       this.enabled = false;
       this.setStatus(offStatus());
       return this.getStatus();
+    }
+    if (enabled) {
+      const repo = await probeGitRepo(this.project.root);
+      if (!repo.ok && repo.reason === 'subdir') {
+        const detail = subdirDetail(repo.top);
+        this.enabled = false;
+        this.setStatus({ ...offStatus(), detail });
+        this.opts.onNotify?.(detail, 'error');
+        return this.getStatus();
+      }
     }
     await this.project.setGitAutoSync(enabled);
     if (this.disposed) {
@@ -507,13 +536,16 @@ export class GitSyncManager {
     }
     this.clearIdleTimer();
     const count = this.pendingPaths.size;
-    this.setStatus({
-      ...this.status,
-      enabled: true,
-      phase: 'pending',
-      label: '待同步',
-      detail: count > 0 ? `已记录 ${count} 处改动，将在节流窗口结束后自动提交` : '已记录改动，将在节流窗口结束后自动提交',
-    });
+    // 停在子目录里的不说「待同步」：到点只是再看一眼仓库建好了没有，不会提交。
+    if (this.status.phase !== 'subdir') {
+      this.setStatus({
+        ...this.status,
+        enabled: true,
+        phase: 'pending',
+        label: '待同步',
+        detail: count > 0 ? `已记录 ${count} 处改动，将在节流窗口结束后自动提交` : '已记录改动，将在节流窗口结束后自动提交',
+      });
+    }
     if (!this.throttleTimer) {
       this.throttleTimer = setTimeout(() => {
         this.throttleTimer = undefined;
@@ -543,6 +575,9 @@ export class GitSyncManager {
     const repo = await probeGitRepo(this.project.root);
     if (this.disposed || !this.enabled) {
       return this.getStatus();
+    }
+    if (!repo.ok && repo.reason === 'subdir') {
+      return this.stopInSubdir(repo.top, notify);
     }
     if (!repo.ok) {
       const detail =
@@ -591,6 +626,21 @@ export class GitSyncManager {
     return this.getStatus();
   }
 
+  /**
+   * 以前就开着、工程却在大仓库的子目录里：什么都不做，说一次为什么（每存一次盘都弹就成了骚扰）。
+   * 刚打开工程时 `notify` 是假的：那时窗口还没连上来，弹了也没人看见，留到第一次存盘再说；状态徽标一直挂着。
+   */
+  private stopInSubdir(top: string, notify: boolean): GitSyncStatus {
+    const detail = subdirDetail(top);
+    this.setStatus({ enabled: true, phase: 'subdir', label: '已停用', detail });
+    if (notify && !this.subdirNotified) {
+      this.subdirNotified = true;
+      log.warn('Git 自动同步已停用', detail);
+      this.opts.onNotify?.(detail, 'error');
+    }
+    return this.getStatus();
+  }
+
   private async runSync(manual: boolean): Promise<GitSyncStatus> {
     if (this.disposed || !this.enabled) {
       return this.getStatus();
@@ -605,19 +655,24 @@ export class GitSyncManager {
     this.pendingPaths.clear();
     this.pendingTrigger = 'save';
 
-    this.setStatus({
-      ...this.status,
-      enabled: true,
-      phase: 'syncing',
-      label: '同步中…',
-      detail: '正在检查变更并同步到 Git…',
-    });
+    if (prevPhase !== 'subdir') {
+      this.setStatus({
+        ...this.status,
+        enabled: true,
+        phase: 'syncing',
+        label: '同步中…',
+        detail: '正在检查变更并同步到 Git…',
+      });
+    }
 
     try {
       // 1. 检查是否为 git 仓库
       const repo = await probeGitRepo(this.project.root);
       if (this.disposed || !this.enabled) {
         return this.getStatus();
+      }
+      if (!repo.ok && repo.reason === 'subdir') {
+        return this.stopInSubdir(repo.top, true);
       }
       if (!repo.ok) {
         const detail =
