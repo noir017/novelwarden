@@ -20,6 +20,7 @@ import { exists, readTextIfExists, TMP_FILE_GLOB } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
 import { writeOnDisk } from './disk';
+import { clearOwnLock, whileLocking } from './gitLock';
 import { DB_FILES } from './guard';
 
 const log = scoped('Git同步');
@@ -218,10 +219,13 @@ export function classifyGitError(
     };
   }
   if (/index\.lock|Unable to create .*\.lock/i.test(raw)) {
+    const lock = /Unable to create '(.+?\.lock)'/.exec(raw)?.[1];
     return {
       phase: 'error',
       label: '仓库被占用',
-      detail: '检测到另一个 Git 进程正在操作该仓库，请稍后重试。',
+      detail:
+        `仓库里有锁文件${lock ? ` ${lock}` : ''}：可能另一个 Git 正在操作，也可能是上次被强行结束时留下的。你的文件没有动，下次存盘会再试。` +
+        '一直这样的话，先确认没有别的 Git 在用这个仓库（终端、别的编辑器、另一台机器打开的同一个目录），再手动删掉这个文件。',
     };
   }
 
@@ -275,13 +279,16 @@ function runGit(cwd: string, args: string[], timeoutMs = LOCAL_TIMEOUT_MS, input
   });
 }
 
+/** 会改暂存区、要拿 `index.lock` 的那几条走这里：被强杀时认得出锁是自己留下的（gitLock.ts）。 */
+const runLocking: typeof runGit = (cwd, ...rest) => whileLocking(cwd, () => runGit(cwd, ...rest));
+
 function errorText(err: unknown): string {
   const e = err as GitExecError | undefined;
   if (!e) {
     return '';
   }
-  if (e.killed && e.signal) {
-    return 'timed out';
+  if (e.signal) {
+    return e.killed ? 'timed out' : `git 被强行结束了（${e.signal}）`;
   }
   return [e.stderr, e.stdout, e.message].filter((s) => typeof s === 'string' && s.trim()).join('\n');
 }
@@ -421,7 +428,7 @@ async function keepInternalsOut(project: NovelProject): Promise<boolean> {
       await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
     }
     const tracked = IGNORE_RULES.map((rule) => `:(glob)${project.novelDirName}/${rule.replace(/^\//, '')}`);
-    const { stdout } = await runGit(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked, `:(glob)${TMP_FILE_GLOB}`]);
+    const { stdout } = await runLocking(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked, `:(glob)${TMP_FILE_GLOB}`]);
     if (stdout.trim()) {
       log.info('日志库与临时文件已移出 Git 跟踪（本地文件还在）', stdout.trim());
     }
@@ -528,7 +535,7 @@ async function applyTarget(root: string, before: string, target: string): Promis
   const mark = `${APPLYING}${before}`;
   await runGit(root, ['update-ref', mark, target]);
   try {
-    await runGit(root, ['reset', '--keep', target], CHECKOUT_TIMEOUT_MS);
+    await runLocking(root, ['reset', '--keep', target], CHECKOUT_TIMEOUT_MS);
   } catch (err) {
     if (/not uptodate|would be overwritten/i.test(errorText(err))) {
       await runGit(root, ['update-ref', '-d', mark]);
@@ -554,7 +561,7 @@ async function undoHalfApplied(root: string): Promise<number> {
     const before = mark.slice(APPLYING.length);
     // HEAD 不在换之前那一版上：已经换成了，只是记号没来得及删；或作者自己在终端处理过了。
     if ((await headRev(root)) === before) {
-      await runGit(root, ['reset', '-q']);
+      await runLocking(root, ['reset', '-q']);
       const between = (filter: string) => gitPaths(root, ['diff', '--name-only', '-z', '--no-renames', `--diff-filter=${filter}`, before, target]);
       const notTarget = new Set(await gitPaths(root, ['diff', '--name-only', '-z', '--no-renames', target]));
       const back: string[] = [];
@@ -590,7 +597,7 @@ async function isWrittenByGit(root: string, rel: string, target: string): Promis
 /** 对一批路径跑一条 git 命令，分批给：Windows 的命令行放不下几百个长文件名。一条也没有就不跑。 */
 async function gitOnPaths(root: string, args: string[], rels: readonly string[]): Promise<void> {
   for (let i = 0; i < rels.length; i += 100) {
-    await runGit(root, [...args, '--', ...rels.slice(i, i + 100).map((rel) => `:(literal)${rel}`)], CHECKOUT_TIMEOUT_MS);
+    await runLocking(root, [...args, '--', ...rels.slice(i, i + 100).map((rel) => `:(literal)${rel}`)], CHECKOUT_TIMEOUT_MS);
   }
 }
 
@@ -657,7 +664,7 @@ async function takeTheirs(project: NovelProject, before: string, theirs: string)
     return 'moved';
   }
   // 内容没变、只有时间或 inode 变了的（NAS 的共享目录常见）先对一遍，不然会被当成改过。真有改动时它以非 0 退出，不管。
-  await runGit(root, ['update-index', '-q', '--refresh']).catch(() => undefined);
+  await runLocking(root, ['update-index', '-q', '--refresh']).catch(() => undefined);
   return applyTarget(root, before, target);
 }
 
@@ -839,6 +846,7 @@ export class GitSyncManager {
       return this.getStatus();
     }
 
+    await clearOwnLock(this.project.root);
     // 上次换到一半进程就没了的：打开工程就退回去，不等下一次存盘——在那之前作者看到的是缺了几章的书。
     const undone = await undoHalfApplied(this.project.root).catch((err) => {
       log.error('上一次合进远端的改动没写完，也没能退回去，下一轮再试', errorText(err));
@@ -943,6 +951,7 @@ export class GitSyncManager {
         return this.getStatus();
       }
 
+      await clearOwnLock(this.project.root);
       if (await hasUnfinishedMerge(this.project.root)) {
         this.setStatus({ ...this.status, enabled: true, ...UNFINISHED });
         if (manual || !this.unfinishedNotified) {
@@ -962,13 +971,13 @@ export class GitSyncManager {
       let commitSubject = this.status.lastMessage;
 
       const movedOut = await keepInternalsOut(this.project);
-      const statusRes = await runGit(this.project.root, ['status', '--porcelain', '-uall', '--', ...EVERYTHING]);
+      const statusRes = await runLocking(this.project.root, ['status', '--porcelain', '-uall', '--', ...EVERYTHING]);
       const changedFiles = parsePorcelainPaths(statusRes.stdout);
       if (changedFiles.length > 0 || movedOut) {
         const message = buildCommitMessage(changedFiles, trigger);
         try {
-          await runGit(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
-          await runGit(this.project.root, ['commit', '-m', message]);
+          await runLocking(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
+          await runLocking(this.project.root, ['commit', '-m', message]);
           committed = true;
           commitHash = await shortHead(this.project.root);
           commitSubject = message.split('\n')[0];

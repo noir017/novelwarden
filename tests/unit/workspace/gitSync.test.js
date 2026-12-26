@@ -61,6 +61,14 @@ describe('buildCommitMessage', () => {
 });
 
 describe('classifyGitError', () => {
+  test('锁文件：写明是哪一个，index.lock 之外的也算', () => {
+    for (const lock of ['/书/雪 夜/.git/index.lock', 'D:/book/.git/HEAD.lock']) {
+      const r = g.classifyGitError(`fatal: Unable to create '${lock}': File exists.\n\nAnother git process seems to be running`, 'commit');
+      assert.equal(r.label, '仓库被占用');
+      assert.ok(r.detail.includes(lock), r.detail);
+    }
+  });
+
   test('不认得的错：挑 git 报错的那一行，不拿前面的进度当原因', () => {
     const r = g.classifyGitError('Preparing worktree (detached HEAD 1234567)\nfatal: No space left on device\n', 'pull');
     assert.equal(r.phase, 'error');

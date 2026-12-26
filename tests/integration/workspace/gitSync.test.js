@@ -10,11 +10,12 @@
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
  * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容、
- *   仓库里有没做完的合并或变基、本地被忽略的同名文件、换到一半写不动或进程被杀
+ *   仓库里有没做完的合并或变基、本地被忽略的同名文件、换到一半写不动或进程被杀、
+ *   git 被强杀留下 index.lock
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -780,5 +781,76 @@ describe('不丢作者的字', () => {
     assert.equal(git(dir, ['show', 'HEAD:chapters/002-雨夜.txt']), '第二章。');
     assert.equal(text('chapters/002-雨夜.txt'), '远端改的第二章。');
     assert.equal(git(dir, ['for-each-ref', 'refs/novelwarden']), '');
+  });
+
+  describe('git 被强杀留下 index.lock', { skip: process.platform === 'linux' ? false : '只在 Linux 上认得出有没有 git 在跑，别处一律不自动清' }, () => {
+    const NEW = 'chapters/004-新.txt';
+    const lockOf = (dir) => path.join(dir, '.git', 'index.lock');
+    const noteOf = (dir) => path.join(dir, '.git', 'novelwarden-git.json');
+
+    /** `git add` 刚拿到锁就被 kill -9：锁留在仓库里。 */
+    async function killedWhileAdding(t, prefix) {
+      const book = await twoMachines(t, prefix);
+      const { dir, mgr } = book;
+      write(dir, '.gitattributes', 'chapters/004-* filter=boom\n');
+      assert.equal((await mgr.syncNow()).phase, 'synced');
+      git(dir, ['config', 'filter.boom.clean', 'kill -9 $PPID; cat']);
+      write(dir, NEW, '第四章。\n');
+      assert.match((await mgr.syncNow()).detail, /强行结束/);
+      assert.ok(fs.existsSync(lockOf(dir)), '没留下锁，测不到要测的');
+      git(dir, ['config', 'filter.boom.clean', 'cat']);
+      return book;
+    }
+
+    for (const reopened of [false, true]) {
+      test(`就是本程序那次留下的、没有 git 在跑：自动清掉，接着同步（${reopened ? '重开工程' : '同一个进程'}）`, async (t) => {
+        const { bare, dir, project, mgr } = await killedWhileAdding(t, 'nw-gitsync-lock-');
+        let next = mgr;
+        if (reopened) {
+          mgr.dispose();
+          next = new GitSyncManager(project, { throttleMs: 60_000 });
+          t.after(() => next.dispose());
+          await next.init();
+          assert.equal(fs.existsSync(lockOf(dir)), false, '打开工程时就该清掉');
+        }
+        assert.equal((await next.syncNow()).phase, 'synced', next.getStatus().detail);
+        assert.equal(git(bare, ['show', `main:${NEW}`]), '第四章。');
+        assert.equal(fs.existsSync(lockOf(dir)), false);
+        assert.equal(fs.existsSync(noteOf(dir)), false);
+      });
+    }
+
+    const unsure = {
+      '不是本程序留下的': (dir) => fs.rmSync(noteOf(dir), { force: true }),
+      '锁的时间对不上那一次': (dir) => fs.utimesSync(lockOf(dir), new Date(), new Date(Date.now() + 60_000)),
+      '条子是另一台机器记的（共享目录）': (dir) => {
+        const note = JSON.parse(fs.readFileSync(noteOf(dir), 'utf8'));
+        fs.writeFileSync(noteOf(dir), JSON.stringify({ ...note, host: '别的机器' }));
+      },
+      '还有 git 在用这个仓库': async (dir, t) => {
+        const child = spawn('git', ['cat-file', '--batch'], { cwd: path.join(dir, 'chapters'), stdio: ['pipe', 'pipe', 'ignore'] });
+        t.after(() => child.kill());
+        child.stdin.write('HEAD\n');
+        await new Promise((resolve) => child.stdout.once('data', resolve));
+        return () => new Promise((resolve) => child.once('exit', resolve).kill());
+      },
+    };
+    for (const [why, arrange] of Object.entries(unsure)) {
+      test(`${why}：不自动删，提示里写明是哪个文件、怎么处理`, async (t) => {
+        const { bare, dir, mgr } = await killedWhileAdding(t, 'nw-gitsync-lockno-');
+        const undo = await arrange(dir, t);
+        const status = await mgr.syncNow();
+        assert.equal(status.label, '仓库被占用', status.detail);
+        assert.ok(status.detail.includes(fs.realpathSync(lockOf(dir))) && /手动删/.test(status.detail), status.detail);
+        assert.ok(fs.existsSync(lockOf(dir)), '自动删掉了');
+        assert.equal(read(dir, NEW), '第四章。\n');
+
+        // 照提示做（确认没有别的 git 之后手动删掉），就接着同步
+        await undo?.();
+        fs.rmSync(lockOf(dir));
+        assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+        assert.equal(git(bare, ['show', `main:${NEW}`]), '第四章。');
+      });
+    }
   });
 });
