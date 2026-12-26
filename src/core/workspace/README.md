@@ -71,7 +71,7 @@
 | 方法 | 用途与落点规则 |
 |---|---|
 | `writePlot` / `deletePlot` | 按正文镜像路径（无正文按子目录+章号标题）写/删细纲；删细纲同步清除对应章的计划叙事线事件。 |
-| `recordWrittenFrom` / `recordPreflightOk` / `restampPlotChain` | 仅改细纲 frontmatter 对应指纹/放行键，不动正文、不存历史、不给无 frontmatter 手写细纲补头。 |
+| `recordWrittenFrom` / `restampPlotChain` | 仅改细纲 frontmatter 对应指纹键，不动正文、不存历史、不给无 frontmatter 手写细纲补头。 |
 | `patchPlotLore` | 单独/补记设定时仅替换细纲「设定」一节。 |
 | `dropNameCopies` | 删掉一份对象文件里与文件名一致的名字副本（旧版本另记的 `name` / `title` / `no` 与标题行），原样写回不跑 handler；细纲跟着新正文改名之前调。 |
 | `finalizePlot` | 定稿反向更新正文镜像细纲（无则新建），备份旧版进 `.trash/` 与历史并刷指纹。 |

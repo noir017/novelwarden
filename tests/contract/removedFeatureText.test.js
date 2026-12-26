@@ -19,7 +19,7 @@ const REMOVED = /情节大纲|批量写章|审稿|修稿|补齐架构|拆细纲|
 
 const SOURCE_DIRS = ['src', 'media/src', 'extensions'];
 /** 提示词，与构建时生成的内嵌资源。 */
-const SKIP_SOURCE = /Prompt\.ts$|(?:^|\/)(?:embedded|mediaAssets|generated)\.ts$/;
+const SKIP_SOURCE = /Prompt\.ts$|(?:^|\/)(?:mediaAssets|generated)\.ts$/;
 
 function listFiles(rel, ext) {
   const abs = path.join(ROOT, rel);

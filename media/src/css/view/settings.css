@@ -371,16 +371,6 @@ button.settings-subtab.active {
 
 /* 「技能」那一页：检查卡与技能库的每一行。 */
 
-.skill-install {
-  display: flex;
-  gap: 6px;
-}
-
-.skill-install input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
 .skill-card {
   display: flex;
   flex-direction: column;

@@ -1,11 +1,6 @@
 /**
- * 预检的永久放行落在细纲 frontmatter 里（五期补遗 §2）：`Workspace.recordPreflightOk`。
- *
- * | 断言 | 为什么 |
- * |---|---|
- * | 记进 `preflightOk`，同名换成新理由，别的原样留着；正文一个字节不动 | 只改 `---` 之间那一段 |
- * | 手写的细纲（没有 frontmatter）不补 | 补一段 frontmatter 等于把它拉进指纹链 |
- * | 改名留着，重新生成这一章的细纲就丢掉 | 重排过的出场是新的安排，要再问一次 |
+ * 细纲 frontmatter 里的 `preflightOk`：从前写前预检的放行记号。预检已经删了，不再有地方写它，但旧书的细纲里还有——
+ * 作者填的理由，改名时原样留着（定稿时留着在 hashChain.test.js，复制时在 copy.test.js）。
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -44,31 +39,14 @@ const okOf = async (rel) => {
   return JSON.parse(JSON.stringify((await t.project.readPlot(rel)).preflightOk));
 };
 
-describe('recordPreflightOk', () => {
-  test('记进 frontmatter，正文一个字节不动', async () => {
-    const body = t.read(P8).split('\n---\n').slice(1).join('\n---\n');
-    assert.equal(await ws.recordPreflightOk(P8, [{ name: '沈秋', reason: '托梦' }]), true);
-    assert.deepEqual(await okOf(P8), [{ name: '沈秋', reason: '托梦' }]);
-    assert.equal(t.read(P8).split('\n---\n').slice(1).join('\n---\n'), body);
-  });
-
-  test('同名换成新理由，别的原样留着', async () => {
-    await ws.recordPreflightOk(P8, [{ name: '李叔', reason: '回忆' }]);
-    await ws.recordPreflightOk(P8, [{ name: '沈秋', reason: '幻象' }]);
-    assert.deepEqual(await okOf(P8), [{ name: '李叔', reason: '回忆' }, { name: '沈秋', reason: '幻象' }]);
-  });
-
-  test('手写的细纲（没有 frontmatter）不补', async () => {
-    const rel = '.novelwarden/summaries/009-手写.md';
-    t.write(rel, '# 第9章 手写\n\n## 关键事件\n\n沈秋出场\n');
-    assert.equal(await ws.recordPreflightOk(rel, [{ name: '沈秋', reason: '回忆' }]), false);
-    assert.doesNotMatch(t.read(rel), /preflightOk/);
-  });
-
+describe('旧细纲里的 preflightOk', () => {
   test('改名留着', async () => {
-    t.project.invalidate();
+    t.write(P8, t.read(P8).replace('---\n', '---\npreflightOk: [李叔：回忆, 沈秋：幻象]\n'));
+    const kept = [{ name: '李叔', reason: '回忆' }, { name: '沈秋', reason: '幻象' }];
+    assert.deepEqual(await okOf(P8), kept);
     const plot = await t.project.readPlot(P8);
     const to = await ws.writePlot({ ...plot, title: '夜渡' }, P8);
-    assert.deepEqual(await okOf(to), [{ name: '李叔', reason: '回忆' }, { name: '沈秋', reason: '幻象' }]);
+    assert.notEqual(to, P8);
+    assert.deepEqual(await okOf(to), kept);
   });
 });

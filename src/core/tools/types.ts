@@ -109,8 +109,6 @@ export interface ToolResult {
   display?: ToolDisplay;
   /** 出错了。**模型看得到**，据此重试或换路——所以要写成它能照着改的话。 */
   error?: string;
-  /** 这一次产出的草稿 id。调用方据此当场问一句「写不写」，不必去翻 store。 */
-  draftIds?: string[];
 }
 
 /**
@@ -192,7 +190,6 @@ export interface ToolInvocation {
   text: string;
   error?: string;
   display?: ToolDisplay;
-  draftIds: string[];
   elapsedMs: number;
 }
 

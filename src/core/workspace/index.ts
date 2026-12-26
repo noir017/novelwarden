@@ -67,14 +67,11 @@ import {
 } from '../model/project';
 import {
   PlotSections,
-  PreflightOk,
   THREADS_PENDING_KEY,
   WritablePlot,
-  parsePlotFile,
   parsePlotFileName,
   plotFileName,
   renderPlotFile,
-  renderPreflightOk,
 } from '../model/plotFile';
 import { PLOT_THREADS_KEY } from '../model/plotThreads';
 import {
@@ -758,33 +755,6 @@ export class Workspace {
   }
 
   /**
-   * 一致性预检的永久放行（五期补遗 §2）：把「这几个人在这一章出场是刻意的安排」记进这一章细纲的
-   * frontmatter（`preflightOk`，一行「名字：理由」）。同名的换成新理由，其余原样留着。
-   *
-   * 与 {@link recordWrittenFrom} 同一种写法：只改 `---` 之间那一段。细纲没有 frontmatter（作者
-   * 手写的）就不补——补一段 frontmatter 等于把它拉进指纹链（handlers/plot.ts 的第 18a 条）。
-   * 返回是否确实记上了。
-   */
-  async recordPreflightOk(plotRelPath: string, entries: readonly PreflightOk[]): Promise<boolean> {
-    const abs = this.project.pathOf(plotRelPath);
-    const raw = await readTextIfExists(abs).catch(() => undefined);
-    if (raw === undefined || entries.length === 0) {
-      return false;
-    }
-    const current = parsePlotFile(raw, plotRelPath).preflightOk;
-    const merged = [...current.filter((e) => !entries.some((n) => n.name === e.name)), ...entries];
-    const next = rewriteFrontmatter(raw, { preflightOk: renderPreflightOk(merged) });
-    if (next === undefined) {
-      return false;
-    }
-    if (next !== raw) {
-      await writeOnDisk(this.project, abs, next);
-      this.project.invalidate();
-    }
-    return true;
-  }
-
-  /**
    * 全书替换收尾时给细纲的指纹链补账（`features/bookReplace.ts`，第 18 条）：只改 frontmatter 里给出的那几个
    * 指纹键——`upstreamHash` / `writtenFrom` / `sourceHash`，值为 undefined 就是删掉这个键——正文一个字节不动。
    * 与 {@link recordWrittenFrom} 同一种写法：只改 `---` 之间那一段、不存历史版本（不吞任何内容）、没有 frontmatter
@@ -1363,7 +1333,7 @@ export class Workspace {
 
   /**
    * 领域写入器的落盘：目标已有内容就先存一版历史（history.ts，绝不抛），再整份写下去。
-   * 只改 frontmatter 一个键的记账（`recordWrittenFrom` / `recordPreflightOk`）不走这里——它们不吞任何内容。
+   * 只改 frontmatter 一个键的记账（`recordWrittenFrom`）不走这里——它们不吞任何内容。
    */
   private async overwrite(rel: string, text: string): Promise<void> {
     await snapshotBeforeWrite(this.project, rel, text);

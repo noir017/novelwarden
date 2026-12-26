@@ -214,17 +214,11 @@ describe('invoke 绝不抛', () => {
     assert.equal(r.text, '路径超出工程目录');
   });
 
-  test('成功时带出 draftIds 与耗时', async () => {
-    const ok = def({ name: 'gen', run: async () => ({ text: '好了', draftIds: ['d1'] }) });
+  test('成功时带出耗时', async () => {
+    const ok = def({ name: 'gen', run: async () => ({ text: '好了' }) });
     const r = await new reg.ToolRegistry([ok], ENV).invoke('gen', { path: 'a.md' }, run());
     assert.equal(r.ok, true);
-    assert.deepEqual(r.draftIds, ['d1']);
     assert.equal(typeof r.elapsedMs, 'number');
-  });
-
-  test('没产出草稿时 draftIds 是空数组而不是 undefined', async () => {
-    const r = await new reg.ToolRegistry([def()], ENV).invoke('read', { path: 'a.md' }, run());
-    assert.deepEqual(r.draftIds, []);
   });
 });
 
