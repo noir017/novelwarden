@@ -9,7 +9,8 @@
  * - 推送失败（坏远端）时保留本地提交并报错提示
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
- * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容
+ * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容、
+ *   仓库里有没做完的合并或变基
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -507,7 +508,7 @@ describe('不丢作者的字', () => {
   };
 
   /** 一本接了远端的书（自动同步已开），外加另一台机器上的一份克隆。 */
-  async function twoMachines(t, prefix) {
+  async function twoMachines(t, prefix, throttleMs = 60_000) {
     const bare = makeTempDir(`${prefix}bare-`);
     git(bare, ['init', '--bare', '-b', 'main']);
     const dir = makeTempDir(`${prefix}work-`);
@@ -523,7 +524,7 @@ describe('不丢作者的字', () => {
     git(peer, ['clone', bare, '.']);
     initPeer(peer);
     const notices = [];
-    const mgr = new GitSyncManager(project, { throttleMs: 60_000, onNotify: (msg, level) => notices.push({ msg, level }) });
+    const mgr = new GitSyncManager(project, { throttleMs, onNotify: (msg, level) => notices.push({ msg, level }) });
     t.after(() => mgr.dispose());
     await mgr.init();
     return { bare, dir, project, peer, mgr, notices };
@@ -639,4 +640,36 @@ describe('不丢作者的字', () => {
     assert.equal(read(dir, 'chapters/009-番外.txt'), '远端加了番外。\n');
     assert.equal(git(bare, ['ls-tree', '-r', '--name-only', 'main']).includes('.db'), false);
   });
+
+  for (const how of ['merge', 'rebase']) {
+    test(`仓库里有没做完的 ${how}：不提交、不动工作区，提示一次；做完了接着同步`, async (t) => {
+      const { bare, dir, peer, mgr, notices } = await twoMachines(t, `nw-gitsync-mid${how}-`, 20);
+      peerPush(peer, { [ONE]: '远端改的第一章。\n' });
+      write(dir, ONE, '本地改的第一章。\n');
+      commitAll(dir, '本地');
+      git(dir, ['fetch']);
+      assert.throws(() => git(dir, [how, 'origin/main']));
+      const head = git(dir, ['rev-parse', 'HEAD']);
+      const marked = read(dir, ONE);
+      assert.match(marked, /<<<<<<</);
+
+      for (const text of ['冲突还没解决时写的。\n', '又写了一点。\n']) {
+        write(dir, 'chapters/003-晴.txt', text);
+        mgr.notifyChange('save', 'chapters/003-晴.txt');
+        await waitFor(() => mgr.getStatus().label === '合并没做完');
+      }
+      assert.equal(git(dir, ['rev-parse', 'HEAD']), head);
+      assert.equal(read(dir, ONE), marked);
+      assert.equal(read(dir, 'chapters/003-晴.txt'), '又写了一点。\n');
+      assert.equal(notices.length, 1, JSON.stringify(notices));
+      assert.match(notices[0].msg, /没做完/);
+
+      write(dir, ONE, '两边合好的第一章。\n');
+      git(dir, ['add', '-A']);
+      git(dir, ['-c', 'core.editor=true', how, '--continue']);
+      assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+      assert.equal(git(bare, ['show', `main:${ONE}`]), '两边合好的第一章。');
+      assert.equal(git(bare, ['show', 'main:chapters/003-晴.txt']), '又写了一点。');
+    });
+  }
 });

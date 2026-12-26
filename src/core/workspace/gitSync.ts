@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { readTextIfExists } from '../model/fs';
+import { exists, readTextIfExists } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
 import { writeOnDisk } from './disk';
@@ -407,6 +407,23 @@ function databaseSpecs(project: NovelProject): string[] {
   return DB_FILES.map((name) => `:(glob)${project.novelDirName}/${name}*`);
 }
 
+/**
+ * 仓库里有没做完的合并、变基、拣选或还原。这时 `git add -A` 会把还带着冲突标记的正文当成处理好了提交、推上去；变基停在半路上时，
+ * 之后写的字又都提交在游离 HEAD 上，作者一中止变基就跟着没了。所以整轮不做，等作者在终端做完。
+ */
+async function hasUnfinishedMerge(root: string): Promise<boolean> {
+  const gitDir = (await runGit(root, ['rev-parse', '--absolute-git-dir'])).stdout.trim();
+  const marks = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply'];
+  return (await Promise.all(marks.map((name) => exists(path.join(gitDir, name))))).includes(true);
+}
+
+const UNFINISHED = {
+  phase: 'conflict' as const,
+  label: '合并没做完',
+  detail:
+    '仓库里有一次没做完的合并或变基，自动同步先停着，新写的只存在本地、没有提交。请在终端把冲突解决完（git status 会写下一步怎么做）。要放弃的话，先把这之后写的内容另存一份：放弃会把文件退回原样。',
+};
+
 /** 临时工作树的目录名前缀（在 `.git` 里）。 */
 const ASIDE_PREFIX = 'novelwarden-sync-';
 /** 这么久还在的临时工作树是上次进程被杀留下的（另一个窗口正用着的不会这么老）。 */
@@ -535,6 +552,8 @@ export class GitSyncManager {
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private disposed = false;
   private subdirNotified = false;
+  /** 「合并没做完」说过了：一直没做完时，存一次盘弹一次就成了骚扰。 */
+  private unfinishedNotified = false;
 
   constructor(
     private readonly project: NovelProject,
@@ -772,6 +791,16 @@ export class GitSyncManager {
         }
         return this.getStatus();
       }
+
+      if (await hasUnfinishedMerge(this.project.root)) {
+        this.setStatus({ ...this.status, enabled: true, ...UNFINISHED });
+        if (manual || !this.unfinishedNotified) {
+          this.unfinishedNotified = true;
+          this.opts.onNotify?.(UNFINISHED.detail, 'error');
+        }
+        return this.getStatus();
+      }
+      this.unfinishedNotified = false;
 
       // 2. 检查变更并自动 git add -A && git commit
       let committed = false;
