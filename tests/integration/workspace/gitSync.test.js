@@ -10,7 +10,7 @@
  * - 工程在大仓库的子目录里：拒绝开启；已经开着的停下、提示一次，不提交也不推送
  * - 工程库不进 Git：自动补忽略规则，已跟踪的移出跟踪、本地那份一个字节不动
  * - 不丢作者的字：git 自己出错、合并途中作者又存盘、远端退回旧版、合并提交里手写的内容、
- *   仓库里有没做完的合并或变基、本地被忽略的同名文件
+ *   仓库里有没做完的合并或变基、本地被忽略的同名文件、换到一半写不动或进程被杀
  */
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -695,5 +695,57 @@ describe('不丢作者的字', () => {
     assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
     assert.equal(read(dir, 'drafts/001-雪 夜.txt'), '另一台的草稿。\n');
     assert.equal(read(dir, 'drafts/001-本机.txt'), '只在这台机器上的草稿。\n');
+  });
+
+  const noPosix = process.platform === 'win32' ? 'Windows 上没有对应的权限位与信号' : process.getuid() === 0 ? 'root 不受只读目录限制' : false;
+
+  test('正文目录只读、远端的改动只写进去一半：退回原样，本地的细纲不会被当成删掉', { skip: noPosix }, async (t) => {
+    const { bare, dir, peer, mgr } = await twoMachines(t, 'nw-gitsync-readonly-');
+    const card = '.novelwarden/characters/阿 雪.md';
+    peerPush(peer, { [ONE]: '远端改的第一章。\n', '.novelwarden/characters/老周.md': '远端新加的角色。\n', '.novelwarden/project.json': `${read(peer, '.novelwarden/project.json')}\n` });
+    write(dir, card, '本地刚写的角色卡。\n');
+    const manifest = read(dir, '.novelwarden/project.json');
+    fs.chmodSync(path.join(dir, 'chapters'), 0o555);
+    t.after(() => fs.chmodSync(path.join(dir, 'chapters'), 0o755));
+    for (let round = 0; round < 2; round++) {
+      const status = await mgr.syncNow();
+      assert.ok(fs.existsSync(path.join(dir, card)), '本地刚写的角色卡没了');
+      assert.equal(status.label, '写不进工程目录', status.detail);
+      assert.equal(read(dir, card), '本地刚写的角色卡。\n');
+      assert.equal(read(dir, '.novelwarden/project.json'), manifest);
+      assert.equal(git(dir, ['status', '--porcelain']), '');
+    }
+    fs.chmodSync(path.join(dir, 'chapters'), 0o755);
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    assert.equal(read(dir, ONE), '远端改的第一章。\n');
+    assert.equal(git(bare, ['show', `main:${card}`]), '本地刚写的角色卡。');
+  });
+
+  test('换到一半进程被杀：重开之后先退回去，没写出来的那一章不会被当成删掉推上去', { skip: noPosix }, async (t) => {
+    const { bare, dir, project, peer, mgr } = await twoMachines(t, 'nw-gitsync-killed-');
+    const text = (rel) => git(bare, ['show', `main:${rel}`]);
+    peerPush(peer, { '.gitattributes': 'chapters/002-* filter=boom\n' });
+    assert.equal((await mgr.syncNow()).phase, 'synced');
+    git(peer, ['pull']);
+    peerPush(peer, { [ONE]: '远端改的第一章。\n', 'chapters/002-雨夜.txt': '远端改的第二章。\n', 'chapters/003-晴.txt': '远端改的第三章。\n' });
+    // 写到第二章那一刻杀掉正在换工作区的 git（临时工作树里照常）：旧的已经删了、新的还没写
+    git(dir, ['config', 'filter.boom.smudge', 'case "$PWD" in *novelwarden-sync-*) cat ;; *) kill -9 $PPID ;; esac']);
+    write(dir, 'chapters/004-新.txt', '本地新写的第四章。\n');
+    assert.equal((await mgr.syncNow()).phase, 'error');
+    assert.equal(fs.existsSync(path.join(dir, 'chapters/002-雨夜.txt')), false, '没卡在想要的那个点上');
+    mgr.dispose();
+
+    git(dir, ['config', 'filter.boom.smudge', 'cat']);
+    fs.rmSync(path.join(dir, '.git', 'index.lock'));
+    write(dir, 'chapters/003-晴.txt', '重开之后写的第三章。\n');
+    const again = new GitSyncManager(project, { throttleMs: 60_000 });
+    t.after(() => again.dispose());
+    await again.init();
+    assert.equal(read(dir, 'chapters/002-雨夜.txt'), '第二章。\n', '打开工程时就该退回来');
+    assert.equal((await again.syncNow()).phase, 'conflict');
+    assert.equal(read(dir, 'chapters/003-晴.txt'), '重开之后写的第三章。\n');
+    assert.equal(git(dir, ['show', 'HEAD:chapters/002-雨夜.txt']), '第二章。');
+    assert.equal(text('chapters/002-雨夜.txt'), '远端改的第二章。');
+    assert.equal(git(dir, ['for-each-ref', 'refs/novelwarden']), '');
   });
 });

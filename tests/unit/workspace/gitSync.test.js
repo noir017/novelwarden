@@ -61,6 +61,13 @@ describe('buildCommitMessage', () => {
 });
 
 describe('classifyGitError', () => {
+  test('不认得的错：挑 git 报错的那一行，不拿前面的进度当原因', () => {
+    const r = g.classifyGitError('Preparing worktree (detached HEAD 1234567)\nfatal: No space left on device\n', 'pull');
+    assert.equal(r.phase, 'error');
+    assert.match(r.detail, /No space left/);
+    assert.match(g.classifyGitError('hook declined', 'commit').detail, /hook declined/);
+  });
+
   test('识别冲突、网络、认证、未配身份、推送被拒', () => {
     assert.equal(g.classifyGitError('CONFLICT (content): Merge conflict in chapters/001.txt', 'pull').phase, 'conflict');
     assert.equal(g.classifyGitError('fatal: Could not resolve host: example.com', 'push').label, '推送失败');

@@ -168,13 +168,23 @@ function blockedByIgnored(files: readonly string[]): typeof MERGE_CONFLICT {
   };
 }
 
+function unwritable(why: string): { phase: 'error'; label: string; detail: string } {
+  return {
+    phase: 'error',
+    label: '写不进工程目录',
+    detail: `远端的新内容写不进工程目录，已经退回原样，本地提交都在。请检查目录权限和磁盘空间。（${why}）`,
+  };
+}
+
 /** 将常见 git 报错翻译成简明人话，并区分冲突与普通错误。 */
 export function classifyGitError(
   stderr: string,
   phase: 'commit' | 'pull' | 'push'
 ): { phase: 'conflict' | 'error'; label: string; detail: string } {
   const raw = stderr.trim();
-  const firstLine = raw.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? '';
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  // git 先打进度再报错：优先挑报错那一行
+  const firstLine = lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? '';
 
   if (/CONFLICT|could not apply|Merge conflict|rebase in progress|needs merge/i.test(raw)) {
     return MERGE_CONFLICT;
@@ -448,6 +458,7 @@ const ASIDE_STALE_MS = 60 * 60_000;
  * 那一版再一个个重放，中途作者存的字会让它停下，`rebase --abort` 又把工作区整个退回去，刚存的就没了；进程死在半路，正文里就
  * 留着冲突标记。放到旁边做，这几种都不存在：没合成就扔掉，本地还是原样。
  *
+ * - 本地没有要合的（`ahead` 为 0）也照走一遍：临时工作树与书在同一块盘上，整本先写得下，换过去时才不会写到一半没了空间。
  * - 本地没推的提交里有合并（作者在终端处理过冲突）时改用 `merge`：变基会丢掉合并提交，连同作者在里面手写的内容。
  * - `--no-fork-point`：远端被退回旧版（强推、从备份恢复）时，缺省的算法会把已经推过的本地提交当成「远端不要了」一起丢掉。
  * - 远端带着工程库（另一台还是旧版本）时在这里就摘掉，换过去时碰不到本地那一份。
@@ -495,6 +506,86 @@ async function dropStaleAsides(root: string, gitDir: string): Promise<void> {
   }
 }
 
+/** 「正在换到哪一版」的记号：`refs/novelwarden/applying/<换之前的提交>` 指着要换到的提交。 */
+const APPLYING = 'refs/novelwarden/applying/';
+
+/**
+ * 把工作区与当前分支从 `before` 换到 `target`。`moved`：要换的文件里有作者刚存、还没提交的，git 整个拒绝了，一个字节没动。
+ *
+ * git 是先删旧的再写新的、一份份来。写到一半不成（目录只读、磁盘满、进程被杀）时，HEAD 没动，工作区里却有的已经换了、有的已经
+ * 删了——下一轮 `add -A` 会把那些「删除」当成作者的改动提交并推走。所以先留个记号，没换成就退回去（{@link undoHalfApplied}）；
+ * 进程死在半路的，记号还在，下一轮开头再退。
+ */
+async function applyTarget(root: string, before: string, target: string): Promise<'ok' | 'moved' | { unwritable: string }> {
+  const mark = `${APPLYING}${before}`;
+  await runGit(root, ['update-ref', mark, target]);
+  try {
+    await runGit(root, ['reset', '--keep', target], CHECKOUT_TIMEOUT_MS);
+  } catch (err) {
+    if (/not uptodate|would be overwritten/i.test(errorText(err))) {
+      await runGit(root, ['update-ref', '-d', mark]);
+      return 'moved';
+    }
+    log.error('远端的新内容没写完，退回去', errorText(err));
+    await undoHalfApplied(root);
+    return { unwritable: errorText(err).split('\n')[0] };
+  }
+  await runGit(root, ['update-ref', '-d', mark]);
+  return 'ok';
+}
+
+/**
+ * 上一次换到一半没换成的，退回换之前那一版：只动 git 写过的——跟要换到的那版一字不差的、没了的、只写了个开头的。这之后作者
+ * 存过的留着。返回退了几份。远端新增、已经写出来的那几份收掉（下次合并时会再来）。没有记号时什么都不做。退不回去就抛，记号留着：这一轮不能往下提交。
+ */
+async function undoHalfApplied(root: string): Promise<number> {
+  let undone = 0;
+  const { stdout } = await runGit(root, ['for-each-ref', '--format=%(refname) %(objectname)', APPLYING]);
+  for (const line of stdout.split('\n').filter(Boolean)) {
+    const [mark, target] = line.split(' ');
+    const before = mark.slice(APPLYING.length);
+    // HEAD 不在换之前那一版上：已经换成了，只是记号没来得及删；或作者自己在终端处理过了。
+    if ((await headRev(root)) === before) {
+      await runGit(root, ['reset', '-q']);
+      const between = (filter: string) => gitPaths(root, ['diff', '--name-only', '-z', '--no-renames', `--diff-filter=${filter}`, before, target]);
+      const notTarget = new Set(await gitPaths(root, ['diff', '--name-only', '-z', '--no-renames', target]));
+      const back: string[] = [];
+      for (const rel of await between('MTD')) {
+        if (!notTarget.has(rel) || (await isWrittenByGit(root, rel, target))) {
+          back.push(rel);
+        }
+      }
+      const added: string[] = [];
+      for (const rel of await between('A')) {
+        if ((await exists(path.join(root, rel))) && (await isWrittenByGit(root, rel, target))) {
+          added.push(rel);
+        }
+      }
+      await gitOnPaths(root, ['checkout', before], back);
+      await gitOnPaths(root, ['clean', '-f', '-q'], added);
+      undone += back.length + added.length;
+      log.warn(`上一次合进远端的改动没写完，已退回 ${undone} 份文件`);
+    }
+    await runGit(root, ['update-ref', '-d', mark]);
+  }
+  return undone;
+}
+
+/** 这份文件是换到一半时 git 弄成这样的：没了，或内容是 `target` 那一版的全部或开头一截（磁盘满了、进程死了）。 */
+async function isWrittenByGit(root: string, rel: string, target: string): Promise<boolean> {
+  const now = await fs.readFile(path.join(root, rel), 'utf8').catch(() => '');
+  const full = await runGit(root, ['cat-file', '--filters', `${target}:${rel}`]).catch(() => undefined);
+  // 末尾可能断在一个字的中间
+  return now === '' || (full?.stdout ?? '').startsWith(now.replace(/\uFFFD+$/, ''));
+}
+
+/** 对一批路径跑一条 git 命令，分批给：Windows 的命令行放不下几百个长文件名。一条也没有就不跑。 */
+async function gitOnPaths(root: string, args: string[], rels: readonly string[]): Promise<void> {
+  for (let i = 0; i < rels.length; i += 100) {
+    await runGit(root, [...args, '--', ...rels.slice(i, i + 100).map((rel) => `:(literal)${rel}`)], CHECKOUT_TIMEOUT_MS);
+  }
+}
+
 /** 一条带 `-z` 的命令列出的路径：中文、空格、引号都原样。 */
 async function gitPaths(root: string, args: string[], input?: string): Promise<string[]> {
   return (await runGit(root, args, LOCAL_TIMEOUT_MS, input)).stdout.split('\0').filter(Boolean);
@@ -531,8 +622,8 @@ async function ignoredInTheWay(root: string, before: string, target: string): Pr
 }
 
 /** `conflict`：两边改了同一处；`moved`：这期间作者又存了要换的那几份（或另一个进程提交过），下一轮再来；
- * `blocked`：会盖掉本地没进 Git 的这几份。三种都什么也没动。 */
-type TakeResult = 'ok' | 'conflict' | 'moved' | { blocked: string[] };
+ * `blocked`：会盖掉本地没进 Git 的这几份；`unwritable`：写到一半不成（git 说的原因），已经退回去。四种工作区都还是原样。 */
+type TakeResult = 'ok' | 'conflict' | 'moved' | { blocked: string[] } | { unwritable: string };
 
 /**
  * 让工作区与当前分支跟上远端的 `theirs`（一个提交）。`before` 是现在的 HEAD，工作区刚提交过。
@@ -546,8 +637,7 @@ async function takeTheirs(project: NovelProject, before: string, theirs: string)
   if (behind === 0) {
     return 'ok';
   }
-  const database = await runGit(root, ['diff', '--name-only', before, theirs, '--', ...databaseSpecs(project)]);
-  const target = ahead === 0 && !database.stdout.trim() ? theirs : await mergeAside(project, before, theirs, ahead);
+  const target = await mergeAside(project, before, theirs, ahead);
   if (!target) {
     return 'conflict';
   }
@@ -560,15 +650,7 @@ async function takeTheirs(project: NovelProject, before: string, theirs: string)
   }
   // 内容没变、只有时间或 inode 变了的（NAS 的共享目录常见）先对一遍，不然会被当成改过。真有改动时它以非 0 退出，不管。
   await runGit(root, ['update-index', '-q', '--refresh']).catch(() => undefined);
-  try {
-    await runGit(root, ['reset', '--keep', target], CHECKOUT_TIMEOUT_MS);
-  } catch (err) {
-    if (/not uptodate|would be overwritten/i.test(errorText(err))) {
-      return 'moved';
-    }
-    throw err;
-  }
-  return 'ok';
+  return applyTarget(root, before, target);
 }
 
 function defaultThrottleMs(explicit?: number): number {
@@ -749,6 +831,15 @@ export class GitSyncManager {
       return this.getStatus();
     }
 
+    // 上次换到一半进程就没了的：打开工程就退回去，不等下一次存盘——在那之前作者看到的是缺了几章的书。
+    const undone = await undoHalfApplied(this.project.root).catch((err) => {
+      log.error('上一次合进远端的改动没写完，也没能退回去，下一轮再试', errorText(err));
+      return 0;
+    });
+    if (undone > 0) {
+      this.opts.onExternalChange?.();
+    }
+
     const remote = await probeGitRemote(this.project.root);
     if (this.disposed || !this.enabled) {
       return this.getStatus();
@@ -853,6 +944,9 @@ export class GitSyncManager {
         return this.getStatus();
       }
       this.unfinishedNotified = false;
+
+      // 上一轮换到一半进程就没了的，先退回去，别把那一半当成作者的改动提交
+      await undoHalfApplied(this.project.root);
 
       // 2. 检查变更并自动 git add -A && git commit
       let committed = false;
@@ -987,7 +1081,7 @@ export class GitSyncManager {
           });
           return this.getStatus();
         } else if (taken !== 'ok') {
-          trouble = blockedByIgnored(taken.blocked);
+          trouble = 'blocked' in taken ? blockedByIgnored(taken.blocked) : unwritable(taken.unwritable);
         }
       } catch (err) {
         trouble = classifyGitError(errorText(err), 'pull');
