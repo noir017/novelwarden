@@ -367,6 +367,12 @@ function freshLinesOf(before: string, after: string): (raw: string) => boolean {
   return (raw) => fresh.has(raw);
 }
 
+/** 改完之后 frontmatter 里比改前多出重复行的那个字段；老文件里原有的重复不挡这次修改。 */
+function repeatedField(before: string, after: string): string | undefined {
+  const countOf = (text: string, key: string): number => inspectFrontmatter(text).entries.filter((e) => e.key === key).length;
+  return inspectFrontmatter(after).entries.find(({ key }) => countOf(after, key) > Math.max(1, countOf(before, key)))?.key;
+}
+
 const SECTION_HEADING = /^#{2,3}\s+(.+?)\s*$/gm;
 
 /** 文件里出现的 `##` / `###` 标题（去掉末尾冒号），按出现顺序。 */
@@ -386,6 +392,11 @@ async function guardEdit(
   recognized: string[],
   changed: string[]
 ): Promise<string | undefined> {
+  // 同一个字段多出一行：解析只认最后一行，把假的插在真的前面，值看着没变，下面 (a) 拦不住。
+  const repeated = repeatedField(before, after);
+  if (repeated !== undefined) {
+    return `改完之后 frontmatter 里有不止一行 ${repeated}：一个字段只能写一行。未落盘。`;
+  }
   // (a) 程序记的账与名字：改了就拒（伪造 sourceHash 等于伪造同步）。
   for (const key of [...MACHINE_FIELDS, ...EDITOR_FIELDS, 'name', 'title']) {
     if (frontmatterValue(before, key) !== frontmatterValue(after, key)) {

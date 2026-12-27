@@ -411,6 +411,36 @@ describe('#小节：只在这一节里改，改完当场校验', () => {
     assert.equal(t.read(rel), before_);
   });
 
+  // 解析只认最后一行：假的插在真的前面，解析出来的值没变。
+  for (const [what, line] of [['程序记的账', 'sourceHash: 0123456789abcdef'], ['可写字段', 'targetWords: 9000']]) {
+    test(`在 frontmatter 里多插一行同名的${what}：拒，磁盘不动`, async () => {
+      const rel = '.novelwarden/summaries/002-藏书阁.md';
+      const key = line.split(':')[0];
+      if (!t.read(rel).includes(`${key}:`)) {
+        t.write(rel, t.read(rel).replace(/^---\n/, `---\n${key}: 3000\n`));
+        project.invalidate();
+      }
+      const before_ = t.read(rel);
+      const real = new RegExp(`^${key}: .*$`, 'm').exec(before_)[0];
+      for (const args of [{ old: real, new: `${line}\n${real}` }, { edits: [{ old: real, new: `${line}\n${real}` }] }]) {
+        const r = await run({ target: 'plot:2', ...args });
+        assert.ok(r.error && r.error.includes(`不止一行 ${key}`), JSON.stringify(r));
+        assert.equal(t.read(rel), before_);
+      }
+    });
+  }
+
+  test('文件里原来就有重复的字段：不挡改别处', async () => {
+    const rel = '.novelwarden/characters/林昀.md';
+    const saved = t.read(rel);
+    t.write(rel, saved.replace(/^gender: .*$/m, (l) => `${l}\n${l}`));
+    project.invalidate();
+    const r = await run({ target: 'character:林昀#身份', old: '外门弟子', new: '外门杂役' });
+    t.write(rel, saved);
+    project.invalidate();
+    assert.equal(r.error, undefined, r.error);
+  });
+
   test('改可写字段：照 write #字段 的规矩校验', async () => {
     const bad = await run({ target: 'character:林昀', old: 'gender: 男', new: 'gender: 一个说不清楚的性别写法' });
     assert.ok(bad.error && bad.error.includes('8'), JSON.stringify(bad));
