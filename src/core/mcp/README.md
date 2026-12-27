@@ -53,7 +53,8 @@ VS Code 壳在首个托管 ACP 会话启动时懒起一个仅监听 `127.0.0.1` 
 
 花钱或写盘的调用（`gate: 'mutating'`）不在对话页上等作者点：跑在两个作用域里（`controller/mcp.ts`）——
 
-- **替作者作答**（`runtime/agentCall.ts`）：功能层的确认框选第一颗按钮、调模型那一问用缺省模型与详细度、覆盖审阅采纳、
+- **替作者作答**（`runtime/agentCall.ts`）：确认框（`confirm` / `confirmCall`）与覆盖/合并审阅（`reviewReplace` / `mergeTexts`）
+  必须由调用方显式授权（`agentAction` / `agentApply: true`）才自动代答，未授权一律取消，不按按钮顺序猜第一颗；
   输入框用缺省值（没有就取消）、好几项的挑选框取消；答了什么记下来。
 - **改动账**（`workspace/journal.ts`）：网关动每一份文件之前先存一版历史（备注「Agent：<这一步> 之前」），结束时算出改了、
   建了、删了哪几份；`project.json` 里的两个进度单记。

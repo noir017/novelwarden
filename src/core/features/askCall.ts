@@ -29,6 +29,8 @@ export interface CallAsk {
    * 工程页表单已经问过、后端还要再问一次时（批量写章补建角色卡）传表单上的选择。
    */
   preset?: CallChoice;
+  /** 外部 agent 调用期间显式授权自动代答的按钮文案（第 25 条）；缺席时自动代答取消。 */
+  agentAction?: string;
 }
 
 export async function askCall(ask: CallAsk): Promise<CallAnswer | undefined> {
@@ -43,6 +45,7 @@ export async function askCall(ask: CallAsk): Promise<CallAnswer | undefined> {
     .map((task) => `${describeTaskModels(tiered, task)}（不跟这一次挑的模型）`);
   const answer = await host.confirmCall(ask.message, ask.actions, {
     detail: ask.detail,
+    ...(ask.agentAction !== undefined ? { agentAction: ask.agentAction } : {}),
     call: {
       models: listModelChoices(config.providers, host.supportsVscodeLm).map(({ ref, label, group }) => ({ ref, label, group })),
       model: ask.preset ? (ask.preset.model ?? '') : (config.pinnedModel ?? ''),
