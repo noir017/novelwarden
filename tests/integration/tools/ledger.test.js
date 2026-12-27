@@ -224,6 +224,14 @@ describe('requestId：断线后原样重发不多记', () => {
     await fails('ledger', { ...entry, requestId: ' ' }, 'requestId');
     await fails('ledger', { action: 'show', target: 'chapter:5', requestId: 'round-1' }, 'show 不认 requestId');
   });
+
+  // 命令行 `--requestId 20261227` 会被转成数字：说类型不对，不说它「空」或「太长」；也不落盘。
+  test('编号是数字：报应该是字符串，不多记', async () => {
+    const raw = t.read(LEDGER5);
+    const r = await bundle.tools.createNovelTools(ctx).invoke('ledger', { ...entry, requestId: 20261227 }, ctx);
+    assert.deepEqual([r.ok, r.error], [false, 'requestId 应该是字符串。']);
+    assert.equal(t.read(LEDGER5), raw);
+  });
 });
 
 describe('show / list：当前状态现算', () => {

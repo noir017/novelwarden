@@ -183,7 +183,7 @@ export const editTool: ToolDef = {
       return undefined;
     }
     if (typeof args.old !== 'string' || !args.old) {
-      return 'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。要一次改几处就改用 edits。';
+      return 'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。';
     }
     // `new` 允许是空串（删掉这一段），所以只校验类型不校验长度。
     if (typeof args.new !== 'string') {

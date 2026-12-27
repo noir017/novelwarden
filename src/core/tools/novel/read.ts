@@ -86,20 +86,22 @@ export const readTool: ToolDef = {
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const issue = readTool.check?.(args) ?? checkArgs(readTool.parameters, args);
-    if (issue) {
-      return { text: '', error: issue };
-    }
     const plain = args.plain === true;
     if (given(args.targets)) {
-      return readMany(ctx, args.targets as string[], plain);
+      const issue = readTool.check?.(args) ?? checkArgs(readTool.parameters, args);
+      return issue ? { text: '', error: issue } : readMany(ctx, args.targets as string[], plain);
     }
     const r = await locate(ctx, args.target);
     return isTargetError(r) ? { text: '', error: r.error } : readOne(ctx, r, { offset: toInt(args.offset), limit: toInt(args.limit), plain });
   },
 };
 
-const TARGET_MISSING = 'target 是必填的：写对象名，如 chapter:12、plot:12#梗概、character:林默、config；一次读几份改用 targets。';
+/**
+ * 两个都没给。`target` 不再写进 `required`（可以换成 `targets`），通用校验说不出这一句，这里照它的原话说：
+ * 没用新参数的调用，报错也与从前逐字一致。
+ */
+const TARGET_MISSING =
+  '缺少参数：target（要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。）';
 
 /** 一份读下来的结果。`next`：没读完时的下一行；`absent`：这份文档、这一节还没有，不算错。 */
 type OneRead = ToolResult & { next?: number; absent?: true };

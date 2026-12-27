@@ -542,7 +542,6 @@ describe('read targets：一次读几份', () => {
 
   test('target 与 targets 二选一；targets 不带 offset / limit；空数组、元素不是字符串都在调用前拒', async () => {
     for (const [args, want] of [
-      [{}, 'target 是必填的'],
       [{ target: 'chapter:9', targets: ['chapter:3'] }, '二选一'],
       [{ targets: [] }, '至少给一个'],
       [{ targets: ['chapter:9'], offset: 2 }, 'offset 只配 target'],
@@ -553,6 +552,17 @@ describe('read targets：一次读几份', () => {
       const issue = registry().check('read', args);
       assert.ok(issue && issue.includes(want), `${JSON.stringify(args)}｜${issue}`);
       assert.equal((await read(args)).error, issue);
+    }
+  });
+
+  // 没用新参数的调用，报错与 target 还是 required 时逐字一致。
+  test('两个都没给：照旧报缺少 target', () => {
+    for (const args of [{}, { offset: 3 }, { target: null }, { target: null, targets: null }]) {
+      assert.equal(
+        registry().check('read', args),
+        '缺少参数：target（要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。）',
+        JSON.stringify(args)
+      );
     }
   });
 

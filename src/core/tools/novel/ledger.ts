@@ -155,7 +155,8 @@ function checkedInput(args: Record<string, unknown>): CheckedLedgerInput | { err
     run: text(args.run),
     textHash: text(args.textHash),
     data: text(args.data),
-    ...(args.requestId === undefined || args.requestId === null ? {} : { requestId: text(args.requestId) }),
+    // 不是字符串的（命令行会把纯数字转成数）不在这里报「非空、一行」，交给通用校验说「应该是字符串」；空串照样拒。
+    ...(typeof args.requestId === 'string' ? { requestId: text(args.requestId) } : {}),
   });
 }
 

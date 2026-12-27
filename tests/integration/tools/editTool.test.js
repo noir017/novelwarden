@@ -516,6 +516,17 @@ describe('edits：一次改几处', () => {
     assert.equal(writes, 0);
   });
 
+  test('没用 edits 的调用缺 old：报错与从前逐字一致', () => {
+    const registry = bundle.tools.createNovelTools(ctx);
+    for (const args of [{ new: 'x' }, { old: '', new: 'x' }, { old: null, new: 'x' }, { old: 1, new: 'x' }]) {
+      assert.equal(
+        registry.check('edit', { target: 'chapter:20', ...args }),
+        'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。',
+        JSON.stringify(args)
+      );
+    }
+  });
+
   test('照抄进来的批注标记逐项去掉', async () => {
     const r = await batch([{ old: '雨下了<a1>三天</a1>', new: '雨下了三夜' }, { old: '天亮了', new: '<a2>天黑了</a2>' }]);
     assert.equal(r.error, undefined, r.error);
