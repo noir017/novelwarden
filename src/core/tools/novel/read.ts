@@ -12,20 +12,38 @@
  *
  * **认不出、不存在、越界都返回 `error` 而不是抛**（第 1 条）：模型看得到 error，据此换个写法重试。基础文档（config / premise /
  * style / review / global）例外：一本书一份、可能本来就没建（审核指南是可选的），还没有不算错，与「小节还没有」同一个说法。
+ *
+ * ## 一次读几份（`targets`）
+ *
+ * 按给的顺序逐项回，每一项就是单读那一份的结果，外面加一行「第几项、读全没有、下一行是几」；某一项认不出、不存在只在它那里说，
+ * 别的照读。合起来超过 {@link READ_BATCH_CHAR_LIMIT} 时停在装得下的最后一项，**没读到的逐个列出来**，照抄进下一次的 `targets`
+ * 就接得上（第 2 条）——不跳过大的去凑后面小的，跳着读最容易漏。同一份给了两次（`chapter:9` 与它的路径也算同一份）只在第一次
+ * 出现的地方给内容，后面那项写明与第几项相同。
+ *
+ * ## 两个指纹
+ *
+ * 正文首行给两个：**正文指纹**去掉首尾空白再算（与 `Chapter.contentHash` 同口径，履历的 `textHash`、同步的 `expectedTextHash` 用），
+ * **文件指纹**按整份算（工作区乐观锁的口径，`edit` 的 `baseHash` 用）。只在文件末尾添了个空行时，前一个不变、后一个变。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
-import { int, objectSchema, str } from '../schema';
+import { bool, checkArgs, int, objectSchema, str, strArray } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
 import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
 import { hash } from '../../model/fs';
 import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
-import type { ResolvedTarget } from './locator';
+import type { ResolvedTarget, TargetError } from './locator';
+import { clip, given } from './naming';
 
 /** 一次最多读几行。 */
 export const READ_LINE_LIMIT = 400;
 /** 一次最多读多少字符。正文常常一行几千字，只按行数截等于不截。 */
 export const READ_CHAR_LIMIT = 20000;
+/**
+ * `targets` 一次合起来最多回多少字符（连行号与每项的抬头一起算）。取单份上限的两倍：平常三五千字一章能读八到十章，与 `brief`
+ * 简报加前文正文放到最满时差不多大——再大，不少客户端会把整个结果截掉或转存成文件，反而读不到。
+ */
+export const READ_BATCH_CHAR_LIMIT = 40000;
 
 export const readTool: ToolDef = {
   name: 'read',
@@ -34,117 +52,224 @@ export const readTool: ToolDef = {
     'target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
     '可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
     '基础文档还没建时不报错，回一句怎么建；' +
-    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。' +
+    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带两个 16 位指纹：正文指纹（记 ledger 时填 textHash、sync 的 expectedTextHash）与文件指纹（edit 的 baseHash）。' +
     `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
-    'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。',
+    'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。' +
+    `要读几份就用 targets 一次给齐（与 target 二选一）：按顺序逐项返回，某一项出错不影响别的；合计最多 ${READ_BATCH_CHAR_LIMIT} 字符，` +
+    '装不下的不读、逐个列在末尾，再用 targets 接着读。只要文字、不要行号就带 plain=true。',
   parameters: objectSchema(
     {
-      target: str('要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。'),
-      offset: int('起始行号，从 1 开始；负数从末尾倒数，-50 是最后 50 行。带 #小节 时只在这一节里数。'),
-      limit: int(`最多读几行。留空按上限 ${READ_LINE_LIMIT} 行。`),
-    },
-    ['target']
+      target: str('要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。与 targets 二选一，必须给一个。'),
+      targets: strArray(
+        `一次读几份：["chapter:11","chapter:12","plot:12#看点"]，每一项的写法同 target（要从某行读起写 chapter:12#48），不能再带 offset / limit。` +
+          `每份仍受 ${READ_LINE_LIMIT} 行 / ${READ_CHAR_LIMIT} 字符的上限，合计最多 ${READ_BATCH_CHAR_LIMIT} 字符，没读到的列在末尾；同一份重复给只返回一次。`
+      ),
+      offset: int('起始行号，从 1 开始；负数从末尾倒数，-50 是最后 50 行。带 #小节 时只在这一节里数。只配 target。'),
+      limit: int(`最多读几行。留空按上限 ${READ_LINE_LIMIT} 行。只配 target。`),
+      plain: bool('true = 只给文字、不带行号（正文与前后的说明各隔一个空行）。缺省 false：每行前面是行号加一个制表符。'),
+    }
   ),
 
+  check(args) {
+    const many = given(args.targets);
+    if (many === given(args.target)) {
+      return many ? 'target 与 targets 二选一：读一份用 target，读几份全写进 targets。' : TARGET_MISSING;
+    }
+    if (!many) {
+      return undefined;
+    }
+    if (Array.isArray(args.targets) && args.targets.length === 0) {
+      return 'targets 是空的：至少给一个对象名。';
+    }
+    const lone = ['offset', 'limit'].filter((key) => given(args[key]));
+    return lone.length > 0 ? `${lone.join(' / ')} 只配 target 用：targets 里要从某行读起就写 chapter:12#48 这样，或单独读那一份。` : undefined;
+  },
+
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-    const parsed = parseTarget(args.target);
-    if (isTargetError(parsed)) {
-      return { text: '', error: parsed.error };
+    const issue = readTool.check?.(args) ?? checkArgs(readTool.parameters, args);
+    if (issue) {
+      return { text: '', error: issue };
     }
-    const r = await resolveForRead(ctx.project, parsed);
-    if (isTargetError(r)) {
-      // 路径猜错了：指一条找得到东西的路（对象名的报错 locator 已经指了 catalog）。
-      const hint = parsed.kind === 'file' && !r.error.includes('catalog') ? '可以用 catalog 看看有什么，或用 search 找找。' : '';
-      return { text: '', error: `${r.error}${hint}` };
+    const plain = args.plain === true;
+    if (given(args.targets)) {
+      return readMany(ctx, args.targets as string[], plain);
     }
-    if (!r.exists) {
-      if (isDocKind(r.kind)) {
-        // 基础文档还没建：不算错（第 1 条），说一句怎么建；分小节的给出按节写的写法。
-        const sections = sectionsOf(r.kind);
-        const bySection = sections.length > 0 ? `，或按节写 ${sections.map((x) => `${r.canonical}#${x}`).join(' / ')}` : '';
-        return {
-          text: `（${r.label}还没有：${r.canonical} 不存在。要建就 write target=${r.canonical}${bySection}）`,
-          display: { title: `read ${r.relPath}`, detail: '还没有' },
-        };
-      }
-      return { text: '', error: `${r.label}还没有（${r.canonical}）。要建就 write target=${r.canonical}。` };
-    }
-    const offsetArg = toInt(args.offset);
-    if (r.line !== undefined && offsetArg !== undefined && offsetArg !== r.line) {
-      return { text: '', error: `行号写了两处（#${r.line} 与 offset=${offsetArg}），留一个。` };
-    }
-
-    let full: string;
-    try {
-      full = (await ctx.workspace.read(r.relPath)).text;
-    } catch (err) {
-      return { text: '', error: describe(err, r.relPath) };
-    }
-    const lines = splitLines(full);
-    const total = lines.length;
-
-    // 首行：对象名（正文带上真实路径，元数据目录里的只给对象名，设计稿 3.4）；对象以外的文件就是路径。
-    // 章节与细纲要带两份列表，同号多份、孤儿细纲才认得出来（认出来就退回路径）。
-    const index = r.kind === 'chapter' || r.kind === 'plot' ? await loadTargetIndex(ctx.project) : undefined;
-    const name = describeTarget(ctx.project, r.relPath, index);
-    const win = windowOf(full, lines, r);
-    if (typeof win === 'string') {
-      return { text: '', error: win };
-    }
-    if ('missing' in win) {
-      // 小节名合法、文件里没有：不算错（第 1 条），说一句怎么补。
-      const what = r.field ? `${win.missing} 字段` : `「${win.missing}」这一节`;
-      return {
-        text: [name, ...r.notes, `（还没有${what}；要补就 write target=${r.canonical}#${win.missing}）`].join('\n'),
-        display: { title: `read ${r.relPath}`, detail: '0 行' },
-      };
-    }
-    const { lo, hi } = win;
-    // 正文的首行带正文指纹（与 `Chapter.contentHash` 同一个口径）：外部工具测完一章记履历时，用它说明测的是哪一版（ledger）。
-    const fingerprint = r.kind === 'chapter' ? ` · 正文指纹 ${hash(full.trim())}` : '';
-    const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : `${name}${fingerprint}`;
-
-    const want = Math.min(READ_LINE_LIMIT, Math.max(1, toInt(args.limit) ?? READ_LINE_LIMIT));
-    const what = win.section ? `${r.canonical}#${win.section}` : r.canonical;
-    const start = startOf(offsetArg ?? r.line, lo, hi, what, total);
-    if (typeof start === 'string') {
-      return { text: '', error: start };
-    }
-
-    // 字符上限：逐行累加，超了就停在上一行——切在行中间会让最后一行看起来像是原文就那么短。
-    const kept: string[] = [];
-    let chars = 0;
-    for (let n = start; n <= hi && kept.length < want; n++) {
-      const line = lines[n - 1];
-      if (chars + line.length > READ_CHAR_LIMIT && kept.length > 0) {
-        break;
-      }
-      kept.push(line);
-      chars += line.length + 1;
-    }
-
-    const numbered = kept.map((line, i) => `${start + i}\t${line}`).join('\n');
-    const lastRead = start - 1 + kept.length;
-    const body = total === 0 ? '（空文件）' : numbered || '（这一节是空的）';
-    const note =
-      lastRead < hi
-        ? win.section
-          ? `\n（第 ${lastRead + 1}–${hi} 行未读，这一节是第 ${lo}–${hi} 行。用 offset=${lastRead + 1} 接着读）`
-          : `\n（第 ${lastRead + 1}–${hi} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
-        : '';
-
-    // 作者在这份上留了批注还没处理：提一句（只说数目，带标记的全文在 annotations open 里）。read 本身是文件原样，不插标记——
-    // 插了的话照抄进 edit 的 old 就对不上。
-    const open = await openAnnotationCount(ctx.project, r.relPath);
-    const annotated =
-      open > 0 ? `\n（作者在这份上留了 ${open} 条待处理的批注：annotations open target=${r.canonical} 看带标记的全文）` : '';
-
-    return {
-      text: `${[head, ...r.notes].join('\n')}\n${body}${note}${annotated}`,
-      display: { title: `read ${r.relPath}`, detail: `${kept.length} 行` },
-    };
+    const r = await locate(ctx, args.target);
+    return isTargetError(r) ? { text: '', error: r.error } : readOne(ctx, r, { offset: toInt(args.offset), limit: toInt(args.limit), plain });
   },
 };
+
+const TARGET_MISSING = 'target 是必填的：写对象名，如 chapter:12、plot:12#梗概、character:林默、config；一次读几份改用 targets。';
+
+/** 一份读下来的结果。`next`：没读完时的下一行；`absent`：这份文档、这一节还没有，不算错。 */
+type OneRead = ToolResult & { next?: number; absent?: true };
+
+/** 对象名 → 文件。认不出、找不到是一句报错。 */
+async function locate(ctx: ToolContext, raw: unknown): Promise<ResolvedTarget | TargetError> {
+  const parsed = parseTarget(raw);
+  if (isTargetError(parsed)) {
+    return parsed;
+  }
+  const r = await resolveForRead(ctx.project, parsed);
+  if (isTargetError(r)) {
+    // 路径猜错了：指一条找得到东西的路（对象名的报错 locator 已经指了 catalog）。
+    const hint = parsed.kind === 'file' && !r.error.includes('catalog') ? '可以用 catalog 看看有什么，或用 search 找找。' : '';
+    return { ...r, error: `${r.error}${hint}` };
+  }
+  return r;
+}
+
+/** 几份一起读（规则见文件头「一次读几份」）。 */
+async function readMany(ctx: ToolContext, targets: readonly string[], plain: boolean): Promise<ToolResult> {
+  const blocks: string[] = [];
+  /** 读过的那几份 → 第几项（从 1 数）。 */
+  const seen = new Map<string, number>();
+  let chars = 0;
+  let failed = 0;
+  for (const [i, raw] of targets.entries()) {
+    const r = await locate(ctx, raw);
+    const key = isTargetError(r) ? '' : JSON.stringify([r.relPath, r.section, r.line]);
+    const same = seen.get(key);
+    const one: OneRead = isTargetError(r)
+      ? { text: '', error: r.error }
+      : same !== undefined
+        ? { text: `（内容见第 ${same} 项，不重复给）` }
+        : await readOne(ctx, r, { plain });
+    const block = `=== 第 ${i + 1}/${targets.length} 项 ${clip(raw, 80)} · ${stateOf(one, same)} ===\n${one.error ?? one.text}`;
+    // 第一项总要给：单份自己有上限，只有一行就超长的文件才会比合计上限还大，那也得让它读得到。
+    if (i > 0 && chars + block.length > READ_BATCH_CHAR_LIMIT) {
+      break;
+    }
+    if (one.error !== undefined) {
+      failed++;
+    } else if (same === undefined) {
+      seen.set(key, i + 1);
+    }
+    chars += block.length + 2;
+    blocks.push(block);
+  }
+
+  const read = blocks.length;
+  const unread = targets.slice(read);
+  if (unread.length > 0) {
+    blocks.push(`（合计到了 ${READ_BATCH_CHAR_LIMIT} 字符的上限，后面 ${unread.length} 项没读，用 targets=${JSON.stringify(unread)} 接着读）`);
+  }
+  const text = blocks.join('\n\n');
+  const counts = [`读到 ${read - failed} 份`, failed > 0 ? `出错 ${failed} 份` : '', unread.length > 0 ? `没读 ${unread.length} 份` : ''];
+  return {
+    text,
+    // 一项都没读成才算这次调用失败；有读成的，哪一项出错写在它自己那里。
+    ...(failed === read ? { error: text } : {}),
+    display: { title: `read ${targets.length} 份`, detail: counts.filter(Boolean).join('，') },
+  };
+}
+
+/** 抬头上的那几个字：读全没有、下一行是几。 */
+function stateOf(one: OneRead, same: number | undefined): string {
+  if (one.error !== undefined) {
+    return '出错';
+  }
+  if (same !== undefined) {
+    return `与第 ${same} 项相同`;
+  }
+  return one.absent ? '还没有' : one.next !== undefined ? `没读完，下一行 ${one.next}` : '完整';
+}
+
+async function readOne(ctx: ToolContext, r: ResolvedTarget, opts: { offset?: number; limit?: number; plain: boolean }): Promise<OneRead> {
+  if (!r.exists) {
+    if (isDocKind(r.kind)) {
+      // 基础文档还没建：不算错（第 1 条），说一句怎么建；分小节的给出按节写的写法。
+      const sections = sectionsOf(r.kind);
+      const bySection = sections.length > 0 ? `，或按节写 ${sections.map((x) => `${r.canonical}#${x}`).join(' / ')}` : '';
+      return {
+        text: `（${r.label}还没有：${r.canonical} 不存在。要建就 write target=${r.canonical}${bySection}）`,
+        display: { title: `read ${r.relPath}`, detail: '还没有' },
+        absent: true,
+      };
+    }
+    return { text: '', error: `${r.label}还没有（${r.canonical}）。要建就 write target=${r.canonical}。` };
+  }
+  const offsetArg = opts.offset;
+  if (r.line !== undefined && offsetArg !== undefined && offsetArg !== r.line) {
+    return { text: '', error: `行号写了两处（#${r.line} 与 offset=${offsetArg}），留一个。` };
+  }
+
+  let full: string;
+  let fileHash: string;
+  try {
+    ({ text: full, hash: fileHash } = await ctx.workspace.read(r.relPath));
+  } catch (err) {
+    return { text: '', error: describe(err, r.relPath) };
+  }
+  const lines = splitLines(full);
+  const total = lines.length;
+
+  // 首行：对象名（正文带上真实路径，元数据目录里的只给对象名，设计稿 3.4）；对象以外的文件就是路径。
+  // 章节与细纲要带两份列表，同号多份、孤儿细纲才认得出来（认出来就退回路径）。
+  const index = r.kind === 'chapter' || r.kind === 'plot' ? await loadTargetIndex(ctx.project) : undefined;
+  const name = describeTarget(ctx.project, r.relPath, index);
+  const win = windowOf(full, lines, r);
+  if (typeof win === 'string') {
+    return { text: '', error: win };
+  }
+  if ('missing' in win) {
+    // 小节名合法、文件里没有：不算错（第 1 条），说一句怎么补。
+    const what = r.field ? `${win.missing} 字段` : `「${win.missing}」这一节`;
+    return {
+      text: [name, ...r.notes, `（还没有${what}；要补就 write target=${r.canonical}#${win.missing}）`].join('\n'),
+      display: { title: `read ${r.relPath}`, detail: '0 行' },
+      absent: true,
+    };
+  }
+  const { lo, hi } = win;
+  // 正文的首行带两个指纹（见文件头）：正文指纹说明读的、测的是哪一版，文件指纹给 edit 核对。
+  const fingerprint = r.kind === 'chapter' ? ` · 正文指纹 ${hash(full.trim())} · 文件指纹 ${fileHash}` : '';
+  const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : `${name}${fingerprint}`;
+
+  const want = Math.min(READ_LINE_LIMIT, Math.max(1, opts.limit ?? READ_LINE_LIMIT));
+  const what = win.section ? `${r.canonical}#${win.section}` : r.canonical;
+  const start = startOf(offsetArg ?? r.line, lo, hi, what, total);
+  if (typeof start === 'string') {
+    return { text: '', error: start };
+  }
+
+  // 字符上限：逐行累加，超了就停在上一行——切在行中间会让最后一行看起来像是原文就那么短。
+  const kept: string[] = [];
+  let chars = 0;
+  for (let n = start; n <= hi && kept.length < want; n++) {
+    const line = lines[n - 1];
+    if (chars + line.length > READ_CHAR_LIMIT && kept.length > 0) {
+      break;
+    }
+    kept.push(line);
+    chars += line.length + 1;
+  }
+
+  const shown = opts.plain ? kept.join('\n') : kept.map((line, i) => `${start + i}\t${line}`).join('\n');
+  const lastRead = start - 1 + kept.length;
+  const body = total === 0 ? '（空文件）' : shown || (kept.length > 0 ? '' : '（这一节是空的）');
+  const note =
+    lastRead < hi
+      ? win.section
+        ? `\n（第 ${lastRead + 1}–${hi} 行未读，这一节是第 ${lo}–${hi} 行。用 offset=${lastRead + 1} 接着读）`
+        : `\n（第 ${lastRead + 1}–${hi} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
+      : '';
+
+  // 作者在这份上留了批注还没处理：提一句（只说数目，带标记的全文在 annotations open 里）。read 本身是文件原样，不插标记——
+  // 插了的话照抄进 edit 的 old 就对不上。
+  const open = await openAnnotationCount(ctx.project, r.relPath);
+  const annotated =
+    open > 0 ? `\n（作者在这份上留了 ${open} 条待处理的批注：annotations open target=${r.canonical} 看带标记的全文）` : '';
+
+  return {
+    // 不带行号时分不出哪里是说明、哪里开始是正文，前后各隔一个空行。
+    text: opts.plain
+      ? [[head, ...r.notes].join('\n'), body, `${note}${annotated}`.trim()].filter((x, i) => i < 2 || x).join('\n\n')
+      : `${[head, ...r.notes].join('\n')}\n${body}${note}${annotated}`,
+    display: { title: `read ${r.relPath}`, detail: `${kept.length} 行` },
+    ...(lastRead < hi ? { next: lastRead + 1 } : {}),
+  };
+}
 
 /**
  * 按行切，口径同 `Workspace.read`（`/\r?\n/`）。文件以换行结尾时最后那个空串不算一行：编辑器里看到的就是这么多行，

@@ -41,7 +41,7 @@ export const ledgerTool: ToolDef = {
     usage:
       '记一笔用 append（kind 必填，是你这一类事的名字，如 zhuque / humanize / calibrate；status 是结论一个词；完整明细留在你自己那边，' +
       'data 只放结论与定位，run 填留底编号）。测的是先前 read 到的那一版正文时，把 read 首行给的正文指纹填进 textHash，不填就按此刻的正文算。' +
-      '不要用 write / edit 改履历。',
+      '怕断线后不知道记没记上，就带一个自己起的 requestId，拿同一个编号原样重发不会多记一条。不要用 write / edit 改履历。',
 
     params: {
       target: str('哪一章：chapter:N。append / show 必填。'),
@@ -51,6 +51,9 @@ export const ledgerTool: ToolDef = {
       data: str('append：这一类自己的数据，JSON 对象的文本（最多 4096 字节），Novelwarden 原样存、不解读。'),
       run: str('append：外部留底的编号（产物目录名之类），完整明细到那里找。'),
       textHash: str('append：记的是哪一版正文——read 读这一章时首行给的 16 位正文指纹。不给就是此刻的正文。'),
+      requestId: str(
+        'append：这一次追加的编号，自己起、一行、最多 80 个字符。同一章里同一个编号、同样的内容再发一次，回原来那一条、不多记；内容不同报冲突。'
+      ),
       changed: str('list：yes 只列这一类最新一条之后正文改过的章，no 只列没改过的（要配 kind）。', [...CHANGED]),
       from: int('list：从第几章起（含）。'),
       to: int('list：到第几章止（含）。'),
@@ -62,7 +65,7 @@ export const ledgerTool: ToolDef = {
         label: '往一章的履历末尾记一条（只追加，不动旧的）',
         costly: false,
         gate: 'auto',
-        uses: ['target', 'kind', 'status', 'summary', 'data', 'run', 'textHash'],
+        uses: ['target', 'kind', 'status', 'summary', 'data', 'run', 'textHash', 'requestId'],
         requires: ['target', 'kind'],
         check: (args) => {
           const checked = checkedInput(args);
@@ -85,7 +88,8 @@ export const ledgerTool: ToolDef = {
           const tail = r.current
             ? `（对着此刻的正文 ${e.textHash}${e.chars !== undefined ? `，${e.chars} 字` : ''}）。`
             : `（对着的是 ${e.textHash} 那一版，与此刻的正文对不上：那一版之后正文改过）。`;
-          return { text: head + tail, calls: 0 };
+          const again = r.replayed ? `requestId「${e.requestId}」在 ${when(e.at)} 已经记过，这是原来那一条，这一次没有再追加。` : '';
+          return { text: head + tail + again, calls: 0 };
         },
       },
       show: {
@@ -151,6 +155,7 @@ function checkedInput(args: Record<string, unknown>): CheckedLedgerInput | { err
     run: text(args.run),
     textHash: text(args.textHash),
     data: text(args.data),
+    ...(args.requestId === undefined || args.requestId === null ? {} : { requestId: text(args.requestId) }),
   });
 }
 
