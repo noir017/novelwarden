@@ -99,6 +99,7 @@ import {
   saveCheckpoint,
   setCheckpointNote,
 } from './checkpoints';
+import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
 import { editSensitiveWords, pushCheckTerms } from './check';
 import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
@@ -746,6 +747,15 @@ export class ChatController {
         return;
       case 'restoreCheckpoint':
         await restoreCheckpointFor(this, msg.request);
+        return;
+      case 'listTrash':
+        await pushTrashList(this);
+        return;
+      case 'previewTrash':
+        await pushTrashPreview(this, msg.trashRel, msg.requestId, msg.dirty);
+        return;
+      case 'restoreTrash':
+        await restoreTrashFor(this, msg.trashRel, msg.requestId, msg.dirty);
         return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);

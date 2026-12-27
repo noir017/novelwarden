@@ -112,7 +112,8 @@ describe('存档点 · 工具栏与列表', { skip: JSDOM_SKIP }, () => {
     assert.equal(btn.textContent, '⚑');
     assert.equal(btn.getAttribute('aria-label'), '存档点');
     assert.match(btn.title, /^存档点：/);
-    assert.ok(btn.previousElementSibling.classList.contains('spacer'));
+    assert.equal(btn.previousElementSibling.dataset.form, 'trash');
+    assert.ok(btn.previousElementSibling.previousElementSibling.classList.contains('spacer'));
     assert.equal(btn.nextElementSibling.dataset.action, 'refresh');
   });
 

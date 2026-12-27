@@ -249,6 +249,12 @@ export type InMessage =
    * （`views/impact.ts` 的 `buildImpact`，与 MCP `impact` 同一口径；只读、不调模型、不写盘）。回 `impactPreview`，带同一个 `requestId`。
    */
   | { type: 'requestImpactPreview'; requestId: string; target: ImpactTarget; after?: number; limit?: number }
+  /** 回收站弹窗：列出 `.trash/` 中可找回的文件（只读，不提供永久删除）。 */
+  | { type: 'listTrash' }
+  /** 回收站弹窗：预览某条文件的可读文本及恢复范围/冲突检查（只读，带编辑器未保存路径列表）。 */
+  | { type: 'previewTrash'; trashRel: string; requestId: string; dirty?: string[] }
+  /** 回收站弹窗：确认后经工程写盘网关恢复到原路径（目标存在或未保存时停止，不覆盖）。 */
+  | { type: 'restoreTrash'; trashRel: string; requestId: string; dirty?: string[] }
   /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。

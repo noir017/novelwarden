@@ -152,6 +152,8 @@ export type {
   RestoreCheckpointRequest,
 } from './checkpoints';
 
+export type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
+
 export type { LogEntry, LogLevel } from '../runtime/logger';
 export type { TaskSnapshot } from '../runtime/progress';
 export type { DirListing, FsEntry } from '../files/fileTree';

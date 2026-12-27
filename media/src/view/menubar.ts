@@ -16,6 +16,7 @@ import { commandEditor, queryEditor } from '../globals';
 import type { DropOptions, PaletteCommand } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
+import { openTrash } from './trash';
 import { commandPaletteMenuEntry, quickOpenMenuEntry } from './quickOpenMenu';
 import { bookFindMenuEntry } from './bookFindMenu';
 import { annotationsMenuEntries } from './annotationsMenu';
@@ -273,6 +274,15 @@ function checkpointsEntry(): MenuEntry {
   };
 }
 
+function trashEntry(): MenuEntry {
+  return {
+    label: '回收站…',
+    disabled: !hasWorkspace(),
+    detail: '按原路径和删除时间查找、预览并恢复误删文件（不提供永久删除）',
+    run: () => openTrash(),
+  };
+}
+
 function saveAsEntry(): MenuEntry {
   return { label: '另存为…', action: 'saveAs', disabled: !queryEditor().hasFile };
 }
@@ -371,6 +381,7 @@ function entriesOf(key: string): MenuEntry[] {
       saveAsEntry(),
       versionsMenuEntry(),
       checkpointsEntry(),
+      trashEntry(),
       { label: '全部保存', action: 'saveAll', disabled: !ed.dirtyAny },
       { label: '自动保存', checked: ed.autoSave, run: () => commandEditor('toggleAutoSave') },
       { label: 'sep' },

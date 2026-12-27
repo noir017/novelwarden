@@ -34,6 +34,7 @@ import {
   renderNodes,
 } from './rows';
 import { openCheckpoints } from '../checkpoints';
+import { openTrash } from '../trash';
 import { installCurrentChapter, revealCurrentChapter } from './current';
 import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
@@ -364,6 +365,7 @@ export function installProject(): void {
   el.projectTabs.querySelector('[data-action="refresh"]')?.addEventListener('click', () => projectAction('refresh'));
   // 存档点（2026-10-20）：不要树，列表向后端现要。
   el.projectTabs.querySelector('[data-form="checkpoints"]')?.addEventListener('click', () => openCheckpoints());
+  el.projectTabs.querySelector('[data-form="trash"]')?.addEventListener('click', () => openTrash());
 }
 
 export { applySummary, invalidateSummaries } from './summaryTip';
