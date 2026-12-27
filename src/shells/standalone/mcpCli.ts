@@ -62,7 +62,7 @@ const HELP_TEXT = `用法：
 参数传递：
   --data '<json>' / -d '<json>'   传入 JSON 对象（@路径 读文件，- 读标准输入）
   --arg key=value / -a key=value  设置单个参数（可重复）
-  --<参数名> <值>                 直接设置对应工具参数
+  --<参数名> <值>                 直接设置对应工具参数（值前面一定要有参数名）
   --<参数名>-file <路径|->        从文件（或标准输入 -）读取纯文本作为对应参数值
 
 环境变量：
@@ -200,9 +200,11 @@ export function parseMcpArgs(argv: string[], env: NodeJS.ProcessEnv = process.en
     if (!tool) {
       throw new Error('请指定要调用的工具名，例如：novelwarden mcp call catalog');
     }
+    rejectStray(positionals.slice(2), tool);
     return { kind: 'call', url, project, json, stream, tool, data, args, fileArgs };
   }
   // 简写：novelwarden mcp <tool> [...]
+  rejectStray(positionals.slice(1), sub);
   return { kind: 'call', url, project, json, stream, tool: sub, data, args, fileArgs };
 }
 
@@ -398,14 +400,29 @@ function looksLikeFlag(token: string): boolean {
   return /^--[a-zA-Z][a-zA-Z0-9_-]*(?:=.*)?$/.test(token) || /^-[a-zA-Z]$/.test(token);
 }
 
+/**
+ * 工具名后面不跟参数名的值：从前悄悄丢掉，`mcp read chapter:12` 报的是「缺少 target」，`mcp edit … 多打的一截` 则照跑不误。
+ * 只说有几个、怎么写，**不回显内容**：那可能正是一个匿名取稿的引用，拿到它就能读稿，不该留在终端记录与 CI 日志里。
+ */
+function rejectStray(stray: readonly string[], tool: string): void {
+  if (stray.length > 0) {
+    // 工具名的位置上写的也可能是引用：不像工具名的不照抄。
+    const name = /^[a-z][a-z0-9_]*$/.test(tool) ? ` ${tool}` : '';
+    throw new Error(
+      `多了 ${stray.length} 个没有参数名的值。工具参数要写成 --参数名 值，例如 --target chapter:1；` +
+        `值里有空格就加引号。参数名见 novelwarden mcp tools${name}`
+    );
+  }
+}
+
 function applyKeyValue(target: Record<string, unknown>, pair: string): void {
   const eq = pair.indexOf('=');
   if (eq <= 0) {
-    throw new Error(`参数格式应为 key=value，收到：${pair}`);
+    throw new Error('--arg 的参数格式应为 key=value，收到的值里没有等号（或等号前没有参数名）。');
   }
   const key = pair.slice(0, eq).trim();
   if (!key) {
-    throw new Error(`参数名不能为空：${pair}`);
+    throw new Error('--arg 的参数名不能为空：写成 key=value。');
   }
   target[key] = parseValue(pair.slice(eq + 1));
 }

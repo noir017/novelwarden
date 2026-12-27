@@ -7,7 +7,7 @@
  * | 用例 | 钉的是什么 |
  * |---|---|
  * | initialize | 版本协商、回会话 id、带上使用说明 |
- * | tools/list | 十二个工具；`costly` / `mutating` 落成 readOnlyHint / destructiveHint |
+ * | tools/list | 十三个工具；`costly` / `mutating` 落成 readOnlyHint / destructiveHint |
  * | tools/call | 参数原样转给执行端；出错走 `isError`，不走 JSON-RPC 错误 |
  * | 没打开工程 | 回一句能照着做的话，`isError` |
  * | 状态简报 | 第一次必贴；没变不贴；变了再贴 |
@@ -113,7 +113,7 @@ describe('initialize', () => {
 
 describe('tools/list', () => {
   let tools;
-  test('十二个工具，按模型看到的顺序', async () => {
+  test('十三个工具，按模型看到的顺序', async () => {
     const h = makeHandler({ backend: fakeBackend().backend });
     const sid = await open(h);
     const body = await (await post(h, rpc('tools/list'), { 'mcp-session-id': sid })).json();
@@ -131,6 +131,7 @@ describe('tools/list', () => {
       'sync',
       'annotations',
       'ledger',
+      'candidate',
     ]);
   });
 
@@ -158,21 +159,22 @@ describe('tools/list', () => {
     assert.deepEqual(schema.properties.action.enum, ['list', 'open', 'done']);
   });
 
-  // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」「标为已同步」开关。
-  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged / markSynced', () => {
+  // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」「标为已同步」开关与配它们用的正文指纹。
+  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged / markSynced / expectedTextHash', () => {
     assert.equal(tools.sync.annotations.readOnlyHint, false);
     assert.equal(tools.sync.annotations.destructiveHint, true);
     assert.deepEqual(tools.sync.inputSchema.required, ['chapter']);
-    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), ['chapter', 'plotUnchanged', 'markSynced']);
+    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), ['chapter', 'plotUnchanged', 'markSynced', 'expectedTextHash']);
     assert.equal(tools.sync.inputSchema.properties.chapter.type, 'integer');
     assert.equal(tools.sync.inputSchema.properties.plotUnchanged.type, 'boolean');
     assert.equal(tools.sync.inputSchema.properties.markSynced.type, 'boolean');
+    assert.equal(tools.sync.inputSchema.properties.expectedTextHash.type, 'string');
   });
 
   test('没打开工程也列得出来', async () => {
     const h = makeHandler({ backend: undefined });
     const body = await (await post(h, rpc('tools/list'))).json();
-    assert.equal(body.result.tools.length, 12);
+    assert.equal(body.result.tools.length, 13);
   });
 });
 

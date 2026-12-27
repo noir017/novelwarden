@@ -428,6 +428,8 @@ export type ProjectAction =
    * 与文件名一致的那份名字；对不上的不动、列出来。先确认、先存存档点。
    */
   | 'tidyNames'
+  /** 清理候选稿（零调用，features/candidateCleanup.ts）：先问清哪些，整份搬进回收站，不碰正文。 */
+  | 'cleanCandidates'
   /** 拆书 A：从已写正文补齐细纲、角色卡、架构、大纲（只补空白，两次确认）。 */
   | 'deriveFromText'
   | 'chapterGap'

@@ -198,6 +198,8 @@ export function describeError(err: unknown): string {
  *
  * 键名与分隔符之间允许一个引号——JSON 序列化出来的是
  * `"x-api-key": "…"`，少了这一段就漏掉最常见的那种形状。
+ *
+ * 匿名取稿的引用（blindShares.ts）也抹：拿到它就能读那份正文。只认它自带的记号 `nwb_`，漏了 `blind:` 的也抹得掉。
  */
 export function redact(text: string): string {
   return text
@@ -206,7 +208,8 @@ export function redact(text: string): string {
     .replace(
       /((?:api[-_]?key|apikey|authorization|x-api-key|secret|token)["']?\s*[=:]\s*)(["']?)[^\s"',}\]]+/gi,
       '$1$2…〔已隐去〕'
-    );
+    )
+    .replace(/nwb_[A-Za-z0-9_-]+/gi, 'nwb_…〔已隐去〕');
 }
 
 function describeDetail(detail: unknown): string | undefined {

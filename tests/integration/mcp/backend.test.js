@@ -13,6 +13,7 @@
  * | 连着两次调用 | 接在同一个气泡里；作者说过话就另起一个 |
  * | 生成位被占 | 当场回 isError，不排队；说清是谁占着（对话页的生成、另一次 agent 调用开的长任务）、跑了多久、怎么办 |
  * | edit | 不问；之后又被改过的，撤销跳过不盖 |
+ * | edit edits | 几处只算一步：一行工具条、一份改动，撤一次全退回 |
  * | 参数不对 | 当场回 isError：不问、不占生成位、不进对话页 |
  * | 正文 writeMode=continue | 落盘那一问写追加，落盘接在已有正文后面 |
  * | sync | 同步一章：落盘、记账、回给 agent 的改动清单写对象名、撤销得了；已同步且正文没改过的不调模型 |
@@ -368,11 +369,51 @@ describe('edit：不等人点，改完撤销得了', () => {
   });
 });
 
+describe('edit edits：一次改几处只算一步，撤一次全退回', () => {
+  const REL = 'chapters/031-批量.txt';
+  const RAW = '雨下了三天。\n\n他走了过去。\n灯灭了。\n';
+  before(() => {
+    reset();
+    onGate = async () => assert.fail('不该问作者');
+    t.write(REL, RAW);
+    project.invalidate();
+  });
+  after(() => {
+    t.remove(REL);
+    project.invalidate();
+  });
+
+  test('三处一起改：一行工具条、改动清单一份；撤销后逐字节还原', async () => {
+    const r = await call('edit', {
+      target: 'chapter:31',
+      edits: [{ old: '灯灭了', new: '灯亮着' }, { old: '三天', new: '三夜' }, { old: '走了过去', new: '走过去' }],
+    });
+    assert.equal(r.isError, false, r.text);
+    assert.equal(t.read(REL), '雨下了三夜。\n\n他走过去。\n灯亮着。\n');
+    const turn = mcpTurns().at(-1);
+    const row = turn.segments.at(-1).call;
+    assert.equal(row.title, '改第 31 章里的 3 处文字');
+    assert.deepEqual(row.changes.files.map((f) => f.path), [REL]);
+    await controller.handle({ type: 'undoAgentStep', turnId: turn.id, callId: row.callId });
+    assert.equal(t.read(REL), RAW);
+  });
+
+  test('有一项对不上：没有改动可撤，正文不动', async () => {
+    const r = await call('edit', { target: 'chapter:31', edits: [{ old: '三天', new: '三夜' }, { old: '没有这句', new: 'x' }] });
+    assert.equal(r.isError, true);
+    assert.ok(r.text.includes('第 2 项'), r.text);
+    assert.equal(t.read(REL), RAW);
+  });
+});
+
 // 参数本来就不对的调用：不该先在对话页弹一张「改「」里的一段文字」，再等作者答完才报错。
 describe('参数不对：当场回话，不问、不占生成位', () => {
   const cases = [
     ['edit 什么都没给', 'edit', {}, 'target 是必填的'],
     ['edit 缺 new', 'edit', { target: 'plot:1', old: '进入宗门' }, 'new 是必填的'],
+    ['edit 的 edits 与 old 同给', 'edit', { target: 'plot:1', old: 'a', edits: [{ old: 'a', new: 'b' }] }, '二选一'],
+    ['edit 的 edits 有一项缺 new', 'edit', { target: 'plot:1', edits: [{ old: 'a', new: 'b' }, { old: 'c' }] }, 'edits 第 2 项缺少：new'],
+    ['sync 光给 expectedTextHash', 'sync', { chapter: 1, expectedTextHash: '0123456789abcdef' }, '只配 plotUnchanged / markSynced'],
     ['sync 章号不是整数', 'sync', { chapter: '十二' }, 'chapter'],
     ['sync 章号是 0', 'sync', { chapter: 0 }, 'chapter 要是 ≥ 1 的整数章号'],
     ['sync 多给了 path', 'sync', { chapter: 1, path: P1 }, 'path'],

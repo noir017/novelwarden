@@ -8,6 +8,7 @@
  * | `read chapter:N` 首行的正文指纹 = 履历盖的指纹 | 脚本拿它填 textHash |
  * | show / list 现算每一类最新一条、之后正文改过没有，可按 kind / status / changed / 章号筛 | 没有索引文件，状态不落盘 |
  * | 同一章并发追加不丢行 | 脚本批量记录 |
+ * | 同一章同一个 requestId：内容一样回原来那一条、不多记，内容不同报冲突 | 断线后不知道记没记上，原样重发要安全 |
  * | write / edit 改不了履历 | 只追加，旧行一字不动 |
  * | 改名时履历跟着正文走 | 镜像路径 |
  * | 不存历史版本、不进存档点、search 搜不到 | 履历自带历史；明细里的引文不该冒充正文命中 |
@@ -138,6 +139,98 @@ describe('append：只追加一行，信封由 Novelwarden 填', () => {
   test('分卷里的章落在镜像的分卷目录', async () => {
     await ok('ledger', { action: 'append', target: 'chapter:3', kind: 'zhuque', status: 'ok' });
     assert.equal(lines(LEDGER3)[0].status, 'ok');
+  });
+});
+
+describe('requestId：断线后原样重发不多记', () => {
+  const CH5 = 'chapters/005-重发.txt';
+  const LEDGER5 = '.novelwarden/ledger/005-重发.jsonl';
+  const BODY = '第五章的正文，写得不长。\n';
+  const entry = { action: 'append', target: 'chapter:5', kind: 'calibrate', status: 'done', summary: '两组都过', run: 'r-5', data: '{"a":{"x":1,"y":-0},"b":[1,2]}' };
+  const append = (over = {}) => ok('ledger', { ...entry, requestId: 'round-1', ...over });
+
+  before(() => {
+    t.write(CH5, BODY);
+    project.invalidate();
+  });
+  after(() => {
+    // 后面几组数的是「3 章有记录」。
+    t.remove(CH5);
+    t.remove(LEDGER5);
+    project.invalidate();
+  });
+
+  test('重发：回执带着原来那一句，说清没有再追加；文件一个字节不动', async () => {
+    const first = await append();
+    assert.equal(lines(LEDGER5)[0].requestId, 'round-1');
+    const raw = t.read(LEDGER5);
+    const again = await append();
+    assert.ok(again.startsWith(first), again);
+    assert.match(again.slice(first.length), /requestId「round-1」在 .* 已经记过.*没有再追加/);
+    // data 里键的顺序不算不同。
+    await append({ data: '{"b":[1,2],"a":{"y":0,"x":1}}' });
+    assert.equal(t.read(LEDGER5), raw);
+  });
+
+  test('重发之前正文又改过：没给 textHash 仍是同一次，回执如实说正文变了', async () => {
+    const raw = t.read(LEDGER5);
+    t.write(CH5, `${BODY}又添了一段。\n`);
+    project.invalidate();
+    const again = await append();
+    assert.match(again, /那一版之后正文改过.*没有再追加/);
+    // 明说是当时那一版，也是同一次；明说是现在这一版，就不是了。
+    await append({ textHash: lines(LEDGER5)[0].textHash });
+    await fails('ledger', { ...entry, requestId: 'round-1', textHash: await fingerprintOf('chapter:5') }, 'textHash');
+    assert.equal(t.read(LEDGER5), raw);
+    t.write(CH5, BODY);
+    project.invalidate();
+  });
+
+  test('同一个编号、内容不同：报冲突，说出哪几样不同，不落盘', async () => {
+    const raw = t.read(LEDGER5);
+    for (const [over, ...wants] of [
+      [{ status: 'failed' }, 'status'],
+      [{ kind: 'zhuque', summary: '' }, 'kind', 'summary'],
+      [{ data: '{"a":{"x":2,"y":0},"b":[1,2]}' }, 'data'],
+      [{ data: undefined, run: 'r-6' }, 'run', 'data'],
+    ]) {
+      await fails('ledger', { ...entry, requestId: 'round-1', ...over }, '没记上', '内容不同', ...wants);
+    }
+    assert.equal(t.read(LEDGER5), raw);
+  });
+
+  test('两次重发挤在一起也只落一行；不同编号、不带编号照常各记各的', async () => {
+    const texts = await Promise.all(Array.from({ length: 5 }, () => append({ requestId: 'round-2' })));
+    assert.equal(texts.filter((x) => x.includes('没有再追加')).length, 4);
+    await ok('ledger', entry);
+    await ok('ledger', entry);
+    assert.deepEqual(lines(LEDGER5).map((e) => e.requestId), ['round-1', 'round-2', undefined, undefined]);
+  });
+
+  test('编号只在这一章里算：别的章用同一个编号照记', async () => {
+    await ok('ledger', { ...entry, target: 'chapter:3', requestId: 'round-1' });
+    const all = lines(LEDGER3);
+    assert.equal(all[all.length - 1].requestId, 'round-1');
+  });
+
+  test('履历里有读不懂的行、没有编号的旧行：照样认得出重发', async () => {
+    t.write(LEDGER5, `{"v":1,"at":"2026-01-01T00:00:00+08:00","kind":"old"}\n这一行坏了\n${t.read(LEDGER5)}`);
+    const n = t.read(LEDGER5);
+    assert.match(await append(), /没有再追加/);
+    assert.equal(t.read(LEDGER5), n);
+  });
+
+  test('编号是空的：拒，不当没给；别的动作不认它', async () => {
+    await fails('ledger', { ...entry, requestId: ' ' }, 'requestId');
+    await fails('ledger', { action: 'show', target: 'chapter:5', requestId: 'round-1' }, 'show 不认 requestId');
+  });
+
+  // 命令行 `--requestId 20261227` 会被转成数字：说类型不对，不说它「空」或「太长」；也不落盘。
+  test('编号是数字：报应该是字符串，不多记', async () => {
+    const raw = t.read(LEDGER5);
+    const r = await bundle.tools.createNovelTools(ctx).invoke('ledger', { ...entry, requestId: 20261227 }, ctx);
+    assert.deepEqual([r.ok, r.error], [false, 'requestId 应该是字符串。']);
+    assert.equal(t.read(LEDGER5), raw);
   });
 });
 

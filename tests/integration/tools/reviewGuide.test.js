@@ -152,7 +152,7 @@ describe('审核指南：按节读写', () => {
 
   test('read review 读整份', async () => {
     const text = await ok('read', { target: 'review' });
-    assert.ok(text.startsWith('review\n'), text);
+    assert.match(text, /^review · 文件指纹 [0-9a-f]{16}\n/);
     assert.ok(text.includes(MARK_LOGIC) && text.includes(MARK_VOICE), text);
   });
 

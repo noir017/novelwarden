@@ -22,7 +22,7 @@ const CORE = path.join(ROOT, 'src', 'core');
 
 /** 按设计不走网关的写盘：文件 → [处数, 理由]。 */
 const ALLOWED = {
-  'src/core/model/fs.ts': [4, '`writeText` 与 `writeFileAtomic` 的实现本身（补父目录；临时文件改名、失败清掉、换不过去时直接写）'],
+  'src/core/model/fs.ts': [5, '`writeText` 与 `writeFileAtomic` 的实现本身（补父目录；临时文件改名、带落盘前核对的同步改名、失败清掉、换不过去时直接写）'],
   'src/core/model/project.ts': [4, '元数据与脚手架：旧目录（`.novel/`、`.novelforge/`）→ `.novelwarden/` 迁移、新工程建固定目录、写 manifest（`project.json`：新建一处、`updateManifest` 一处）'],
   'src/core/model/session.ts': [3, '会话文件（内部文件，网关拒写 `sessions/`）：落盘、删会话搬进回收站（共用 `trashPathFor` 落点）'],
   'src/core/stores.ts': [3, '工程外：`~/.novelwarden/` 的设置与 API Key'],
@@ -72,12 +72,12 @@ describe('第 7 条：网关之外没有新的直接写盘', () => {
 
 /**
  * 网关里面：改作者文件只经 `workspace/disk.ts`（先记账再动磁盘，外部 agent 的这一步才撤销得了，见 `workspace/journal.ts`）。
- * 网关自己的副本不算：历史版本（`history.ts`）、存档点（`checkpoints.ts`）、同步基线（`syncBase.ts`）；`gitLock.ts` 只动 `.git`
+ * 网关自己的副本不算：历史版本（`history.ts`）、存档点（`checkpoints.ts`）、同步基线（`syncBase.ts`）、候选稿（`candidates.ts`，第 25 条的例外）；`gitLock.ts` 只动 `.git`
  * 里自己的条子与 `index.lock`，也不算。建目录不算改动，不数。
  */
 describe('网关里改盘只经 disk.ts', () => {
   const WORKSPACE = path.join(CORE, 'workspace');
-  const OWN = new Set(['disk.ts', 'history.ts', 'checkpoints.ts', 'syncBase.ts', 'gitLock.ts'].map((f) => path.join(WORKSPACE, f)));
+  const OWN = new Set(['disk.ts', 'history.ts', 'checkpoints.ts', 'syncBase.ts', 'candidates.ts', 'gitLock.ts'].map((f) => path.join(WORKSPACE, f)));
   const MUTATE =
     /(?<![\w$])(?:fs\.promises|fs|fsp|fsSync)\.(?:writeFile|appendFile|rename|copyFile|cp|rm|rmdir|unlink|truncate|symlink|link|createWriteStream)(?:Sync)?\s*\(|(?<![\w$.])(?<!function\s)(?:writeText|writeFileSync|appendFileSync|renameSync|copyFileSync|cpSync|rmSync|rmdirSync|unlinkSync)\s*\(/g;
   const files = listTsFiles(WORKSPACE).filter((p) => !OWN.has(p));

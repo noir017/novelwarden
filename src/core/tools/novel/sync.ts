@@ -28,6 +28,13 @@
  * 也行：细纲已经由 agent 照正文整理过，不再是计划。细纲改之前存一版、可撤销；同步那几步挂着的失败记录照定稿成功
  * 时一样清掉。与 `plotUnchanged` 互斥，两个都带直接拒（一个说细纲照旧，一个说细纲刚改过）。
  *
+ * ## 核准的是哪一版（`expectedTextHash`）
+ *
+ * 上面两个标记都是「有人看过这一版正文、说它不用重算」。看完到标上之间正文可能又变了，标下去就是给没人看过的字盖章。所以可以
+ * 带上看过的那一版的正文指纹（`read` 首行给的）：对不上就拒，什么都不写。校验在网关落指纹的那一刻做（`Workspace.stampSynced`，
+ * 与落的指纹出自同一次读）；这里先看一眼磁盘，好让「已同步、不用标」那条路也核对到。对不上只报告，**不改走调模型的同步**；
+ * 不带标记却给了它直接拒——带模型的同步照此刻的正文算，悄悄忽略会让调用方以为核对过。
+ *
  * ## 第 4 条落在哪
  *
  * 这条路上没有 `askCall` 确认框（只有工程页右键与批量同步才弹），预计次数写在 {@link syncTool.intent} 的 `detail` 里，
@@ -35,13 +42,15 @@
  * 内层长任务（`finalizeChapterInTask`），已经落盘的部分由 `controller/mcp.ts` 的改动账列出、可撤销。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
-import { bool, int, objectSchema } from '../schema';
+import { bool, int, objectSchema, str } from '../schema';
 import { chapterArg } from './naming';
 import { describeFinalizeResult, finalizeChapterInTask, isUnchanged } from '../../features/finalize';
 import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
 import { freshnessOf } from '../../model/syncFresh';
 import type { Chapter } from '../../model/types';
-import { Workspace } from '../../workspace';
+import { Workspace, WsConflictError } from '../../workspace';
+import { hash } from '../../model/fs';
+import { TEXT_HASH_RE } from '../../model/ledgerFile';
 import { CancelledError } from '../../llm/provider';
 import { describeError } from '../../runtime/logger';
 import { clearFailures } from '../../runtime/errorLog';
@@ -58,7 +67,25 @@ function argIssue(args: Record<string, unknown>): string | undefined {
   if (chapterArg(args.chapter) === undefined) {
     return CHAPTER_ISSUE;
   }
-  return args.markSynced === true && args.plotUnchanged === true ? BOTH_ISSUE : undefined;
+  if (args.markSynced === true && args.plotUnchanged === true) {
+    return BOTH_ISSUE;
+  }
+  const expected = args.expectedTextHash;
+  if (expected === undefined || expected === null) {
+    return undefined;
+  }
+  if (args.markSynced !== true && args.plotUnchanged !== true) {
+    return (
+      'expectedTextHash 只配 plotUnchanged / markSynced 用：它核对的是「不调模型、直接标」的那一版正文。' +
+      '带模型的同步照此刻的正文算，要正常同步就去掉它。没有同步，也没有调用模型。'
+    );
+  }
+  return typeof expected === 'string' && TEXT_HASH_RE.test(expected.trim()) ? undefined : 'expectedTextHash 是 read 正文时首行给的 16 位正文指纹。';
+}
+
+/** 核准的那一版正文指纹；没带是 undefined（写法不对的 {@link argIssue} 已经拒了）。 */
+function expectedOf(args: Record<string, unknown>): string | undefined {
+  return typeof args.expectedTextHash === 'string' ? args.expectedTextHash.trim() : undefined;
 }
 
 /** 预计调用次数（不带缘由那一长句：工具条上一行放不下，缘由在工程页确认框里）。 */
@@ -74,6 +101,7 @@ const SYNC_DESCRIPTION =
   '细纲照旧，只把这一章标回已同步；拿不准就不要带，正常同步。' +
   '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、设定、叙事线与故事时间（连续性事实只由这里的同步生成），' +
   '再带 markSynced: true：不调模型，直接把这一章标为已同步（从没同步过的新章也行）；与 plotUnchanged 只能带一个。' +
+  '带这两个标记时可以再给 expectedTextHash（你核对过的那一版的正文指纹）：正文已经不是那一版就拒，不落指纹、也不改走调模型的同步。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
 export const syncTool: ToolDef = {
@@ -116,6 +144,9 @@ export const syncTool: ToolDef = {
         'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、设定、叙事线、故事时间；连续性事实不动），不调模型，' +
           '直接落同步指纹标为已同步（含从未同步过的新章）。缺省 false。'
       ),
+      expectedTextHash: str(
+        '只配 plotUnchanged / markSynced：你核对过的那一版正文的指纹（read 正文时首行给的 16 位正文指纹）。落同步指纹前比对，对不上就拒。'
+      ),
     },
     ['chapter']
   ),
@@ -154,11 +185,25 @@ export const syncTool: ToolDef = {
     if (!(await ctx.project.readChapterText(chapter)).trim()) {
       return { text: '', error: `第 ${no} 章正文是空的，没有可同步的东西。先用 write 写 chapter:${no} 再同步。` };
     }
-    if (args.markSynced === true) {
-      return markSynced(ctx, no, chapter);
-    }
-    if (args.plotUnchanged === true) {
-      return markUnchanged(ctx, no, chapter);
+    if (args.markSynced === true || args.plotUnchanged === true) {
+      const expected = expectedOf(args);
+      const mark = args.markSynced === true ? markSynced : markUnchanged;
+      if (expected === undefined) {
+        return mark(ctx, no, chapter);
+      }
+      try {
+        const now = hash(await ctx.project.readChapterRaw(chapter));
+        if (now !== expected) {
+          return { text: '', error: textMoved(no, expected, now) };
+        }
+        // 章节列表是缓存的，编辑器外面刚改过时会慢一步：用刚核对过的指纹判「已同步、不用标」。
+        return await mark(ctx, no, { ...chapter, contentHash: now }, expected);
+      } catch (err) {
+        if (err instanceof WsConflictError) {
+          return { text: '', error: textMoved(no, expected, err.diskHash) };
+        }
+        throw err;
+      }
     }
     if (await ctx.project.finalizedPlotOf(chapter)) {
       // 微改只在正文与同步那一版不同时才会算出来（`NovelProject.markMinorEdits`）。
@@ -211,8 +256,15 @@ function cancelled(no: number): string {
   return `第 ${no} 章的同步已取消（调用断开或作者停止）。已经落盘的部分见结果末尾的改动清单。`;
 }
 
+function textMoved(no: number, expected: string, now: string): string {
+  return (
+    `第 ${no} 章的正文已经不是 ${expected} 那一版（现在是 ${now}）：没有落同步指纹，也没有调用模型。` +
+    `先 read chapter:${no} 核对之后改了什么，确认了再带新的指纹来标。`
+  );
+}
+
 /** `plotUnchanged: true`：不调模型，标回已同步。 */
-async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter): Promise<ToolResult> {
+async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter, expectedTextHash?: string): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
   const freshness = freshnessOf(plot?.sourceHash, chapter);
   if (freshness === 'none') {
@@ -227,7 +279,7 @@ async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter): Pr
       display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
     };
   }
-  const rel = await new Workspace(ctx.project).markPlotUnchanged(chapter);
+  const rel = await new Workspace(ctx.project).markPlotUnchanged(chapter, { expectedTextHash });
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为未改剧情（细纲或正文读不出），请作者在工程页处理。` };
   }
@@ -240,7 +292,7 @@ async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter): Pr
 }
 
 /** `markSynced: true`：agent 已照正文改好细纲，不调模型，落同步指纹（含从没同步过的新章）。 */
-async function markSynced(ctx: ToolContext, no: number, chapter: Chapter): Promise<ToolResult> {
+async function markSynced(ctx: ToolContext, no: number, chapter: Chapter, expectedTextHash?: string): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
   if (!plot) {
     return {
@@ -256,7 +308,7 @@ async function markSynced(ctx: ToolContext, no: number, chapter: Chapter): Promi
       display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
     };
   }
-  const rel = await new Workspace(ctx.project).markSynced(chapter);
+  const rel = await new Workspace(ctx.project).markSynced(chapter, { expectedTextHash });
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
   }

@@ -121,21 +121,10 @@ jobs:
       - name: 打包 .vsix
         run: npx --yes @vscode/vsce@4.1.1 package --no-dependencies --out novelwarden-${{ needs.version.outputs.version }}.vsix
 
-      # 防呆闸门：.claude/ 与 local/ 是本机私有目录，绝不能进公开产物。
-      # vsce 一旦看到 .vscodeignore 就完全无视 .gitignore，所以这里实测一遍
-      # 包内清单，而不是信任配置。
-      - name: 校验 .vsix 未夹带私有文件
-        run: |
-          list="$(unzip -Z1 novelwarden-${{ needs.version.outputs.version }}.vsix)"
-          echo "$list"
-          if echo "$list" | grep -Ei '(^|/)(\.claude|\.cursor|\.worktrees|local|temp)/'; then
-            echo "::error::.vsix 里夹带了私有目录，检查 .vscodeignore"
-            exit 1
-          fi
-          if echo "$list" | grep -E 'dist/novelwarden'; then
-            echo "::error::.vsix 里夹带了独立版可执行（应由 .vscodeignore 排除）"
-            exit 1
-          fi
+      # 白名单闸门：直接解析 .vsix 实际 ZIP 清单，只允许交付运行与展示所需文件，
+      # 任何未列入白名单的夹带或缺失必要产物都会直接失败。
+      - name: 校验 .vsix 白名单清单
+        run: node scripts/verify-vsix.js "novelwarden-${{ needs.version.outputs.version }}.vsix"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

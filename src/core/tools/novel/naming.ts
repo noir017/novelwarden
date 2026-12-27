@@ -69,6 +69,11 @@ export function clip(value: string, max = 60): string {
   return one.length > max ? `${one.slice(0, max)}…` : one;
 }
 
+/** 这个参数给没给（`null` 当没给，与 `schema.ts` 的 `checkArgs` 同一个口径）。几组参数二选一时用。 */
+export function given(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
 /** 参数取字符串，其余一律当没给。模型偶尔会塞个 null 进来。 */
 export function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
