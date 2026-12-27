@@ -10,6 +10,7 @@
 
 ## 待确认的设计稿（`specs/`）
 
+- [写前上下文与审核改进方案](specs/2026-12-27-brief-continuity-review-design.md) 说明简报如何提示事实缺口、补查后续原文，以及写手与审核员如何独立核对前文。
 - [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
 
 ## 当前有效设计稿（`specs/`）
