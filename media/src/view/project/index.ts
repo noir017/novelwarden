@@ -4,8 +4,10 @@
  * 折叠等 UI 状态完全留在前端（treeState.ts），切一下折叠走 `rerenderProject`
  * 拿最近那份快照重画，不必往后端要一次数据。「设定」组的筛选也一样（loreFilter.ts）。
  */
-import { setHidden, syncChildren } from '../../dom';
+import { el as mk, setHidden, syncChildren } from '../../dom';
+import { commandChapterLedger, queryChapterLedger } from '../../globals';
 import type { ProjectTree } from '../../protocol';
+import { linkBtn } from '../buttons';
 import { formatWords } from '../format';
 import { el } from '../refs';
 import { SECTIONS, characterAction, projectAction } from './actions';
@@ -70,6 +72,19 @@ export function renderProject(tree: ProjectTree): void {
 /** 章节那一页与里面的章节组：建一次一直用，推来新树只对一遍行（{@link refreshGroup}）。别的几页每次重建。 */
 let chaptersPage: { panel: HTMLElement; group: HTMLElement } | undefined;
 
+/** 「正文」分组标题旁常显的「履历」按钮：按内置编辑器能力显示，点击打开全书履历总览。 */
+function chaptersHead(): HTMLElement | undefined {
+  if (!queryChapterLedger()) {
+    return undefined;
+  }
+  const box = mk('span', 'chapters-head');
+  const btn = linkBtn('履历', () => commandChapterLedger());
+  btn.classList.add('chapters-ledger-btn');
+  btn.title = '查看全书章节履历（只读，不写盘、不调模型）';
+  box.appendChild(btn);
+  return box;
+}
+
 function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement; group: HTMLElement } {
   const description = `${tree.chapterCount} 章 · ${formatWords(tree.totalWords)}`;
   if (chaptersPage) {
@@ -81,6 +96,7 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
   // 一个章号一行（细纲号 = 章号）。细纲与正文是同一行的两面。分了卷的书按卷分段，卷里照旧按章号。
   const group = buildGroup('plots', inNav ? '正文' : '章节', description, {
     panel,
+    head: chaptersHead(),
     extraItems: () => [
       { label: '新建细纲（接在最后一章之后）', run: () => projectAction('newPlot') },
       { label: '新建章节文件（直接粘正文用）', run: () => projectAction('newChapter') },

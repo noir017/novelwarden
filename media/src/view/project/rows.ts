@@ -10,6 +10,7 @@
  * 以及「文风与摘要」那两行悬停才亮的「重建」「从正文提取」之类——它们不是文件管理区。
  */
 import { el as mk } from '../../dom';
+import { commandChapterLedger, queryChapterLedger } from '../../globals';
 import type { MenuItem } from '../../globals';
 import { FINALIZE_CALLS, LORE_ENTRY_CALLS, PLOT_STAGE_LABEL, TRANSCRIBED_CALLS, describeCalls } from '../../protocol';
 import type {
@@ -287,6 +288,10 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
       { label: '进入这一章', run: () => vscode.postMessage({ type: 'selectPlot', plotRelPath: p.relPath }) },
       // 外部 agent 写这一章前调 brief 拿到的原样（只读、不调模型）：作者看它带了什么、省略了什么。
       { label: '预览写前简报', run: () => openBriefPreview(p.no, p.label) },
+      // 章节履历（只读、不写盘、不调模型）：仅对已有正文文件的章且有内置编辑器时显示。
+      ...(p.chapterPath && queryChapterLedger()
+        ? [{ label: '章节履历', run: () => commandChapterLedger(p.no) }]
+        : []),
       { sep: true },
     );
 

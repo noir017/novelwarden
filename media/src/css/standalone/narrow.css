@@ -802,6 +802,62 @@ button.ed-tool-save {
     width: calc(100vw - 16px);
     max-height: calc(100% - 16px);
   }
+
+  /* 章节履历在手机上收起筛选条，每条记录分两行并支持折行。 */
+  .ldg-filter-toggle {
+    display: inline-flex;
+  }
+
+  .ldg-filters {
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ldg-filters.is-open {
+    display: flex;
+  }
+
+  .ldg-select {
+    max-width: none;
+    width: 100%;
+  }
+
+  .ldg-active-filters {
+    display: flex;
+  }
+
+  .ldg-latest-row,
+  .ldg-event-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .ldg-latest-row .ldg-row-main {
+    flex: 1 1 100%;
+  }
+
+  .ldg-event-head .ldg-row-main {
+    flex: 1 1 calc(100% - 1.8em);
+  }
+
+  .ldg-row-sub {
+    flex: 1 1 100%;
+    padding-left: 0;
+  }
+
+  .ldg-event-head .ldg-row-sub {
+    padding-left: 1.5em;
+  }
+
+  .ldg-summary {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .ldg-event-body {
+    padding-left: 10px;
+  }
 }
 
 /*

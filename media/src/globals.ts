@@ -157,6 +157,8 @@ declare global {
     'nf-threads-command': CustomEvent<ThreadsOverviewCommand>;
     'nf-timeline-query': CustomEvent<{ available: boolean }>;
     'nf-timeline-command': CustomEvent<TimelineOverviewCommand>;
+    'nf-ledger-query': CustomEvent<{ available: boolean }>;
+    'nf-ledger-command': CustomEvent<ChapterLedgerCommand>;
     'nf-dirty-query': CustomEvent<{ paths: string[] }>;
     'nf-annotations-query': CustomEvent<AnnotationsStatus>;
     'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName }>;
@@ -723,6 +725,29 @@ export function queryTimelineOverview(): boolean {
 export function commandTimelineOverview(chapter?: number): void {
   const detail: TimelineOverviewCommand = { name: 'open', ...(chapter !== undefined ? { chapter } : {}) };
   window.dispatchEvent(new CustomEvent('nf-timeline-command', { detail }));
+}
+
+// ---------------------------------------------------------------- 章节履历（2026-12-27）
+
+/**
+ * 工程页「正文」分组与章节行打开编辑区里的只读「章节履历」标签（`editor/chapterLedger.ts`）。
+ * `chapter` 给了直达该章详情；不给开全书总览。
+ */
+export interface ChapterLedgerCommand {
+  name: 'open';
+  chapter?: number;
+}
+
+/** 有没有地方画章节履历。**能力探测**（同 {@link queryTimelineOverview}）：插件形态没有内置编辑器，没人回答就是 false。 */
+export function queryChapterLedger(): boolean {
+  const status = { available: false };
+  window.dispatchEvent(new CustomEvent('nf-ledger-query', { detail: status }));
+  return status.available;
+}
+
+export function commandChapterLedger(chapter?: number): void {
+  const detail: ChapterLedgerCommand = { name: 'open', ...(chapter !== undefined ? { chapter } : {}) };
+  window.dispatchEvent(new CustomEvent('nf-ledger-command', { detail }));
 }
 
 // ---------------------------------------------------------------- 工程页「存档点…」

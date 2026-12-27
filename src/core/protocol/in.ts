@@ -249,6 +249,16 @@ export type InMessage =
    */
   | { type: 'requestTimelineOverview'; requestId: string }
   /**
+   * 内置编辑器「章节履历」标签要全书总览（`views/ledger.ts` 的 `buildLedgerOverview`，只读、不写盘、不调模型）。
+   * 回 `ledgerOverview`，带同一个 `requestId`。按需要，不常驻推送。
+   */
+  | { type: 'requestLedgerOverview'; requestId: string }
+  /**
+   * 内置编辑器「章节履历」标签要单章详情（`views/ledger.ts` 的 `buildChapterLedgerDetail`，只读该章与该章正文、不写盘、不调模型）。
+   * 回 `chapterLedger`，带同一个 `requestId`。
+   */
+  | { type: 'requestChapterLedger'; requestId: string; chapter: number }
+  /**
    * `range` 只有「批量拆细纲」用：弹窗里选的区间（W5）。`call` 表示弹窗已经把
    * 调用次数写给作者看过了，带着作者在弹窗上为这一次挑的模型与详细度，后端不再弹第二个确认框
    * （弹窗与确认框算的是同一个 `planPlotBatches`，不叠弹窗）。「批量写章」（W9）同样带 `range` / `call`，另带
