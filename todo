@@ -1,10 +1,9 @@
 # Novelwarden 待办（2026-12-27 逐项核对）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，29 项结项，8 项待办。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，30 项结项，7 项待办。
 
 ## 待办（按优先级）
 
-37. 【P1，新发现，已复现】Git 自动同步的内部文件排除失败时必须停止，不能继续 git add -A / commit / push。gitSync.ts 的 keepInternalsOut 捕获读写 .gitignore / git rm --cached 异常后返回 false，主流程仍继续；2026-12-27 用一次性假书和本地裸仓库，将 .novelwarden/.gitignore 置为目录，syncNow 返回 synced，假 novelwarden.db 同时进了本地提交和裸仓库。没有使用真实小说或外网远端。修复时独立检查暂存区及排除项，失败明确提示、不提交不推送、不改作者文件与原有暂存；补故障回归测试。src/core/workspace/gitSync.ts:406–439,973–981。
 16. 【P1】Git 自动同步默认排除会话 sessions/ 和回收站 .trash/，保留本地内容，不改写既有 Git 历史。验证新工程、已有跟踪记录的工程和异常路径，数据库与临时文件排除见第 37 项。
 6. 【P1】删除失效的 skills/novelwarden-autopilot（外部 agent 改走 novelwarden-cli + MCP）。实查 SKILL.md:61–62、scripts/nf.py:339,390 仍发 generatePlots / writeManuscripts，当前 src/core/protocol 已无这两个动作；v0.14.0 的 VSIX 仍夹带它。保留现行 CLI 和 MCP 用法。
 7. 【P1】审计 MCP 可达的自动代答：旧「合并重复角色卡」MCP 入口已移除（NOVEL_TOOLS 12 个工具，只有界面可合并）；但 host.ts:205–235 的 confirm/confirmCall 默认选第一项、reviewReplace 默选采纳仍在。按 MCP 可达路径与第 25 条约束逐一验证明确授权、写前存版与可撤销；不能把设计允许的外部 agent 操作一律禁掉，也不能因按钮顺序增加隐式授权。未发现弱证据合并仍可由 MCP 直达；余下审计未做。
@@ -44,3 +43,4 @@
 32. 【完成】88467928：threadFile 的旧排线、importText 旧拆书统计、tokenCounter 校准统计及相关测试删掉；当前无旧导出，既有拆书、叙事线和 token 计数测试通过。
 34. 【完成】47ea9d1e：systemOpen 能力探测、无能力时不提供菜单/外部打开；explorer/titleBar/systemOpen 测试覆盖。
 36. 【完成】48b3de5d：rowKeys 支持键盘与焦点保持，重复图标/浮层定位收敛，paneIntake 拆出；projectTree.test.js 键盘打开及刷新后焦点回归。
+37. 【完成】gitSync.ts 拆出 ensureIgnoreRules / findForbiddenStagedPaths / isForbiddenInternalPath：读写 .novelwarden/.gitignore 不再吞错（含 EISDIR 目录与只读权限），以 git check-ignore --no-index 核验规则对固定探针及实存禁入文件生效，移出已跟踪禁入文件失败或仍有残留即止，提交前独立扫描暂存区（ls-files --cached）拦下禁入数据库/临时文件并通过 write-tree/read-tree 精确恢复原暂存，绝不继续提交或推送且保留本地文件。补单测（tests/unit/workspace/gitSync.test.js）及 5 项端到端故障+恢复集成回归（tests/integration/workspace/gitSync.test.js，仅合成书与本地裸仓库）；全量 npm test 通过（typecheck 零错、Node 7824/7824、Bun e2e 118/118）。
