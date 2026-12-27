@@ -30,7 +30,7 @@ import {
   versionOf,
 } from '../model/candidate';
 import { parseChapterFileName } from '../model/chapterFile';
-import { countWords, hash } from '../model/fs';
+import { countWords, hash, isMissingFile } from '../model/fs';
 import { localIso } from '../model/ledgerFile';
 import { latinAcronyms } from '../model/manuscriptCheck';
 import type { NovelProject } from '../model/project';
@@ -385,6 +385,8 @@ export interface AppliedCandidate {
   wasSynced: boolean;
   /** 章节写成了，回执却没能记进候选稿。 */
   unrecorded: boolean;
+  /** 写成之后紧接着又被改过或移走：写回算数，但正文已经不是这一版。 */
+  drifted: boolean;
 }
 
 /** 按核准的版本写回正式章节。外部 agent 那条路上占着生成位、进改动账（controller/mcp.ts）。 */
@@ -404,6 +406,8 @@ export async function applyCandidate(
       const want = base.fileHash === CANDIDATE_ABSENT ? '这是新章，写 absent' : `这份稿绑定的是 ${base.fileHash}`;
       throw new CandidateError(`baseHash 与创建时的原稿对不上（${want}），没有写回。`);
     }
+    // 先读出来：索引里的指纹对不上正文就到此为止，下面全凭这两个指纹判。
+    const text = await s.text(version.n);
     env.project.invalidate();
     const now = await originNow(env, s.index);
     const verdict = applyVerdict(s.index, version, now.hash);
@@ -412,7 +416,7 @@ export async function applyCandidate(
       const kept = s.index.applied?.version === version.n ? s.index.applied : undefined;
       const receipt = kept ?? receiptOf(env, version, now.relPath);
       const unrecorded = kept ? false : !(await record(s, receipt));
-      return { index: s.index, version, receipt, already: true, wasSynced: false, unrecorded };
+      return { index: s.index, version, receipt, already: true, wasSynced: false, unrecorded, drifted: false };
     }
     requireOpen(s.index);
     requireCurrent(s.index, version);
@@ -422,7 +426,6 @@ export async function applyCandidate(
 
     const chapter = (await env.project.listChapters()).find((c) => c.relPath === base.relPath);
     const wasSynced = chapter ? await synced(env.project, chapter) : false;
-    const text = await s.text(version.n);
     if (base.fileHash === CANDIDATE_ABSENT) {
       const land = await env.landing(base.no, { title: base.newTitle, volume: base.newVolume });
       if ('error' in land) {
@@ -436,28 +439,51 @@ export async function applyCandidate(
       await env.workspace.write(
         base.relPath,
         { text },
-        // 覆盖前那一问不再问：核准的就是这一版对着这一份原稿，两个指纹都验过；作者在验过之后存的，乐观锁会拦下。
+        // 覆盖前那一问不再问：核准的就是这一版对着这一份原稿，两个指纹都验过。作者的保存、改名、新建不占生成位，验过之后照样
+        // 插得进来，所以换上去的前一刻由网关再核一遍：原稿还在、还是那一版；新章的章号与落点还没被别处占掉、改掉。
         base.fileHash === CANDIDATE_ABSENT
-          ? { mode: 'create' }
-          : { mode: 'overwrite', review: false, baseHash: base.fileHash, what: `第 ${base.no} 章` }
+          ? { mode: 'create', lastCheck: () => stillLandsHere(env.project, base) }
+          : { mode: 'overwrite', review: false, baseHash: base.fileHash, mustExist: true, what: `第 ${base.no} 章` }
       );
     } catch (err) {
-      if (err instanceof WsConflictError) {
-        return refuse(env, s, `第 ${base.no} 章刚刚又被改过，不覆盖`);
+      const why = err instanceof CandidateError ? err.message : lostRace(err, base);
+      if (why === undefined) {
+        throw err;
       }
-      if (err instanceof WsError && err.code === 'exists') {
-        return refuse(env, s, `第 ${base.no} 章已经被创建了，不覆盖`);
-      }
-      throw err;
+      return refuse(env, s, why);
     }
-    const saved = await env.workspace.read(base.relPath);
     const receipt = receiptOf(env, version, base.relPath);
     const recorded = await record(s, receipt);
-    if (saved.hash !== version.fileHash) {
-      throw new CandidateError(`${name} 写进去之后，${base.relPath} 又变了（文件指纹 ${saved.hash}，不是这一版的 ${version.fileHash}）。先读一遍正文再决定，不要重复提交。`);
-    }
-    return { index: s.index, version, receipt, already: false, wasSynced, unrecorded: !recorded };
+    const drifted = (await fileHashAt(env, base.relPath)) !== version.fileHash;
+    return { index: s.index, version, receipt, already: false, wasSynced, unrecorded: !recorded, drifted };
   });
+}
+
+/** 新章落盘前一刻：别处没有建出第 N 章，细纲（有的话）也还在它镜像的位置上。同步。 */
+function stillLandsHere(project: NovelProject, base: CandidateBase): void {
+  const { chapters, plots } = project.filesOfNoNow(base.no);
+  if (chapters.length > 0) {
+    throw new CandidateError(`第 ${base.no} 章已经被创建了（${chapters.join('、')}），不覆盖`);
+  }
+  const mirror = project.plotPathForChapter(base.relPath);
+  const moved = plots.find((rel) => rel !== mirror);
+  if (moved !== undefined) {
+    throw new CandidateError(`第 ${base.no} 章的细纲刚改成了 ${moved}，新章的落点跟着变了`);
+  }
+}
+
+/** 网关在落盘时拒掉的几种，换成冲突的说法；不是冲突（磁盘满、没权限）是 undefined。 */
+function lostRace(err: unknown, base: CandidateBase): string | undefined {
+  if (err instanceof WsConflictError) {
+    return `第 ${base.no} 章刚刚又被改过，不覆盖`;
+  }
+  if (err instanceof WsError && err.code === 'exists') {
+    return `第 ${base.no} 章已经被创建了，不覆盖`;
+  }
+  if (isMissingFile(err) || (err instanceof WsError && err.code === 'notFound')) {
+    return base.fileHash === CANDIDATE_ABSENT ? `新章要放的目录刚刚不在了` : `原章 ${base.relPath} 刚刚不在了（改名、移动或删除过）`;
+  }
+  return undefined;
 }
 
 function receiptOf(env: CandidateEnv, v: CandidateVersion, relPath: string): CandidateApplied {

@@ -89,10 +89,21 @@ describe('写回只看正文此刻是什么', () => {
     assert.equal(c.candidateStatus(index({ applied }), c.originState(index({ applied }), H('b'))), 'open');
   });
 
+  test('写回的是旧版、之后又出了新版：不算已写回，再写是冲突；正文还是原稿时排在前面', () => {
+    const applied = { version: 1, at: 't', relPath: 'x', fileHash: H('1'), textHash: H('a') };
+    const later = index({ applied });
+    assert.equal(c.originState(later, H('1')), 'earlier');
+    assert.equal(c.candidateStatus(later, 'earlier'), 'open');
+    assert.match(c.applyVerdict(later, v2, H('1')).conflict, /现在是写回的第 1 版/);
+    const untouched = index({ applied: { ...applied, fileHash: H('b') } });
+    assert.equal(c.originState(untouched, H('b')), 'same');
+    assert.equal(c.applyVerdict(untouched, v2, H('b')), 'write');
+  });
+
   test('新章：还没有就写，已经有了就冲突（空文件也算有）', () => {
     const base = { no: 13, title: '', relPath: 'chapters/013.txt', fileHash: c.CANDIDATE_ABSENT };
-    assert.equal(c.applyVerdict({ base }, v2, undefined), 'write');
-    assert.match(c.applyVerdict({ base }, v2, H('e')).conflict, /已经被创建/);
+    assert.equal(c.applyVerdict(index({ mode: 'new', base }), v2, undefined), 'write');
+    assert.match(c.applyVerdict(index({ mode: 'new', base }), v2, H('e')).conflict, /已经被创建/);
   });
 });
 

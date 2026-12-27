@@ -321,23 +321,26 @@ export function versionOf(index: CandidateIndex, n: number): CandidateVersion | 
 // ---------------------------------------------------------------- 现状（拿磁盘上的指纹现算）
 
 /**
- * 原章此刻的样子：`same` 与创建时一样（新章：还没人建）；`applied` 正是写回去的那一版；`changed` 之后改过；
- * `missing` 原路径上没有了（改名、移动、删除）；`created` 新章已经被别处建出来。
+ * 原章此刻的样子：`same` 与创建时一样（新章：还没人建）；`applied` 正是写回去的当前版本；`earlier` 是写回去的那一版，
+ * 但之后又出了新版；`changed` 之后改过；`missing` 原路径上没有了（改名、移动、删除）；`created` 新章已经被别处建出来。
  */
-export type OriginState = 'same' | 'applied' | 'changed' | 'missing' | 'created';
+export type OriginState = 'same' | 'applied' | 'earlier' | 'changed' | 'missing' | 'created';
 
 /** `now` 是原章此刻的文件指纹，没有这份文件是 undefined。 */
-export function originState(index: Pick<CandidateIndex, 'base' | 'applied'>, now: string | undefined): OriginState {
-  if (now !== undefined && now === index.applied?.fileHash) {
+export function originState(index: Pick<CandidateIndex, 'base' | 'applied' | 'versions'>, now: string | undefined): OriginState {
+  const { base, applied } = index;
+  const landed = now !== undefined && now === applied?.fileHash;
+  if (landed && applied?.version === index.versions[index.versions.length - 1].n) {
     return 'applied';
   }
-  if (index.base.fileHash === CANDIDATE_ABSENT) {
-    return now === undefined ? 'same' : 'created';
+  // 还是原稿就排在「写回过旧版」前面：没改过的第 1 版提交过之后，两样同时成立，而新版照样写得回去。
+  if (now === (base.fileHash === CANDIDATE_ABSENT ? undefined : base.fileHash)) {
+    return 'same';
   }
-  if (now === undefined) {
-    return 'missing';
+  if (landed) {
+    return 'earlier';
   }
-  return now === index.base.fileHash ? 'same' : 'changed';
+  return now === undefined ? 'missing' : base.fileHash === CANDIDATE_ABSENT ? 'created' : 'changed';
 }
 
 /** 写回过、又被作者撤销的，算回「进行中」：状态跟着正文走，不跟着回执走。 */
@@ -349,7 +352,7 @@ export function candidateStatus(index: Pick<CandidateIndex, 'state'>, origin: Or
  * 这一版能不能写回。只看正文此刻是什么：已经是这一版就不再写；还是基线（含写回之后被撤销）就写；其余一律冲突，说清是哪一种。
  */
 export function applyVerdict(
-  index: Pick<CandidateIndex, 'base'>,
+  index: Pick<CandidateIndex, 'base' | 'applied' | 'versions'>,
   version: Pick<CandidateVersion, 'fileHash'>,
   now: string | undefined
 ): 'already' | 'write' | { conflict: string } {
@@ -357,9 +360,14 @@ export function applyVerdict(
   if (now !== undefined && now === version.fileHash) {
     return 'already';
   }
-  switch (originState({ base }, now)) {
+  switch (originState(index, now)) {
     case 'same':
       return 'write';
+    case 'applied':
+    case 'earlier':
+      return {
+        conflict: `第 ${base.no} 章的正文现在是写回的第 ${index.applied?.version} 版，不是创建时的原稿；要么先请作者撤销那次写回，要么从现在的正文另开一份`,
+      };
     case 'created':
       return { conflict: `第 ${base.no} 章已经被创建了，不覆盖` };
     case 'missing':

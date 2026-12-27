@@ -402,3 +402,42 @@ describe('guardMutate · 存在性', () => {
     assert.equal(abs, t.rel('chapters/第一卷'));
   });
 });
+
+describe('落盘前一刻再核一遍（guardLanding，同步）', () => {
+  const rel = 'chapters/020-渡口.txt';
+  const guardThen = async (opts, change) => {
+    t.write(rel, '船还没来。\n');
+    if (opts.mode === 'create') t.remove(rel);
+    const guarded = await G.guardWrite(project, rel, opts);
+    change();
+    return () => G.guardLanding(rel, guarded, opts);
+  };
+  const code = (fn) => {
+    try {
+      fn();
+    } catch (err) {
+      return err.code;
+    }
+    return '放行';
+  };
+  const base = () => bundle.fs.hash('船还没来。\n');
+
+  test('守卫过了之后别处存过：带基线的报冲突，没带的照旧放行', async () => {
+    const save = () => t.write(rel, '船来了。\n');
+    assert.equal(code(await guardThen({ mode: 'overwrite', baseHash: base() }, save)), 'conflict');
+    assert.equal(code(await guardThen({ mode: 'append', baseHash: base() }, save)), 'conflict');
+    assert.equal(code(await guardThen({ mode: 'overwrite' }, save)), '放行');
+    assert.equal(code(await guardThen({ mode: 'overwrite', baseHash: base() }, () => {})), '放行');
+  });
+
+  test('同名的刚被建出来：create 不盖', async () => {
+    assert.equal(code(await guardThen({ mode: 'create' }, () => t.write(rel, '别处建的'))), 'exists');
+    assert.equal(code(await guardThen({ mode: 'create' }, () => {})), '放行');
+  });
+
+  test('文件没了：照旧当新建，要求必须还在的才拒', async () => {
+    const gone = () => t.remove(rel);
+    assert.equal(code(await guardThen({ mode: 'overwrite', baseHash: base() }, gone)), '放行');
+    assert.equal(code(await guardThen({ mode: 'overwrite', baseHash: base(), mustExist: true }, gone)), 'notFound');
+  });
+});

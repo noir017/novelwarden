@@ -113,7 +113,12 @@ export async function readCandidateText(project: NovelProject, record: Candidate
   if (!known && !(record.damaged !== undefined && record.numbers.includes(n))) {
     throw new CandidateError(`没有 ${ref} 这一版。`);
   }
-  return readChecked(path.join(dirOf(project, record.id), versionFile(n)), known?.sha, ref);
+  const text = await readChecked(path.join(dirOf(project, record.id), versionFile(n)), known?.sha, ref);
+  // 正文没动、索引里的指纹被改坏：写回凭这两个指纹判冲突、认回执，照着错的写进去才发现就晚了。
+  if (known && (known.fileHash !== hash(text) || known.textHash !== hash(text.trim()))) {
+    throw new CandidateError(`${ref} 的索引坏了：记下的指纹对不上这一版的正文，不能改也不能写回。`);
+  }
+  return text;
 }
 
 /** 创建时那一刻的原稿全文；新章没有。 */

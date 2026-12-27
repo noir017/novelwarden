@@ -66,6 +66,19 @@ export class ChangeJournal {
     return pending.then(() => undefined);
   }
 
+  /** 账上有没有这一份。 */
+  has(rel: string): boolean {
+    return this.files.has(rel);
+  }
+
+  /**
+   * 这一份到底没动成（落盘前一刻核出别处刚改过它）：从账上拿掉。留着的话，结账时看到的是别处那次改动，会算成这一步改的，
+   * 撤销就把作者刚存的字退掉了。
+   */
+  drop(rel: string): void {
+    this.files.delete(rel);
+  }
+
   /** `from` 马上要被搬到 `to`（都已规范化）。两头照常 {@link touch}，另记下这一对。 */
   async touchMove(from: string, to: string): Promise<void> {
     if (this.closed) {
@@ -182,16 +195,21 @@ export function withJournal<T>(journal: ChangeJournal, fn: () => Promise<T>): Pr
 
 /**
  * 网关动 `abs` 之前调（`disk.ts`）。不在哪本账下、不是这个工程、不是作者的文件（回收站、历史版本、内部文件、工程外）
- * 什么都不做。目录逐个文件记。
+ * 什么都不做。目录逐个文件记。返回的函数把这一次才记上的撤回去（没动成时调；这一步里早先动过的照旧留着）。
  */
-export async function noteChange(project: NovelProject, abs: string): Promise<void> {
+export async function noteChange(project: NovelProject, abs: string): Promise<() => void> {
   const journal = journalFor(project);
   if (!journal) {
-    return;
+    return () => undefined;
   }
+  const fresh: string[] = [];
   for (const rel of await filesUnder(project, abs)) {
+    if (!journal.has(rel)) {
+      fresh.push(rel);
+    }
     await journal.touch(rel);
   }
+  return () => fresh.forEach((rel) => journal.drop(rel));
 }
 
 /** 网关把 `from` 搬到 `to` 之前调：两头都记，结账时并成一条改名（{@link ChangeJournal.finish}）。目录逐个文件对应着记。 */

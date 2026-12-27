@@ -86,6 +86,7 @@ import {
   WsError,
   guardCopySource,
   guardCreate,
+  guardLanding,
   guardMutate,
   guardRead,
   guardWrite,
@@ -140,8 +141,12 @@ export interface WriteOptions {
    * 的确认框）——同一件事不问第二次。传了 false 照样过守卫、照样存历史版本。
    */
   review?: boolean;
-  /** 乐观锁基线。给了就比对，磁盘变过报冲突。 */
+  /** 乐观锁基线。给了就比对，磁盘变过报冲突；换上去的前一刻还会再比一次（`guardLanding`）。 */
   baseHash?: string;
+  /** 目标必须还在：改名、移走、删掉了报 `notFound`，不在原路径上重建。缺省是当新建处理。 */
+  mustExist?: boolean;
+  /** 换上去的前一刻再核一次调用方自己的条件，同步，抛出来就不写（候选稿写回新章：章号还没被别处占掉）。 */
+  lastCheck?: () => void;
   /** 覆盖审阅框里显示的名字，如「第 12 章的细纲」。 */
   what?: string;
 }
@@ -294,6 +299,13 @@ export class Workspace {
       baseHash: opts.baseHash,
       text: mode === 'append' ? undefined : text,
     });
+    if (opts.mustExist && !guarded.existed) {
+      throw new WsError('notFound', `找不到：${target}`);
+    }
+    const check = (): void => {
+      guardLanding(target, guarded, { mode, baseHash: opts.baseHash, mustExist: opts.mustExist });
+      opts.lastCheck?.();
+    };
 
     const land = async (final: string): Promise<void> => {
       if (guarded.existed) {
@@ -304,7 +316,7 @@ export class Workspace {
           await keepSyncBaseBeforeWrite(this.project, target, guarded.current);
         }
       }
-      await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
+      await writeOnDisk(this.project, guarded.abs, final, { mkdir: true, check });
       this.project.invalidate();
     };
 

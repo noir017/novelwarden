@@ -13,6 +13,7 @@
 const { describe, test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const fsp = require('node:fs/promises');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
@@ -332,6 +333,108 @@ describe('写回：不该写的一个字都不写', () => {
   });
 });
 
+describe('核对完到换上去之间，作者那边动了同一章', () => {
+  /** 作者的操作走网关，不占生成位：正文的临时文件要开写时插进来，那时前面的核对都过了。 */
+  const midway = async (author, fn) => {
+    const { open } = fsp;
+    let fired = false;
+    fsp.open = async (...args) => {
+      if (!fired && /^(?!.*\.novelwarden).*chapters[\\/].*\.nwtmp$/.test(String(args[0]))) {
+        fired = true;
+        await author(new b.ws.Workspace(project));
+      }
+      return open(...args);
+    };
+    let out;
+    try {
+      out = await fn();
+    } finally {
+      fsp.open = open;
+    }
+    assert.ok(fired, `没插进去，这条测试什么都没测到：${out}`);
+    return out;
+  };
+  const chapterFiles = () => fs.readdirSync(t.rel('chapters')).sort();
+  const written = async (ref) => {
+    const text = await ok('write', { target: ref, content: '他回来了。\n' });
+    return { ref: refOf(text), hash: textHash(text) };
+  };
+
+  test('保存：作者的字留着', async () => {
+    const v2 = await edit(await copy(), '走了过去', '走过去');
+    const mine = ORIGINAL.replace('脚步', '步子');
+    await midway(
+      (ws) => ws.write(CH2, { text: mine }, { mode: 'overwrite', review: false, baseHash: h(ORIGINAL) }),
+      () => fails('candidate', { action: 'apply', ...applyArgs(v2) }, /没有写回：.*刚刚又被改过，不覆盖/)
+    );
+    assert.equal(chapter(), mine);
+    assert.deepEqual(chapterFiles(), ['001-开端.txt', '002-雨夜.txt']);
+  });
+
+  test('改名、删除：不在旧路径上再建一份', async () => {
+    const v2 = await edit(await copy(), '走了过去', '走过去');
+    await midway(
+      (ws) => ws.move(CH2, 'chapters/002-夜雨.txt'),
+      () => fails('candidate', { action: 'apply', ...applyArgs(v2) }, /没有写回：.*不在了（改名、移动或删除过）/)
+    );
+    assert.deepEqual(chapterFiles(), ['001-开端.txt', '002-夜雨.txt']);
+    assert.equal(chapter('chapters/002-夜雨.txt'), ORIGINAL);
+
+    fs.renameSync(t.rel('chapters/002-夜雨.txt'), t.rel(CH2));
+    await midway((ws) => ws.remove(CH2), () => fails('candidate', { action: 'apply', ...applyArgs(v2) }, /不在了/));
+    assert.deepEqual(chapterFiles(), ['001-开端.txt']);
+  });
+
+  test('整个分卷改名：旧名字上不留空分卷（改在补目录之前、之后都一样）', async () => {
+    const old = 'chapters/旧卷/004-渡口.txt';
+    const rename = (ws) => ws.move('chapters/旧卷', 'chapters/新卷');
+    const early = async (fn) => {
+      const write = ctx.workspace.write.bind(ctx.workspace);
+      ctx.workspace.write = async (...args) => {
+        await rename(new b.ws.Workspace(project));
+        return write(...args);
+      };
+      await fn();
+      ctx.workspace.write = write;
+    };
+    for (const inject of [early, (fn) => midway(rename, fn)]) {
+      t.write(old, '船还没来。\n');
+      project.invalidate();
+      const v2 = await edit(await create({ target: 'chapter:4', mode: 'copy' }), '还没来', '来了');
+      await inject(() => fails('candidate', { action: 'apply', ...applyArgs(v2, h('船还没来。\n')) }, /没有写回：.*不在了（改名、移动或删除过）/));
+      assert.deepEqual(chapterFiles(), ['001-开端.txt', '002-雨夜.txt', '新卷']);
+      assert.equal(chapter('chapters/新卷/004-渡口.txt'), '船还没来。\n');
+      t.remove('chapters/新卷');
+    }
+  });
+
+  test('新章被抢先建出来（换个标题、进了分卷、同一路径）：不多出第二份，也不盖', async () => {
+    for (const rel of ['chapters/003-夜归.txt', 'chapters/新的一卷/003-夜归.txt', 'chapters/003-归途.txt']) {
+      const v2 = await written(await create({ target: 'chapter:3', mode: 'new', title: '归途' }));
+      await midway(
+        (ws) => ws.write(rel, { text: '作者先写的。\n' }, { mode: 'create' }),
+        () => fails('candidate', { action: 'apply', ...applyArgs(v2, 'absent') }, /没有写回：.*已经被创建了/)
+      );
+      project.invalidate();
+      assert.deepEqual((await project.listChapters()).filter((c) => c.order === 3).map((c) => c.relPath), [rel]);
+      assert.equal(chapter(rel), '作者先写的。\n');
+      fs.rmSync(t.rel(rel));
+      // 留着空分卷的话，下一轮的新章会落进去。
+      fs.rmSync(t.rel('chapters/新的一卷'), { recursive: true, force: true });
+    }
+  });
+
+  test('新章的细纲改了名：不照旧落点写', async () => {
+    await ctx.workspace.writePlot({ no: 3, title: '归途', upstreamHash: '', done: false, sections: { ...b.plotFile.emptyPlotSections(), 梗概: '回来' } });
+    const v2 = await written(await create({ target: 'chapter:3', mode: 'new' }));
+    await midway(
+      (ws) => ws.move('.novelwarden/summaries/003-归途.md', '.novelwarden/summaries/003-夜归.md'),
+      () => fails('candidate', { action: 'apply', ...applyArgs(v2, 'absent') }, /没有写回：.*落点/)
+    );
+    assert.deepEqual(chapterFiles(), ['001-开端.txt', '002-雨夜.txt']);
+  });
+});
+
 describe('同一版再提交按现状判', () => {
   test('已经是这一版：回原来的回执，不再写、不多历史；撤销过：照常再写', async () => {
     const v2 = await edit(await copy(), '走了过去', '走过去');
@@ -355,6 +458,29 @@ describe('同一版再提交按现状判', () => {
     t.write(CH2, ORIGINAL.replace('走了过去', '走过去'));
     assert.match(await cand('apply', applyArgs(v2)), /没有重复写入/);
     assert.match(await cand('list'), /已写回/);
+  });
+
+  test('写回之后又出新版：说清正文是第几版、当前这一版没写回，不算已写回', async () => {
+    const v2 = await edit(await copy(), '走了过去', '走过去');
+    await cand('apply', applyArgs(v2));
+    const v3 = await edit(v2.ref, '停下了脚步', '停住');
+    const listed = await cand('list', { status: 'open' });
+    assert.match(listed, new RegExp(`${v3.ref} .* · 进行中 · 正文是写回的第 2 版，当前第 3 版没写回`));
+    assert.match(await cand('list', { status: 'applied' }), /没有符合条件/);
+    await fails('candidate', { action: 'apply', ...applyArgs(v3) }, /正文现在是写回的第 2 版/);
+    // 撤销第 2 版的写回，第 3 版就写得回去。
+    t.write(CH2, ORIGINAL);
+    await cand('apply', applyArgs(v3));
+    assert.match(await cand('list'), /@3 .* · 已写回 · /);
+  });
+
+  test('一字没改的第 1 版提交过，再改出的第 2 版还没写回', async () => {
+    const created = await cand('create', { target: 'chapter:2', mode: 'copy' });
+    await cand('apply', { target: refOf(created), baseHash: h(ORIGINAL), expectedTextHash: textHash(created.split('\n')[2]) });
+    const v2 = await edit(refOf(created), '走了过去', '走过去');
+    assert.match(await cand('list'), /@2 .* · 进行中 · 原稿没变/);
+    await cand('apply', applyArgs(v2));
+    assert.match(await cand('list'), /@2 .* · 已写回 · /);
   });
 
   test('写回之后作者又改：再提交是冲突', async () => {
@@ -456,6 +582,24 @@ describe('退回旧版、放弃与列表', () => {
     await fails('candidate', { action: 'apply', target: one, baseHash: 'x', expectedTextHash: 'y' }, /索引坏了/);
     await fails('candidate', { action: 'diff', target: one }, /索引坏了/);
   });
+});
+
+describe('索引里的指纹对不上版本正文', () => {
+  for (const key of ['fileHash', 'textHash']) {
+    test(`${key}：读、改、写回都拒，正文一个字不动`, async () => {
+      const v2 = await edit(await copy(), '走了过去', '走过去');
+      const rel = `.novelwarden/candidates/${idOf(v2.ref).slice(10)}/index.json`;
+      const index = JSON.parse(t.read(rel));
+      index.versions[1][key] = '0123456789abcdef';
+      t.write(rel, JSON.stringify(index));
+      const args = applyArgs({ ...v2, hash: index.versions[1].textHash });
+      await fails('candidate', { action: 'apply', ...args }, /指纹对不上/);
+      assert.equal(chapter(), ORIGINAL);
+      assert.deepEqual(await b.history.listSnapshots(project, CH2), []);
+      await fails('read', { target: v2.ref }, /指纹对不上/);
+      await fails('edit', { target: v2.ref, old: '走过去', new: '走来' }, /指纹对不上/);
+    });
+  }
 });
 
 describe('存下的原稿快照坏了', () => {

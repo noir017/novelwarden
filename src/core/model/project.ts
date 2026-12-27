@@ -945,6 +945,32 @@ export class NovelProject {
     }
   }
 
+  /**
+   * 磁盘上此刻有哪几份第 `no` 章的正文与细纲（工程相对路径）。同步扫目录、不走缓存、不读内容：给写下新章的前一刻核对用，
+   * 那时等一次异步读写，别处就又能插进来建一章。
+   */
+  filesOfNoNow(no: number): { chapters: string[]; plots: string[] } {
+    const walk = (dir: string, accept: (name: string) => boolean, skip?: ReadonlySet<string>, depth = 1): string[] => {
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = depth > MAX_TREE_DEPTH ? [] : fsSync.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      return entries.flatMap((e) => {
+        const abs = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          return isIgnoredDir(e.name) || skip?.has(abs) ? [] : walk(abs, accept, skip, depth + 1);
+        }
+        return e.isFile() && accept(e.name) ? [this.relPath(abs)] : [];
+      });
+    };
+    return {
+      chapters: walk(this.chaptersDir, (name) => parseChapterFileName(name)?.order === no, this.chapterSkipDirs()),
+      plots: walk(this.plotsDir, (name) => parsePlotFileName(name)?.no === no),
+    };
+  }
+
   /** 这一章的正文（已 trim）。扫完之后又被改过、读不到都是 undefined：下一次扫再判。 */
   private async bodyIfUnchanged(chapter: Chapter): Promise<string | undefined> {
     const body = (await readTextIfExists(this.pathOf(chapter.relPath)).catch(() => undefined))?.trim();

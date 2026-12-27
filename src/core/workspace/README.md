@@ -47,6 +47,7 @@
 | 7 | 覆盖前审阅（`reviewReplace` 或合并视图 `opts.merge`；已确认调用方可传 `review: false`）；审阅期间别处又存过就拿最新的再审一次；作者手改过的没写进去就说明原因、拿它再审一次 | 拒绝 → `{ skipped: true }` |
 | 8 | 内容 hash 乐观锁（内置编辑器对磁盘消失更严，见 `files/fileEditing.ts`） | `WsConflictError(diskText, diskHash)` |
 
+- **落盘前一刻再核一遍**：第 6、8 条在换上去的前一刻同步重核（`guardLanding`），守卫过后别处的保存、改名、新建插不进来；核没过的不写、不进改动账。
 - **写不进去的三处**：内部文件（`sessions/`、工程库、`checkpoints/`、`candidates/`）、`.trash/`、`.novelwarden/history/`。区界限（如章节不能挪进角色目录）属工程页规则，由 `files/fileOps.ts` 先判再调网关。
 - **不真删（第 6 条）**：`remove` 与 `deletePlot` 均经 `trashPathFor` 保留原相对路径搬入 `.novelwarden/.trash/`（同名加序号）。
 - **改名先预检**：名字就是文件名，改名只 `move` 不写内容；先调只读 `checkMove(from, to, { plot: true })`，一章正文与细纲要么都改名、要么都不动。

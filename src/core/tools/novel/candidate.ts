@@ -58,13 +58,18 @@ const LIST_LIMIT = 100;
 const HUNK_LIMIT = 60;
 
 const STATUS_LABEL: Record<CandidateStatus, string> = { open: '进行中', applied: '已写回', discarded: '已放弃' };
-const ORIGIN_LABEL: Record<OriginState, string> = {
+const ORIGIN_LABEL: Record<Exclude<OriginState, 'earlier'>, string> = {
   same: '原稿没变',
   applied: '正文就是写回的这一版',
   changed: '原稿之后改过，不能写回',
   missing: '原章不在原处了，不能写回',
   created: '这一章已被别处创建，不能写回',
 };
+function describeOrigin(index: CandidateIndex, origin: OriginState): string {
+  return origin === 'earlier'
+    ? `正文是写回的第 ${index.applied?.version} 版，当前第 ${currentVersion(index).n} 版没写回`
+    : ORIGIN_LABEL[origin];
+}
 const SYNC_LABEL: Record<SyncFreshness, string> = {
   none: '还没同步',
   fresh: '已同步',
@@ -281,7 +286,7 @@ function describeView(view: CandidateView): string {
     chapterOf(index),
     CANDIDATE_MODE_LABEL[index.mode],
     STATUS_LABEL[view.status ?? 'open'],
-    ORIGIN_LABEL[view.origin ?? 'same'],
+    describeOrigin(index, view.origin ?? 'same'),
     `${v.words} 字 · 正文指纹 ${v.textHash}`,
     index.from ? `从 ${index.from} 另开` : '',
     last ? `最近：${OP_LABEL[last.op]}${last.ok ? '成功' : '失败'} ${last.at}${last.by ? ` ${last.by}` : ''}${last.note ? `（${last.note}）` : ''}` : '',
@@ -341,6 +346,9 @@ async function runApply(ctx: ToolContext, args: Record<string, unknown>): Promis
     `正文指纹 ${r.receipt.textHash} · 文件指纹 ${r.receipt.fileHash} · ${r.version.words} 字`,
     describeCheckLine(await checkCandidate(env, r.index, r.version)),
   ];
+  if (r.drifted) {
+    lines.push('⚠ 写进去之后正文马上又变了（改过、改名或移走），已经不是这一版：先读一遍再决定，不要同步，也不要重复提交。');
+  }
   if (r.wasSynced) {
     lines.push(`第 ${base.no} 章原来的同步过期了：剧情没变且作者同意时用 sync(chapter=${base.no}, plotUnchanged=true)，否则照常 sync。`);
   }
