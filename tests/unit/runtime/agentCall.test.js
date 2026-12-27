@@ -4,8 +4,8 @@
  *
  * | 问法 | 答什么 |
  * |---|---|
- * | confirm / confirmCall | 第一颗按钮；调模型那一问用打开时的缺省模型与详细度 |
- * | reviewReplace / mergeTexts | 采纳新版；宿主没有这个能力就也没有 |
+ * | confirm / confirmCall | 仅显式传了 `agentAction` 且命中 `actions` 时才答该按钮（`confirmCall` 另带缺省模型与详细度）；未授权一律取消 |
+ * | reviewReplace / mergeTexts | 仅显式传了 `agentApply: true` 时才采纳新版；未授权一律取消；宿主没有这个能力就也没有 |
  * | input | 过得了校验的缺省值；没有就取消 |
  * | pick | 只有一项就挑它；好几项取消 |
  * | 对话页卡片（askGate） | 确认，不推卡片 |
@@ -45,31 +45,75 @@ describe('作用域之外：照旧问真宿主', () => {
 });
 
 describe('作用域之内：替作者答', () => {
-  test('confirm：第一颗按钮，记一笔，不碰真宿主', async () => {
+  test('confirm：未显式授权时一律取消，绝不按按钮顺序选第一颗', async () => {
     const before = h.confirms.length;
     const { value, answers } = await inCall(() =>
       bundle.host.getHost().confirm('合并「甲」/「乙」？', ['保留「甲」', '保留「乙」'], { detail: '证据' })
     );
-    assert.equal(value, '保留「甲」');
+    assert.equal(value, undefined);
     assert.equal(h.confirms.length, before);
-    assert.deepEqual(answers, [{ kind: 'confirm', question: '合并「甲」/「乙」？', detail: '证据', answer: '保留「甲」' }]);
+    assert.deepEqual(answers, [
+      { kind: 'confirm', question: '合并「甲」/「乙」？', detail: '证据', answer: '取消（未明确授权自动代答）' },
+    ]);
   });
 
-  test('confirmCall：第一颗按钮 + 打开时的缺省模型与详细度', async () => {
+  test('confirm：显式授权 agentAction 时按授权答，不受按钮顺序影响；不在可选项中时取消', async () => {
+    const before = h.confirms.length;
     const { value, answers } = await inCall(() =>
+      bundle.host.getHost().confirm('用新版本覆盖？', ['保留原样', '覆盖'], { detail: '字数对比', agentAction: '覆盖' })
+    );
+    assert.equal(value, '覆盖');
+    assert.equal(h.confirms.length, before);
+    assert.deepEqual(answers, [{ kind: 'confirm', question: '用新版本覆盖？', detail: '字数对比', answer: '覆盖' }]);
+
+    const invalid = await inCall(() =>
+      bundle.host.getHost().confirm('用新版本覆盖？', ['保留原样'], { agentAction: '覆盖' })
+    );
+    assert.equal(invalid.value, undefined);
+    assert.ok(invalid.answers[0].answer.includes('不在可选项中'), invalid.answers[0].answer);
+  });
+
+  test('confirmCall：未显式授权或动作不在可选项中时取消', async () => {
+    const unauth = await inCall(() =>
       bundle.host.getHost().confirmCall('有 3 章还没排细纲，需要调用 3 次模型', ['开始'], {
         detail: '第 1–3 章',
         call: { models: [], model: 'p/m', tiers: [], contextDetail: 'brief' },
       })
     );
+    assert.equal(unauth.value, undefined);
+    assert.equal(unauth.answers[0].kind, 'call');
+    assert.equal(unauth.answers[0].answer, '取消（未明确授权自动代答）');
+
+    const invalid = await inCall(() =>
+      bundle.host.getHost().confirmCall('调 1 次', ['保留'], {
+        agentAction: '开始',
+        call: { models: [], model: 'p/m', tiers: [] },
+      })
+    );
+    assert.equal(invalid.value, undefined);
+    assert.ok(invalid.answers[0].answer.includes('不在可选项中'), invalid.answers[0].answer);
+  });
+
+  test('confirmCall：显式授权 agentAction 时返回授权动作 + 打开时的缺省模型与详细度', async () => {
+    const { value, answers } = await inCall(() =>
+      bundle.host.getHost().confirmCall('有 3 章还没排细纲，需要调用 3 次模型', ['先不调', '开始'], {
+        detail: '第 1–3 章',
+        agentAction: '开始',
+        call: { models: [], model: 'p/m', tiers: [], contextDetail: 'brief' },
+      })
+    );
     assert.deepEqual(value, { action: '开始', choice: { model: 'p/m', contextDetail: 'brief' } });
     assert.equal(answers[0].kind, 'call');
+    assert.equal(answers[0].answer, '开始');
     assert.ok(answers[0].question.includes('3 次'));
   });
 
   test('confirmCall：缺省「按分档」就不钉模型', async () => {
     const { value } = await inCall(() =>
-      bundle.host.getHost().confirmCall('调 1 次', ['开始'], { call: { models: [], model: '', tiers: [] } })
+      bundle.host.getHost().confirmCall('调 1 次', ['开始'], {
+        agentAction: '开始',
+        call: { models: [], model: '', tiers: [] },
+      })
     );
     assert.deepEqual(value, { action: '开始', choice: {} });
   });
@@ -103,9 +147,9 @@ describe('作用域之内：替作者答', () => {
     assert.equal(two.value, undefined);
   });
 
-  test('reviewReplace / mergeTexts：采纳新版（真宿主会怎么答都不问它）', async () => {
-    const full = makeFakeHost({ settings: () => ({}), overrides: { mergeTexts: async () => 'discard' } });
-    full.setReviewVerdict('discard');
+  test('reviewReplace / mergeTexts：未显式授权 agentApply 时一律取消，不碰真宿主', async () => {
+    const full = makeFakeHost({ settings: () => ({}), overrides: { mergeTexts: async () => 'apply' } });
+    full.setReviewVerdict('apply');
     bundle.host.initHost(full.host);
     let value;
     let answers;
@@ -113,6 +157,31 @@ describe('作用域之内：替作者答', () => {
       ({ value, answers } = await inCall(async () => [
         await bundle.host.getHost().reviewReplace('第 3 章', '旧', '新', 'chapters/003.md', { merge: true }),
         await bundle.host.getHost().mergeTexts('删修饰', '删之前', '删之后'),
+      ]));
+    } finally {
+      bundle.host.initHost(h.host);
+    }
+    assert.equal(full.reviewed.length, 0);
+    assert.deepEqual(value, [undefined, undefined]);
+    assert.deepEqual(
+      answers.map((a) => [a.kind, a.answer]),
+      [
+        ['review', '取消（未明确授权自动代答）'],
+        ['merge', '取消（未明确授权自动代答）'],
+      ]
+    );
+  });
+
+  test('reviewReplace / mergeTexts：显式传 agentApply: true 时采纳新版（真宿主会怎么答都不问它）', async () => {
+    const full = makeFakeHost({ settings: () => ({}), overrides: { mergeTexts: async () => 'discard' } });
+    full.setReviewVerdict('discard');
+    bundle.host.initHost(full.host);
+    let value;
+    let answers;
+    try {
+      ({ value, answers } = await inCall(async () => [
+        await bundle.host.getHost().reviewReplace('第 3 章', '旧', '新', 'chapters/003.md', { merge: true, agentApply: true }),
+        await bundle.host.getHost().mergeTexts('删修饰', '删之前', '删之后', { agentApply: true }),
       ]));
     } finally {
       bundle.host.initHost(h.host);

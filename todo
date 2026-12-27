@@ -1,10 +1,9 @@
 # Novelwarden 待办（2026-12-27 逐项核对）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，32 项结项，5 项待办。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，33 项结项，4 项待办。
 
 ## 待办（按优先级）
 
-7. 【P1】审计 MCP 可达的自动代答：旧「合并重复角色卡」MCP 入口已移除（NOVEL_TOOLS 12 个工具，只有界面可合并）；但 host.ts:205–235 的 confirm/confirmCall 默认选第一项、reviewReplace 默选采纳仍在。按 MCP 可达路径与第 25 条约束逐一验证明确授权、写前存版与可撤销；不能把设计允许的外部 agent 操作一律禁掉，也不能因按钮顺序增加隐式授权。未发现弱证据合并仍可由 MCP 直达；余下审计未做。
 29. 【P1】发布流水线收紧：release.yml:29–30 全局 contents: write，Bun 与 vsce 仍 latest、Action 用浮动版本、Cargo.lock 未跟踪。v0.14.0 实际发布的 VSIX 清单确认夹带 todo、.mcp.json、.agents/mcp_config.json、skills/（含旧 autopilot）、extensions/acp 源码。现有校验只挡一部分私有目录和大二进制。改为最小权限、固定依赖、锁文件与 VSIX 白名单，并以实际产物清单作闸门；不据此断言上述文件含密钥。
 35. 【P2】讨论页前缀缓存：src/core/context/builder.ts:218 的 history 消息仍在文风、设定等大块上下文之前，连续讨论可能使稳定前缀失配；先实测缓存命中率、输入 token 和回答质量，再决定稳定内容前置；未实测收益，不直接改装配顺序。
 9. 【P2，部分完成】清理仍误导 agent 的旧注释和模块 README：2fa8be93 已修原列出的 world.md、manuscriptCheck 路径等，当前源码/AGENTS 无 docs/design/plans/ 引用，旧路径只剩在 13 份归档计划中，不必把历史稿当现行文档修。活跃源码仍有过时说明，例如 features/askCall.ts:29 的批量写章、views/lore.ts:22 的批量写章、views/pipeline.ts:22 的情节大纲；media/src/view/README.md 仍描述已删弹窗。核对真实调用链，删除误导说法，保留明确的历史解释；不要误改提示词。
@@ -19,6 +18,7 @@
 3. 【完成】64a9efa2：gitSync.ts probeGitRepo 判仓库根（兼顾路径表达差异），子目录拒绝开启、已开启则停止；gitSync.test.js、gitSync DOM 回归。
 5. 【完成】d05130f2：使用手册及界面移除已删功能文案；removedFeatureText.test.js AST 扫描可见字符串及 README/docs/guide，确认扫描通过；旧注释残留单列 #9。
 6. 【完成】删除失效的 `skills/novelwarden-autopilot/`（`SKILL.md`、`scripts/drv.mjs`、`scripts/nf.py`），保留现行 `skills/novelwarden-cli/` 与 MCP 用法及 `docs/design/archive/plans/` 历史说明。全仓检索确认有效入口（`README.md`、`AGENTS.md`、`docs/guide/`、`src/`、`media/`、`extensions/`、`scripts/`、`skills/`）已无旧技能或 `nf.py` / `drv.mjs` 引用；offload 运行 `npm run test:contract`（129/129 通过，含 `cliSkillSync.test.js`、`removedFeatureText.test.js`）与 `node scripts/gen-cli-skill.js --check` 通过。
+7. 【完成】按第 25 条完成全部 12 个 NOVEL_TOOLS 与 books 的 MCP 可达自动代答审计并收紧显式授权：仅 `controller/mcp.ts` 对 `gate === 'mutating'` 开启 `withAgentCall` + `withJournal`；MCP 可达交互弹窗唯一路径为 `write(mode='overwrite')` → `Workspace.write` → `reviewOverwrite`（有 `reviewReplace` 走覆盖审阅，无则回落 `confirm`），其余写操作（`edit` / `rename` / `sync` / `annotations done`）零弹窗均带写前快照与 `undoAgentStep`，合并重复角色卡/删除/askCall 等仅界面可达。修复 `host.ts` `answeringHost` 隐式授权：`confirm` / `confirmCall` 须显式 `agentAction` 且命中 `actions`（不再按顺序选 `actions[0]`），`reviewReplace` / `mergeTexts` 须显式 `agentApply: true`，未授权一律取消并记录原因；仅 `guard.ts` `reviewOverwrite` 显式授权（同步更新 `askCall.ts`、`scopedHost.ts`、`src/core/mcp/README.md`）。补齐单测（`tests/unit/runtime/agentCall.test.js`：未授权取消、反序按钮、无效动作、显式授权）与集成回归（`tests/integration/mcp/backend.test.js`：`write` 覆盖 `reviewReplace` 与无 `reviewReplace` 回落 `confirm` 代答+快照+撤销，`rename`/`annotations done`/`sync(plotUnchanged)` 零代答+撤销，以及 `ledger append` 例外只追加一行、不动旧行、无历史快照、不进 `ChangeJournal` 与对话页）；全量 npm test 通过（typecheck 零错、Node 7825/7830 含 5 跳过 0 失败、Bun e2e 118/118）。
 8. 【完成，纠正一项】38bf9ea9 清掉 embedded.ts、recordPreflightOk、gate remember、revealQuote、adopt/draftIds、loreEntryAt/expansionMaterial、skill-install 等；现行源码无对应旧符号。settingFile.ts 的 structure 不列死代码：parse/render 与 MCP config#structure 仍是有效数据接口，writeSections.test.js、settingFile.test.js 明确测试支持中文结构名；若废弃应另作兼容决策，不能本次直接删。
 10. 【完成】336c0e78：ProjectManifest 无 chapters、同步写章不再为清单重扫；manifest.test.js 验证旧数组只读不动、下次写入去掉并留其他键。
 11. 【完成，按原约定】c879db5e：main push 的 docker.yml 先 npm test 再出镜像，实际 main CI 51942256585 成功；当前无外部 PR，不额外增 PR 触发。

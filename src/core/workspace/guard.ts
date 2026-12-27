@@ -442,7 +442,11 @@ export async function reviewOverwrite(
   }
 
   const host = getHost();
-  const answer = host.reviewReplace ? await host.reviewReplace(what, current, next, relPath, { merge: true, landed }) : undefined;
+  // `reviewOverwrite` 只由 `Workspace.write` 在写前快照与 `ChangeJournal` 作用域内调用，
+  // 因此可显式授权外部 agent 覆盖自动代答（第 25 条）。
+  const answer = host.reviewReplace
+    ? await host.reviewReplace(what, current, next, relPath, { merge: true, landed, agentApply: true })
+    : undefined;
   if (typeof answer === 'object') {
     // 作者在合并视图里挑过：挑完与现有的一字不差（全保留原样）也照样算「写了」——落盘是幂等的。
     log.info(`按合并结果覆盖${what}`, `${answer.merged.length} 字（新版 ${next.length} 字，现有 ${current.length} 字）`);
@@ -454,6 +458,7 @@ export async function reviewOverwrite(
         .confirm(`「${what}」已经有内容了，用新版本覆盖？`, ['覆盖', '保留原样'], {
           modal: true,
           detail: `现有 ${current.length} 字，新版 ${next.length} 字。\n${relPath}`,
+          agentAction: '覆盖',
         })
         .then((pick) => (pick === '覆盖' ? 'apply' : pick === '保留原样' ? 'discard' : undefined));
 
