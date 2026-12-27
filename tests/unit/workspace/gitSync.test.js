@@ -85,3 +85,41 @@ describe('classifyGitError', () => {
     assert.equal(g.classifyGitError('! [rejected] main -> main (non-fast-forward)', 'push').label, '推送被拒');
   });
 });
+
+describe('isForbiddenInternalPath', () => {
+  test('识别工程库、元数据目录临时文件与全工程原子写临时文件', () => {
+    for (const p of [
+      '.novelwarden/novelwarden.db',
+      '.novelwarden/novelwarden.db-wal',
+      '.novelwarden/novelwarden.db-shm',
+      '.novelwarden/novelwarden.db-journal',
+      '.novelwarden/novelforge.db',
+      '.novelwarden/novelforge.db-wal',
+      '.novelwarden/.0a1b2c.nwtmp',
+      '.novelwarden/summaries/.foo.nwtmp',
+      '.012345abcdef.nwtmp',
+      'chapters/.0a1b2c3d4e5f.nwtmp',
+      'chapters/卷 一/.aabbccddeeff.nwtmp',
+    ]) {
+      assert.equal(g.isForbiddenInternalPath('.novelwarden', p), true, p);
+    }
+    assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/novelforge.db'), true);
+    assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/.tmp.nwtmp'), true);
+  });
+
+  test('不误伤正文、配置与作者自命名的非本程序临时文件', () => {
+    for (const p of [
+      'chapters/001-雪夜.txt',
+      'chapters/.草稿.nwtmp',
+      'chapters/.0a1b2c.nwtmp',
+      'chapters/0a1b2c3d4e5f.nwtmp',
+      'chapters/.0a1b2c3d4e5f.nwtmp.txt',
+      '.novelwarden/.gitignore',
+      '.novelwarden/project.json',
+      '.novelwarden/summaries/001-雪夜.md',
+      '.novelwarden/summaries/novelwarden.db',
+    ]) {
+      assert.equal(g.isForbiddenInternalPath('.novelwarden', p), false, p);
+    }
+  });
+});

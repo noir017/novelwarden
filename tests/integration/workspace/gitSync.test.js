@@ -24,6 +24,7 @@ const { makeFakeHost } = require('../../helpers/fakeHost');
 
 let NovelProject;
 let GitSyncManager;
+let findForbiddenStagedPaths;
 const tempDirs = [];
 
 function makeTempDir(prefix) {
@@ -79,6 +80,7 @@ before(() => {
   bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
   NovelProject = bundle.project.NovelProject;
   GitSyncManager = bundle.gitSync.GitSyncManager;
+  findForbiddenStagedPaths = bundle.gitSync.findForbiddenStagedPaths;
 });
 
 after(() => {
@@ -447,6 +449,202 @@ describe('工程库不进 Git', () => {
     } finally {
       mgr.dispose();
     }
+  });
+});
+
+describe('排除失败安全停止与暂存区核验', () => {
+  const DB = '.novelwarden/novelwarden.db';
+  const noPosix = process.platform === 'win32' ? 'Windows 上没有对应的权限位与 shell 过滤器' : process.getuid() === 0 ? 'root 不受只读目录限制' : false;
+  const tracked = (repo) => git(repo, ['ls-tree', '-r', '--name-only', 'main']).split('\n');
+
+  /** 带裸仓库的合成书：预先写入两章、初始化提交并推到远端。 */
+  async function remoteBook(t, prefix) {
+    const bare = makeTempDir(`${prefix}bare-`);
+    git(bare, ['init', '--bare', '-b', 'main']);
+    const dir = makeTempDir(`${prefix}work-`);
+    const project = await initNovelDir(dir);
+    fs.writeFileSync(path.join(dir, 'chapters', '002-雨夜.txt'), '第二章原稿。\n', 'utf8');
+    initGitRepo(dir);
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', 'init']);
+    git(dir, ['remote', 'add', 'origin', bare]);
+    git(dir, ['push', '-u', 'origin', 'main']);
+    const notices = [];
+    const mgr = new GitSyncManager(project, { throttleMs: 60_000, onNotify: (msg, level) => notices.push({ msg, level }) });
+    t.after(() => mgr.dispose());
+    await mgr.setEnabled(true);
+    return { bare, dir, project, mgr, notices };
+  }
+
+  /** 构造「原暂存 + 未暂存改动 + 假数据库」现场，返回用于核对的快照。 */
+  function stageChapter2AndDirty(dir) {
+    fs.writeFileSync(path.join(dir, 'chapters', '002-雨夜.txt'), '第二章已暂存。\n', 'utf8');
+    git(dir, ['add', 'chapters/002-雨夜.txt']);
+    fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '第一章未暂存改动。\n', 'utf8');
+    fs.writeFileSync(path.join(dir, DB), 'fake-sqlite-bytes', 'utf8');
+    return {
+      head: git(dir, ['rev-parse', 'HEAD']),
+      cachedNames: git(dir, ['diff', '--cached', '--name-only']),
+      cachedDiff: git(dir, ['diff', '--cached']),
+    };
+  }
+
+  test('忽略规则读取失败（.novelwarden/.gitignore 为目录）：明确提示并停止，不提交不推送，保留本地与原暂存；恢复后正常同步', async (t) => {
+    const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-gi-dir-');
+    const giPath = path.join(dir, '.novelwarden', '.gitignore');
+    fs.mkdirSync(giPath);
+    const snap = stageChapter2AndDirty(dir);
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.equal(status.label, '排除规则读取失败');
+    assert.ok(notices.some((n) => n.level === 'error' && /\.gitignore/.test(n.msg)), JSON.stringify(notices));
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.equal(fs.readFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), 'utf8'), '第一章未暂存改动。\n');
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+
+    // 恢复：删掉误建目录后再次同步，正常提交推送且假库不入库
+    fs.rmdirSync(giPath);
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.notEqual(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), git(dir, ['rev-parse', 'HEAD']));
+    assert.deepEqual(tracked(dir).filter((f) => /\.db|\.nwtmp/.test(f)), []);
+    assert.deepEqual(tracked(bare).filter((f) => /\.db|\.nwtmp/.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+  });
+
+  test('忽略规则写入失败（.novelwarden 只读）：明确提示并停止，不提交不推送，保留本地与原暂存；恢复权限后正常同步', { skip: noPosix }, async (t) => {
+    const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-gi-ro-');
+    const snap = stageChapter2AndDirty(dir);
+    const novelDir = path.join(dir, '.novelwarden');
+    fs.chmodSync(novelDir, 0o555);
+    t.after(() => fs.chmodSync(novelDir, 0o755));
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.equal(status.label, '排除规则写入失败');
+    assert.ok(notices.some((n) => n.level === 'error' && /写入/.test(n.msg)), JSON.stringify(notices));
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+
+    fs.chmodSync(novelDir, 0o755);
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+  });
+
+  test('忽略规则未生效（否定规则覆盖）：明确提示未生效路径并停止，不提交不推送，保留本地与原暂存；移除否定规则后恢复', async (t) => {
+    const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-gi-neg-');
+    const giPath = path.join(dir, '.novelwarden', '.gitignore');
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n!/novelwarden.db\n', 'utf8');
+    const snap = stageChapter2AndDirty(dir);
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.equal(status.label, '排除规则未生效');
+    assert.ok(status.detail.includes('.novelwarden/novelwarden.db'), status.detail);
+    assert.ok(notices.some((n) => n.level === 'error' && /未生效/.test(n.msg)), JSON.stringify(notices));
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n', 'utf8');
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+  });
+
+  test('移出跟踪失败（已跟踪库遇外部锁阻塞 rm --cached）：停止且不提交不推送，保留本地与原暂存；解除后移出并同步', async (t) => {
+    const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-rm-fail-');
+    // 先把库与嵌套临时文件放进跟踪并推到远端，模拟历史遗留
+    const nestedTmp = '.novelwarden/summaries/.legacy.nwtmp';
+    fs.mkdirSync(path.dirname(path.join(dir, nestedTmp)), { recursive: true });
+    fs.writeFileSync(path.join(dir, DB), 'tracked-db', 'utf8');
+    fs.writeFileSync(path.join(dir, nestedTmp), 'legacy-tmp', 'utf8');
+    git(dir, ['add', '-f', DB, nestedTmp]);
+    git(dir, ['commit', '-m', 'legacy tracked db']);
+    git(dir, ['push']);
+
+    // 先写好规则，使故障精准落在 git rm --cached
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n', 'utf8');
+    const snap = stageChapter2AndDirty(dir);
+    const lockPath = path.join(dir, '.git', 'index.lock');
+    fs.writeFileSync(lockPath, 'external-lock', 'utf8');
+    t.after(() => fs.rmSync(lockPath, { force: true }));
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.ok(notices.some((n) => n.level === 'error'), JSON.stringify(notices));
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+    assert.equal(fs.readFileSync(path.join(dir, nestedTmp), 'utf8'), 'legacy-tmp');
+
+    fs.rmSync(lockPath, { force: true });
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.deepEqual(tracked(bare).filter((f) => /\.db|\.nwtmp/.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+    assert.equal(fs.readFileSync(path.join(dir, nestedTmp), 'utf8'), 'legacy-tmp');
+  });
+
+  test('暂存区独立核验拦截（add 途中落盘并被子目录否定规则放行的临时文件）：拒绝提交推送并精确恢复原暂存；修复后恢复同步', { skip: noPosix }, async (t) => {
+    const { bare, dir, project, mgr, notices } = await remoteBook(t, 'nw-gitsync-staged-check-');
+    const subGi = path.join(dir, '.novelwarden', 'summaries', '.gitignore');
+    const rogueTmp = '.novelwarden/summaries/.foo.nwtmp';
+    const rogueAbs = path.join(dir, rogueTmp).replace(/\\/g, '/');
+    fs.mkdirSync(path.dirname(subGi), { recursive: true });
+    fs.writeFileSync(subGi, '!.foo.nwtmp\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.gitattributes'), '.novelwarden/a.txt filter=drop-tmp\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.novelwarden', 'a.txt'), 'v1\n', 'utf8');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', 'setup filter']);
+    git(dir, ['push']);
+
+    const snap = stageChapter2AndDirty(dir);
+    // 在 stageChapter2AndDirty 之后才配 clean 过滤器，确保 ensureIgnoreRules 阶段磁盘上尚无该临时文件；
+    // 随后 git status / add -A 扫描 .novelwarden/a.txt 时落盘，因局部否定规则进入暂存区，由提交前独立核验兜底拦截
+    git(dir, ['config', 'filter.drop-tmp.clean', `printf 'rogue' > "${rogueAbs}"; cat`]);
+    fs.writeFileSync(path.join(dir, '.novelwarden', 'a.txt'), 'v2\n', 'utf8');
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.equal(status.label, '暂存区仍含禁入文件');
+    assert.ok(status.detail.includes(rogueTmp), status.detail);
+    assert.ok(notices.some((n) => n.level === 'error' && /暂存区/.test(n.msg)), JSON.stringify(notices));
+    // 不提交、不推送
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    // 精确恢复原暂存（既不含 .foo.nwtmp，也不含未暂存的 001 / a.txt）
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.deepEqual(await findForbiddenStagedPaths(project), []);
+    // 本地文件原样保留
+    assert.equal(fs.readFileSync(path.join(dir, rogueTmp), 'utf8'), 'rogue');
+    assert.equal(fs.readFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), 'utf8'), '第一章未暂存改动。\n');
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+
+    // 修复局部否定规则与过滤器后再次同步：恢复正常，且禁入文件不入库、本地保留
+    git(dir, ['config', 'filter.drop-tmp.clean', 'cat']);
+    fs.rmSync(subGi);
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.deepEqual(tracked(bare).filter((f) => /\.db|\.nwtmp/.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, rogueTmp), 'utf8'), 'rogue');
+    assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
   });
 });
 

@@ -16,7 +16,7 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { exists, readTextIfExists, TMP_FILE_GLOB } from '../model/fs';
+import { exists, readText, TMP_FILE_GLOB } from '../model/fs';
 import type { NovelProject } from '../model/project';
 import { scoped } from '../runtime/logger';
 import { writeOnDisk } from './disk';
@@ -410,33 +410,221 @@ const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp'];
  * 要提交的范围：整个工程，除了覆盖写到一半进程没了留下的临时文件（正文目录里也会有）。用 pathspec 排除，不往作者的 `.gitignore` 里写。
  */
 const EVERYTHING = ['.', `:(exclude,glob)${TMP_FILE_GLOB}`];
+/** 本程序原子写临时文件名：`.` + 12 位十六进制 + `.nwtmp`（与 `TMP_FILE_GLOB` 对齐）。 */
+const OWN_TMP_NAME_RE = /^\.[0-9a-f]{12}\.nwtmp$/;
+/** 元数据目录下的临时文件名（与 `.novelwarden/.gitignore` 的 `.*.nwtmp` 对齐）。 */
+const META_TMP_NAME_RE = /^\..*\.nwtmp$/;
+/** 扫描元数据目录实存禁入文件时跳过的大对象目录（不放工程库，且自带忽略规则或文件极多）。 */
+const SKIP_SCAN_DIRS = new Set(['checkpoints', 'history', '.trash']);
+
+class InternalExcludeError extends Error {
+  constructor(
+    readonly label: string,
+    readonly detail: string,
+    readonly raw: string
+  ) {
+    super(detail);
+  }
+}
+
+function firstErrorLine(raw: string): string {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? '未知错误';
+}
+
+function formatSamplePaths(paths: readonly string[]): string {
+  const shown = paths.slice(0, 3).join('、');
+  return paths.length > 3 ? `${shown} 等 ${paths.length} 份` : shown;
+}
+
+/**
+ * 判定一条仓库相对路径是否属于禁止进入 Git 的内部文件：
+ * - 元数据目录根下的工程库（`novelwarden.db*` / `novelforge.db*`）；
+ * - 元数据目录下任意层级的 `.*.nwtmp`；
+ * - 工程任意位置的原子写临时文件（`.[0-9a-f]{12}.nwtmp`）。
+ */
+export function isForbiddenInternalPath(novelDirName: string, relPath: string): boolean {
+  const norm = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  const base = path.posix.basename(norm);
+  if (OWN_TMP_NAME_RE.test(base)) {
+    return true;
+  }
+  const prefix = `${novelDirName}/`;
+  if (!norm.startsWith(prefix)) {
+    return false;
+  }
+  const inside = norm.slice(prefix.length);
+  if (META_TMP_NAME_RE.test(base)) {
+    return true;
+  }
+  return !inside.includes('/') && DB_FILES.some((name) => inside.startsWith(name));
+}
+
+/** 独立扫描当前 Git 暂存区（索引），返回仍包含的禁入数据库或临时文件路径。 */
+export async function findForbiddenStagedPaths(project: NovelProject): Promise<string[]> {
+  const cached = await gitPaths(project.root, ['ls-files', '--cached', '-z']);
+  return cached.filter((rel) => isForbiddenInternalPath(project.novelDirName, rel));
+}
+
+async function collectExistingForbiddenInNovelDir(project: NovelProject): Promise<string[]> {
+  const found: string[] = [];
+  const walk = async (absDir: string, relDir: string, depth: number): Promise<void> => {
+    let entries;
+    try {
+      entries = await fs.readdir(absDir, { withFileTypes: true });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        return;
+      }
+      throw err;
+    }
+    for (const entry of entries) {
+      const rel = `${relDir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (depth === 0 && SKIP_SCAN_DIRS.has(entry.name)) {
+          continue;
+        }
+        await walk(path.join(absDir, entry.name), rel, depth + 1);
+      } else if (isForbiddenInternalPath(project.novelDirName, rel)) {
+        found.push(rel);
+      }
+    }
+  };
+  await walk(project.novelDir, project.novelDirName, 0);
+  return found;
+}
+
+/** 补齐 `.novelwarden/.gitignore` 并用 `git check-ignore --no-index` 验证规则实际生效；任一异常立刻抛出，不碰暂存区。 */
+async function ensureIgnoreRules(project: NovelProject): Promise<void> {
+  const file = path.join(project.novelDir, '.gitignore');
+  const displayFile = `${project.novelDirName}/.gitignore`;
+  let text = '';
+  try {
+    text = await readText(file);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      const raw = errorText(err);
+      throw new InternalExcludeError(
+        '排除规则读取失败',
+        `无法读取 ${displayFile}，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查该路径是否被改成目录或权限受限。（${firstErrorLine(raw)}）`,
+        raw
+      );
+    }
+  }
+
+  const have = new Set(text.split(/\r?\n/).map((line) => line.trim()));
+  const missing = IGNORE_RULES.filter((rule) => !have.has(rule));
+  if (missing.length > 0) {
+    const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
+    try {
+      await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
+    } catch (err) {
+      const raw = errorText(err);
+      throw new InternalExcludeError(
+        '排除规则写入失败',
+        `无法将日志库与临时文件排除规则写入 ${displayFile}，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查目录与文件权限。（${firstErrorLine(raw)}）`,
+        raw
+      );
+    }
+  }
+
+  const probeSet = new Set<string>([
+    ...DB_FILES.flatMap((name) => [
+      `${project.novelDirName}/${name}`,
+      `${project.novelDirName}/${name}-wal`,
+      `${project.novelDirName}/${name}-shm`,
+    ]),
+    `${project.novelDirName}/.000000000000.nwtmp`,
+    `${project.novelDirName}/.probe.nwtmp`,
+  ]);
+  try {
+    for (const rel of await collectExistingForbiddenInNovelDir(project)) {
+      probeSet.add(rel);
+    }
+  } catch (err) {
+    const raw = errorText(err);
+    throw new InternalExcludeError(
+      '排除规则检查失败',
+      `无法扫描 ${project.novelDirName}/ 检查排除规则，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。（${firstErrorLine(raw)}）`,
+      raw
+    );
+  }
+
+  const probes = [...probeSet];
+  let ignored: Set<string>;
+  try {
+    const { stdout } = await runGit(project.root, ['check-ignore', '--no-index', '-z', '--stdin'], LOCAL_TIMEOUT_MS, probes.join('\0'));
+    ignored = new Set(stdout.split('\0').filter(Boolean));
+  } catch (err) {
+    const gitErr = err as GitExecError;
+    // `git check-ignore` 返回 1 且无 stderr 表示「没有任何路径被忽略」
+    if (gitErr.code === 1 && !(gitErr.stderr ?? '').trim()) {
+      ignored = new Set();
+    } else {
+      const raw = errorText(err);
+      throw new InternalExcludeError(
+        '排除规则检查失败',
+        `无法验证 ${displayFile} 是否生效，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。（${firstErrorLine(raw)}）`,
+        raw
+      );
+    }
+  }
+
+  const unignored = probes.filter((p) => !ignored.has(p));
+  if (unignored.length > 0) {
+    throw new InternalExcludeError(
+      '排除规则未生效',
+      `日志库或临时文件的 Git 忽略规则未生效（${formatSamplePaths(unignored)} 未被忽略），自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查 ${displayFile} 及相关忽略规则中是否存在否定规则（!）。`,
+      unignored.join('\n')
+    );
+  }
+}
 
 /**
  * 提交之前把工程库挡在 Git 外面：`.novelwarden/.gitignore` 缺哪条规则补哪条（作者写的留着），已经被跟踪的移出跟踪、
  * 本地文件不动。没跟踪过、规则也齐时什么都不改。会话与回收站收不收由作者自己定，这里不管。
  * 以前提交进去的临时文件（{@link EVERYTHING}）一起移出。返回这次有没有移出东西。
+ * 任何一步失败或规则未生效都会抛出异常、停止本轮同步，不静默放行。
  * `-f`：上一次 `add` 进暂存区、没提交成的那一版跟现在的库对不上，不加会拒绝；配着 `--cached` 只动暂存区。
  */
-async function keepInternalsOut(project: NovelProject): Promise<boolean> {
-  try {
-    const file = path.join(project.novelDir, '.gitignore');
-    const text = (await readTextIfExists(file)) ?? '';
-    const have = new Set(text.split(/\r?\n/).map((line) => line.trim()));
-    const missing = IGNORE_RULES.filter((rule) => !have.has(rule));
-    if (missing.length > 0) {
-      const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
-      await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
-    }
-    const tracked = IGNORE_RULES.map((rule) => `:(glob)${project.novelDirName}/${rule.replace(/^\//, '')}`);
-    const { stdout } = await runLocking(project.root, ['rm', '--cached', '-f', '--ignore-unmatch', '--', ...tracked, `:(glob)${TMP_FILE_GLOB}`]);
-    if (stdout.trim()) {
-      log.info('日志库与临时文件已移出 Git 跟踪（本地文件还在）', stdout.trim());
-    }
-    return stdout.trim() !== '';
-  } catch (err) {
-    log.warn('没能把日志库挡在 Git 外面，照常同步', errorText(err));
+async function keepInternalsOut(
+  project: NovelProject,
+  beforeTouchIndex: () => Promise<void>,
+  markIndexTouched: () => void
+): Promise<boolean> {
+  await ensureIgnoreRules(project);
+  const trackedForbidden = await findForbiddenStagedPaths(project);
+  if (trackedForbidden.length === 0) {
     return false;
   }
+  await beforeTouchIndex();
+  try {
+    await gitOnPaths(project.root, ['rm', '--cached', '-f'], trackedForbidden);
+    markIndexTouched();
+    log.info('日志库与临时文件已移出 Git 跟踪（本地文件还在）', trackedForbidden.join(', '));
+  } catch (err) {
+    const raw = errorText(err);
+    if (/index\.lock|Unable to create .*\.lock/i.test(raw)) {
+      throw err;
+    }
+    throw new InternalExcludeError(
+      '移出跟踪失败',
+      `无法将 ${formatSamplePaths(trackedForbidden)} 移出 Git 跟踪，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。（${firstErrorLine(raw)}）`,
+      raw
+    );
+  }
+  const stillTracked = await findForbiddenStagedPaths(project);
+  if (stillTracked.length > 0) {
+    throw new InternalExcludeError(
+      '暂存区仍含禁入文件',
+      `移出跟踪后，暂存区仍包含日志库或临时文件（${formatSamplePaths(stillTracked)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
+      stillTracked.join('\n')
+    );
+  }
+  return true;
 }
 
 /** 工程库在仓库里的路径，写成 git 的 pathspec。 */
@@ -969,36 +1157,80 @@ export class GitSyncManager {
       let committed = false;
       let commitHash = this.status.lastCommit;
       let commitSubject = this.status.lastMessage;
+      let savedTree: string | undefined;
+      let indexTouched = false;
+      const saveOriginalIndex = async () => {
+        if (savedTree === undefined) {
+          savedTree = (await runGit(this.project.root, ['write-tree'])).stdout.trim();
+        }
+      };
+      const restoreIndex = async () => {
+        if (!committed && indexTouched && savedTree) {
+          await runLocking(this.project.root, ['read-tree', savedTree]).catch((restoreErr) => {
+            log.error('恢复原暂存区失败', errorText(restoreErr));
+          });
+          indexTouched = false;
+        }
+      };
 
-      const movedOut = await keepInternalsOut(this.project);
-      const statusRes = await runLocking(this.project.root, ['status', '--porcelain', '-uall', '--', ...EVERYTHING]);
-      const changedFiles = parsePorcelainPaths(statusRes.stdout);
-      if (changedFiles.length > 0 || movedOut) {
-        const message = buildCommitMessage(changedFiles, trigger);
-        try {
-          await runLocking(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
-          await runLocking(this.project.root, ['commit', '-m', message]);
-          committed = true;
-          commitHash = await shortHead(this.project.root);
-          commitSubject = message.split('\n')[0];
-          log.info(`已自动提交 ${commitHash ?? ''}`, commitSubject);
-        } catch (err) {
-          const stderr = errorText(err);
-          // 极少数情况下 git add -A 后发现全是已忽略或无实际改动，git commit 返回 nothing to commit
-          if (!/nothing to commit|no changes added/i.test(stderr)) {
-            const classified = classifyGitError(stderr, 'commit');
-            log.error(`Git 自动提交失败：${classified.detail}`, stderr);
-            this.setStatus({
-              ...this.status,
-              enabled: true,
-              phase: classified.phase,
-              label: classified.label,
-              detail: classified.detail,
-            });
-            this.opts.onNotify?.(classified.detail, 'error');
-            return this.getStatus();
+      try {
+        const movedOut = await keepInternalsOut(
+          this.project,
+          saveOriginalIndex,
+          () => {
+            indexTouched = true;
+          }
+        );
+        const statusRes = await runLocking(this.project.root, ['status', '--porcelain', '-uall', '--', ...EVERYTHING]);
+        const changedFiles = parsePorcelainPaths(statusRes.stdout);
+        if (changedFiles.length > 0 || movedOut) {
+          await saveOriginalIndex();
+          const message = buildCommitMessage(changedFiles, trigger);
+          try {
+            await runLocking(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
+            indexTouched = true;
+
+            // 提交前独立核验暂存区：绝不让数据库或临时文件进入提交与推送
+            const forbiddenStaged = await findForbiddenStagedPaths(this.project);
+            if (forbiddenStaged.length > 0) {
+              await restoreIndex();
+              throw new InternalExcludeError(
+                '暂存区仍含禁入文件',
+                `提交前核验发现暂存区仍包含日志库或临时文件（${formatSamplePaths(forbiddenStaged)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
+                forbiddenStaged.join('\n')
+              );
+            }
+
+            await runLocking(this.project.root, ['commit', '-m', message]);
+            committed = true;
+            commitHash = await shortHead(this.project.root);
+            commitSubject = message.split('\n')[0];
+            log.info(`已自动提交 ${commitHash ?? ''}`, commitSubject);
+          } catch (err) {
+            if (err instanceof InternalExcludeError) {
+              throw err;
+            }
+            const stderr = errorText(err);
+            // 极少数情况下 git add -A 后发现全是已忽略或无实际改动，git commit 返回 nothing to commit
+            if (!/nothing to commit|no changes added/i.test(stderr)) {
+              await restoreIndex();
+              const classified = classifyGitError(stderr, 'commit');
+              log.error(`Git 自动提交失败：${classified.detail}`, stderr);
+              this.setStatus({
+                ...this.status,
+                enabled: true,
+                phase: classified.phase,
+                label: classified.label,
+                detail: classified.detail,
+              });
+              this.opts.onNotify?.(classified.detail, 'error');
+              return this.getStatus();
+            }
           }
         }
+      } catch (err) {
+        await restoreIndex();
+        throw err;
       }
 
       if (this.disposed || !this.enabled) {
@@ -1177,6 +1409,9 @@ export class GitSyncManager {
       });
       return this.getStatus();
     } catch (err) {
+      if (err instanceof InternalExcludeError) {
+        return this.fail({ phase: 'error', label: err.label, detail: err.detail }, err.raw);
+      }
       // 前面没单独接的 git 命令（`status` 遇上坏掉的索引、慢盘上超时）。定时器那头没人接这个异常，漏出去独立版（Bun）整个进程就退了。
       return this.fail(classifyGitError(errorText(err), 'commit'), errorText(err));
     } finally {
