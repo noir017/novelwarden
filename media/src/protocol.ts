@@ -158,6 +158,16 @@ export type {
   TimelineOverviewThread,
 } from '../../src/core/protocol';
 
+/** 编辑区「章节履历」只读标签的数据（`core/protocol/chapterLedger.ts`）。 */
+export type {
+  ChapterLedgerDetail,
+  LedgerEventView,
+  LedgerLatestItem,
+  LedgerOverview,
+  LedgerOverviewChapter,
+  LedgerVersionState,
+} from '../../src/core/protocol';
+
 /**
  * 创作流水线的类型与那几张对照表。
  *

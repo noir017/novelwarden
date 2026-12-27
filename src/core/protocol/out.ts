@@ -14,6 +14,7 @@ import type { ThreadsOverview } from './threadsOverview';
 import type { BriefPreview } from './briefPreview';
 import type { SlicePreview } from './slicePreview';
 import type { TimelineOverview } from './timelineOverview';
+import type { ChapterLedgerDetail, LedgerOverview } from './chapterLedger';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
 import type {
@@ -200,6 +201,10 @@ export type OutMessage =
   | { type: 'threadsOverview'; requestId: string; overview: ThreadsOverview }
   /** 回 `requestTimelineOverview`：编辑区「时间线总览」标签要的数据（`protocol/timelineOverview.ts`）。认不出的 `requestId` 前端静默丢弃。 */
   | { type: 'timelineOverview'; requestId: string; overview: TimelineOverview }
+  /** 回 `requestLedgerOverview`：编辑区「章节履历」标签的全书总览（`protocol/chapterLedger.ts`）。认不出的 `requestId` 前端静默丢弃。 */
+  | { type: 'ledgerOverview'; requestId: string; overview: LedgerOverview }
+  /** 回 `requestChapterLedger`：编辑区「章节履历」标签的单章详情（`protocol/chapterLedger.ts`）。认不出的 `requestId` 前端静默丢弃。 */
+  | { type: 'chapterLedger'; requestId: string; detail: ChapterLedgerDetail }
   /**
    * 回 `requestBriefPreview`：外部 agent 写第 `chapter` 章前拿到的写前简报原样与按块的字数（`protocol/briefPreview.ts`）；
    * 拼不出来时只有 `error`。认不出的 `requestId` 前端静默丢弃。

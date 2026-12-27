@@ -57,6 +57,7 @@ import { buildPipelineIndex } from '../views/pipeline';
 import { buildQuickOpenIndex } from '../views/quickOpen';
 import { buildNameIndex, nameIndexSig } from '../views/nameIndex';
 import { buildThreadsOverview, buildTimelineOverview } from '../views/threads';
+import { buildChapterLedgerDetail, buildLedgerOverview } from '../views/ledger';
 import { buildBriefPreview } from '../views/briefPreview';
 import { buildSlicePreview } from '../views/slicePreview';
 import { chapterIndexOf } from '../views/chapterIndex';
@@ -801,6 +802,20 @@ export class ChatController {
       case 'requestTimelineOverview':
         // 编辑区「时间线总览」标签（2026-10-24）要数据：纯读盘、不调模型。回复是广播，前端认 requestId。
         this.post({ type: 'timelineOverview', requestId: msg.requestId, overview: await buildTimelineOverview(this.project) });
+        return;
+
+      case 'requestLedgerOverview':
+        // 编辑区「章节履历」标签要全书总览：纯读盘、不写盘、不调模型。回复是广播，前端认 requestId。
+        this.post({ type: 'ledgerOverview', requestId: msg.requestId, overview: await buildLedgerOverview(this.workspace, this.project) });
+        return;
+
+      case 'requestChapterLedger':
+        // 编辑区「章节履历」标签要单章详情：只读该章与该章正文、不写盘、不调模型。回复是广播，前端认 requestId。
+        this.post({
+          type: 'chapterLedger',
+          requestId: msg.requestId,
+          detail: await buildChapterLedgerDetail(this.workspace, this.project, msg.chapter),
+        });
         return;
 
       case 'requestNameIndex': {

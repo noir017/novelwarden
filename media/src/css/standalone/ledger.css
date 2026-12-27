@@ -1,0 +1,466 @@
+/*
+ * 编辑区「章节履历」只读标签（2026-12-27，editor/chapterLedger.ts）。
+ * 挂在编辑区 .ed-stage 上、盖住正文区（同时间线总览）。颜色仅作辅助，结论与版本关系均以文字表述。
+ */
+
+.ldg {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  font-size: 0.92em;
+}
+
+.ldg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.ldg-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ldg-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 6px 12px 0;
+}
+
+.ldg-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+
+.ldg-notice.is-muted {
+  padding: 2px 0;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ldg-notice.is-info {
+  background: color-mix(in srgb, var(--vscode-button-background) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-button-background) 35%, transparent);
+}
+
+.ldg-notice.is-warn {
+  background: color-mix(in srgb, #d97706 14%, transparent);
+  border: 1px solid color-mix(in srgb, #d97706 40%, transparent);
+}
+
+.ldg-notice.is-error {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
+}
+
+.ldg-notice-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ldg-controls {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.ldg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.ldg-filter-range {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.ldg-filter-label {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.ldg-input-no {
+  width: 4.8em;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground, var(--vscode-foreground));
+  font: inherit;
+}
+
+.ldg-select {
+  max-width: 14em;
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-dropdown-background, var(--vscode-input-background));
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  font: inherit;
+}
+
+.ldg-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ldg-filter-toggle {
+  display: none;
+}
+
+.ldg-active-filters {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.88em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ldg-active-filters-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ldg-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 24px;
+}
+
+.ldg-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+}
+
+.ldg-empty {
+  padding: 18px 0;
+}
+
+.ldg-empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* 读取失败分组 */
+.ldg-error-group {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 8%, transparent);
+}
+
+.ldg-error-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ldg-error-group-title {
+  font-weight: 600;
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.ldg-failed-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 4px 0;
+  border-top: 1px solid color-mix(in srgb, var(--vscode-panel-border) 60%, transparent);
+}
+
+.ldg-failed-reason {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--vscode-descriptionForeground);
+  overflow-wrap: anywhere;
+}
+
+/* 总览卡片 */
+.ldg-ov-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ldg-ov-card {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: color-mix(in srgb, var(--vscode-sideBar-background, transparent) 45%, transparent);
+}
+
+.ldg-ov-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 4px;
+}
+
+.ldg-chapter-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--vscode-textLink-foreground, var(--vscode-foreground));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ldg-chapter-link:hover {
+  text-decoration: underline;
+}
+
+.ldg-bad-badge {
+  font-size: 0.85em;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, #d97706 16%, transparent);
+  color: var(--vscode-foreground);
+}
+
+.ldg-ov-empty-note {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.88em;
+}
+
+/* 通用记录行（桌面单行，手机两行） */
+.ldg-ov-rows,
+.ldg-latest-list,
+.ldg-events-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ldg-latest-row,
+.ldg-event-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ldg-latest-row:hover,
+.ldg-event-head:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.ldg-latest-row.is-selected {
+  border-color: var(--vscode-focusBorder);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 14%, transparent);
+}
+
+.ldg-caret {
+  flex: 0 0 auto;
+  width: 1em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.ldg-row-main {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.ldg-row-sub {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ldg-kind {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ldg-status {
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 0.88em;
+  background: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  white-space: nowrap;
+}
+
+.ldg-status.is-warn {
+  background: color-mix(in srgb, #e5534b 18%, transparent);
+}
+
+.ldg-status.is-ok {
+  background: color-mix(in srgb, #199e70 18%, transparent);
+}
+
+.ldg-ver {
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 0.88em;
+  white-space: nowrap;
+}
+
+.ldg-ver-current {
+  background: color-mix(in srgb, #199e70 16%, transparent);
+}
+
+.ldg-ver-changed {
+  background: color-mix(in srgb, #d97706 18%, transparent);
+}
+
+.ldg-ver-unknown {
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 18%, transparent);
+  color: var(--vscode-descriptionForeground);
+}
+
+.ldg-time {
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.9em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.ldg-summary {
+  color: var(--vscode-descriptionForeground);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 单章详情区块 */
+.ldg-section {
+  margin-bottom: 16px;
+}
+
+.ldg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ldg-section-title {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.ldg-section-head .ldg-section-title {
+  margin-bottom: 0;
+}
+
+.ldg-event {
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 5px;
+}
+
+.ldg-event-body {
+  padding: 8px 10px 10px 26px;
+  border-top: 1px solid var(--vscode-panel-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.92em;
+}
+
+.ldg-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+}
+
+.ldg-field-block {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ldg-field-label {
+  color: var(--vscode-descriptionForeground);
+  min-width: 6.5em;
+  flex: 0 0 auto;
+}
+
+.ldg-field-value {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ldg-field-value.is-mono {
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.ldg-field-pre {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--vscode-sideBar-background, #000) 55%, transparent);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ldg-more-wrap {
+  margin-top: 10px;
+  display: flex;
+  justify-content: center;
+}
+
+/* 工程页「正文」分组标题旁的履历按钮容器 */
+.chapters-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}

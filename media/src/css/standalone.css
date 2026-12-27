@@ -50,6 +50,8 @@
 @import './standalone/threads.css';
 /* 时间线总览（编辑区里另一个特殊标签：竖着按故事日子排，2026-10-24） */
 @import './standalone/timeline.css';
+/* 章节履历（编辑区只读特殊标签：单章详情与全书总览，2026-12-27） */
+@import './standalone/ledger.css';
 
 /* 覆盖 view.css 的那几处 */
 @import './standalone/side-tweaks.css';

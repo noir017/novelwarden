@@ -110,6 +110,14 @@ export type {
   TimelineOverviewEvent,
   TimelineOverviewThread,
 } from './timelineOverview';
+export type {
+  ChapterLedgerDetail,
+  LedgerEventView,
+  LedgerLatestItem,
+  LedgerOverview,
+  LedgerOverviewChapter,
+  LedgerVersionState,
+} from './chapterLedger';
 
 export type {
   BookFindFile,
