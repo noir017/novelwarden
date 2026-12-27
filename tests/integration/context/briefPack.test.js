@@ -231,6 +231,25 @@ describe('pack.ts：按级依次分、保底、台阶与要紧条目', () => {
     assert.deepEqual(cast.map((c) => c.level), Array(6).fill('essential'));
     assert.ok(facts.some(live) && recap.some(live));
   });
+
+  test('列表块的 least：挤的时候也先保前几条，没写只保一条；保底有限，人物照样每人一行', () => {
+    const kept = (least) => {
+      const cast = Array.from({ length: 12 }, (_, k) => item(`c${k}`, 'characters', 2, ['c'.repeat(600), 'c'.repeat(200), 'c'.repeat(40)]));
+      const facts = Array.from({ length: 40 }, (_, k) => ({ ...item(`f${k}`, 'facts', 2, ['f'.repeat(60)]), kind: 'fact' }));
+      bundle.pack.packItems([...cast, ...facts], [def('人物', ['characters'], 2), def('事实', ['facts'], 2, least ? { least } : {})], 1000);
+      assert.ok(cast.every(live), '人物每人一行');
+      return facts.filter(live).length;
+    };
+    assert.ok(kept(6) >= 6, String(kept(6)));
+    assert.ok(kept(6) < 40);
+  });
+
+  test('packOrder 只管谁先占位，条目顺序不变；没写的按登记顺序', () => {
+    const facts = [3, 1, 2, undefined].map((packOrder, k) => ({ ...item(`f${k}`, 'facts', 2, ['f'.repeat(60)], packOrder === undefined ? {} : { packOrder }), kind: 'fact' }));
+    bundle.pack.packItems(facts, [def('事实', ['facts'], 2)], 200);
+    assert.deepEqual(facts.map((f) => f.id), ['f0', 'f1', 'f2', 'f3']);
+    assert.deepEqual(facts.filter(live).map((f) => f.id), ['f1', 'f2', 'f3'], '没写的算 0，最先；再 1、2');
+  });
 });
 
 describe('精简档 outlineOf：各节标题加首句', () => {

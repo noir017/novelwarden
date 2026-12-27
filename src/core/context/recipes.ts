@@ -33,6 +33,12 @@ export const BRIEF_PREV_CHARS = 20000;
 export const BRIEF_FACTS_SHARE = 0.4;
 
 /**
+ * `brief` 的连续性事实一块预算再紧也先保几条：按装箱先后是相关的早期事实与最近的各一半（`layers/brief.ts` 的 `packOrder`）。
+ * 真书里文风、人物、设定占满 12000 字时，只保一条的话这一块常常就剩一条，早先的转折进不来。
+ */
+export const BRIEF_FACTS_LEAST = 6;
+
+/**
  * `brief` 固定的单项（叠在第 3 档上）：设定与叙事线不按条数、字数封顶（只受字数预算管，放不下的写进「省略」），
  * 前文正文缺省 1 章，连续性事实近 3 章全列、再往前 10 章按角色筛（其余的按本章细纲检索补几条「更早·相关」，条数在 `layers/brief.ts`）。
  */
@@ -115,7 +121,7 @@ function briefLayers(): LayerSpec[] {
     { layer: 'characters', priority: 2, block: { title: '相关人物（按章切片，暗设只带已揭开的，含处境与断档）', sep: '\n\n' } },
     { layer: 'lore', priority: 2, block: { title: '相关设定（按章切片，暗设只带已揭开的，常驻/点名/命中给整条，近章出现、连带与检索相关给一句话）', sep: '\n\n' } },
     { layer: 'plotPrev', priority: 2, block: { title: '前几章细纲', sep: '\n\n' } },
-    { layer: 'facts', priority: 2, cap: BRIEF_FACTS_SHARE, block: { title: facts } },
+    { layer: 'facts', priority: 2, cap: BRIEF_FACTS_SHARE, block: { title: facts, least: BRIEF_FACTS_LEAST } },
     { layer: 'recap', priority: 2, cap: BRIEF_RECAP_SHARE, block: { title: '前情梗概（更早没进全文大纲的章，一章一行，从近到远）' } },
     { layer: 'globalSummary', priority: 2, cap: BRIEF_RECAP_SHARE, block: { title: '全文大纲（只含本章之前已完结的阶段，从近到远）', sep: '\n\n' } },
     { layer: 'manuscriptFull', priority: 3, ownBudget: BRIEF_PREV_CHARS },

@@ -96,6 +96,8 @@ export interface ContextItem {
   level?: VariantLevel;
   /** 块里要紧的条目（`brief` 你点名的人与主角）：公平装箱时全员先拿最精简形态之后，它们最先直接升到最完整。 */
   core?: boolean;
+  /** 公平装箱时块内谁先占位：从小到大，缺省 0，同号按登记顺序。只管预算紧时留谁，渲染仍按登记顺序。 */
+  packOrder?: number;
   meta?: ItemMeta;
 }
 
@@ -132,6 +134,8 @@ export interface LayerBlock {
   sep?: string;
   /** 整块一个条目（文风指南、全局要求、本章细纲）：最精简的那一档也放不下就整块不带。 */
   whole?: boolean;
+  /** 只对一条一行的列表块：预算紧时第一台阶先保几条（缺省 1）。要小：几百章的书里这一块有几十条，保多了别的块就没了。 */
+  least?: number;
 }
 
 export interface LayerSpec {
@@ -218,6 +222,8 @@ export interface PackedBlock {
   layers: LayerId[];
   sep: string;
   whole: boolean;
+  /** 列表块第一台阶保几条（{@link LayerBlock.least}），没写算 1。 */
+  least?: number;
   /** 这一块的级别（块里第一层的 `LayerSpec.priority`）：按级依次分，0 级先整块扣。 */
   priority: Priority;
   share?: number;

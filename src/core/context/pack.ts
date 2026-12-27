@@ -13,7 +13,7 @@
  * 4. 同一级的各块按台阶 max-min 平分（先满足需要少的，剩下的平分，{@link waterFill}）：先够各块全员最精简，再够全员中间档
  *    （要紧的整张），最后才分整张整条；`LayerSpec.cap` 给的单块上限只在还有别的块时管；一级用剩的（整条进出的零头、整块放不下的）
  *    整份流给下一级；
- * 5. 块内先全员用最精简形态保住更多条，再按剩余预算升级（{@link fillBlock}）：要紧的条目（`ContextItem.core`）先直接升到最完整，
+ * 5. 块内按 `ContextItem.packOrder`（缺省就是登记顺序）先全员用最精简形态保住更多条，再按剩余预算升级（{@link fillBlock}）：要紧的条目（`ContextItem.core`）先直接升到最完整，
  *    其余的两趟（先到中间档如要点，再到整张整条）——第一位的长卡不会吃光预算让后排的人整张丢掉；
  * 6. 整条放不下剩下的零头，按配方顺序补给还没满配的块。
  *
@@ -52,6 +52,7 @@ export function defineBlocks(specs: readonly LayerSpec[]): PackedBlock[] {
       layers: [spec.layer],
       sep: block.sep ?? '\n',
       whole: !!block.whole,
+      ...(block.least !== undefined ? { least: block.least } : {}),
       priority: spec.priority,
       ...(spec.cap !== undefined ? { share: spec.cap } : {}),
       need: 0,
@@ -83,7 +84,9 @@ export function packItems(items: ContextItem[], defs: readonly PackedBlock[], to
   const blocks: Block[] = defs
     .map((def) => ({
       def,
-      entries: items.filter((i) => i.variants && i.variants.length > 0 && i.status !== 'excluded' && !!i.layer && def.layers.includes(i.layer)),
+      entries: items
+        .filter((i) => i.variants && i.variants.length > 0 && i.status !== 'excluded' && !!i.layer && def.layers.includes(i.layer))
+        .sort((x, y) => (x.packOrder ?? 0) - (y.packOrder ?? 0)),
       overhead: blockOverhead(def.title, measure),
       sep: measure(def.sep),
     }))
@@ -132,6 +135,12 @@ export function packItems(items: ContextItem[], defs: readonly PackedBlock[], to
   });
 }
 
+/** 列表块前 `n` 条一共多长（单档条目，按装箱先后）。 */
+function firstOf(b: Block, n: number | undefined, measure: Measure): number {
+  const first = b.entries.slice(0, Math.max(1, n ?? 1));
+  return first.reduce((sum, e) => sum + measure(e.variants![0].text), 0) + b.sep * (first.length - 1);
+}
+
 function bodyOf(b: Block, idx: readonly number[], measure: Measure): number {
   return b.entries.reduce((n, e, k) => n + measure(e.variants![idx[k]].text), 0) + b.sep * (b.entries.length - 1);
 }
@@ -140,7 +149,8 @@ function bodyOf(b: Block, idx: readonly number[], measure: Measure): number {
  * 同一级的块间按哪几个台阶分（每块到这一台阶要多少，都不超过 `need`），块内 {@link fillBlock} 也是这个顺序：
  *
  * 1. **每块都有、每人每条一行**：有几档的条目取最精简（人物处境一行、设定一句话）；全是单档条目的列表块（连续性事实、前情梗概、
- *    叙事线……）只算第一条——一条一行的列表，「最精简」就是少列几条，全算进来长篇里事实、梗概先把这一台阶吃光；
+ *    叙事线……）只算前 `LayerSpec.block.least` 条（缺省 1）——一条一行的列表，「最精简」就是少列几条，全算进来长篇里事实、梗概先把
+ *    这一台阶吃光；
  * 2. **够用**：要紧的（`core`）整张，有中间档的到中间档（人物要点：处境一行里没有身份），列表块全列；只有两档的仍是最精简
  *    （设定一句话里带着本章说明、前几章一行梗概，已是要点）；
  * 3. **全员最完整**（就是 `need`）。
@@ -151,7 +161,7 @@ function stepsOf(blocks: readonly Block[], need: readonly number[], measure: Mea
   const list = blocks.map((b) => b.entries.every((e) => e.variants!.length === 1));
   const at = (pick: (e: ContextItem) => number) => blocks.map((b, i) => Math.min(need[i], b.overhead + bodyOf(b, b.entries.map(pick), measure)));
   const compact = at((e) => e.variants!.length - 1);
-  const least = blocks.map((b, i) => (list[i] ? Math.min(need[i], b.overhead + measure(b.entries[0].variants![0].text)) : compact[i]));
+  const least = blocks.map((b, i) => (list[i] ? Math.min(need[i], b.overhead + firstOf(b, b.def.least, measure)) : compact[i]));
   const mid = at((e) => (e.core ? 0 : e.variants!.length > 2 ? 1 : e.variants!.length - 1));
   return [least, mid.map((n, i) => (list[i] ? need[i] : n)), [...need]];
 }

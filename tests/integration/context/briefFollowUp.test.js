@@ -9,6 +9,7 @@
  * | 旧事实后面接「状态变更」里讲同一件事的后续，中间的转折不被最近一次盖住；没查到照实说 | 只给最近处境时，第 19 章的转折会漏 |
  * | 后续与旧事实同一条、长度有上限 | 预算再紧也不会只剩旧事实；真书里一章一人一大段，按人全列会整块放不下 |
  * | 章章都有事实的书，前十章里的不接 | 后来的变化本来就列着，不重复占预算 |
+ * | 每章都有事实、默认预算又紧时，相关的早期转折与最近几章各占位置 | 真书里最近一两章的流水把这一块占满，早先的转折进不来 |
  * | 原句已不在正文里的标待核，不说「以事实为准」 | 改过剧情又直接标同步，旧事实会跟着重新算数 |
  * | 已同步却没有事实的章连成段说一句；没同步、同步后又改过的不算在里面 | 空白不等于没变化 |
  * | 第 N 章及之后的、没同步的计划一概不出；同输入同输出；不写盘 | 防剧透、第 4 / 7 条 |
@@ -146,6 +147,44 @@ describe('旧事实后面接着后来的变化', () => {
       assert.equal(await at(15), '- 第 9 章：阿禾驾驶滑翔机需要教练在后座接管〔后来〕第 12 章 阿禾：第一次自己驾驶滑翔机滑行');
     } finally {
       [12, 13].forEach((no) => writeChapter(no, { facts: `- 第 ${no} 天的风向记在黑板上` }));
+    }
+  });
+});
+
+describe('预算紧时两头都留', () => {
+  const daily = (no) => Array.from({ length: 8 }, (_, k) => `- 第 ${no} 天阿禾在机场登记了第 ${k + 1} 批货，数目与来路都抄在本子上`).join('\n');
+  before(() => {
+    for (let no = 18; no <= 37; no++) {
+      writeChapter(no, { facts: no === 19 ? `- 阿禾通过单飞考核，能独自驾驶滑翔机\n${daily(no)}` : daily(no) });
+    }
+  });
+  after(() => {
+    for (let no = 18; no <= 37; no++) {
+      writeChapter(no, { stale: no === 37 });
+    }
+  });
+
+  const noOf = (i) => Number(/第 (\d+) 章：/.exec(i.text)[1]);
+
+  test('最近几章写满流水，第 19 章的转折照样进得来；显示仍是近的在前', async () => {
+    for (const charBudget of [1500, 2400]) {
+      const kept = factsOf(await brief(38, { charBudget })).filter(live);
+      assert.ok(kept.some((i) => i.text.includes('第 19 章：阿禾通过单飞考核')), `${charBudget}：${kept.map((i) => i.text).join('\n')}`);
+      assert.ok(kept.some((i) => noOf(i) >= 35), `${charBudget} 字时最近几章一条都没有`);
+      const firstOld = kept.findIndex((i) => noOf(i) < 35);
+      assert.ok(kept.slice(firstOld).every((i) => noOf(i) < 35), '近的在前，早的在后');
+    }
+  });
+
+  test('没有本章细纲可比时，照旧从近到远', async () => {
+    const plot = `.novelwarden/summaries/${pad(38)}-第38回.md`;
+    const had = t.read(plot);
+    t.write(plot, '---\nno: 38\ntitle: 第38回\n---\n\n# 第38章 第38回\n');
+    try {
+      const kept = factsOf(await brief(38, { charBudget: 1200 })).filter(live);
+      assert.ok(kept.length > 0 && kept.every((i) => noOf(i) >= 35), kept.map((i) => i.text).join('\n'));
+    } finally {
+      t.write(plot, had);
     }
   });
 });

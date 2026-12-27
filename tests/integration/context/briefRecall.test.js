@@ -178,15 +178,15 @@ describe('连续性事实：更早·相关', () => {
     assert.equal(older + olderTagged, 17 + 1, note);
   });
 
-  test('受这一块的预算封顶管：预算紧时先丢补列的', async () => {
-    // 1800 字：按级依次分之后文风等 1 级先拿满，事实这一块刚好只放不下末尾补列的那一截（再紧窗口里的也会丢，那是整块预算不够）。
-    const b = await brief(31, { charBudget: 1800 });
+  test('受这一块的预算封顶管：预算紧时最近的与相关的早期事实都留得下，先丢不相关的', async () => {
+    const b = await brief(31, { charBudget: 1400 });
     const items = ofLayer(b, 'facts').filter((i) => i.variants);
-    const tagged = (i) => i.variants[0].text.includes('〔更早·相关〕');
-    const firstDropped = items.findIndex((i) => i.status === 'dropped');
-    assert.ok(firstDropped > 0, '1800 字里放不下全部事实');
-    assert.ok(items.slice(firstDropped).every((i) => i.status === 'dropped'), '留下的是前缀');
-    assert.ok(items.slice(firstDropped).every(tagged), '先丢的是补列的，窗口里的不被挤掉');
+    const no = (i) => Number(/第 (\d+) 章：/.exec(i.variants[0].text)[1]);
+    assert.ok(items.some((i) => i.status === 'dropped'), '1400 字里放不下全部事实');
+    assert.ok(items.some((i) => live(i) && no(i) >= 28), '近 3 章的有');
+    assert.ok(items.some((i) => live(i) && i.text.includes('〔更早·相关〕')), '相关的早期事实有');
+    const lastKept = Math.max(...items.filter(live).map((i) => i.packOrder));
+    assert.ok(items.filter((i) => i.status === 'dropped').every((i) => i.packOrder >= lastKept), '按装箱先后留前缀');
   });
 });
 

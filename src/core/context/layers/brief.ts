@@ -84,7 +84,7 @@ const GAP_RUNS = 6;
 type Spec = LayerSpec;
 
 /** 一条只有一档的候选。 */
-function plain(a: Assembly, spec: Spec, item: { id: string; kind: Parameters<Assembly['offer']>[0]['kind']; label: string; source?: string; text: string; note?: string; meta?: Parameters<Assembly['offer']>[0]['meta'] }): void {
+function plain(a: Assembly, spec: Spec, item: { id: string; kind: Parameters<Assembly['offer']>[0]['kind']; label: string; source?: string; text: string; note?: string; packOrder?: number; meta?: Parameters<Assembly['offer']>[0]['meta'] }): void {
   const { text, ...rest } = item;
   a.offer({ ...rest, priority: spec.priority, variants: [{ level: 'full', text }] });
 }
@@ -393,6 +393,10 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
  * 其余（窗口里与本章角色无关的、更早的）按本章细纲加出场人名做查询、BM25 排名（`model/lexSearch.ts`），取前 {@link FACTS_RELATED} 条
  * 排在最后、标「更早·相关」，同受这一块的预算封顶管。`factsEvidence` 时每条回正文取原文段落。还是没列的记一条 excluded 说明，不算截断。
  *
+ * **预算紧时两头都留**：这一块常常只分得到几百字，从近到远装的话，最近一两章的流水就占满了，早先的转折（第 19 章当众说明了来历）
+ * 一条都进不来——而上一章的正文本来就附在简报里。所以装箱时（`packOrder`）近 `factsAll` 章的与早期里和本章细纲相关的
+ * （{@link rankFacts}）一条隔一条占位，相关的在前；剩下的早期事实排最后。显示仍按 近 → 远 → 更早·相关 分组。
+ *
  * **旧事实不能单独摆着**（第 9 章写着要教练接管，第 19 章已经单飞）：
  *
  * - 近 `factsAll` 章以前的事实，后面接上它之后「状态变更」里讲同一件事的那几句（{@link followUpOf}，标「后来」），写在同一条里——预算再紧
@@ -425,7 +429,13 @@ export const facts: LayerFn = async (a, spec) => {
       }
     });
   }
-  const related = relatedFacts(a, people, rest);
+  const early = listed.filter((x) => x.ch.no < recentFrom);
+  const recent = listed.filter((x) => x.ch.no >= recentFrom);
+  const older = new Set<Fact>(rest);
+  const ranked = rankFacts(a, people, [...early, ...rest]);
+  const related = ranked.filter((x) => older.has(x)).slice(0, FACTS_RELATED) as typeof rest;
+  const relevant = ranked.filter((x) => !older.has(x) || related.includes(x as (typeof rest)[number]));
+  const order = new Map<Fact, number>([...relevant.map((x, i) => [x, 2 * i + 1] as const), ...recent.map((x, i) => [x, 2 * i + 2] as const)]);
   const gaps = await factGaps(a);
   if (gaps.length > 0) {
     plain(a, spec, {
@@ -444,7 +454,9 @@ export const facts: LayerFn = async (a, spec) => {
     return bodies.get(chNo)!;
   };
   const sources = (await stateSourcesIn(a)).filter((x) => x.synced);
-  for (const { ch, k, tag } of [...listed.map((x) => ({ ...x, tag: '' })), ...related.map((x) => ({ ...x, tag: FACTS_RELATED_TAG }))]) {
+  for (const x of [...listed, ...related]) {
+    const { ch, k } = x;
+    const tag = older.has(x) ? FACTS_RELATED_TAG : '';
     const f = ch.facts[k];
     const body = f.evidence ? await bodyOf(ch.no) : '';
     let line = `- ${tag}第 ${ch.no} 章：${f.statement}`;
@@ -458,17 +470,24 @@ export const facts: LayerFn = async (a, spec) => {
       const passage = f.evidence ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
       line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : f.evidence ? '（正文里找不到这句证据，以正文为准）' : '（这条没附原句）'}`;
     }
-    plain(a, spec, { id: `fact:${ch.no}:${k}`, kind: 'fact', label: `${plotLabel(ch.no, ch.title)} · 连续性事实`, source: ch.relPath, text: line });
+    plain(a, spec, {
+      id: `fact:${ch.no}:${k}`,
+      kind: 'fact',
+      label: `${plotLabel(ch.no, ch.title)} · 连续性事实`,
+      source: ch.relPath,
+      text: line,
+      packOrder: order.get(x) ?? Number.MAX_SAFE_INTEGER,
+    });
   }
   if (listed.length + related.length === 0) {
     plain(a, spec, { id: 'fact:none', kind: 'fact', label: '近期连续性事实', text: '（前面没有同步过、带连续性事实的章）' });
   }
   const picked = new Set(related);
   const unrelated = rest.filter((x) => !x.older && !picked.has(x)).length;
-  const older = rest.filter((x) => x.older && !picked.has(x)).length;
+  const farther = rest.filter((x) => x.older && !picked.has(x)).length;
   const notes = [
     unrelated > 0 ? `第 ${Math.max(1, earlierFrom)}–${recentFrom - 1} 章里与本章角色无关的 ${unrelated} 条` : '',
-    older > 0 ? `第 ${earlierFrom - 1} 章及更早的 ${older} 条` : '',
+    farther > 0 ? `第 ${earlierFrom - 1} 章及更早的 ${farther} 条` : '',
   ].filter(Boolean);
   const relatedNote = related.length > 0 ? `另按本章细纲与出场人名检索、补列了 ${related.length} 条「更早·相关」` : '';
   if (notes.length > 0) {
@@ -529,11 +548,11 @@ function followUpOf(
 }
 
 /**
- * 「更早·相关」：从按设计没列的事实里，拿本章细纲（去掉连续性事实，`plotQueryOf`）加本章出场的人（计划出场、点名的与主角，
- * 连同别名）做查询，BM25 排名取前 {@link FACTS_RELATED} 条，索引只建在 `rest` 上（都在第 N 章之前）。没有本章细纲时不查
- * （光凭人名检索出来的就是那个人的随便几条）。同分按章号从近到远。
+ * 早期事实按与本章的相关程度排名：拿本章细纲（去掉连续性事实，`plotQueryOf`）加本章出场的人（计划出场、点名的与主角，连同别名）
+ * 做查询，BM25 从高到低，不相关的不在结果里（都在第 N 章之前）。按设计没列的取前 {@link FACTS_RELATED} 条补成「更早·相关」，
+ * 已经列着的靠它决定装箱先后。没有本章细纲时不查（光凭人名检索出来的就是那个人的随便几条）。同分按章号从近到远。
  */
-function relatedFacts<T extends { ch: { no: number; facts: { statement: string }[] }; k: number }>(
+function rankFacts<T extends { ch: { no: number; facts: { statement: string }[] }; k: number }>(
   a: Assembly,
   people: readonly { names: string[]; why: string[] }[],
   rest: readonly T[]
@@ -548,7 +567,7 @@ function relatedFacts<T extends { ch: { no: number; facts: { statement: string }
   const pool = new Map(rest.map((x) => [key(x), x]));
   const docs = [...pool.values()].map((x) => ({ id: key(x), text: x.ch.facts[x.k].statement }));
   return createLexIndex(docs)
-    .search(query, { limit: FACTS_RELATED, minTerms: LEX_MIN_TERMS })
+    .search(query, { minTerms: LEX_MIN_TERMS })
     .map((h) => pool.get(h.id)!);
 }
 
