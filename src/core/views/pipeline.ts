@@ -2,7 +2,7 @@
  * 流水线的读取聚合：把磁盘上散落的产物合成一份「这一章 / 这本书现在到哪一步了」。
  *
  * 与 [cast.ts](cast.ts) 同级、同类——那边把定稿过的细纲反向聚合成出场索引，
- * 这边把大纲 / 细纲 / 正文聚合成流水线状态。判断逻辑全在纯函数
+ * 这边把配置、细纲与正文聚合成流水线状态。判断逻辑全在纯函数
  * [model/pipeline.ts](../model/pipeline.ts) 里，这里只负责取数。
  *
  * ## 一条轴，细纲镜像正文的路径
@@ -14,16 +14,16 @@
  * ## 新鲜度链：把「变更影响」做成传播，而不是一次模型调用
  *
  * ```
- * 细纲的梗概（大纲里第 N 章那一条） ─hash─▶ 细纲 (frontmatter.upstreamHash，排细纲时记、定稿时刷新)
+ * 细纲的梗概                         ─hash─▶ 细纲 (frontmatter.upstreamHash，写入细纲时记、定稿时刷新)
  * 细纲七个小节                         ─hash─▶ 细纲 (frontmatter.writtenFrom，正文落盘时记、定稿时刷新)
  * chapters/…/N-标题                    ─hash─▶ 细纲 (frontmatter.sourceHash，定稿反向更新时记)
  * ```
  *
- * 情节大纲是各章梗概的汇总：在大纲里改了某一章那一条，排过的那一章细纲标脏；改了某一章的细纲（包括定稿之后再改），
+ * 改了某一章细纲的「梗概」而未刷新 `upstreamHash`，该章细纲标脏；改了某一章的细纲（包括定稿之后再改），
  * 那一章的正文标脏；改了正文，定稿对不上了。**代价是零次模型调用、零幻觉、零 token。**
  *
  * 正文那一环的指纹记在**细纲**上而不是章节上：章节是作者的文件，可以是 `.txt`、
- * 没有 frontmatter（第 9 条）。架构 → 大纲那一环还没有：改了设定四件，大纲不会挂 ⟳。
+ * 没有 frontmatter（第 9 条）。架构与细纲之间不挂 ⟳：改了设定文档，各章细纲不会自动标脏。
  */
 import * as path from 'node:path';
 import { scoped } from '../runtime/logger';
@@ -74,7 +74,7 @@ export interface PlotPipeline {
     /** 有这份文件。老工程里只有正文的章为 false。 */
     exists: boolean;
     filled: boolean;
-    /** 排过这一章之后，大纲里这一章那一条改过。 */
+    /** 写入细纲之后，该章细纲的「梗概」改过且未刷新 `upstreamHash`。 */
     upstreamStale: boolean;
   };
   /** 同号的章节（正文）。 */
@@ -101,7 +101,7 @@ export interface PlotPipeline {
  * 一章的流水线状态。`plot` 与 `chapter` 至少有一个在，都没有时就是一份空壳
  * （「写第 N 章细纲」）。
  *
- * `context` 由调用方传入：批量构建（工程页要为几百章各算一份）时大纲、配置、章节列表只读
+ * `context` 由调用方传入：批量构建（工程页要为几百章各算一份）时配置、章节列表只读
  * 一次，否则每章都去读一遍同样的文件。
  *
  * `entry` 上那个 `sections?: never` 是防呆：`Plot` 自己就有 `no`，另外两个字段
@@ -121,7 +121,7 @@ export async function buildPlotPipeline(
   const chapters = context?.chapters ?? (await project.listChapters());
   const chapter = entry.chapter ?? chapterOfPlotNo(chapters, no);
 
-  // 上游是这一章的梗概（情节大纲里这一章那一条）：在大纲里改了、排过的细纲没跟就挂 ⟳。
+  // 上游是这一章的梗概：改了梗概、细纲其余几节没跟（upstreamHash 对不上）就挂 ⟳。
   // upstreamHash 为空 = 这份细纲是作者手写的（或来自还没记录指纹的旧版本）——**不标脏**：手写的东西没有「上游」，
   // 拿一个凭空的过期标记去催作者重做，比不标更糟。只有梗概的空壳同理（没有可跟的东西）。
   const plotStale = isPlotUpstreamStale(plot);
@@ -186,7 +186,7 @@ export interface PipelineIndex {
 /**
  * 全书的流水线索引。一个章号一行，细纲**按路径配对**（见文件头）。
  *
- * 大纲、配置、manifest 都只读一次，摊给所有章——五百章工程逐章重读
+ * 细纲、章节、配置、manifest 都只读一次，摊给所有章——五百章工程逐章重读
  * 这些文件会把工程页刷新变成几百次多余的读盘。细纲列表与 manifest 一并返回：
  * 工程树与出场索引要的是同一批，让它们接着用这一份。
  */

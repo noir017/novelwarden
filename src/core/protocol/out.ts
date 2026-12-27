@@ -227,7 +227,7 @@ export type OutMessage =
   | { type: 'editorConflict'; path: string; diskText: string; diskHash: string; requestId?: string }
   | { type: 'editorError'; path: string; message: string; requestId?: string }
   /**
-   * `checkEditorFiles` 的回答：这份文件在磁盘上与编辑器知道的那份不一样了（定稿写回细纲、批量写章、
+   * `checkEditorFiles` 的回答：这份文件在磁盘上与编辑器知道的那份不一样了（定稿写回细纲、
    * 外部 agent 的 `edit`、外部编辑器 / git 改了它），带上磁盘上的新版。编辑器就地换掉没改过的标签、
    * 给改过的挂冲突条——**不切标签、不抢焦点**（这正是它不复用 `editorOpen` 的原因）。
    */
@@ -419,7 +419,7 @@ export interface VersionView {
   checkpoint?: { note: string; auto: boolean };
   /** git 提交里的这一份（`workspace/gitVersions.ts`）：提交号、提交说明的第一行、作者。 */
   git?: { commit: string; subject: string; author: string };
-  /** 快照的备注（「Agent：批量写章 之前」，`workspace/history.ts` 的 `NOTES_FILE`）。存档点、git 那几行没有。 */
+  /** 快照的备注（如「Agent：write 之前」，`workspace/history.ts` 的 `NOTES_FILE`）。存档点、git 那几行没有。 */
   note?: string;
 }
 
@@ -453,7 +453,7 @@ export interface EditorCrumb {
 export interface EditorFileLabel {
   /** 标签上名字前面那一小格：细纲「细纲」、草稿「草稿」、角色「角色」……正文与有中文称呼的固定文件不带（空串）。 */
   tag: string;
-  /** 标签上的名字：去掉扩展名的文件名；架构几件、情节大纲这类固定文件是中文称呼；认不出的文件是原文件名。 */
+  /** 标签上的名字：去掉扩展名的文件名；架构两件、文风指南、审核指南、全文大纲这类固定文件是中文称呼；认不出的文件是原文件名。 */
   title: string;
   /** 工具栏面包屑：「细纲 › 第一卷 › 第 3 章 夜访」「角色 › 林晚」。 */
   crumbs: EditorCrumb[];

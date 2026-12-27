@@ -127,7 +127,7 @@ export function tabbar(items: TabItem[], opts: { lead?: string } = {}): string {
   return `<nav class="tabbar" id="tabbar">\n${opts.lead ? `${opts.lead}\n` : ''}${buttons}\n</nav>`;
 }
 
-/** 对话页：流水线条 + 消息流 + 下一步 + 输入区。 */
+/** 对话页：页头（上下文 / 当前产物入口）+ 消息流 + 写作动作条 + 输入区。 */
 export function chatPane(opts: PaneOptions = {}): string {
   const follow = !!opts.followEditor;
   const editorHint = opts.builtinEditor && !follow
@@ -215,7 +215,7 @@ ${tools}
  * Agent 页：专门承载托管外部 ACP agent 会话（与对话页隔离）。
  *
  * 头部（会话切换、新建、名称/运行态/用量/关闭进程）+ 消息流 + 输入区（权限/表单卡片、
- * 附件、斜杠命令、动态选项、发送/停止）。没有流水线条、主按钮与普通对话的三个下拉框。
+ * 附件、斜杠命令、动态选项、发送/停止）。没有对话页头当前产物入口、写作动作条与普通对话的三个下拉框。
  */
 export function agentPane(opts: PaneOptions = {}): string {
   const selTitle = opts.selectionFromEditor

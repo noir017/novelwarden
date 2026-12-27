@@ -70,7 +70,7 @@ export const style: LayerFn = async (a, spec) => {
  * 第 N 章之前的变化与揭开过的暗设，按切片没带的写进明细（第 2 条）。
  *
  * 「暗设」（叙事线重做：原「未收伏笔」，设计稿「六、角色卡」⚑ 定案 B）与设定条目的暗设同一个口径（第 27 条，见下面
- * `lore` 层）：正文阶段（{@link isProseMode}：写、接着写、重写、`brief`，连同审稿与修稿）与续写不带，这张卡真有暗设
+ * `lore` 层）：正文阶段（{@link isProseMode}：写、接着写、重写、`brief`）不带，这张卡真有暗设
  * 被去掉才在明细里注一句（第 2 条）；讨论整份带，标题写「暗设（读者还不知道）」（`render.ts` 的 `renderCharacter`）。
  */
 export const characters: LayerFn = async (a, spec) => {
@@ -556,14 +556,14 @@ export const evidence: LayerFn = async (a, spec) => {
 
 /**
  * 写这一章时带哪几条**叙事线**（2026-10-20 重做，设计稿「四」）：没收束的、和本章有关的那几条，一条线一行——现在走到哪、
- * 本章计划干什么、没收的伏笔（没到回收章的写「第 b 章前不要揭开」）。审稿只带伏笔那一半（⚑5）。
+ * 本章计划干什么、没收的伏笔（没到回收章的写「第 b 章前不要揭开」）。
  *
  * 移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`generate-draft.command.ts` 的
  * `readActiveNarrativeThreads`（GD:1452-1498）。挑哪几条、怎么排、一行怎么写都在
  * model/threadFile.ts（`manuscriptThreads`）；这一层只管登记：
  *
  * - 一条一个条目，按要紧程度排好（本章有计划的在最前）；note 写状态与为什么带它，来源是那条线自己的文件。
- * - 条数与字数按上下文详细度（缺省 6 条 / 1200 字；审稿按 `foreshadowJudge` 条），放不下的 dropped 并写原因（第 2 条）。
+ * - 条数与字数按上下文详细度（缺省 6 条 / 1200 字），放不下的 dropped 并写原因（第 2 条）。
  *   本章细纲或计划提到的伏笔一律列在它那条线的一行里（复跑之后，不占每条线 4 条的名额），只受这里的总字数管——那一行
  *   放不下时，原因里点名说这几条伏笔没带上。
  * - 作者在明细里取消勾选的那条不占名额，后面的补上来。
@@ -692,7 +692,7 @@ function namesOf(cards: readonly CharacterCard[], planned: readonly string[]): s
 }
 
 /**
- * 上一版正文与修改意见：「重写」与「修稿」（五期）。
+ * 上一版正文与修改意见：用于「重写」（历史上也曾用于已删的修稿）。
  *
  * **整章都带。** 从前这里是 `takeTail(…, 3000)`——3000 token 的尾巴，长一点的章前半截直接没了，
  * 模型只能凭空重写开头，明细上还看不出少了什么（第 2 条）。修稿要求「清单没指到的地方一字不改」，

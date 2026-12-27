@@ -39,7 +39,7 @@ export type QuickOpenDocKey = 'config' | 'premise' | 'style' | 'review' | 'threa
 
 export interface QuickOpenDoc {
   key: QuickOpenDocKey;
-  /** 「小说配置」「情节大纲」……由后端给，前端只渲染。 */
+  /** 「小说配置」「全书走向」「全文大纲」……由后端给，前端只渲染。 */
   label: string;
   path: string;
 }

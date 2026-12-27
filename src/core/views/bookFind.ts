@@ -13,7 +13,7 @@
  *   然后按章号逐份读一次。三百章的正文约三百次读盘，每份几 KB，加起来几十毫秒。
  * - **草稿**：递归列 `drafts/`（只列不读），文件名像章节的按章号排，逐份读一次；二进制扩展名（与章节同一张黑名单）不读。
  * - **角色卡 / 设定条目**：递归列各自的区（只认 `.md`，只列不读），逐份读一次。
- * - **其他创作文件**：情节大纲、架构三件、文风指南、全文大纲六个固定路径，有的读一次；叙事线目录这一层的各条线
+ * - **其他创作文件**：小说配置、全书走向、文风指南、审核指南、全文大纲五个固定路径，有的读一次；叙事线目录这一层的各条线
  *   （只列不读），逐份读一次。
  * - 单份超过 2 MB（网关的大小上限）不读，列进 `skipped`；读不了（权限、刚被删）同样。
  *
@@ -70,7 +70,7 @@ export function scopeOfKind(kind: ArtifactKind): BookFindScope | undefined {
   }
 }
 
-/** 结果上怎么称呼这份文件：编辑器标签上的短标记 + 面包屑最后一段（「细纲 · 第 3 章 夜访」「角色 · 林晚」「情节大纲」）。 */
+/** 结果上怎么称呼这份文件：编辑器标签上的短标记 + 面包屑最后一段（「细纲 · 第 3 章 夜访」「角色 · 林晚」「全文大纲」）。 */
 export function bookFileLabel(project: NovelProject, rel: string): string {
   const label = describeEditorFile(project, rel);
   const leaf = label.crumbs[label.crumbs.length - 1]?.label ?? label.title;
