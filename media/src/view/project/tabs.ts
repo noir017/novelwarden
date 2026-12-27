@@ -45,6 +45,16 @@ function rememberScroll(): void {
   }
 }
 
+/** 主动同步当前页的滚动位置（如清空章节筛选并恢复列表位置后）。 */
+export function rememberCurrentScroll(): void {
+  rememberScroll();
+}
+
+/** 读取某页最近记下的滚动位置（工程页暂时藏着时兜底用）。 */
+export function savedTabScroll(tab: ProjectTab): number {
+  return scrollOf[tab] ?? 0;
+}
+
 function restoreScroll(): void {
   if (restorePending && el.projectBody.clientHeight > 0) {
     restorePending = false;

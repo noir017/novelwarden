@@ -29,6 +29,11 @@ interface GroupOptions {
    */
   head?: HTMLElement;
   /**
+   * 标题栏下方、行列表上方的一块常驻工具条（如「章节」组的组合筛选栏）。
+   * 随分组折叠一起显隐，推来新树时原地保留 DOM，不打断连续输入。
+   */
+  toolbar?: HTMLElement;
+  /**
    * 这一组是某个页签的主分组时传那一页的容器：页里分组下面的空白处右键也给这一组的菜单
    * （「角色」页空白处右键就能「在此新建角色卡」）。
    */
@@ -82,6 +87,9 @@ export function buildGroup(
   }
   box.appendChild(head);
 
+  if (opts.toolbar) {
+    box.appendChild(opts.toolbar);
+  }
   const body = mk('div', 'group-body');
   box.appendChild(body);
 
@@ -106,6 +114,9 @@ export function buildGroup(
 
   const sync = () => {
     caret.textContent = openGroups[id] ? '▾' : '▸';
+    if (opts.toolbar) {
+      opts.toolbar.hidden = !openGroups[id];
+    }
     syncChildren(body, openGroups[id] ? opts.build() : []);
   };
   toggle.addEventListener('click', () => {

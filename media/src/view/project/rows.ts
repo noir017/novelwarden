@@ -358,7 +358,10 @@ let drawnPlots = new Map<string, { from: string; row: HTMLElement }>();
  *
  * 每存一次盘后端就推一棵新树，几百章里通常只变了一章：没变的章接着用原来那个节点，不重建。
  */
-export function buildChapterRows(tree: ProjectTree): HTMLElement[] {
+export function buildChapterRows(
+  tree: ProjectTree,
+  match?: (p: ProjectPlotNode) => boolean
+): HTMLElement[] {
   const old = drawnPlots;
   drawnPlots = new Map();
   const rowOf = (p: ProjectPlotNode, depth = 0): HTMLElement => {
@@ -376,16 +379,35 @@ export function buildChapterRows(tree: ProjectTree): HTMLElement[] {
     drawnPlots.set(p.relPath, { from, row });
     return row;
   };
-  return tree.volumes.length > 0 ? buildVolumeRows(tree, rowOf) : tree.plots.map((p) => rowOf(p));
+  if (tree.volumes.length > 0) {
+    return buildVolumeRows(tree, rowOf, match);
+  }
+  const list = match ? tree.plots.filter(match) : tree.plots;
+  return list.map((p) => rowOf(p));
 }
 
 /**
  * 分了卷的书（2026-10-23）：一卷一个可折叠的标题行，下面是这一卷的章，卷里照旧按章号。
  * 卷的先后、哪一卷是新章的落点都是后端排好的（`ProjectTree.volumes`）。
+ *
+ * `match` 给了就是在筛选：只画有匹配章节的卷，并且强制展开（不动 `foldedVolumes`，清空筛选后
+ * 恢复原有展开/折叠状态）。
  */
-function buildVolumeRows(tree: ProjectTree, rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement): HTMLElement[] {
+function buildVolumeRows(
+  tree: ProjectTree,
+  rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement,
+  match?: (p: ProjectPlotNode) => boolean
+): HTMLElement[] {
   const rows: HTMLElement[] = [];
   for (const v of tree.volumes) {
+    if (match) {
+      const plots = tree.plots.filter((p) => p.volume === v.name && match(p));
+      if (plots.length === 0) {
+        continue;
+      }
+      rows.push(buildVolumeRow(v, tree.chaptersRoot, true, plots.length), ...plots.map((p) => rowOf(p, 1)));
+      continue;
+    }
     rows.push(buildVolumeRow(v, tree.chaptersRoot));
     if (foldedVolumes.has(v.relPath)) {
       continue;
@@ -404,21 +426,26 @@ function buildVolumeRows(tree: ProjectTree, rowOf: (p: ProjectPlotNode, depth: n
  * 卷的标题行：`📂 第二卷  第 31–45 章 · 4.2 万字`。点行体折叠 / 展开，其余走右键。
  * 直接放在章节根下的那几章叫「未分卷」：它不是目录，右键没有重命名与删除。
  */
-function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
-  const row = mk('div', `row row-dir row-volume${v.latest ? ' is-latest' : ''}`);
+function buildVolumeRow(v: VolumeView, chaptersRoot: string, forced = false, matchedCount?: number): HTMLElement {
+  const row = mk('div', `row row-dir row-volume${forced ? ' row-dir-forced' : ''}${v.latest ? ' is-latest' : ''}`);
   row.dataset.volume = v.relPath;
   row.style.paddingLeft = `${indentOf(0)}px`;
-  const open = !foldedVolumes.has(v.relPath);
+  const open = forced || !foldedVolumes.has(v.relPath);
 
   const caret = mk('span', 'caret', open ? '▾' : '▸');
   row.appendChild(caret);
 
   const label = mk('span', 'row-label row-dir-label', `${open ? '📂' : '📁'} ${v.name || '未分卷'}`);
-  label.title = v.name ? v.relPath : `${v.relPath}/\n直接放在章节根下、不在哪一卷里的章`;
+  const baseTitle = v.name ? v.relPath : `${v.relPath}/\n直接放在章节根下、不在哪一卷里的章`;
+  label.title = forced ? `${baseTitle}\n筛选中：有匹配的卷一律展开` : baseTitle;
   row.appendChild(label);
 
   const span = v.from === undefined ? '空' : v.from === v.to ? `第 ${v.from} 章` : `第 ${v.from}–${v.to} 章`;
-  const meta = mk('span', 'meta', `${span}${v.words > 0 ? ` · ${formatWords(v.words)}` : ''}${v.latest ? ' · 新章落这里' : ''}`);
+  const metaText =
+    forced && matchedCount !== undefined
+      ? `匹配 ${matchedCount} 章`
+      : `${span}${v.words > 0 ? ` · ${formatWords(v.words)}` : ''}${v.latest ? ' · 新章落这里' : ''}`;
+  const meta = mk('span', 'meta', metaText);
   if (v.latest) {
     meta.title = '新建细纲、新建章节文件时，新章默认落进这一卷';
   }
@@ -432,12 +459,13 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string): HTMLElement {
     }
     rerender();
   };
-  caret.addEventListener('click', toggle);
-  openable(row, label, v.relPath, toggle);
+  if (!forced) {
+    caret.addEventListener('click', toggle);
+    openable(row, label, v.relPath, toggle);
+  }
 
   onContextMenu(row, () => [
-    { label: open ? '折叠' : '展开', run: toggle },
-    { sep: true },
+    ...(forced ? [] : [{ label: open ? '折叠' : '展开', run: toggle }, { sep: true as const }]),
     {
       label: v.name ? '在此卷新建章节文件' : '新建章节文件（不放进卷里）',
       run: () => projectAction('newChapter', undefined, v.relPath),
