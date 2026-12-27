@@ -87,7 +87,7 @@ describe('classifyGitError', () => {
 });
 
 describe('isForbiddenInternalPath', () => {
-  test('识别工程库、元数据目录临时文件与全工程原子写临时文件', () => {
+  test('识别工程库、会话、回收站、元数据目录临时文件与全工程原子写临时文件（新旧格式）', () => {
     for (const p of [
       '.novelwarden/novelwarden.db',
       '.novelwarden/novelwarden.db-wal',
@@ -95,6 +95,12 @@ describe('isForbiddenInternalPath', () => {
       '.novelwarden/novelwarden.db-journal',
       '.novelwarden/novelforge.db',
       '.novelwarden/novelforge.db-wal',
+      '.novelwarden/sessions',
+      '.novelwarden/sessions/s1.json',
+      '.novelwarden/sessions/nested/s2.json',
+      '.novelwarden/.trash',
+      '.novelwarden/.trash/chapters/001-雪夜.txt',
+      '.novelwarden/.trash/.novelwarden/sessions/s1.json',
       '.novelwarden/.0a1b2c.nwtmp',
       '.novelwarden/summaries/.foo.nwtmp',
       '.012345abcdef.nwtmp',
@@ -104,12 +110,18 @@ describe('isForbiddenInternalPath', () => {
       assert.equal(g.isForbiddenInternalPath('.novelwarden', p), true, p);
     }
     assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/novelforge.db'), true);
+    assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/sessions/s1.json'), true);
+    assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/.trash/chapters/001.txt'), true);
     assert.equal(g.isForbiddenInternalPath('.novelforge', '.novelforge/.tmp.nwtmp'), true);
+    assert.equal(g.isForbiddenInternalPath('.novel', '.novel/sessions/s1.json'), true);
+    assert.equal(g.isForbiddenInternalPath('.novel', '.novel/.trash/001.txt'), true);
   });
 
   test('不误伤正文、配置与作者自命名的非本程序临时文件', () => {
     for (const p of [
       'chapters/001-雪夜.txt',
+      'sessions/001-正文.txt',
+      '.trash/001-笔记.txt',
       'chapters/.草稿.nwtmp',
       'chapters/.0a1b2c.nwtmp',
       'chapters/0a1b2c3d4e5f.nwtmp',
@@ -118,6 +130,9 @@ describe('isForbiddenInternalPath', () => {
       '.novelwarden/project.json',
       '.novelwarden/summaries/001-雪夜.md',
       '.novelwarden/summaries/novelwarden.db',
+      '.novelwarden/summaries/sessions/001.md',
+      '.novelwarden/sessions_backup/s1.json',
+      '.novelwarden/.trash_backup/001.txt',
     ]) {
       assert.equal(g.isForbiddenInternalPath('.novelwarden', p), false, p);
     }
