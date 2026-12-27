@@ -1,10 +1,9 @@
 # Novelwarden 待办（2026-12-27 逐项核对）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，34 项结项，3 项待办。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，35 项结项，2 项待办。
 
 ## 待办（按优先级）
 
-29. 【P1，部分完成】发布流水线收紧：29B 已完成——`.github/workflows/{release,app,docker,android}.yml` 顶层均收紧为 `permissions: {}`，按 job 授予最小权限（仅 `release.yml` 的 `release` job 持有 `contents: write`，仅 `docker` 相关 job 持有 `packages: write`）；全部外部 GitHub Action 固定到 40 位 commit SHA，工具版本固定为 Node `22.24.0`、Bun `1.5.0`、`@vscode/vsce@4.1.1`、Rust `1.101.0`（保留既有构建、测试、`.vsix` 校验与发布路径）；依赖锁文件核对完毕（`package-lock.json` v3 与 `package.json` 0.14.0 匹配，`src/shells/desktop/Cargo.lock` 由官方 `cargo 1.101.0` 生成并入库跟踪，Android Gradle 无额外库依赖且插件 `8.7.3` / Wrapper `8.10.2` 已固定）；补齐 `tests/contract/workflows.test.js`，Bun YAML 解析 4 份工作流均合法，offload `npm run test:contract` 133/133 通过。29A 待办：v0.14.0 实际发布的 VSIX 清单确认夹带 todo、.mcp.json、.agents/mcp_config.json、skills/（含旧 autopilot）、extensions/acp 源码；现有校验只挡一部分私有目录和大二进制，需改为 VSIX 白名单并以实际产物清单作闸门（不据此断言上述文件含密钥）；29A、29B 均验收完成方可结项。
 35. 【P2】讨论页前缀缓存：src/core/context/builder.ts:218 的 history 消息仍在文风、设定等大块上下文之前，连续讨论可能使稳定前缀失配；先实测缓存命中率、输入 token 和回答质量，再决定稳定内容前置；未实测收益，不直接改装配顺序。
 33. 【P2，部分完成】壳层加固已落地：f6540646（ACP 结构化权限）、2e7f397d（回环 Host / frame-ancestors）、49c98524（Android 备份规则）、12872d9e（0600）、6c7da85b（stdio 单测）、e8796d1b（依赖升级）。2026-12-27 npm audit 全量仍有 1 项 moderate：devDependencies 的 esbuild <=0.24.2（GHSA-67mh-4wv8-2f99，开发服务器场景，当前未发现 esbuild.serve 调用）；npm audit --omit=dev 为 0。需评估升 esbuild 后构建与测试兼容性，不直接 audit fix --force。
 
@@ -38,6 +37,7 @@
 26. 【完成】acf86c5b：正文读取统一 decodeFileText，经写盘网关处理，GBK 旧文不乱码；gbkChapter.test.js 含改写、恢复、截断 UTF-8 等回归。
 27. 【完成】8a6db335：WorkspaceHub 定时 sweep；MCP 打开的书及最近操作书均参与回收，活跃任务保留；workspaceHub.test.js 回归。
 28. 【完成】c16385a8：release.yml Linux 独立 test job、Windows 单跑环境测试，app/release Rust shared-key 对齐；实查 v0.14.0 Release CI Linux 和 Windows 均 Rust cache full match，8 个 jobs 成功。
+29. 【完成】发布流水线收紧（29A + 29B 均已完成）：（29A）`.vscodeignore` 改为默认全排（`**`）+ 精确白名单，新增 `scripts/verify-vsix.js` 直接解析 ZIP 中央目录校验实际 VSIX 清单并接入 `release.yml` 闸门，补 `tests/contract/vsixPackage.test.js` 覆盖白名单一致性、缺件、重复条目、历史夹带项（`todo`、`.mcp.json`、`.agents/mcp_config.json`、`skills/`、`extensions/acp` 源码等）与合成 ZIP/CLI 回归；本地 `vsce package --no-dependencies` 实测仅 12 个允许文件，`verify-vsix.js` 通过且与 `unzip -Z1` 一致，本地解包加载 `dist/extension.js` 及运行/图标资源完整（不据此断言历史夹带文件含密钥）。（29B）`.github/workflows/{release,app,docker,android}.yml` 顶层均收紧为 `permissions: {}`，按 job 授予最小权限（仅 `release.yml` 的 `release` job 持有 `contents: write`，仅 `docker` 相关 job 持有 `packages: write`）；全部外部 GitHub Action 固定到 40 位 commit SHA，工具版本固定为 Node `22.24.0`、Bun `1.5.0`、`@vscode/vsce@4.1.1`、Rust `1.101.0`；依赖锁文件核对完毕（`package-lock.json` v3、`src/shells/desktop/Cargo.lock` 入库跟踪、Android Gradle 插件 `8.7.3` / Wrapper `8.10.2` 已固定）；补齐 `tests/contract/workflows.test.js` 校验工作流与白名单闸门。
 30. 【完成】21cdc277、b4ff5073：DOM helper after 关闭窗口、E2E 等条件与清理服务/临时目录，改用空端口。隔离全量测试正常结束，未用 --test-force-exit。
 31. 【完成】9817f538：db.ts persistedSeq 避免重复日志，每天做过期清理；errorLog.test.js 覆盖重复挂载与常驻工程清理。
 32. 【完成】88467928：threadFile 的旧排线、importText 旧拆书统计、tokenCounter 校准统计及相关测试删掉；当前无旧导出，既有拆书、叙事线和 token 计数测试通过。

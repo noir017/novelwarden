@@ -11,6 +11,7 @@
 | [build-sidecar.js](build-sidecar.js) | 把独立版编译成**带 target triple 后缀**的单文件可执行，落到 `src/shells/desktop/binaries/`，供桌面壳（Tauri）当 sidecar 打包。与 `npm run dist` 同源同产物，只有文件名和落点不同——Tauri 的 `externalBin` 认「同名 + `-<triple>`」这个约定。用法 `npm run sidecar`（当前平台）/ `npm run sidecar:all`（连 Windows 一起，Bun 交叉编译）。由 `tauri.conf.json` 的 `beforeDevCommand` / `beforeBuildCommand` 自动触发，一般不必手动跑。**加平台**要在 `TARGETS` 里加一行，同时给 CI 的 matrix 加一台 runner（sidecar 能交叉编译，Rust 壳不能）。 |
 | [build-android-server.js](build-android-server.js) | 把独立版用 esbuild 打成**node 跑的单文件**（`server.cjs`，`ws` 一起打进去），给 Android 壳当内置服务端——手机上没有 Bun，别的出单文件的路（`bun build --compile`）走不通。先跑 `embed-media`。用法 `node scripts/build-android-server.js <输出文件>`，由 `src/shells/android/scripts/build.sh` 调；`tests/integration/shells/nodeServer.test.js` 也调它的 `bundleServer`（前端资源用占位，免得并行的测试撞上重建中的 `dist/media`）。 |
 | [verify-css.js](verify-css.js) | 比对两份 CSS 是否等价：规则集合一条不多一条不少，且「同选择器 + 同属性」的相对顺序没被改变（那才影响层叠）。拆分或重排 `media/src/css/` 的片段后拿它对着旧产物验一遍。用法 `node scripts/verify-css.js <旧> <新>`。 |
+| [verify-vsix.js](verify-vsix.js) | 解析 `.vsix` 实际 ZIP 中央目录并按白名单校验交付清单：缺必要运行/展示文件、含重复条目或夹带白名单外文件均失败，供本地验证与 `release.yml` 闸门调用。用法 `node scripts/verify-vsix.js <vsix 路径>`。 |
 | [diag-stream.js](diag-stream.js) | 诊断用：对着真实服务商跑一次流式请求，把分块与解析结果打出来。需要真实 API Key，不进任何自动化流程。 |
 | [smoke-acp-agents.ts](smoke-acp-agents.ts) | 托管 ACP agent 端到端冒烟脚本：对本机已安装的外部 agent CLI 实测启动期锁写盘与 HTTP/stdio MCP 注入。 |
 

@@ -105,7 +105,8 @@ describe('工作流权限、版本固定与依赖锁文件', () => {
     for (const required of ['version', 'test', 'bundles', 'desktop', 'docker', 'android', 'release']) {
       assert.ok(jobs.has(required), `release.yml 缺少 job "${required}"`);
     }
-    assert.match(text, /校验 \.vsix 未夹带私有文件/);
+    assert.match(text, /校验 \.vsix 白名单清单/);
+    assert.match(text, /node scripts\/verify-vsix\.js/);
     assert.match(text, /softprops\/action-gh-release@[0-9a-f]{40}/);
   });
 
