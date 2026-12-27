@@ -1,0 +1,299 @@
+/*
+ * 回收站弹窗（view/trash.ts）。借 providerModal 遮罩，宽度挂在 :has() 上（同 checkpoints.css）。
+ */
+
+.modal:has(> .modal-body > .trash-panel) {
+  max-width: 880px;
+  width: min(880px, 94vw);
+}
+
+.trash-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.trash-lead,
+.trash-summary,
+.trash-empty,
+.trash-placeholder,
+.trash-truncated,
+.trash-unreadable {
+  margin: 0;
+}
+
+.trash-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.trash-search {
+  flex: 1 1 220px;
+  min-width: 0;
+  width: auto;
+}
+
+.trash-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+
+.trash-split {
+  display: grid;
+  grid-template-columns: minmax(230px, 310px) minmax(0, 1fr);
+  gap: 10px;
+  min-height: 340px;
+  max-height: min(62vh, 540px);
+}
+
+.trash-list-pane,
+.trash-detail-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: var(--radius);
+  padding: 8px;
+}
+
+.trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trash-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+  padding: 7px 8px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.trash-row:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+.trash-row.is-selected {
+  border-color: var(--vscode-focusBorder, #007acc);
+  background: var(--vscode-list-activeSelectionBackground, rgba(0, 122, 204, 0.16));
+}
+
+.trash-row-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trash-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.trash-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.trash-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.trash-badge {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.trash-badge-dup {
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.25));
+  color: var(--vscode-badge-foreground, inherit);
+}
+
+.trash-badge-conflict {
+  background: rgba(215, 130, 50, 0.22);
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.trash-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.trash-mobile-back {
+  display: none;
+  align-self: flex-start;
+}
+
+.trash-meta-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--radius);
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  font-size: 12px;
+}
+
+.trash-meta-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.trash-meta-label {
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.trash-meta-value {
+  word-break: break-all;
+}
+
+.trash-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.trash-section-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.trash-preview-code {
+  margin: 0;
+  padding: 8px;
+  max-height: 200px;
+  overflow: auto;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  border-radius: var(--radius);
+  background: var(--vscode-editor-background, rgba(0, 0, 0, 0.12));
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.trash-scope-group {
+  padding: 7px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  font-size: 12px;
+}
+
+.trash-scope-group.is-recoverable {
+  border-left: 3px solid var(--vscode-testing-iconPassed, #388a34);
+}
+
+.trash-scope-group.is-unrecoverable {
+  border-left: 3px solid var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.trash-scope-heading {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.trash-scope-list {
+  margin: 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.trash-banner {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.trash-banner.is-ok {
+  border: 1px solid var(--vscode-testing-iconPassed, #388a34);
+  background: rgba(56, 138, 52, 0.12);
+}
+
+.trash-banner.is-warn {
+  border: 1px solid var(--vscode-editorWarning-foreground, #cca700);
+  background: rgba(204, 167, 0, 0.14);
+}
+
+.trash-banner.is-error {
+  border: 1px solid var(--vscode-errorForeground, #f48771);
+  background: rgba(244, 135, 113, 0.14);
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.trash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.trash-confirm-hint {
+  font-size: 12px;
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  word-break: break-all;
+}
+
+.trash-actions button.is-armed {
+  background: var(--vscode-inputValidation-warningBorder, #b89500);
+  color: #fff;
+}
+
+@media (max-width: 720px) {
+  .modal:has(> .modal-body > .trash-panel) {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+  }
+
+  .trash-split {
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 64vh;
+  }
+
+  .trash-panel:not(.is-detail) .trash-detail-pane {
+    display: none;
+  }
+
+  .trash-panel.is-detail .trash-list-pane {
+    display: none;
+  }
+
+  .trash-panel.is-detail .trash-mobile-back {
+    display: inline-flex;
+  }
+
+  .trash-meta-row {
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+}

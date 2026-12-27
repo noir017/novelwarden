@@ -43,6 +43,7 @@ export const ICON_PATHS = {
   sel: '<path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3"/><path d="M8 10h8M8 14h5"/>',
   send: '<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   diff: '<path d="M8 4v10M3 9h10M14 18h7"/>',
 } as const;
 

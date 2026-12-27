@@ -111,6 +111,9 @@ export type {
   RestoreCheckpointRequest,
 } from '../../src/core/protocol';
 
+/** 回收站（`core/protocol/trash.ts`）。 */
+export type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from '../../src/core/protocol';
+
 /**
  * 全书查找替换的范围表与上限：面板上的勾选框写着「角色卡」，后端搜的就得是角色卡那个区。`bookFindScope.ts` 是纯数据、
  * 零 import，打进浏览器产物是安全的。

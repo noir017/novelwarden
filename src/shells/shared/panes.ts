@@ -269,7 +269,8 @@ export function taskBar(): string {
  * `#projectTabs` 仍是这一条（id 不换，前端照旧在它上面找刷新与存档点），`data-project-nav` 告诉前端页签不在这里。
  */
 export function projectPane(opts: PaneOptions = {}): string {
-  const tools = `    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。全书替换、从已写正文补齐这类批量动作之前会自动存一个">⚑</button>
+  const tools = `    <button class="icon-btn" data-form="trash" aria-label="回收站" title="回收站：按原路径和删除时间查找、预览并恢复误删文件（只读浏览，不提供永久删除）">♻</button>
+    <button class="icon-btn" data-form="checkpoints" aria-label="存档点" title="存档点：整本书存一版、看之后改了哪几份，整本或单份退回去（不调模型）。全书替换、从已写正文补齐这类批量动作之前会自动存一个">⚑</button>
     <button class="icon-btn" data-action="refresh" title="刷新">⟳</button>`;
   if (opts.projectNav) {
     return `<section class="pane" id="pane-project" data-project-nav="activity">

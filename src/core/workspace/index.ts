@@ -96,7 +96,9 @@ import {
   guardMutate,
   guardRead,
   guardWrite,
+  isInTrash,
   isInternalPath,
+  resolveInRoot,
   reviewOverwrite,
 } from './guard';
 import { HandlerCtx, handlerFor } from './handlers';
@@ -515,6 +517,54 @@ export class Workspace {
 
     log.info(`已移到回收站：${normalized}`, `落点 ${this.project.relPath(dest)}`);
     return { rel: normalized, message: `已移到回收站：${normalized}` };
+  }
+
+  /**
+   * 从回收站恢复单份文件到原路径：只经网关写盘（第 7 条），**绝不覆盖已有目标**（第 3 条）。
+   *
+   * 1. 校验来源必须在 `.trash/` 内、存在且为普通文件（非符号链接）。
+   * 2. 校验落点经 `guardCreate`（工程根内、非内部/回收站/历史目录、目标不存在）。
+   * 3. 先经 `copyOnDisk(..., COPYFILE_EXCL)` 字节原样落盘（内核级防竞态覆盖）：若此步失败，回收站原件完好保留可重试。
+   * 4. 落盘成功后再经 `unlinkOnDisk` 移出回收站原件；若移出偶发失败则记录警告而不破坏已恢复文件。
+   */
+  async restoreFromTrash(trashRel: string, targetRel: string): Promise<WriteResult> {
+    const fromRel = normalizeRel(trashRel);
+    if (fromRel === undefined || !isInTrash(this.project, fromRel)) {
+      throw new WsError('inTrash', `来源不在回收站内：${trashRel}`);
+    }
+    const fromAbs = resolveInRoot(this.project.root, fromRel);
+    let stat: import('node:fs').Stats;
+    try {
+      stat = await fs.lstat(fromAbs);
+    } catch {
+      throw new WsError('notFound', `回收站中找不到：${fromRel}`);
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new WsError('notFile', `不是可恢复的普通文件：${fromRel}`);
+    }
+
+    const toRel = normalizeRel(targetRel);
+    if (toRel === undefined) {
+      throw new WsError('outOfRoot', `路径超出工程目录：${targetRel}`);
+    }
+    const toAbs = await guardCreate(this.project, toRel);
+    await fs.mkdir(path.dirname(toAbs), { recursive: true });
+    try {
+      await copyOnDisk(this.project, fromAbs, toAbs, fsConstants.COPYFILE_EXCL);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+        throw new WsError('exists', `已存在：${toRel}`);
+      }
+      throw err;
+    }
+    try {
+      await unlinkOnDisk(this.project, fromAbs);
+    } catch (err) {
+      log.warn(`已恢复到 ${toRel}，但清理回收站副本失败（原件保留）`, describeError(err));
+    }
+    this.project.invalidate();
+    log.info(`已从回收站恢复：${toRel}`, `来源 ${fromRel}`);
+    return { rel: toRel, message: `已从回收站恢复：${toRel}` };
   }
 
   // ---------------------------------------------------------------- copy

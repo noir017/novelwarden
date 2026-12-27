@@ -59,6 +59,7 @@ import { installCheckpoints, renderCheckpointDiff, renderCheckpoints } from './c
 import { installBriefPreview, renderBriefPreview } from './briefPreview';
 import { installSlicePreview, renderSlicePreview } from './slicePreview';
 import { installImpactPreview, renderImpactPreview } from './impactPreview';
+import { installTrash, renderTrashList, renderTrashPreview, renderTrashRestored } from './trash';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
 import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
@@ -81,6 +82,7 @@ installCheckpoints();
 installBriefPreview();
 installSlicePreview();
 installImpactPreview();
+installTrash();
 installLogs();
 installSettings();
 installGitSync();
@@ -313,6 +315,17 @@ onAnyMessage((rawMsg) => {
     // 工程页章节、细纲、角色、设定行「查看改动影响」弹窗（view/impactPreview.ts）：没开着、不是最后发的那一个都不认。
     case 'impactPreview':
       renderImpactPreview(msg);
+      break;
+
+    // 回收站弹窗（view/trash.ts）：按原路径和删除时间查找、预览并恢复。
+    case 'trashList':
+      renderTrashList(msg);
+      break;
+    case 'trashPreview':
+      renderTrashPreview(msg);
+      break;
+    case 'trashRestored':
+      renderTrashRestored(msg);
       break;
 
     case 'workspaces':

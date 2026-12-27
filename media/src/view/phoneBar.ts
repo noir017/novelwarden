@@ -17,6 +17,7 @@ import type { IconName } from '../icons';
 import type { OutMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { openCheckpoints } from './checkpoints';
+import { openTrash } from './trash';
 import { setPanelOpen } from './layout';
 import type { MenuEntry } from './menubar';
 import { LIBRARY_TABS, revealSidePage, showLibrary } from './mobileNav';
@@ -174,6 +175,7 @@ function moreGroups(): { title: string; rows: MoreRow[] }[] {
         { icon: 'folder', label: '文件', run: () => revealSidePage('files') },
         { icon: 'history', label: '版本', run: () => revealSidePage('versions') },
         { icon: 'flag', label: '存档点', run: () => openCheckpoints() },
+        { icon: 'trash', label: '回收站', run: () => openTrash() },
       ],
     },
     {

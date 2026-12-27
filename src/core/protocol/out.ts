@@ -18,6 +18,7 @@ import type { TimelineOverview } from './timelineOverview';
 import type { ChapterLedgerDetail, LedgerOverview } from './chapterLedger';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
+import type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
 import type {
   EditorOpenIntent,
   EditorPane,
@@ -218,6 +219,12 @@ export type OutMessage =
    * 目标认不出或参数不对时只有 `error`。认不出的 `requestId` 前端静默丢弃。
    */
   | { type: 'impactPreview'; requestId: string; target: ImpactTarget; report?: ImpactReport; error?: string }
+  /** 回 `listTrash`：回收站文件列表（按删除时间降序）。 */
+  | { type: 'trashList'; entries: TrashEntryView[]; unavailable?: string }
+  /** 回 `previewTrash`：回收站文件预览与恢复范围检查。 */
+  | { type: 'trashPreview'; requestId: string; trashRel: string; preview?: TrashPreviewView; error?: string }
+  /** 回 `restoreTrash`：恢复执行结果。 */
+  | { type: 'trashRestored'; requestId: string; result: TrashRestoreResult }
   | {
       type: 'pipeline';
       pipeline?: PlotPipelineView;
