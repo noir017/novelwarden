@@ -1,44 +1,24 @@
-# .vsix 里只需要 dist/ 的产物、package.json、README 与图标。
+# 默认排除一切，只按白名单放行 VS Code 扩展运行与展示所需文件。
 #
-# 之所以现在才需要这个文件：桌面壳搬到了 src/shells/desktop/，Rust 的
-# target/ 会长到几个 G，落在 src/ 之下。没有这份清单，一次 vsce package
-# 会把它整个打进扩展包。
-#
-# 注意 dist/ 在 .gitignore 里但**不能**在这里排除——它就是扩展本体
-# （dist/extension.js 与 dist/media/ 的前端产物）。
+# vsce 一旦看到 .vscodeignore 就完全不看 .gitignore；用黑名单会随仓库新增文件不断漏网
+# （例如 todo、.mcp.json、.agents/、skills/、extensions/acp 源码都曾被打进 .vsix）。
+# 改为白名单，并配合 scripts/verify-vsix.js 对实际 .vsix 清单做全量闸门校验。
+# 新增 VS Code 扩展运行期文件时，需同步更新本白名单与 scripts/verify-vsix.js。
+**
 
-src/**
-tests/**
-scripts/**
-docs/**
-sample-novel/**
-media/src/**
-.github/**
-.vscode/**
-bin/**
+# 扩展清单、说明与许可证
+!package.json
+!README.md
+!LICENSE
 
-# 本机私有目录（.gitignore / .git/info/exclude 里已排除，CI 的干净 checkout 不会有）。
-# 必须显式写在这里：**vsce 一旦发现 .vscodeignore 就完全不看 .gitignore**，
-# 少了这几行，.claude/（含 CLAUDE.md 与 worktree）会被原样打进扩展包发出去。
-.claude/**
-.cursor/**
-.worktrees/**
-local/**
-temp/**
+# 扩展图标（package.json icon / activitybar 与 src/shells/vscode/chatPanel.ts）
+!media/icon.png
+!media/icon.svg
 
-# 独立版的单文件可执行（113 MB/个）。它是另一条发布路径的产物，不属于扩展。
-# 用通配是因为 release workflow 出的是带平台后缀的名字
-# （novelwarden-linux-x64 / novelwarden-windows-x64.exe），而 `npm run dist`
-# 出的是不带后缀的 novelwarden/novelwarden.exe——两种都要挡住。
-# 旧名产物也一并排除，免得本地还留着旧构建时被塞进扩展包。
-# dist/ 其余内容（extension.js 与 media/）是扩展本体，不能一起排除。
-dist/novelwarden*
-dist/novelforge*
-
-esbuild.js
-tsconfig.json
-package-lock.json
-AGENTS.md
-**/*.map
-**/tsconfig.json
-**/.gitignore
+# 扩展后端入口与 VS Code webview 前端产物
+# （独立版专用的 dist/novelwarden*、dist/media/editor.js、explorer.js、standalone.css 不打入）
+!dist/extension.js
+!dist/media/bridge.js
+!dist/media/view.js
+!dist/media/view.css
+!dist/media/acp.css
