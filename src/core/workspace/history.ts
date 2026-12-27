@@ -210,7 +210,7 @@ export interface SnapshotInfo {
   time: number;
   words: number;
   bytes: number;
-  /** 这一版的备注（「Agent：批量写章 之前」），见 {@link NOTES_FILE}。 */
+  /** 这一版的备注（如「Agent：write 之前」），见 {@link NOTES_FILE}。 */
   note?: string;
 }
 

@@ -70,7 +70,7 @@ export interface ProjectTree {
   summarizedCount: number;
   /** 待同步里同步过、之后正文又改过的章数（黄条上「标为未改剧情」的对象）。 */
   markableCount?: number;
-  /** 「故事架构」组的六行：架构五件 + 情节大纲。 */
+  /** 「故事架构」组的四行：小说配置、全书走向、角色图谱、设定清单。 */
   architecture: ArchitectureRow[];
   /** 章节组的全部行，一个章号一行，升序。 */
   plots: ProjectPlotNode[];
@@ -131,7 +131,7 @@ export interface ThreadsView {
   current: number;
   /**
    * 叙事线判到第几章（四期：`project.json` 的水位，从第 1 章起连续判过的，不超过 {@link current}）。线的状态（断了几章、伏笔逾期、
-   * 过了计划收束章）按它算——定稿了还没判的章上线里本来就没有事件；写前提醒注「还没记上」的那几章也按它（前端批量写章弹窗）。
+   * 过了计划收束章）按它算——定稿了还没判的章上线里本来就没有事件；写前提醒注「还没记上」的那几章也按它。
    */
   through: number;
   /**
@@ -140,7 +140,7 @@ export interface ThreadsView {
    */
   lag?: { count: number; text: string };
   /**
-   * 写前检查的叙事线提醒要的数（二期）：前端批量写章弹窗拿它与要写的那几章算提醒（`threadRemindersFor`，与后端确认框同源）。
+   * 写前检查与节奏体检要的数（`ThreadWatch`）：工程页「叙事线」页签读取其中的节奏问题，写前提醒复用同一结构。
    * 按现在的样子算（不 asOf）。
    */
   watch: ThreadWatch;
@@ -264,7 +264,7 @@ export interface ThreadUnfiledView {
 /**
  * 「故事架构」组里的一行。
  *
- * `key` 是架构五件之一或 `outline`（情节大纲）。角色图谱、设定清单那两行没有自己的文件，
+ * `key` 是架构四项之一（`config` / `premise` / `characters` / `lore`）。角色图谱、设定清单那两行没有自己的文件，
  * `relPath` 给角色目录 / 设定目录；点它是跳到「角色」/「设定」那一组，不是打开文件。
  */
 export interface ArchitectureRow {
@@ -404,7 +404,7 @@ export interface WorkbenchView {
   /** 浮窗标题（「第 4 章 · 空匣」「全书 · 自由讨论」）。 */
   title: string;
   /**
-   * 这一层叫什么（「正文」「细纲」「全书走向」「情节大纲」「设定条目」）。流水线条上的入口只写它——
+   * 这一层叫什么（「自由讨论」「本章细纲」）。对话页头的入口只写它——
    * 章名、文档名已经在上面那行面包屑上，入口再写一遍就是同一句话说两次。
    */
   layer: string;

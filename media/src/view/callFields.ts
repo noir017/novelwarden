@@ -18,7 +18,7 @@ function detailOptions(): SelectOption[] {
   return CONTEXT_DETAILS.map((d) => ({ value: String(d), label: `${d} · ${CONTEXT_DETAIL_LABEL[d]}` }));
 }
 
-/** 工程页批量表单上的两个字段。缺省：按分档、设置页那一级。 */
+/** 表单里用的模型与上下文详细度两个字段。缺省：按分档、设置页那一级。 */
 export function callFields(models: CallPrompt['models'], contextDetail: ContextDetail): FormField[] {
   return [
     { kind: 'select', key: 'callModel', label: '模型', value: '', options: modelOptions(models) },

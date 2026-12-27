@@ -199,7 +199,7 @@ export {
   // 叙事线：排线、判一章的调用次数，叙事线页签上的按钮提示与后端确认框同一个数（2026-10-25 起含转写）。
   THREAD_PLAN_CALLS,
   THREADS_JUDGE_CALLS,
-  // 叙事线二期：写前检查的两类提醒（伏笔逾期、线断了），批量写章弹窗与后端确认框同一个算法、同一句。
+  // 叙事线二期：写前检查的提醒算法与文案，供前端与后端写前检查复用。
   threadRemindersFor,
   describeThreadReminders,
   unrecordedBefore,

@@ -7,8 +7,8 @@
  *
  * ## 为什么是全局设置
  *
- * 它是成本偏好，不是某一轮的难度：批量写章最费上下文，而批量不跟对话走。所以与
- * `trimModifiers` 一样存在 `~/.novelwarden/config.json`，对话页、工程页批量、外部 agent
+ * 它是成本偏好，不是某一轮的难度：所以与
+ * `trimModifiers` 一样存在 `~/.novelwarden/config.json`，对话页、工程页整理任务、外部 agent
  * 三条路都经 `readConfig()` 拿到同一个值。调模型之前的确认框上可以只为这一次换一级
  * （`runtime/callScope.ts`，不写回设置）：那之后 `readConfig()` 读到的就是换过的那一级。
  *
@@ -120,7 +120,7 @@ export interface ContextLimits {
   readonly characterChapters: number;
   /** 从参考书学写法：文风抽样几章。 */
   readonly referenceSamples: number;
-  /** 排叙事线：情节大纲最多带多少字。 */
+  /** 排叙事线：全书走向与各章细纲梗概合计最多带多少字。 */
   readonly threadPlanOutlineChars: number;
   /** 定稿认叙事线：最多送几条线去认。 */
   readonly threadJudge: number;

@@ -40,7 +40,7 @@ export type QuickOpenKind = 'chapter' | 'character' | 'lore' | 'doc' | 'draft';
 const KIND_ORDER: Record<QuickOpenKind, number> = { chapter: 0, character: 1, lore: 2, doc: 3, draft: 4 };
 
 /**
- * 架构两件与情节大纲算「架构」（工程页「故事架构」那一组），叙事线一条线一项、名字是线名，标「叙事线」，
+ * 架构两件（配置、全书走向）算「架构」（工程页「故事架构」那一组），叙事线一条线一项、名字是线名，标「叙事线」，
  * 其余几份叫「文档」。
  */
 const DOC_BADGE: Record<QuickOpenDocKey, string> = {

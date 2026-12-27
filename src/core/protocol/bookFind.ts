@@ -45,7 +45,7 @@ export interface BookFindHit {
 export interface BookFindFile {
   path: string;
   scope: BookFindScope;
-  /** 「第 3 章 夜访」「细纲 · 第 3 章 夜访」「角色 · 林晚」「情节大纲」——与编辑器标签、面包屑同一套叫法。 */
+  /** 「第 3 章 夜访」「细纲 · 第 3 章 夜访」「角色 · 林晚」「全文大纲」——与编辑器标签、面包屑同一套叫法。 */
   label: string;
   /** 这一次读到的那一份的 hash（与编辑器的乐观锁同一个算法）。替换时带回来：之后磁盘变过就跳过这一份。 */
   hash: string;
