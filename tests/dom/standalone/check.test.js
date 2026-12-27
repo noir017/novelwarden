@@ -422,7 +422,7 @@ describe('写作体检：面板', { skip: JSDOM_SKIP }, () => {
 
   test('说清禁用词与写正文时数的是同一份、敏感词表在哪', () => {
     const text = h.panel().textContent;
-    assert.match(text, /与写正文时写完数的是同一份/);
+    assert.match(text, /文风指南「禁用词表」.*与正文生成时一致/);
     assert.match(text, /\.novelwarden\/sensitive\.txt/);
     assert.match(text, /不调模型/);
   });

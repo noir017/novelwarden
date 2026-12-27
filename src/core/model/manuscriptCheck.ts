@@ -205,32 +205,19 @@ export function endsMidSentence(text: string): boolean {
 
 // ---------------------------------------------------------------- 禁用词
 
-/**
- * 古代、修真一类题材里不该出现的现代说法。百章实验的全局要求写着「严禁使用现代科学或心理学词汇」，
- * 正文照样写了「能量」33 次、「神经」17 次、「频率」16 次、「坐标」10 次——规矩只靠模型自觉，没人数。
- */
-export const MODERN_TERMS = ['能量', '神经', '频率', '坐标', '逻辑', '数据', '分钟', '秒钟', '物理', '化学', '细胞', '程序', '效率', '信号'] as const;
-
-/** 认作古代、修真一类题材的说法（`config.md` 的 genre / subGenre）。 */
-const ANCIENT_GENRE = /仙侠|玄幻|修真|修仙|武侠|奇幻|历史|古言|古代|宫斗|宅斗|洪荒|神话/;
-
 /** 一个禁用词最长几个字：再长就是一句话，不是一个词。 */
 const BANNED_MAX_CHARS = 8;
 /** 括起来的词：「」、『』、“”、""。 */
 const QUOTED = /[「『“"]([^」』”"\n]{1,16})[」』”"]/g;
 
 /**
- * 这一本书写正文时不该用的词，只认两处明说的来源，去重、按出现顺序：
- *
- * - `style.md` 的「禁用词表」一节里括起来的词（那一节整节都是禁令）；
- * - 题材是古代、修真一类时，内置的现代说法 {@link MODERN_TERMS}。
- *
+ * 只收文风指南「禁用词表」里用引号括起来的词。题材不能决定故事的时代或科技水平。
  * 小说配置「全局要求」**不抽词**：那是带条件的散文（「严禁把赐福写成『异能』；异能仅指野生异能者……」禁的是
  * 一种叫法、不是这个词），按「含禁字的分句里括起来的都算」去抽，会把书里正当要用的词当全书禁令——写章提示词里
  * 多一句「『异能』一个都不用」、体检把对的正文标红、外部 agent 照着改错。全局要求原文本来就整段进写章提示词
  * 与写前简报，模型看得到带条件的原话；真要机械地数，作者把词挪进禁用词表。
  */
-export function bannedTerms(input: { styleBanList?: string; genre?: string }): string[] {
+export function bannedTerms(input: { styleBanList?: string }): string[] {
   const out: string[] = [];
   const add = (term: string) => {
     const t = term.trim();
@@ -240,9 +227,6 @@ export function bannedTerms(input: { styleBanList?: string; genre?: string }): s
   };
   for (const m of (input.styleBanList ?? '').matchAll(QUOTED)) {
     add(m[1]);
-  }
-  if (ANCIENT_GENRE.test(input.genre ?? '')) {
-    MODERN_TERMS.forEach(add);
   }
   return out;
 }

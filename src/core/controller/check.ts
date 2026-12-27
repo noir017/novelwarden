@@ -3,7 +3,7 @@
  *
  * 两件事都**不调模型**（第 4 条：体检只是在正文里按词表找字）。
  *
- * - **推词表**：`pushState` 每跑一次就现算一份（`views/checkTerms.ts`：`style.md` 的禁用词表、小说配置、
+ * - **推词表**：`pushState` 每跑一次就现算一份（`views/checkTerms.ts`：`style.md` 的禁用词表、
  *   `.novelwarden/sensitive.txt`），与上一次推的一样就不推——与 `chapterIndex` 同一个做法；新连上的前端不论变没变
  *   都推一份。只给有内置编辑器的宿主推（`Host.openInEditor` 这个能力），插件壳用不上，也就不为它多读两个文件。
  * - **编辑敏感词表…**：文件不在就经网关新建一份带说明注释的模板（`starterDocs.ts`，`mode: 'create'`：同名报错、
@@ -16,7 +16,6 @@
 import type { ChatController, ViewHost } from './index';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
-import type { BookConfig } from '../model/settingFile';
 import { buildCheckTerms } from '../views/checkTerms';
 import { ensureStarterDoc } from './starterDocs';
 
@@ -27,18 +26,17 @@ const lastSig = new WeakMap<ChatController, string>();
 
 /**
  * 推体检词表。内容与上一次推的一样就不推；`force` 给新连上的前端，`to` 是只推给它（不动去重签名，见 `resendFullState`）。
- * `book` 是调用方手上已经读过的小说配置。
  * 失败只记 warn，不拖垮调用它的 `pushState`。
  */
 export async function pushCheckTerms(
   c: ChatController,
-  opts: { force?: boolean; book?: BookConfig; to?: ViewHost['post'] } = {}
+  opts: { force?: boolean; to?: ViewHost['post'] } = {}
 ): Promise<void> {
   if (!getHost().openInEditor) {
     return;
   }
   try {
-    const terms = await buildCheckTerms(c.project, { book: opts.book });
+    const terms = await buildCheckTerms(c.project);
     const sig = JSON.stringify(terms);
     if (!opts.force && lastSig.get(c) === sig) {
       return;

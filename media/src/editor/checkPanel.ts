@@ -131,7 +131,7 @@ function sectionNote(category: CheckCategory, d: CheckPanelData, r: CheckResult)
     case 'sensitive':
       return `来自敏感词表（${d.sensitivePath}），英文不分大小写`;
     case 'banned':
-      return '文风指南的禁用词表、古代题材的现代说法——与写正文时写完数的是同一份';
+      return '只检查文风指南「禁用词表」中用引号括起来的词，与正文生成时一致';
     case 'simile':
       return `全章 ${r.similes.total} 次，超出上限 ${r.similes.over} 次（上限 ${r.similes.limit} 次）`;
     case 'acronym':

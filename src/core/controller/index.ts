@@ -102,7 +102,6 @@ import {
 import { editSensitiveWords, pushCheckTerms } from './check';
 import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
-import type { BookConfig } from '../model/settingFile';
 import { bookFind, bookReplace, cancelBookFind } from './bookFind';
 
 export { describeProvider } from './serialize';
@@ -454,7 +453,7 @@ export class ChatController {
     this.post({ type: 'init', state: snap.state }, to);
     // 新连上的前端手上什么都没有：章节索引与体检词表不论变没变都推一份。
     this.pushChapterIndex(snap.chapters, true, to);
-    await pushCheckTerms(this, { force: true, book: snap.book, to });
+    await pushCheckTerms(this, { force: true, to });
     this.post({ type: 'tab', tab: this.tab }, to);
     this.post({ type: 'session', session: serializeSession(this.current) }, to);
     this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) }, to);
@@ -983,10 +982,9 @@ export class ChatController {
 
   /**
    * `ViewState` 与内置编辑器的章节索引：两样出自同一趟流水线索引（`buildPipelineIndex`，目标下拉框本来
-   * 就要它），章节索引只是从同一份 rows 里多投影几个字段。还不是小说工程时章节索引是空的。`book` 是那一趟读到的
-   * 小说配置，体检词表（`controller/check.ts`）拿它，不再读一遍 `config.md`。
+   * 就要它），章节索引只是从同一份 rows 里多投影几个字段。还不是小说工程时章节索引是空的。
    */
-  private async snapshot(): Promise<{ state: ViewState; chapters: ChapterIndexEntry[]; book?: BookConfig }> {
+  private async snapshot(): Promise<{ state: ViewState; chapters: ChapterIndexEntry[] }> {
     const initialized = await this.project.isInitialized();
     const config = readConfig();
     const host = getHost();
@@ -1056,7 +1054,7 @@ export class ChatController {
     for (const addon of this.addons) {
       await addon.enrichViewState?.(state);
     }
-    return { state, chapters: chapterIndexOf(pipelineRows, (rel) => this.project.draftRelPathFor(rel)), book };
+    return { state, chapters: chapterIndexOf(pipelineRows, (rel) => this.project.draftRelPathFor(rel)) };
   }
 
   /**
@@ -1104,7 +1102,7 @@ export class ChatController {
         this.post({ type: 'state', state: snap.state });
       }
       this.pushChapterIndex(snap.chapters);
-      await pushCheckTerms(this, { book: snap.book });
+      await pushCheckTerms(this);
     }
     if (await this.project.isInitialized()) {
       try {

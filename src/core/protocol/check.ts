@@ -1,9 +1,9 @@
 /**
  * 内置编辑器「写作体检」要的那份词表（`checkTerms` 消息）。**后端算好推给编辑器**，编辑器按正文实时匹配——
- * 词从哪来、怎么认只在后端定一次，前端不读 `style.md` / `config.md`，也不解析敏感词表。
+ * 词从哪来、怎么认只在后端定一次，前端不读 `style.md`，也不解析敏感词表。
  *
  * - 随 `init` 推一次；之后每次 `pushState`（文件监听、保存、工程页动作）都现算一份，**内容变了才推**（与
- *   `chapterIndex` 同一个做法）——`style.md`、`config.md`、`sensitive.txt` 改了（新建、改、删）就会重推。
+ *   `chapterIndex` 同一个做法）。
  * - 只给有内置编辑器的宿主推（`Host.openInEditor` 这个能力；插件那边打开的是 VS Code 自己的编辑器，用不上）。
  * - 比喻词与拉丁缩写不在这里：它们不随书变（`model/manuscriptCheck.ts` 的 `SIMILE_WORDS` / `SIMILE_LIMIT` /
  *   `latinAcronymRanges`），编辑器直接打包那一份。
@@ -20,7 +20,7 @@ export interface CheckSensitiveTerm {
 
 export interface CheckTermsView {
   /**
-   * 这本书写正文时不该用的词：`style.md` 的「禁用词表」、古代题材的现代说法（「全局要求」不抽词）。
+   * 这本书写正文时不该用的词：`style.md` 的「禁用词表」。
    * **与写正文时写完数一遍的是同一份**（`views/checkTerms.ts` 的 `readBannedTerms`，`generate.ts` 也调它）。
    */
   banned: string[];

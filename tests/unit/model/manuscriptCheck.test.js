@@ -236,27 +236,25 @@ describe('manuscriptCheck · 回退点', () => {
   });
 });
 
-// 百章实验：全局要求写着「严禁使用现代科学或心理学词汇」，正文照样写了「能量」33 次——没人数。
 describe('manuscriptCheck · 禁用词', () => {
   test('文风指南禁用词表里括起来的词', () => {
     assert.deepEqual(m.bannedTerms({ styleBanList: '不使用「不禁」「顿时」“仿佛整个世界”这类套话' }), ['不禁', '顿时', '仿佛整个世界']);
   });
 
   // 全局要求是带条件的散文：「严禁把赐福写成『异能』；异能仅指野生异能者……」禁的是叫法，抽成全书禁用词就误报。
-  test('全局要求不抽词（只认禁用词表与题材内置词）', () => {
+  test('全局要求不抽词', () => {
     const guidance = '眷属用的是邪神赐福，严禁写成「异能」；异能仅指野生异能者独立觉醒的能力。';
     assert.deepEqual(m.bannedTerms({ guidance }), []);
   });
 
-  test('古代、修真一类题材带上内置的现代说法；都市不带', () => {
-    assert.ok(m.bannedTerms({ genre: '仙侠 凡人流' }).includes('能量'));
-    assert.ok(m.bannedTerms({ genre: '历史' }).includes('神经'));
-    assert.deepEqual(m.bannedTerms({ genre: '都市' }), []);
+  test('未填禁用词表时没有默认禁用词', () => {
+    assert.deepEqual(m.bannedTerms({}), []);
   });
 
-  test('去重；太长的不算词', () => {
-    assert.deepEqual(m.bannedTerms({ styleBanList: '「能量」「这是一句很长很长的话不是词」', genre: '仙侠' }).filter((t) => t === '能量').length, 1);
-    assert.ok(!m.bannedTerms({ styleBanList: '「这是一句很长很长的话不是词」' }).length);
+  test('显式禁用的现代词仍生效，重复的只算一次，过长的忽略', () => {
+    const terms = m.bannedTerms({ styleBanList: '「物理」「物理」「这是一句很长很长的话不是词」' });
+    assert.deepEqual(terms, ['物理']);
+    assert.deepEqual(m.countBanned('《大学物理》', terms), [{ term: '物理', count: 1 }]);
   });
 
   test('数几次，按次数排；说明里逐个列', () => {

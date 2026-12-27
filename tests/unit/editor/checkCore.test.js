@@ -142,7 +142,7 @@ describe('写作体检：与生成链同一口径（对拍）', () => {
   ];
   for (const text of samples) {
     test(`禁用词次数等于 countBanned、比喻词合计等于 countSimiles、缩写等于 latinAcronyms：${text.slice(0, 8)}…`, () => {
-      const terms = mc.bannedTerms({ styleBanList: '- 「能量」\n- 「神经」', genre: '仙侠' });
+      const terms = mc.bannedTerms({ styleBanList: '- 「能量」\n- 「神经」' });
       const r = c.runCheck(text, { banned: terms, sensitive: [] });
       const mine = r.entries
         .filter((e) => e.category === 'banned')

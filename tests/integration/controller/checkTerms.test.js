@@ -39,7 +39,7 @@ before(async () => {
     host: './src/core/host.ts',
     project: './src/core/model/project.ts',
     controller: './src/core/controller/index.ts',
-    generate: './src/core/generation/generate.ts',
+    chapterCheck: './src/core/generation/chapterCheck.ts',
     checkTerms: './src/core/views/checkTerms.ts',
     kind: './src/core/workspace/kind.ts',
     history: './src/core/workspace/history.ts',
@@ -57,7 +57,7 @@ before(async () => {
   t = await makeTempProject(bundle.project, { prefix: 'check-terms', title: '青云剑录' });
   t.write(
     '.novelwarden/config.md',
-    '---\ngenre: 仙侠\nsubGenre: 修真\n---\n# 小说配置\n\n## 全局要求\n\n- 严禁出现「手机」「电脑」，须用「玉简」\n'
+    '---\ngenre: 奇幻\nsubGenre: 现代科幻\n---\n# 小说配置\n\n## 全局要求\n\n- 严禁出现「手机」「电脑」，须用「玉简」\n'
   );
   t.write('.novelwarden/style.md', '# 文风指南\n\n## 禁用词表\n\n- 不用「不禁」「顿时」\n');
   t.write('.novelwarden/summaries/001-雨夜.md', '---\ntargetWords: 3000\n---\n# 第1章 雨夜\n\n## 关键事件\n\n- 出城\n');
@@ -83,14 +83,14 @@ describe('checkTerms：连上就推，与生成链同一份禁用词', () => {
     assert.ok(types.indexOf('init') < types.indexOf('checkTerms'), types.join(','));
   });
 
-  test('禁用词：文风禁用词表、古代题材的现代说法；全局要求不抽词', () => {
-    const banned = lastOf('checkTerms').terms.banned;
-    assert.deepEqual(banned.slice(0, 2), ['不禁', '顿时']);
-    assert.ok(banned.includes('能量'), banned.join('、'));
-    // 全局要求是带条件的散文，里面括起来的词（禁的、要用的）都不收。
-    for (const t of ['手机', '电脑', '玉简']) {
-      assert.equal(banned.includes(t), false, t);
-    }
+  test('只采用文风禁用词表，题材与全局要求都不加词', () => {
+    assert.deepEqual(lastOf('checkTerms').terms.banned, ['不禁', '顿时']);
+  });
+
+  test('奇幻题材的章节体检允许现代术语，仍检查作者明列的词', async () => {
+    const material = await bundle.chapterCheck.chapterCheckMaterial(t.project, 1);
+    const hits = bundle.chapterCheck.hardHits('她不禁翻开了《大学物理》。', material);
+    assert.deepEqual(hits.banned, [{ term: '不禁', count: 1 }]);
   });
 
   test('与写正文时 planWriting 用的一模一样（同一个函数、同一份输入）', async () => {
@@ -121,12 +121,11 @@ describe('checkTerms：变了才推', () => {
     assert.ok(lastOf('checkTerms').terms.banned.includes('霎时'));
   });
 
-  test('config.md 换成都市题材：现代说法不再算禁用词', async () => {
+  test('只改题材不会改变词表，也不重推', async () => {
     t.write('.novelwarden/config.md', '---\ngenre: 都市\n---\n# 小说配置\n');
     posted = [];
     await controller.pushState();
-    assert.equal(all('checkTerms').length, 1);
-    assert.equal(lastOf('checkTerms').terms.banned.includes('能量'), false);
+    assert.equal(all('checkTerms').length, 0);
   });
 
   test('敏感词表新建：推一份，词与替换词都在、坏行带着行号与原因', async () => {
