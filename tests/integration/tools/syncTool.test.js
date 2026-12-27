@@ -3,7 +3,7 @@
  *
  * | 断言 | 为什么 |
  * |---|---|
- * | 参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
+ * | 参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / expectedTextHash；costly、mutating；多给参数在拿锁前就拒 | 设计稿第 5 节：同步改的是「第 N 章」这一个对象，不要路径 |
  * | 章号不是 ≥ 1 的整数：check 当场报错，不调模型 | 零 I/O，拿锁之前就回；第 0 章只能读和改 |
  * | 只有细纲没正文 / 什么都没有 / 同号两份正文 / 正文是空的：各报各的，零调用 | 四种情况分开说，agent 才知道下一步做什么（第 4 条：不白烧） |
  * | 有正文没细纲：照常同步，新建一份细纲 | 同步就是照正文整理细纲 |
@@ -14,6 +14,7 @@
  * | 同步之后只有微改：按已同步算，不调模型 | 第 18 条 (c)：改几个字不该再烧一整章 |
  * | plotUnchanged：同步过的章不调模型标回已同步；没同步过的拒 | 作者说了没改剧情就不用模型再看一遍；计划不能冒充同步 |
  * | markSynced：不调模型落同步指纹（含没同步过的新章）、存基线、先存一版、清掉同步挂着的 ❗；改过再标刷新指纹；没改过不标；没细纲拒；与 plotUnchanged 同带拒 | agent 自己照正文改好细纲后彻底绕开内置模型同步，brief / check 不再报待同步 |
+ * | facts：只配 markSynced；原句逐字核对，一条不过整批不写也不标；整节换掉、别的节一字不动、不让正文挂 ⟳；已同步的章能补交；不给就沿用并说清几条原句失效 | 一直不用内置模型的书也要有连续性事实，但没有证据的、对不上正文的不收 |
  * | expectedTextHash：正文不是核对过的那一版就拒，细纲一个字节不动、零调用；不配免模型标记时拒，不悄悄走付费同步 | 看完到标上之间作者可能又改了：不能给没人看过的字盖章 |
  * | 没有可用模型：回 error，不回成功 | 从前回普通文本，agent 当成同步成功了 |
  * | 模型回的东西解析不出：error 写着同步第 N 章失败 | 失败挂在章节上、细纲没动 |
@@ -128,10 +129,10 @@ after(() => {
 });
 
 describe('工具定义本身', () => {
-  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / expectedTextHash；costly、mutating', () => {
+  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / expectedTextHash；costly、mutating', () => {
     assert.equal(tool().costly, true);
     assert.equal(tool().mutating, true);
-    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced', 'expectedTextHash']);
+    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced', 'facts', 'expectedTextHash']);
     assert.equal(tool().parameters.properties.chapter.type, 'integer');
     assert.equal(tool().parameters.properties.plotUnchanged.type, 'boolean');
     assert.equal(tool().parameters.properties.markSynced.type, 'boolean');
@@ -472,6 +473,120 @@ describe('markSynced：agent 改好细纲后不调模型标为已同步', () => 
     const r = await run({ chapter: 13, plotUnchanged: true });
     assert.ok(r.error && r.error.includes('还没同步过'), JSON.stringify(r));
     assert.equal((await project.plotOfChapter(await chapterNo(13))).sourceHash, '');
+  });
+});
+
+describe('facts：agent 交连续性事实，程序核对正文原句', () => {
+  const CH = 'chapters/020-单飞.md';
+  const PLOT = '.novelwarden/summaries/020-单飞.md';
+  const text = (extra = '') => `# 单飞\n\n教练把后座的安全带扣好，自己退到了跑道边上。\n\n沈青推开节流阀，滑翔机一个人飞过了山脊。她落地的时候手还在抖。\n${extra}`;
+  const SOLO = { statement: '沈青通过单飞考核，能独自驾驶滑翔机', evidence: '滑翔机一个人飞过了山脊' };
+  const chapterNow = async () => {
+    project.invalidate();
+    return (await project.listChapters()).find((c) => c.order === 20);
+  };
+  const plotNow = async () => {
+    project.invalidate();
+    return project.readPlot(PLOT);
+  };
+  const go = async (args) => {
+    await refresh();
+    resetCtx();
+    return run({ chapter: 20, ...args });
+  };
+
+  beforeEach(async () => {
+    t.write(CH, text());
+    t.write(
+      PLOT,
+      '---\nno: 20\ntitle: 单飞\n---\n\n# 第20章 单飞\n\n## 梗概\n\n沈青单飞。\n\n## 状态变更\n\n- 沈青：通过单飞考核\n\n## 设定\n\n无\n'
+    );
+    await new bundle.ws.Workspace(project).recordWrittenFrom(PLOT, bundle.plotFile.plotContentHash(await plotNow()));
+  });
+
+  test('原句都在正文里：写进细纲、标为已同步，别的节不动，正文不挂 ⟳，零调用', async () => {
+    const r = await go({ markSynced: true, facts: [SOLO] });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('连续性事实换成这次交的 1 条（原有 0 条）'), r.text);
+    assert.equal(fake.calls.length, 0);
+    const plot = await plotNow();
+    assert.equal(plot.sections.连续性事实, '- 沈青通过单飞考核，能独自驾驶滑翔机 〔证据：「滑翔机一个人飞过了山脊」〕');
+    assert.equal(plot.sections.状态变更, '- 沈青：通过单飞考核');
+    assert.equal(plot.sourceHash, (await chapterNow()).contentHash);
+    assert.equal(plot.writtenFrom, bundle.plotFile.plotContentHash(plot), '事实照正文记的，正文不该因此挂 ⟳');
+    const raw = t.read(PLOT);
+    assert.ok(raw.indexOf('## 连续性事实') < raw.indexOf('## 设定'), '插在标准位置');
+    assert.equal((await project.finalizedFacts(21)).find((f) => f.no === 20)?.facts.length, 1);
+  });
+
+  test('原句对不上：整批不写、不标同步，说清第几条、最接近的是哪句', async () => {
+    const before = t.read(PLOT);
+    const r = await go({ markSynced: true, facts: [SOLO, { statement: '沈青受了伤', evidence: '沈青推开节流阀，滑翔机独自飞过山脊' }] });
+    assert.ok(r.error?.startsWith('第 20 章的 facts 没过核对，整批没写，也没有标同步'), JSON.stringify(r));
+    assert.ok(r.error.includes('第 2 条「沈青受了伤」：原句在正文里找不到，最接近的是「沈青推开节流阀，滑翔机一个人飞过了山脊。」'), r.error);
+    assert.equal(t.read(PLOT), before, '细纲一个字节不动');
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('已同步的章能补交：只换这一节，同步指纹与待判的叙事线不动，先存一版', async () => {
+    await go({ markSynced: true });
+    t.write(PLOT, `${t.read(PLOT).replace('---\nno: 20', '---\nthreadsPending: synced\nno: 20')}\n## 叙事线\n\n- 主线 · 推进：沈青单飞\n`);
+    assert.ok((await plotNow()).threadsPending, '前提：叙事线还没重判');
+    const hashBefore = (await plotNow()).sourceHash;
+    const r = await go({ markSynced: true, facts: [SOLO] });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('第 20 章本来就已同步，只补交了连续性事实，没有调用模型。'), r.text);
+    const plot = await plotNow();
+    assert.equal(plot.sourceHash, hashBefore);
+    assert.ok(plot.threadsPending, '这一次没人说叙事线照正文改好了');
+    assert.match(plot.sections.连续性事实, /单飞考核/);
+    const snaps = await bundle.history.listSnapshots(project, PLOT);
+    assert.ok(snaps.some((s) => s.note === '补交连续性事实之前'), JSON.stringify(snaps));
+  });
+
+  test('[] 清空；细纲别处改过的 ⟳ 记号不被顺手抹掉', async () => {
+    await go({ markSynced: true, facts: [SOLO] });
+    t.write(PLOT, t.read(PLOT).replace('沈青单飞。', '沈青第一次单飞。'));
+    const stale = (await plotNow()).writtenFrom;
+    const r = await go({ markSynced: true, facts: [] });
+    assert.equal(r.error, undefined, r.error);
+    const plot = await plotNow();
+    assert.deepEqual(plot.sections.连续性事实, '');
+    assert.equal(plot.writtenFrom, stale);
+    assert.notEqual(plot.writtenFrom, bundle.plotFile.plotContentHash(plot));
+  });
+
+  test('不给 facts：沿用原有的，回执说清几条、几条的原句已经不在正文里', async () => {
+    const empty = await go({ markSynced: true });
+    assert.ok(empty.text.includes('连续性事实是空的'), empty.text);
+    await go({ markSynced: true, facts: [SOLO, { statement: '教练没有跟着上机', evidence: '自己退到了跑道边上' }] });
+    for (const flag of ['markSynced', 'plotUnchanged']) {
+      t.write(CH, text(`\n${flag}那天夜里她又一个人去了机库，坐在驾驶舱里把每一个仪表都摸了一遍，直到值夜的人来催她回去睡觉。\n`).replace('一个人飞过了山脊', '带着她掠过了山脊'));
+      const r = await go({ [flag]: true });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.includes('连续性事实沿用原有的 2 条，其中 1 条的原句在正文里已经找不到'), r.text);
+    }
+  });
+
+  test('只配 markSynced；带了核准指纹又对不上：什么都不写', async () => {
+    for (const args of [{ facts: [SOLO] }, { plotUnchanged: true, facts: [SOLO] }]) {
+      assert.ok(tool().check({ chapter: 20, ...args })?.startsWith('facts 只配 markSynced 用'), JSON.stringify(args));
+      assert.ok((await go(args)).error);
+    }
+    const before = t.read(PLOT);
+    const r = await go({ markSynced: true, facts: [SOLO], expectedTextHash: '0123456789abcdef' });
+    assert.ok(r.error?.includes('正文已经不是 0123456789abcdef 那一版'), JSON.stringify(r));
+    assert.equal(t.read(PLOT), before);
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('核对之后、落盘之前正文又变了：网关拦下，细纲不动', async () => {
+    const before = t.read(PLOT);
+    const ws = new bundle.ws.Workspace(project);
+    const chapter = await chapterNow();
+    await assert.rejects(ws.writePlotFacts(chapter, [SOLO], '0123456789abcdef'));
+    await assert.rejects(ws.markSynced(chapter, { expectedTextHash: '0123456789abcdef', facts: [SOLO] }));
+    assert.equal(t.read(PLOT), before);
   });
 });
 

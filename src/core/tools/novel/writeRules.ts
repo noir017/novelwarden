@@ -70,8 +70,8 @@ export const isRuleError = (x: SectionCheck | FieldCheck): x is { error: string 
 export const FACT_SECTIONS: readonly string[] = ['状态变更', PLOT_LORE_KEY, PLOT_THREADS_KEY, PLOT_TIME_KEY];
 
 /**
- * 细纲的档案区：只由 `sync` 照正文生成（每条带正文证据，写正文时回原文取段落），agent 经 `write` / `edit` 一律不能写、不能改、
- * 不能删——agent 手改的事实没有证据、也对不上正文，进了上下文就是一份「看起来已同步」的假档案。frontmatter 的 `cast` /
+ * 细纲的档案区：只由 `sync` 落盘（模型照正文生成，或 `markSynced` 时 agent 用 `facts` 交、逐条核对过原句；每条带正文证据，写正文时
+ * 回原文取段落），经 `write` / `edit` 一律不能写、不能改、不能删——agent 手改的事实没有证据、也对不上正文，进了上下文就是一份「看起来已同步」的假档案。frontmatter 的 `cast` /
  * `sourceHash` 同属档案区，由机器字段守卫拦（locator.ts 的 `MACHINE_FIELDS`）。
  */
 export const ARCHIVE_SECTIONS: readonly string[] = ['连续性事实'];
@@ -84,7 +84,8 @@ export function archiveSectionProblem(kind: ObjectKind, key: string, no?: number
   const n = no ?? 'N';
   return (
     `「${key}」是档案区：只由 sync 照正文生成（每条带正文证据），agent 不能写、改或删。` +
-    `要改这里的事实，先改正文（chapter:${n}），再 sync(chapter=${n})。未落盘。`
+    `要改这里的事实，先改正文（chapter:${n}），再 sync(chapter=${n})；不用内置模型、或只是补记，` +
+    `用 sync(chapter=${n}, markSynced=true, facts=[…]) 交陈述加正文原句。未落盘。`
   );
 }
 

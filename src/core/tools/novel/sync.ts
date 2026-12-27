@@ -23,10 +23,18 @@
  *
  * ## 标为已同步（`markSynced`）
  *
- * 外部 agent 不用内置模型同步时：先照正文用 `write` / `edit` 改完 `plot:N` 的同步小节（状态变更、设定、叙事线、故事时间；
- * 连续性事实是档案区，只由带模型的同步生成，agent 写不进去），再带 `markSynced: true`——不调模型，只落同步指纹（`Workspace.markSynced`），从没同步过的新章
+ * 外部 agent 不用内置模型同步时：先照正文用 `write` / `edit` 改完 `plot:N` 的同步小节（状态变更、设定、叙事线、故事时间），
+ * 再带 `markSynced: true`——不调模型，只落同步指纹（`Workspace.markSynced`），从没同步过的新章
  * 也行：细纲已经由 agent 照正文整理过，不再是计划。细纲改之前存一版、可撤销；同步那几步挂着的失败记录照定稿成功
  * 时一样清掉。与 `plotUnchanged` 互斥，两个都带直接拒（一个说细纲照旧，一个说细纲刚改过）。
+ *
+ * ## 连续性事实（`facts`，只配 `markSynced`）
+ *
+ * 连续性事实是档案区，`write` / `edit` 一律写不进去：手写的没有证据、对不上正文。但一直走 `markSynced` 的书就永远没有这一节，
+ * 写前简报只剩最早那几章的旧事实。所以在这里开一个带核对的口子：每条交陈述与正文原句，程序回正文逐字核对
+ * （`model/continuity.ts` 的 `verifyFacts`），一条不过整批不写、也不标同步。给了就整节换掉，`[]` 是清空；没给就沿用细纲里原有的，
+ * 回执里说清沿用几条、几条的原句已经不在正文里（改过剧情再标，旧事实会跟着重新算数）。已同步的章也收，给旧章补记用，
+ * 那时只换这一节（`Workspace.writePlotFacts`）。
  *
  * ## 核准的是哪一版（`expectedTextHash`）
  *
@@ -42,7 +50,7 @@
  * 内层长任务（`finalizeChapterInTask`），已经落盘的部分由 `controller/mcp.ts` 的改动账列出、可撤销。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
-import { bool, int, objectSchema, str } from '../schema';
+import { bool, int, objArray, objectSchema, str } from '../schema';
 import { chapterArg } from './naming';
 import { describeFinalizeResult, finalizeChapterInTask, isUnchanged } from '../../features/finalize';
 import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
@@ -50,6 +58,7 @@ import { freshnessOf } from '../../model/syncFresh';
 import type { Chapter } from '../../model/types';
 import { Workspace, WsConflictError } from '../../workspace';
 import { hash } from '../../model/fs';
+import { CONTINUITY_FACT_LIMIT, ContinuityFact, evidenceStands, parseContinuityFacts, verifyFacts } from '../../model/continuity';
 import { TEXT_HASH_RE } from '../../model/ledgerFile';
 import { CancelledError } from '../../llm/provider';
 import { describeError } from '../../runtime/logger';
@@ -62,6 +71,16 @@ const CHAPTER_ISSUE = 'chapter 要是 ≥ 1 的整数章号（细纲号 = 章号
 const BOTH_ISSUE =
   'markSynced 与 plotUnchanged 只能带一个：细纲照正文改过了用 markSynced，只改了文字、细纲照旧用 plotUnchanged。';
 
+const FACTS_ISSUE =
+  'facts 只配 markSynced 用：带模型的同步自己照正文生成连续性事实，plotUnchanged 是细纲照旧。没有同步，也没有调用模型。';
+
+function isFactList(raw: unknown): raw is ContinuityFact[] {
+  return (
+    Array.isArray(raw) &&
+    raw.every((x) => !!x && typeof x === 'object' && typeof (x as ContinuityFact).statement === 'string' && typeof (x as ContinuityFact).evidence === 'string')
+  );
+}
+
 /** 拿锁之前就能判的参数问题（零 I/O）。 */
 function argIssue(args: Record<string, unknown>): string | undefined {
   if (chapterArg(args.chapter) === undefined) {
@@ -69,6 +88,14 @@ function argIssue(args: Record<string, unknown>): string | undefined {
   }
   if (args.markSynced === true && args.plotUnchanged === true) {
     return BOTH_ISSUE;
+  }
+  if (args.facts !== undefined && args.facts !== null) {
+    if (args.markSynced !== true) {
+      return FACTS_ISSUE;
+    }
+    if (!isFactList(args.facts)) {
+      return 'facts 是一组 { statement: 事实陈述, evidence: 正文原句 }。';
+    }
   }
   const expected = args.expectedTextHash;
   if (expected === undefined || expected === null) {
@@ -99,8 +126,10 @@ const SYNC_DESCRIPTION =
   '正文写完或改完后调；同步之后用 check 看全书有没有未建卡的人物、还没有条目的设定，需要的自己用 write 补。' +
   '作者说过这一章同步之后只改了文字、没改剧情（或改动明显只是措辞、错字）时带 plotUnchanged: true：不调模型，' +
   '细纲照旧，只把这一章标回已同步；拿不准就不要带，正常同步。' +
-  '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、设定、叙事线与故事时间（连续性事实只由这里的同步生成），' +
+  '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、设定、叙事线与故事时间，' +
   '再带 markSynced: true：不调模型，直接把这一章标为已同步（从没同步过的新章也行）；与 plotUnchanged 只能带一个。' +
+  '连续性事实 write / edit 写不进去，在这一步用 facts 交：每条一句陈述加一句正文原句，逐字核对，一条不过整批不写；' +
+  '不交就沿用细纲里原有的，已同步的章也可以单独补交。' +
   '带这两个标记时可以再给 expectedTextHash（你核对过的那一版的正文指纹）：正文已经不是那一版就拒，不落指纹、也不改走调模型的同步。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
@@ -115,7 +144,9 @@ export const syncTool: ToolDef = {
       return {
         gate: 'mutating',
         title: no === undefined ? '标为已同步' : `把第 ${no} 章标为已同步`,
-        detail: '标为已同步（不调用模型）：细纲已由 agent 照正文改好，只给这一章落同步指纹。',
+        detail: `标为已同步（不调用模型）：细纲已由 agent 照正文改好，只给这一章落同步指纹${
+          Array.isArray(args.facts) ? `，连续性事实换成这次交的 ${args.facts.length} 条` : ''
+        }。`,
       };
     }
     if (args.plotUnchanged === true) {
@@ -141,8 +172,16 @@ export const syncTool: ToolDef = {
       chapter: int('要同步的章号（细纲号 = 章号），≥ 1 的整数。'),
       plotUnchanged: bool('true = 作者确认这一章同步之后只改了文字、没改剧情：不调模型，只标回已同步。缺省 false。'),
       markSynced: bool(
-        'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、设定、叙事线、故事时间；连续性事实不动），不调模型，' +
+        'true = 外部 agent 已照正文直接更新完本章细纲（状态变更、设定、叙事线、故事时间；连续性事实用 facts 交），不调模型，' +
           '直接落同步指纹标为已同步（含从未同步过的新章）。缺省 false。'
+      ),
+      facts: objArray(
+        `只配 markSynced：这一章的连续性事实，整节换掉，最多 ${CONTINUITY_FACT_LIMIT} 条，[] 是清空；不给就沿用原有的。` +
+          '只记后面各章必须保持一致的（伤势、能力与资格变化、物品去向、谁知道了什么、承诺），推翻了旧事实的变化一定要记。',
+        {
+          statement: str('事实陈述，写明是谁，不用代词。'),
+          evidence: str('证明它的正文原句，照抄同一段里的一句，逐字核对（标点、空白不计）。'),
+        }
       ),
       expectedTextHash: str(
         '只配 plotUnchanged / markSynced：你核对过的那一版正文的指纹（read 正文时首行给的 16 位正文指纹）。落同步指纹前比对，对不上就拒。'
@@ -187,20 +226,22 @@ export const syncTool: ToolDef = {
     }
     if (args.markSynced === true || args.plotUnchanged === true) {
       const expected = expectedOf(args);
-      const mark = args.markSynced === true ? markSynced : markUnchanged;
-      if (expected === undefined) {
-        return mark(ctx, no, chapter);
-      }
+      const facts = isFactList(args.facts) ? args.facts : undefined;
+      const mark = (ch: Chapter): Promise<ToolResult> =>
+        args.markSynced === true ? markSynced(ctx, no, ch, expected, facts) : markUnchanged(ctx, no, ch, expected);
       try {
+        if (expected === undefined) {
+          return await mark(chapter);
+        }
         const now = hash(await ctx.project.readChapterRaw(chapter));
         if (now !== expected) {
           return { text: '', error: textMoved(no, expected, now) };
         }
         // 章节列表是缓存的，编辑器外面刚改过时会慢一步：用刚核对过的指纹判「已同步、不用标」。
-        return await mark(ctx, no, { ...chapter, contentHash: now }, expected);
+        return await mark({ ...chapter, contentHash: now });
       } catch (err) {
         if (err instanceof WsConflictError) {
-          return { text: '', error: textMoved(no, expected, err.diskHash) };
+          return { text: '', error: expected === undefined ? movedWhileMarking(no) : textMoved(no, expected, err.diskHash) };
         }
         throw err;
       }
@@ -263,6 +304,28 @@ function textMoved(no: number, expected: string, now: string): string {
   );
 }
 
+/** 没带 expectedTextHash 时，核对事实与落盘之间正文又变了。 */
+function movedWhileMarking(no: number): string {
+  return `第 ${no} 章的正文在核对 facts 的时候又变了：什么都没写，也没有调用模型。重新 read chapter:${no} 再交。`;
+}
+
+/**
+ * 沿用的连续性事实还作不作数，写进回执：几条、几条的原句已经不在正文里。改过剧情再标，旧事实会跟着重新算数，不说就没人知道。
+ */
+async function keptFactsNote(ctx: ToolContext, no: number, chapter: Chapter, section: string): Promise<string> {
+  const kept = parseContinuityFacts(section);
+  const how = `sync chapter=${no} markSynced=true facts=[…]`;
+  if (kept.length === 0) {
+    return `连续性事实是空的：这一章若有后面必须保持一致的事，用 ${how} 补交。`;
+  }
+  const body = await ctx.project.readChapterText(chapter);
+  const lost = kept.filter((f) => f.evidence && !evidenceStands(body, f.evidence)).length;
+  return (
+    `连续性事实沿用原有的 ${kept.length} 条` +
+    (lost > 0 ? `，其中 ${lost} 条的原句在正文里已经找不到（简报里会标待核）：照现在的正文用 ${how} 重交。` : '。')
+  );
+}
+
 /** `plotUnchanged: true`：不调模型，标回已同步。 */
 async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter, expectedTextHash?: string): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
@@ -286,13 +349,20 @@ async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter, exp
   return {
     text:
       `第 ${no} 章标为未改剧情：没有调用模型，细纲 ${rel} 的内容照旧，只把同步指纹刷成正文现在的样子，按已同步算。` +
-      '如果这一章其实改了剧情，撤销这一步再正常同步。',
+      '如果这一章其实改了剧情，撤销这一步再正常同步。' +
+      (await keptFactsNote(ctx, no, chapter, plot!.sections.连续性事实)),
     display: { title: `sync 第 ${no} 章`, detail: '标为未改剧情，未调模型' },
   };
 }
 
 /** `markSynced: true`：agent 已照正文改好细纲，不调模型，落同步指纹（含从没同步过的新章）。 */
-async function markSynced(ctx: ToolContext, no: number, chapter: Chapter, expectedTextHash?: string): Promise<ToolResult> {
+async function markSynced(
+  ctx: ToolContext,
+  no: number,
+  chapter: Chapter,
+  expectedTextHash?: string,
+  raw?: readonly ContinuityFact[]
+): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
   if (!plot) {
     return {
@@ -302,13 +372,41 @@ async function markSynced(ctx: ToolContext, no: number, chapter: Chapter, expect
         '（状态变更、设定、叙事线、故事时间），再带 markSynced 标为已同步。',
     };
   }
+  let facts: ContinuityFact[] | undefined;
+  let textHash = expectedTextHash;
+  if (raw) {
+    // 指纹与核对用的正文前后脚读：中间变了，网关落盘前那次比对会拦下（对不上就什么都不写）。
+    textHash ??= hash(await ctx.project.readChapterRaw(chapter));
+    const checked = verifyFacts(raw, await ctx.project.readChapterText(chapter));
+    if (checked.problems.length > 0) {
+      return {
+        text: '',
+        error: `第 ${no} 章的 facts 没过核对，整批没写，也没有标同步：\n${checked.problems.map((p) => `- ${p}`).join('\n')}`,
+      };
+    }
+    facts = checked.facts;
+  }
+  const had = parseContinuityFacts(plot.sections.连续性事实).length;
+  const factsNote = async (): Promise<string> =>
+    facts
+      ? `连续性事实换成这次交的 ${facts.length} 条（原有 ${had} 条），原句都在正文里核对过；陈述对不对程序判断不了，审核时看。`
+      : keptFactsNote(ctx, no, chapter, plot.sections.连续性事实);
+  if (facts && freshnessOf(plot.sourceHash, { ...chapter, contentHash: textHash! }) === 'fresh') {
+    const rel = await new Workspace(ctx.project).writePlotFacts(chapter, facts, textHash!);
+    return rel
+      ? {
+          text: `第 ${no} 章本来就已同步，只补交了连续性事实，没有调用模型。${await factsNote()}`,
+          display: { title: `sync 第 ${no} 章`, detail: `补交 ${facts.length} 条连续性事实，未调模型` },
+        }
+      : { text: '', error: `第 ${no} 章的连续性事实没写成（细纲或正文读不出），请作者在工程页处理。` };
+  }
   if (freshnessOf(plot.sourceHash, chapter) === 'fresh') {
     return {
       text: `第 ${no} 章已同步，正文之后没改过，不用标。没有调用模型。`,
       display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
     };
   }
-  const rel = await new Workspace(ctx.project).markSynced(chapter, { expectedTextHash });
+  const rel = await new Workspace(ctx.project).markSynced(chapter, { expectedTextHash: textHash, ...(facts ? { facts } : {}) });
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
   }
@@ -321,7 +419,8 @@ async function markSynced(ctx: ToolContext, no: number, chapter: Chapter, expect
   return {
     text:
       `第 ${no} 章标为已同步：没有调用模型，细纲 ${rel} 按你写的内容算数，同步指纹刷成正文现在的样子。` +
-      '如果细纲其实还没照正文改完，撤销这一步，改完再标，或不带 markSynced 正常同步。',
+      '如果细纲其实还没照正文改完，撤销这一步，改完再标，或不带 markSynced 正常同步。' +
+      (await factsNote()),
     display: { title: `sync 第 ${no} 章`, detail: '标为已同步，未调模型' },
   };
 }

@@ -185,12 +185,19 @@ export function castOf(a: Assembly): Promise<CastPick[]> {
   );
 }
 
+/** 算人物处境的原料（`stateSourcesOf`），「相关人物」与「连续性事实」的〔后来〕共用一份。 */
+export function stateSourcesIn(a: Assembly): Promise<ReturnType<typeof stateSourcesOf>> {
+  return a.share('stateSources', async () => {
+    const { all, chapters } = await plotsOf(a);
+    return stateSourcesOf(a.project, all, chapters);
+  });
+}
+
 /** 每个人的处境与断档：只看本章之前（出场统计 `beforeNo`、处境 `sourcedStateOf(…, no)`）。 */
 export function castNowsOf(a: Assembly): Promise<Map<CastPick, CastNow>> {
   return a.share('castNow', async () => {
-    const [people, { all, chapters }] = await Promise.all([castOf(a), plotsOf(a)]);
+    const [people, { all }, sources] = await Promise.all([castOf(a), plotsOf(a), stateSourcesIn(a)]);
     const index = await buildCastIndex(a.project, all, { beforeNo: a.focus.no, cards: a.cards });
-    const sources = stateSourcesOf(a.project, all, chapters);
     return new Map(people.map((p) => [p, castNowOf(p, sources, index, a.focus.no)]));
   });
 }

@@ -87,6 +87,32 @@ export function stateOf(names: readonly string[], plots: readonly StateSource[],
   return best;
 }
 
+/** 「状态变更」里的一句：哪一章、行首写的是谁（没写是 undefined）、说了什么。 */
+export interface StateClause {
+  chapter: number;
+  name?: string;
+  text: string;
+}
+
+/**
+ * 第 `after` 章之后、第 `before` 章之前「状态变更」里的每一句，按章号升序、一句一条（「；」「。」处切开）。{@link stateOf} 只给最近一次，
+ * 中间的转折（通过考核、伤好了）会被后来的盖住；一行里常写着好几件事，拿整行去比也比不出哪一件讲的是同一件事。
+ */
+export function stateClausesBetween(plots: readonly StateSource[], after: number, before: number): StateClause[] {
+  return plots
+    .filter((p) => p.no > after && p.no < before)
+    .sort((a, b) => a.no - b.no)
+    .flatMap((p) =>
+      parseStateLines(p.sections.状态变更).flatMap((line) =>
+        line.text
+          .split(/[；;。]/u)
+          .map((text) => text.trim())
+          .filter(Boolean)
+          .map((text) => ({ chapter: p.no, ...(line.name !== undefined ? { name: line.name } : {}), text }))
+      )
+    );
+}
+
 /** 「第 5 章之后：左臂骨折未愈」。界面与装配共用这一个说法。 */
 export function describeCastState(state: CastState | undefined): string {
   return state ? `第 ${state.chapter} 章之后：${state.text}` : '';

@@ -9,16 +9,17 @@
  * `onstage` / `facts` / `threadAlerts` 三层是通用的（逐层扣的配方里交候选当场挑档），只是现在只有 `brief` 配方用：
  * 单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线，「本章不出场」由系统提示点名，前情用定稿原文片段（`evidence`）。
  */
-import { describeSourcedState } from '../../model/castState';
+import { describeSourcedState, stateClausesBetween, stateLineIsFor } from '../../model/castState';
 import { takeLast } from '../../model/contextDetail';
-import { locateEvidence } from '../../model/continuity';
+import { evidenceStands, locateEvidence, parseContinuityFacts } from '../../model/continuity';
 import { loreBrief, createLoreLookup } from '../../model/loreFile';
 import { plotLabel } from '../../model/pipeline';
-import { freshnessOf } from '../../model/syncFresh';
+import { freshnessOf, isSynced } from '../../model/syncFresh';
 import {
   ThreadFileBase,
   ThreadBook,
   asOf,
+  describeChapterRuns,
   foreshadowingOf,
   isClosed,
   isForeshadowClosed,
@@ -58,6 +59,7 @@ import {
   rankedLoreOf,
   recentLoreOf,
   relatedLoreOf,
+  stateSourcesIn,
   threadBookOf,
 } from './select';
 
@@ -73,6 +75,11 @@ export const LORE_RELATED = 3;
 export const FACTS_RELATED = 5;
 /** 「更早·相关」的标记：按设计窗口之外、按本章细纲与出场人名检索补列的连续性事实。 */
 export const FACTS_RELATED_TAG = '〔更早·相关〕';
+/** 一条旧事实后面最多接几句后来的变化、一句最多几个字：预算紧时事实这一块只分得到几百字，长了就一条都放不下。 */
+export const FOLLOW_UP_MAX = 2;
+const FOLLOW_UP_CHARS = 50;
+/** 没有连续性事实的章最多分几段列（连着的算一段）。 */
+const GAP_RUNS = 6;
 
 type Spec = LayerSpec;
 
@@ -386,6 +393,13 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
  * 其余（窗口里与本章角色无关的、更早的）按本章细纲加出场人名做查询、BM25 排名（`model/lexSearch.ts`），取前 {@link FACTS_RELATED} 条
  * 排在最后、标「更早·相关」，同受这一块的预算封顶管。`factsEvidence` 时每条回正文取原文段落。还是没列的记一条 excluded 说明，不算截断。
  *
+ * **旧事实不能单独摆着**（第 9 章写着要教练接管，第 19 章已经单飞）：
+ *
+ * - 近 `factsAll` 章以前的事实，后面接上它之后「状态变更」里讲同一件事的那几句（{@link followUpOf}，标「后来」），写在同一条里——预算再紧
+ *   也不会只剩旧的。前面十章里的只在之后有缺口时才接：章章都有事实的书，后来的变化本来就列着；
+ * - 每条事实都回正文核一遍原句，找不到的标「待核」：改过剧情又直接标同步的章，旧事实会跟着重新算数；
+ * - 开头一行说清哪些章同步过却没有连续性事实（{@link factGaps}）：不调模型标同步的章没人补交就是空的，不说的话读的人会以为那几章没变化。
+ *
  * 为什么补「更早·相关」：按人名筛只看近 13 章，几百章的书里最容易写错的那批事实（ConStory-Bench：多在全书 15–30% 处立下、
  * 40–60% 处被写错）一条都进不来；按人名子串筛又漏掉写成代词、称呼的事实。与 `evidence` 层口径不同（那边是原文片段、按有正文的章
  * 计数、跳过没同步的章），所以另立一层。
@@ -412,6 +426,15 @@ export const facts: LayerFn = async (a, spec) => {
     });
   }
   const related = relatedFacts(a, people, rest);
+  const gaps = await factGaps(a);
+  if (gaps.length > 0) {
+    plain(a, spec, {
+      id: 'fact:gap',
+      kind: 'fact',
+      label: '没有连续性事实的章',
+      text: `- 〔缺口〕${describeChapterRuns(gaps, GAP_RUNS)}已同步但没有连续性事实，不等于没变化：用到的旧事先 search kinds=chapter to=${no - 1}`,
+    });
+  }
   const bodies = new Map<number, Promise<string>>();
   const bodyOf = (chNo: number): Promise<string> => {
     if (!bodies.has(chNo)) {
@@ -420,13 +443,20 @@ export const facts: LayerFn = async (a, spec) => {
     }
     return bodies.get(chNo)!;
   };
+  const sources = (await stateSourcesIn(a)).filter((x) => x.synced);
   for (const { ch, k, tag } of [...listed.map((x) => ({ ...x, tag: '' })), ...related.map((x) => ({ ...x, tag: FACTS_RELATED_TAG }))]) {
     const f = ch.facts[k];
+    const body = f.evidence ? await bodyOf(ch.no) : '';
     let line = `- ${tag}第 ${ch.no} 章：${f.statement}`;
+    if (f.evidence && !evidenceStands(body, f.evidence)) {
+      line += `〔待核：原句已不在第 ${ch.no} 章正文里〕`;
+    }
+    if (tag || (ch.no < recentFrom && gaps.some((n) => n > ch.no))) {
+      line += followUpOf(f.statement, ch.no, no, people, sources);
+    }
     if (a.limits.factsEvidence) {
-      const body = f.evidence ? await bodyOf(ch.no) : '';
-      const passage = f.evidence && body ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
-      line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : '（正文里找不到这句证据，以事实为准）'}`;
+      const passage = f.evidence ? locateEvidence(body, [f.evidence]).passages[0] : undefined;
+      line += `\n  原文：${passage ? squeeze(passage, EVIDENCE_CHARS) : f.evidence ? '（正文里找不到这句证据，以正文为准）' : '（这条没附原句）'}`;
     }
     plain(a, spec, { id: `fact:${ch.no}:${k}`, kind: 'fact', label: `${plotLabel(ch.no, ch.title)} · 连续性事实`, source: ch.relPath, text: line });
   }
@@ -451,6 +481,52 @@ export const facts: LayerFn = async (a, spec) => {
     a.reject({ id: 'supplement:facts', kind: 'fact', priority: spec.priority, label: '近期连续性事实', text: '' }, 'excluded', `连续性事实${relatedNote}`);
   }
 };
+
+/** 本章之前同步过（只有微改的也算）、却一条连续性事实都没有的章。 */
+async function factGaps(a: Assembly): Promise<number[]> {
+  const { chapters, paired } = await plotsOf(a);
+  const plots = new Map(paired.map((p) => [p.no, p]));
+  return chapters
+    .filter((c) => c.order < a.focus.no && c.wordCount > 0)
+    .filter((c) => {
+      const plot = plots.get(c.order);
+      return !!plot && isSynced(plot.sourceHash, c) && parseContinuityFacts(plot.sections.连续性事实).length === 0;
+    })
+    .map((c) => c.order);
+}
+
+/**
+ * 一条旧事实（第 `since` 章）之后、本章（第 `no` 章）之前，「状态变更」里讲同一件事的那几句，拼成接在它后面的「〔后来〕…」。
+ *
+ * 只看同步过的细纲。事实提到本章的人时只看写他们的行，没提到人的（地点、物件）全看、门槛高一档。按句做词法检索（人名去掉再比：谁都提到主角，
+ * 不说明讲的是一件事；哪些词有区分度在所有人的句子里算，只在他的几句里算，讲得最多的那件事反而成了常见词），取前 {@link FOLLOW_UP_MAX} 句、按章号排。最近一次的处境不在这里补——「相关人物」已经写着。一句都没找到时照实说：
+ * 换了说法的转折（「单飞」对「教练接管」）词法认不出，不能让人当成没变。
+ */
+function followUpOf(
+  statement: string,
+  since: number,
+  no: number,
+  people: readonly { names: string[] }[],
+  sources: Parameters<typeof stateClausesBetween>[0]
+): string {
+  const about = people.map((p) => p.names.filter((n) => n.trim().length >= 2)).filter((names) => names.some((n) => statement.includes(n)));
+  const clauses = stateClausesBetween(sources, since, no);
+  const theirs = (c: (typeof clauses)[number]): boolean => about.length === 0 || about.some((names) => stateLineIsFor(c, names));
+  if (!clauses.some(theirs)) {
+    return '';
+  }
+  const names = people.flatMap((p) => p.names).filter((n) => n.trim().length >= 2);
+  const query = names.sort((x, y) => y.length - x.length).reduce((text, n) => text.split(n).join('，'), statement);
+  const hits = createLexIndex(clauses.map((c, i) => ({ id: String(i), text: c.text })))
+    .search(query, { minTerms: about.length > 0 ? LEX_MIN_TERMS : LEX_MIN_TERMS + 1 })
+    .map((h) => Number(h.id))
+    .filter((i) => theirs(clauses[i]))
+    .slice(0, FOLLOW_UP_MAX)
+    .sort((x, y) => x - y);
+  return hits.length > 0
+    ? `〔后来〕${hits.map((i) => `第 ${clauses[i].chapter} 章${clauses[i].name ? ` ${clauses[i].name}` : ''}：${squeeze(clauses[i].text, FOLLOW_UP_CHARS)}`).join('；')}`
+    : '〔后来有没有变没查到，用之前查正文〕';
+}
 
 /**
  * 「更早·相关」：从按设计没列的事实里，拿本章细纲（去掉连续性事实，`plotQueryOf`）加本章出场的人（计划出场、点名的与主角，

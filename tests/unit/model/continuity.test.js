@@ -68,6 +68,46 @@ describe('continuity.ts · 挂证据', () => {
   });
 });
 
+describe('continuity.ts · 核对 agent 交来的事实', () => {
+  const ok = { statement: '沈氏收着残令', evidence: '她把那块残令收进了袖中' };
+  const problem = (fact) => {
+    const { facts, problems } = c.verifyFacts([ok, fact], TEXT);
+    assert.deepEqual(facts, [], '一条不过整批不收');
+    assert.equal(problems.length, 1, problems.join('\n'));
+    return problems[0];
+  };
+
+  test('原句在正文里：照收；只差标点、空白的换成正文里的写法', () => {
+    const { facts, problems } = c.verifyFacts([{ statement: '- 林昭 左臂受伤', evidence: '血顺着左臂往下淌, 他把袖子 扎紧了' }, ok], TEXT);
+    assert.deepEqual(problems, []);
+    assert.deepEqual(facts, [{ statement: '林昭 左臂受伤', evidence: '血顺着左臂往下淌，他把袖子扎紧了' }, ok]);
+    assert.deepEqual(c.locateEvidence(TEXT, facts.map((f) => f.evidence)).hits, [true, true]);
+  });
+
+  test('对不上的说清第几条，附最接近的一句', () => {
+    assert.equal(
+      problem({ statement: '林昭走了', evidence: '天亮以后林昭离开了青崖镇往北去' }),
+      '第 2 条「林昭走了」：原句在正文里找不到，最接近的是「天亮时，林昭离开了青崖镇，往北去了。」'
+    );
+    assert.ok(problem({ statement: '城主投敌', evidence: '城主暗中投靠了魔教' }).endsWith('原句在正文里找不到'));
+  });
+
+  test('没陈述、原句太短、太长、跨段、自带证据记号：都拒', () => {
+    assert.ok(problem({ statement: ' ', evidence: ok.evidence }).includes('没写陈述'));
+    assert.ok(problem({ statement: '林昭在', evidence: '林昭' }).includes('太短'));
+    assert.ok(problem({ statement: '林昭在', evidence: '字'.repeat(241) }).includes('最多 240 字'));
+    assert.ok(problem({ statement: '林昭在', evidence: '没说话。她把那块残令收进了袖中。天亮时，林昭离开了青崖镇' }).includes('跨了段'));
+    assert.ok(problem({ statement: '林昭受伤〔证据：左臂〕', evidence: ok.evidence }).includes('别写「证据：」'));
+  });
+
+  test('超过 12 条整批拒，不悄悄截掉；空的是清空', () => {
+    const { facts, problems } = c.verifyFacts(Array.from({ length: 13 }, () => ok), TEXT);
+    assert.deepEqual(facts, []);
+    assert.ok(problems[0].includes('最多 12 条，这次交了 13 条'), problems[0]);
+    assert.deepEqual(c.verifyFacts([], TEXT), { facts: [], problems: [] });
+  });
+});
+
 describe('continuity.ts · 渲染与读回', () => {
   test('往返', () => {
     const facts = [
@@ -117,6 +157,12 @@ describe('continuity.ts · 写正文时定位原文', () => {
   test('空白不计：正文换了行也认得', () => {
     const { hits } = c.locateEvidence(TEXT.replace('往下淌，', '往下淌，\n'), ['血顺着左臂往下淌，他把袖子扎紧了']);
     assert.deepEqual(hits, [true]);
+  });
+
+  test('evidenceStands：只润色了标点、空白的还算在，字改了的不算', () => {
+    assert.equal(c.evidenceStands(TEXT, '血顺着左臂往下淌、他把袖子扎紧了'), true);
+    assert.equal(c.evidenceStands(TEXT, '血顺着右臂往下淌，他把袖子扎紧了'), false);
+    assert.equal(c.evidenceStands('', '血顺着左臂往下淌'), false);
   });
 
   test('作者改过正文：那一句报找不到', () => {

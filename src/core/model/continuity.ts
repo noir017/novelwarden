@@ -11,12 +11,15 @@
  * - 定稿时（{@link attachEvidence}）：模型只给事实陈述，证据句用 bigram 在正文里找。
  *   移植自 AI-Novel-Writer（GPL-3.0，源自 AI_NovelGenerator）`finalize-chapter.command.ts`
  *   的 `textBigrams` / `evidenceExcerpt` / `buildFinalizedContinuityFacts`（FC:161-230）。
+ * - 外部 agent 不用内置模型同步时（{@link verifyFacts}）：事实由 agent 交，每条自带正文原句，程序回正文核对，对不上整批不收。
  * - 写正文时（{@link locateEvidence}）：拿证据原句回到那一章的正文里逐字定位，取所在段落
  *   与前后各一段。移植自 `chapter-materials.ts` 的 `adjacentEvidencePassages`（CM:47-86）。
  *
  * 为什么绕这一圈而不是直接把事实塞给模型：事实是模型对正文的**转述**，转述会走样；
  * 原文段落才是作者认可过的那一版（上游 CM:225：「索引、摘要和 currentState 都不是作者事实」）。
  */
+
+import { indexText, locateQuote, normalizeQuote, quoteFound, MIN_QUOTE_CHARS } from './quote';
 
 /** 一条连续性事实。`evidence` 是正文里的一句原文；手改的细纲里可能没有。 */
 export interface ContinuityFact {
@@ -263,6 +266,72 @@ function paragraphsOf(content: string): string[] {
 
 const squash = (s: string): string => s.replace(/\s+/g, '');
 
+// ---------------------------------------------------------------- agent 交来的事实：核对原句
+
+/**
+ * 外部 agent 交来的事实（MCP `sync` 的 `markSynced` + `facts`）→ 可以落盘的事实，或者一条一条说哪里不对。
+ * **全收或全不收**：`problems` 不空时调用方什么都不写——只收一半，agent 会以为整批都记下了。
+ *
+ * 程序只核对得了「这句原文在不在」，核对不了「陈述是不是这句的意思」，那一半靠审核。原句的标点与空白不计；
+ * 落盘的一律是正文里的写法，而且落在同一段里——写正文与简报回原文定位都按段找（{@link locateEvidence}），跨段的存下来就再也找不到。
+ */
+export function verifyFacts(raw: readonly ContinuityFact[], content: string): { facts: ContinuityFact[]; problems: string[] } {
+  if (raw.length > CONTINUITY_FACT_LIMIT) {
+    return { facts: [], problems: [`一章最多 ${CONTINUITY_FACT_LIMIT} 条，这次交了 ${raw.length} 条：只留后面各章必须保持一致的`] };
+  }
+  const facts: ContinuityFact[] = [];
+  const problems: string[] = [];
+  raw.forEach((item, i) => {
+    const statement = oneLine(item.statement).replace(BULLET, '').trim();
+    const evidence = oneLine(item.evidence ?? '');
+    const found = factProblem(statement, evidence) ?? settleEvidence(content, evidence);
+    if (typeof found === 'string') {
+      problems.push(`第 ${i + 1} 条${statement ? `「${clip(statement)}」` : ''}：${found}`);
+      return;
+    }
+    const fact = { statement, evidence: found.evidence };
+    // 写下去再读回来必须还是这一条：陈述里自带「〔证据：…」之类的写法会把一条切坏。
+    const [back, ...more] = parseContinuityFacts(renderContinuityFacts([fact]));
+    if (more.length > 0 || back?.statement !== fact.statement || back.evidence !== fact.evidence) {
+      problems.push(`第 ${i + 1} 条「${clip(statement)}」：陈述里别写「证据：」这类记号，原句只放进 evidence`);
+      return;
+    }
+    facts.push(fact);
+  });
+  return problems.length > 0 ? { facts: [], problems } : { facts, problems };
+}
+
+const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const clip = (s: string): string => ([...s].length > 20 ? `${[...s].slice(0, 20).join('')}…` : s);
+
+function factProblem(statement: string, evidence: string): string | undefined {
+  if (!statement) {
+    return '没写陈述（statement）';
+  }
+  if (statement.length > STATEMENT_LIMIT) {
+    return `陈述 ${statement.length} 字，最多 ${STATEMENT_LIMIT} 字`;
+  }
+  if (normalizeQuote(evidence).length < MIN_QUOTE_CHARS) {
+    return `原句（evidence）太短，至少 ${MIN_QUOTE_CHARS} 个字，照正文抄一句`;
+  }
+  return evidence.length > EVIDENCE_LIMIT ? `原句 ${evidence.length} 字，最多 ${EVIDENCE_LIMIT} 字，挑最要紧的一句` : undefined;
+}
+
+/** 原句按段逐字找得到就照收；只差标点、空白的换成正文里的写法；都不是就说原因，附上正文里最接近的一句。 */
+function settleEvidence(content: string, evidence: string): { evidence: string } | string {
+  const inParagraph = (quote: string): boolean => locateEvidence(content, [quote]).hits[0];
+  if (inParagraph(evidence)) {
+    return { evidence };
+  }
+  const at = locateQuote(content, evidence);
+  if (at) {
+    const own = oneLine(content.slice(at.start, at.end));
+    return inParagraph(own) ? { evidence: own } : '原句跨了段，只抄同一段里的';
+  }
+  const near = nearestSentence(content, evidence);
+  return `原句在正文里找不到${near ? `，最接近的是「${near.sentence}」` : ''}`;
+}
+
 /**
  * 拿证据原句回到正文里逐字定位（空白不计），取命中那一段与前后各一段，相邻的窗口合并。
  *
@@ -298,4 +367,9 @@ export function locateEvidence(
     }
   }
   return { passages: merged.map(([a, b]) => paragraphs.slice(a, b + 1).join('\n\n')), hits };
+}
+
+/** 证据原句还在不在这份正文里：逐字找不到时标点、空白不计再找一遍——润色只动了标点，不算原句没了。 */
+export function evidenceStands(content: string, quote: string): boolean {
+  return locateEvidence(content, [quote]).hits[0] || quoteFound(indexText(content), quote);
 }

@@ -63,6 +63,29 @@ describe('stateOf', () => {
   });
 });
 
+describe('stateClausesBetween：两章之间「状态变更」的每一句', () => {
+  const plots = [
+    plot(33, '- 学徒：独自落地，手臂酸痛；机翼没坏。'),
+    plot(9, '- 学徒：要教练在后座接管'),
+    plot(19, '- 学徒：通过单飞考核\n教练离队了。'),
+    plot(38, '- 学徒：试飞新机翼'),
+  ];
+
+  test('不含两头，按章号从早到晚，一句一条，带行首的名字', () => {
+    assert.deepEqual(C.stateClausesBetween(plots, 9, 38), [
+      { chapter: 19, name: '学徒', text: '通过单飞考核' },
+      { chapter: 19, text: '教练离队了' },
+      { chapter: 33, name: '学徒', text: '独自落地，手臂酸痛' },
+      { chapter: 33, name: '学徒', text: '机翼没坏' },
+    ]);
+  });
+
+  test('没写的、两章挨着的是空的', () => {
+    assert.deepEqual(C.stateClausesBetween([plot(5, '无')], 1, 9), []);
+    assert.deepEqual(C.stateClausesBetween(plots, 9, 10), []);
+  });
+});
+
 describe('sourcedStateOf：同步过的优先，注明来源', () => {
   const src = (no, text, synced) => ({ no, sections: { 状态变更: text }, synced });
   const plots = [

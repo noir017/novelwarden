@@ -45,10 +45,12 @@ import { Chapter, SummaryCast } from '../model/types';
 import {
   removeSection,
   replaceSection,
+  replaceSectionText,
   rewriteFrontmatter,
   setFrontmatterField,
   stringifyFrontmatter,
 } from '../model/markdown';
+import { ContinuityFact, renderContinuityFacts } from '../model/continuity';
 import { LoreLine, PLOT_LORE_KEY, renderLoreLines } from '../model/loreFile';
 import { NewThread, renderThreadFile, threadFileName } from '../model/threadFile';
 import { setConfigBreakOnPeriod, setConfigParagraphStyle, setConfigStoryTime } from '../model/settingFile';
@@ -66,10 +68,14 @@ import {
   trashPathFor,
 } from '../model/project';
 import {
+  PLOT_SECTION_KEYS,
+  PLOT_TIME_KEY,
   PlotSections,
   THREADS_PENDING_KEY,
   WritablePlot,
+  parsePlotFile,
   parsePlotFileName,
+  plotContentHash,
   plotFileName,
   renderPlotFile,
 } from '../model/plotFile';
@@ -1053,15 +1059,62 @@ export class Workspace {
    * **不调模型**，只落同步指纹、存同步基线。与 {@link markPlotUnchanged} 的区别只有一处：不要求事先同步过，
    * 从没同步过的新章也能首次落指纹（细纲已由 agent 照正文整理过，不再是计划）。改之前细纲先存一版历史，可撤销。
    * 返回细纲路径；没有细纲、正文读不出返回 undefined。
+   *
+   * 给了 `facts`（调用方已经回正文核对过原句，`verifyFacts`）：一并换掉细纲的「连续性事实」一节。
    */
-  async markSynced(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+  async markSynced(chapter: Chapter, opts: { expectedTextHash?: string; facts?: readonly ContinuityFact[] } = {}): Promise<string | undefined> {
     return this.stampSynced(chapter, { ...opts, firstTime: true, note: '标为已同步之前' });
+  }
+
+  /**
+   * 给**已同步**的章补交连续性事实（MCP `sync` 的 `markSynced` + `facts`，正文之后没改过）：只换细纲的「连续性事实」一节，
+   * 同步指纹、同步基线与待判的叙事线都不动——这一次没有人说过那几样照正文改好了。改之前细纲先存一版。
+   * 正文已经不是 `expectedTextHash` 那一版就抛 {@link WsConflictError}，什么都不写。没有细纲、正文读不出返回 undefined。
+   */
+  async writePlotFacts(chapter: Chapter, facts: readonly ContinuityFact[], expectedTextHash: string): Promise<string | undefined> {
+    const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
+    const body = await this.project.readChapterRaw(chapter).catch(() => undefined);
+    if (!plot || body === undefined) {
+      return undefined;
+    }
+    if (hash(body) !== expectedTextHash) {
+      throw new WsConflictError(body, hash(body));
+    }
+    await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: '补交连续性事实之前' });
+    await this.replacePlotFacts(plot.relPath, facts);
+    this.project.invalidate();
+    return plot.relPath;
+  }
+
+  /**
+   * 换掉细纲的「连续性事实」一节，别的节一字不动。这一节进内容指纹（`plotContentHash`），而事实是照正文记的：原来与正文对得上的
+   * `writtenFrom` 跟着刷新，不然正文会平白挂 ⟳；原来就对不上的留着，那是细纲别处改过的记号。
+   */
+  private async replacePlotFacts(rel: string, facts: readonly ContinuityFact[]): Promise<void> {
+    const abs = this.project.pathOf(rel);
+    const raw = await readTextIfExists(abs);
+    if (raw === undefined) {
+      return;
+    }
+    let next = replaceSectionText(raw, '连续性事实', renderContinuityFacts(facts), [
+      ...PLOT_SECTION_KEYS,
+      PLOT_LORE_KEY,
+      PLOT_THREADS_KEY,
+      PLOT_TIME_KEY,
+    ]);
+    const before = parsePlotFile(raw, rel);
+    if (before.writtenFrom && before.writtenFrom === plotContentHash(before)) {
+      next = rewriteFrontmatter(next, { writtenFrom: plotContentHash(parsePlotFile(next, rel)) }) ?? next;
+    }
+    if (next !== raw) {
+      await writeOnDisk(this.project, abs, next);
+    }
   }
 
   /** {@link markPlotUnchanged} 与 {@link markSynced} 共用：把细纲的 `sourceHash` 刷成正文现在的指纹并存同步基线。 */
   private async stampSynced(
     chapter: Chapter,
-    opts: { firstTime: boolean; note: string; expectedTextHash?: string }
+    opts: { firstTime: boolean; note: string; expectedTextHash?: string; facts?: readonly ContinuityFact[] }
   ): Promise<string | undefined> {
     // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
     const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
@@ -1079,8 +1132,13 @@ export class Workspace {
     if (opts.expectedTextHash !== undefined && opts.expectedTextHash !== now) {
       throw new WsConflictError(body, now);
     }
-    if (plot.sourceHash !== now) {
+    if (plot.sourceHash !== now || opts.facts) {
       await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: opts.note });
+    }
+    if (opts.facts) {
+      await this.replacePlotFacts(plot.relPath, opts.facts);
+    }
+    if (plot.sourceHash !== now) {
       if (!(await this.restampPlotChain(plot.relPath, { sourceHash: now }))) {
         // 只有首次落指纹会走到这里：没有 frontmatter 的手写细纲 restampPlotChain 不补（第 18a 条）。标为已同步是
         // 明说这份细纲照正文整理过了，与定稿重写细纲一样给它补一段 frontmatter；补不上就如实返回没标成。

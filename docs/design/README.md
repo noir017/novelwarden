@@ -10,13 +10,13 @@
 
 ## 待确认的设计稿（`specs/`）
 
-- [写前上下文与审核改进方案](specs/2026-12-27-brief-continuity-review-design.md) 说明简报如何提示事实缺口、补查后续原文，以及写手与审核员如何独立核对前文。
 - [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
 
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-27-brief-continuity-review-design.md](specs/2026-12-27-brief-continuity-review-design.md) | 写前上下文与审核改进 | 手动同步时交带正文原句的连续性事实，简报提示事实缺口、在旧事实后面接上后来的变化、核对原句，写手与审核员独立查证前文（产品部分已落地，旧章回填待定） |
 | [2026-12-27-chapter-candidates-design.md](specs/2026-12-27-chapter-candidates-design.md) | 章节候选稿与代理审改 | 跨会话传稿、匿名盲审、局部修改、版本核验与正式写回；允许多个写手同时交稿（已落地） |
 | [2026-12-18-name-from-filename-design.md](specs/2026-12-18-name-from-filename-design.md) | 名字只存一处 | 章、角色卡、设定、叙事线的名字就是文件名；改名只改文件名（工程页与 MCP `rename` 共用），撤销即改回原名；旧工程「整理名字副本」 |
 | [2026-12-16-chapter-sliced-cards-design.md](specs/2026-12-16-chapter-sliced-cards-design.md) | 角色卡与设定条目按章切片 | 底稿 + 带章号的「变化」行 + 挂伏笔才揭开的暗设，读侧统一切片，整理任务改了底稿记 `baseThrough` |
