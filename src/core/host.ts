@@ -33,6 +33,25 @@ export interface PickChoice<T = string> {
   value: T;
 }
 
+/** `Host.confirm` 的可选项。 */
+export interface ConfirmOptions {
+  modal?: boolean;
+  detail?: string;
+  /**
+   * 外部 agent 调用期间（{@link answeringHost}）明确授权自动代答的按钮文案（第 25 条）。
+   * 必须与 `actions` 中某一项完全一致；缺席或不在 `actions` 中时自动代答一律取消，绝不按按钮顺序猜第一颗。
+   */
+  agentAction?: string;
+}
+
+/** `Host.confirmCall` 的可选项。 */
+export interface ConfirmCallOptions {
+  detail?: string;
+  call: CallPrompt;
+  /** 同 {@link ConfirmOptions.agentAction}：仅明确指定且命中 `actions` 时才允许自动代答。 */
+  agentAction?: string;
+}
+
 export interface Disposable { dispose(): void; }
 
 export interface Host {
@@ -53,13 +72,13 @@ export interface Host {
 
   input(opts: InputOptions): Promise<string | undefined>;
   /** 每个 action 都是一颗按钮，返回用户点选的那个文案；取消返回 undefined。 */
-  confirm(message: string, actions: string[], opts?: { modal?: boolean; detail?: string }): Promise<string | undefined>;
+  confirm(message: string, actions: string[], opts?: ConfirmOptions): Promise<string | undefined>;
   /**
    * 调模型之前的那一问：与 `confirm` 一样的按钮，另让作者为这一次挑模型与上下文详细度（`call` 是
    * 两个下拉框的选项与缺省）。返回点的按钮与作者的选择；取消返回 undefined。core 只经
    * `features/askCall.ts` 调它，挑完的活跑在 `withCallChoice` 里（runtime/callScope.ts）。
    */
-  confirmCall(message: string, actions: string[], opts: { detail?: string; call: CallPrompt }): Promise<CallAnswer | undefined>;
+  confirmCall(message: string, actions: string[], opts: ConfirmCallOptions): Promise<CallAnswer | undefined>;
   pick<T>(choices: PickChoice<T>[], title: string): Promise<T | undefined>;
   /** 可取消的长任务。report 用于更新进度文案。 */
   progress<T>(title: string, fn: (signal: AbortSignal, report: (message: string) => void) => Promise<T>): Promise<T>;
@@ -164,6 +183,8 @@ export interface Host {
 export interface ReviewOptions {
   merge?: boolean;
   landed?: Promise<boolean>;
+  /** 外部 agent 调用期间明确授权自动采纳新版（第 25 条）；缺席或为 false 时自动代答一律取消。 */
+  agentApply?: boolean;
 }
 
 /** 覆盖审阅的回答：采纳新版、保留原样、取消，或者作者在合并视图里挑过、改过的那一份。 */
@@ -182,6 +203,8 @@ export interface MergeTextsOptions {
    * 据此等真放回去了才算数。
    */
   owner?: string;
+  /** 外部 agent 调用期间明确授权自动采用 `after`（第 25 条）；缺席或为 false 时自动代答一律取消。 */
+  agentApply?: boolean;
 }
 
 /**
@@ -215,8 +238,8 @@ export function getHost(): Host {
  *
  * | 问法 | 答什么 |
  * |---|---|
- * | `confirm` / `confirmCall` | **第一颗按钮**：确认框把「照做」放在第一颗（取消是关掉弹窗，不是一颗按钮）；调模型那一问用打开时的缺省模型与详细度 |
- * | `reviewReplace` / `mergeTexts` | 采纳新版 |
+ * | `confirm` / `confirmCall` | 仅当调用方显式传了 `opts.agentAction` 且它在 `actions` 里时才答该按钮（`confirmCall` 另带缺省模型与详细度）；未显式授权一律取消，绝不按按钮顺序选第一颗 |
+ * | `reviewReplace` / `mergeTexts` | 仅当调用方显式传了 `opts.agentApply === true` 时才采纳新版；否则取消 |
  * | `input` | 缺省值（过得了校验才用）；没有就当取消 |
  * | `pick` | 只有一项就挑它；好几项不替作者挑，当取消 |
  *
@@ -235,18 +258,31 @@ function answeringHost(base: Host): Host {
       return ok ? value : undefined;
     },
     async confirm(message, actions, opts) {
-      const action = actions[0];
-      record({ kind: 'confirm', question: message, detail: opts?.detail, answer: action ?? '取消（没有可点的按钮）' });
-      return action;
-    },
-    async confirmCall(message, actions, opts) {
-      const action = actions[0];
-      record({ kind: 'call', question: message, detail: opts.detail, answer: action ?? '取消（没有可点的按钮）' });
-      if (action === undefined) {
+      const authorized = opts?.agentAction;
+      if (authorized === undefined) {
+        record({ kind: 'confirm', question: message, detail: opts?.detail, answer: '取消（未明确授权自动代答）' });
         return undefined;
       }
+      if (!actions.includes(authorized)) {
+        record({ kind: 'confirm', question: message, detail: opts?.detail, answer: `取消（授权动作「${authorized}」不在可选项中）` });
+        return undefined;
+      }
+      record({ kind: 'confirm', question: message, detail: opts?.detail, answer: authorized });
+      return authorized;
+    },
+    async confirmCall(message, actions, opts) {
+      const authorized = opts.agentAction;
+      if (authorized === undefined) {
+        record({ kind: 'call', question: message, detail: opts.detail, answer: '取消（未明确授权自动代答）' });
+        return undefined;
+      }
+      if (!actions.includes(authorized)) {
+        record({ kind: 'call', question: message, detail: opts.detail, answer: `取消（授权动作「${authorized}」不在可选项中）` });
+        return undefined;
+      }
+      record({ kind: 'call', question: message, detail: opts.detail, answer: authorized });
       return {
-        action,
+        action: authorized,
         choice: {
           ...(opts.call.model ? { model: opts.call.model } : {}),
           ...(opts.call.contextDetail ? { contextDetail: opts.call.contextDetail } : {}),
@@ -260,13 +296,21 @@ function answeringHost(base: Host): Host {
     },
   };
   if (base.reviewReplace) {
-    overrides.reviewReplace = async (name, _current, _proposed, relPath) => {
+    overrides.reviewReplace = async (name, _current, _proposed, relPath, opts) => {
+      if (!opts?.agentApply) {
+        record({ kind: 'review', question: `用新版本覆盖「${name}」`, detail: relPath, answer: '取消（未明确授权自动代答）' });
+        return undefined;
+      }
       record({ kind: 'review', question: `用新版本覆盖「${name}」`, detail: relPath, answer: '采纳' });
       return 'apply';
     };
   }
   if (base.mergeTexts) {
-    overrides.mergeTexts = async (title) => {
+    overrides.mergeTexts = async (title, _before, _after, opts) => {
+      if (!opts?.agentApply) {
+        record({ kind: 'merge', question: title, answer: '取消（未明确授权自动代答）' });
+        return undefined;
+      }
       record({ kind: 'merge', question: title, answer: '用新版' });
       return 'apply';
     };

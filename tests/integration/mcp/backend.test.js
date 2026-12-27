@@ -69,6 +69,7 @@ before(async () => {
     history: './src/core/workspace/history.ts',
     progress: './src/core/runtime/progress.ts',
     mcpCtl: './src/core/controller/mcp.ts',
+    annotations: './src/core/features/annotations.ts',
   });
   const settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
@@ -168,7 +169,10 @@ describe('write：不等人点，直接落盘', () => {
   test('没有推卡片，落盘那一问替作者答了、记在那一行上', () => {
     assert.equal(gates.length, 0);
     const answers = mcpTurns()[0].segments[0].call.answers;
-    assert.ok(answers.length >= 0);
+    assert.equal(answers.length, 1);
+    assert.equal(answers[0].kind, 'review');
+    assert.equal(answers[0].answer, '采纳');
+    assert.equal(answers[0].detail, P1);
   });
 
   test('已经落盘', async () => {
@@ -614,5 +618,141 @@ describe('Git 自动同步触发', () => {
     } finally {
       controller.gitSync.notifyChange = orig;
     }
+  });
+});
+
+describe('第 25 条：自动代答边界、confirm 回落与 ledger 例外', () => {
+  test('无 reviewReplace 的宿主覆盖写入：经 confirm 显式授权代答，可存历史并撤销', async () => {
+    const bare = makeFakeHost({
+      name: 'standalone',
+      supportsVscodeLm: true,
+      settings: () => h.host.config.read(),
+      overrides: { reviewReplace: undefined, mergeTexts: undefined },
+    });
+    const beforeText = t.read(P1);
+    const nextText = beforeText.replace('作者自己改的', '无审阅宿主覆盖');
+    assert.notEqual(nextText, beforeText);
+    bundle.host.initHost(bare.host);
+    try {
+      reset();
+      const r = await call('write', { target: 'plot:1', content: nextText, mode: 'overwrite' });
+      assert.equal(r.isError, false, r.text);
+      assert.equal(bare.confirms.length, 0);
+      const plot = await project.readPlot(P1);
+      assert.equal(plot.sections['梗概'], '无审阅宿主覆盖');
+
+      const turn = mcpTurns().at(-1);
+      const row = turn.segments.at(-1).call;
+      assert.equal(row.answers.length, 1);
+      assert.equal(row.answers[0].kind, 'confirm');
+      assert.equal(row.answers[0].answer, '覆盖');
+      const f = row.changes.files.find((x) => x.path === P1);
+      assert.equal(f.status, 'modified');
+      assert.equal(await bundle.history.readSnapshot(project, P1, f.before), beforeText);
+
+      await controller.handle({ type: 'undoAgentStep', turnId: turn.id, callId: row.callId });
+      assert.equal(t.read(P1), beforeText);
+    } finally {
+      bundle.host.initHost(h.host);
+    }
+  });
+
+  test('rename / annotations(done) / sync(plotUnchanged)：零自动代答，均有改动账与可撤销', async () => {
+    // 1. rename
+    const srcLore = '.novelwarden/lore/地点/青云峰.md';
+    const dstLore = '.novelwarden/lore/地点/苍云峰.md';
+    t.write(srcLore, '## 概要\n\n主峰。\n');
+    project.invalidate();
+    reset();
+    const rn = await call('rename', { target: 'lore:地点/青云峰', name: '苍云峰' });
+    assert.equal(rn.isError, false, rn.text);
+    assert.equal(t.has(dstLore), true);
+    assert.equal(t.has(srcLore), false);
+    const rnTurn = mcpTurns().at(-1);
+    const rnRow = rnTurn.segments.at(-1).call;
+    assert.equal(rnRow.answers?.length ?? 0, 0);
+    assert.ok(rnRow.changes.files.some((f) => f.status === 'moved' && f.path === dstLore && f.from === srcLore));
+    await controller.handle({ type: 'undoAgentStep', turnId: rnTurn.id, callId: rnRow.callId });
+    assert.equal(t.has(srcLore), true);
+    assert.equal(t.has(dstLore), false);
+
+    // 2. annotations(done)
+    const annFile = 'chapters/009-雪.txt';
+    const ws = new bundle.ws.Workspace(project);
+    const annId = await bundle.annotations.addAnnotationTo(ws, project, annFile, {
+      quote: '下雪了',
+      start: 0,
+      end: 3,
+      mode: 'edit',
+      note: '补一句脚步声',
+    });
+    const annDocRel = project.annotationPathFor(annFile);
+    const annBefore = t.read(annDocRel);
+    reset();
+    const done = await call('annotations', { action: 'done', target: 'chapter:9', id: annId });
+    assert.equal(done.isError, false, done.text);
+    assert.ok(!t.read(annDocRel).includes(annId), t.read(annDocRel));
+    const annTurn = mcpTurns().at(-1);
+    const annRow = annTurn.segments.at(-1).call;
+    assert.equal(annRow.answers?.length ?? 0, 0);
+    assert.ok(annRow.changes.files.some((f) => f.path === annDocRel && f.status === 'modified' && f.before));
+    await controller.handle({ type: 'undoAgentStep', turnId: annTurn.id, callId: annRow.callId });
+    assert.equal(t.read(annDocRel), annBefore);
+
+    // 3. sync(plotUnchanged)
+    const ch8PlotBefore = t.read('.novelwarden/summaries/008-雾.md');
+    t.write('chapters/008-雾.txt', '雾里有人，脚步很轻。');
+    project.invalidate();
+    reset();
+    const pu = await call('sync', { chapter: 8, plotUnchanged: true });
+    assert.equal(pu.isError, false, pu.text);
+    const puTurn = mcpTurns().at(-1);
+    const puRow = puTurn.segments.at(-1).call;
+    assert.equal(puRow.answers?.length ?? 0, 0);
+    assert.ok(puRow.changes.files.some((f) => f.path === '.novelwarden/summaries/008-雾.md' && f.status === 'modified'));
+    await controller.handle({ type: 'undoAgentStep', turnId: puTurn.id, callId: puRow.callId });
+    assert.equal(t.read('.novelwarden/summaries/008-雾.md'), ch8PlotBefore);
+  });
+
+  test('ledger(append) 例外：只追加一行、不动旧行、不存历史快照、不进 ChangeJournal 与对话页', async () => {
+    const LEDGER_REL = project.ledgerMirrorOf('chapters/001-夜入青云.md');
+    const turnsBefore = mcpTurns().length;
+    const segsBefore = mcpTurns().at(-1)?.segments.length ?? 0;
+    reset();
+
+    const first = await call('ledger', {
+      action: 'append',
+      target: 'chapter:1',
+      kind: 'zhuque',
+      status: 'ok',
+      summary: '初稿完成',
+    });
+    assert.equal(first.isError, false, first.text);
+    const line1 = t.read(LEDGER_REL).trim();
+    assert.ok(line1.includes('初稿完成'), line1);
+
+    const second = await call('ledger', {
+      action: 'append',
+      target: 'chapter:1',
+      kind: 'calibrate',
+      status: 'done',
+      summary: '同步完成',
+    });
+    assert.equal(second.isError, false, second.text);
+
+    // 只追加一行，旧行原样保留
+    const lines = t.read(LEDGER_REL).trim().split('\n');
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], line1);
+    assert.ok(lines[1].includes('同步完成'), lines[1]);
+
+    // 不进对话页、不占生成位、不记 ChangeJournal
+    assert.equal(mcpTurns().length, turnsBefore);
+    assert.equal(mcpTurns().at(-1)?.segments.length ?? 0, segsBefore);
+    assert.deepEqual(posted.filter((m) => ['toolCall', 'toolResult', 'busy', 'turnDone'].includes(m.type)), []);
+
+    // 不存历史快照
+    const snaps = await bundle.history.listSnapshots(project, LEDGER_REL);
+    assert.deepEqual(snaps, []);
   });
 });
