@@ -313,7 +313,7 @@ describe('GitSyncManager 集成测试', () => {
 
 describe('工程库不进 Git', () => {
   const DB = '.novelwarden/novelwarden.db';
-  const RULES = ['/novelwarden.db*', '/novelforge.db*', '.*.nwtmp'];
+  const RULES = ['/novelwarden.db*', '/novelforge.db*', '.*.nwtmp', '/sessions/', '/.trash/'];
 
   /** 一本接了远端的书，库已经被提交过并推上去；之后本地又提交过一版带库的、还没推，库此刻又是脏的。 */
   async function bookWithTrackedDb(prefix) {
@@ -338,13 +338,17 @@ describe('工程库不进 Git', () => {
   const inode = (p) => fs.statSync(p, { bigint: true }).ino;
   const tracked = (repo) => git(repo, ['ls-tree', '-r', '--name-only', 'main']).split('\n');
 
-  test('新书：库与临时文件不会被提交，作者自己写的忽略规则留着、不重复追加', async () => {
+  test('新书：库、临时文件、会话与回收站不会被提交，作者自己写的忽略规则留着、不重复追加', async () => {
     const dir = makeTempDir('nw-gitsync-ignore-');
     const project = await initNovelDir(dir);
     initGitRepo(dir);
     fs.writeFileSync(path.join(dir, DB), 'db');
     fs.writeFileSync(path.join(dir, '.novelwarden', '.0a1b2c.nwtmp'), '半截');
-    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), 'sessions/', 'utf8');
+    fs.mkdirSync(path.join(dir, '.novelwarden', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.novelwarden', 'sessions', 's1.json'), '{"id":"s1"}\n', 'utf8');
+    fs.mkdirSync(path.join(dir, '.novelwarden', '.trash', 'chapters'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.trash', 'chapters', '000-废稿.txt'), '废稿。\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), 'custom-notes/', 'utf8');
 
     const mgr = new GitSyncManager(project, { throttleMs: 50 });
     try {
@@ -353,11 +357,14 @@ describe('工程库不进 Git', () => {
       const files = tracked(dir);
       assert.ok(files.includes('chapters/001-雪夜.txt'));
       assert.deepEqual(files.filter((f) => /\.db|\.nwtmp/.test(f)), []);
+      assert.deepEqual(files.filter((f) => /\/(sessions|\.trash)\//.test(f)), []);
+      assert.equal(fs.readFileSync(path.join(dir, '.novelwarden', 'sessions', 's1.json'), 'utf8'), '{"id":"s1"}\n');
+      assert.equal(fs.readFileSync(path.join(dir, '.novelwarden', '.trash', 'chapters', '000-废稿.txt'), 'utf8'), '废稿。\n');
 
       fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '又改了。\n', 'utf8');
       await mgr.syncNow();
       const lines = fs.readFileSync(path.join(dir, '.novelwarden', '.gitignore'), 'utf8').split('\n');
-      assert.equal(lines[0], 'sessions/');
+      assert.equal(lines[0], 'custom-notes/');
       for (const rule of RULES) {
         assert.equal(lines.filter((l) => l === rule).length, 1, rule);
       }
@@ -450,6 +457,123 @@ describe('工程库不进 Git', () => {
       mgr.dispose();
     }
   });
+
+  test('已跟踪会话与回收站：正常同步停止跟踪，保留本地内容与既有历史，远端旧版带入也安全摘除', async (t) => {
+    const bare = makeTempDir('nw-gitsync-st-bare-');
+    git(bare, ['init', '--bare', '-b', 'main']);
+    const dir = makeTempDir('nw-gitsync-st-work-');
+    const project = await initNovelDir(dir);
+    initGitRepo(dir);
+
+    const sessionRel = '.novelwarden/sessions/s1.json';
+    const trashRel = '.novelwarden/.trash/chapters/000-废稿.txt';
+    fs.mkdirSync(path.dirname(path.join(dir, sessionRel)), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(dir, trashRel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, sessionRel), '{"id":"s1","v":1}\n', 'utf8');
+    fs.writeFileSync(path.join(dir, trashRel), '旧废稿 v1\n', 'utf8');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-m', 'init with tracked sessions and trash']);
+    const initHash = git(dir, ['rev-parse', 'HEAD']);
+    git(dir, ['remote', 'add', 'origin', bare]);
+    git(dir, ['push', '-u', 'origin', 'main']);
+
+    // 本地继续改会话、回收站与正文
+    fs.writeFileSync(path.join(dir, sessionRel), '{"id":"s1","v":2}\n', 'utf8');
+    fs.writeFileSync(path.join(dir, trashRel), '旧废稿 v2\n', 'utf8');
+    fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '正文更新第一版。\n', 'utf8');
+    const beforeInodes = [sessionRel, trashRel].map((f) => inode(path.join(dir, f)));
+
+    const mgr = new GitSyncManager(project, { throttleMs: 50 });
+    t.after(() => mgr.dispose());
+    await mgr.setEnabled(true);
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'synced', status.detail);
+
+    // 最新提交不再跟踪 sessions/ 和 .trash/，正文已同步
+    assert.deepEqual(tracked(dir).filter((f) => /\/(sessions|\.trash)\//.test(f)), []);
+    assert.deepEqual(tracked(bare).filter((f) => /\/(sessions|\.trash)\//.test(f)), []);
+    assert.equal(git(bare, ['show', 'main:chapters/001-雪夜.txt']), '正文更新第一版。');
+    // 本地内容与 inode 原样保留
+    assert.equal(fs.readFileSync(path.join(dir, sessionRel), 'utf8'), '{"id":"s1","v":2}\n');
+    assert.equal(fs.readFileSync(path.join(dir, trashRel), 'utf8'), '旧废稿 v2\n');
+    assert.deepEqual([sessionRel, trashRel].map((f) => inode(path.join(dir, f))), beforeInodes);
+    // 既有历史未被改写：原始提交仍是 HEAD 祖先且旧提交里的快照仍在
+    git(dir, ['merge-base', '--is-ancestor', initHash, 'HEAD']);
+    assert.equal(git(bare, ['show', `${initHash}:${sessionRel}`]), '{"id":"s1","v":1}');
+    assert.equal(git(bare, ['show', `${initHash}:${trashRel}`]), '旧废稿 v1');
+
+    // 后续只改会话与回收站不产生空提交
+    const headAfter = git(dir, ['rev-parse', 'HEAD']);
+    fs.writeFileSync(path.join(dir, sessionRel), '{"id":"s1","v":3}\n', 'utf8');
+    fs.writeFileSync(path.join(dir, trashRel), '旧废稿 v3\n', 'utf8');
+    assert.equal((await mgr.syncNow()).phase, 'synced');
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), headAfter);
+
+    // 远端旧版本强行再提交会话与回收站：合并时自动摘除且不覆盖本地文件
+    const peer = makeTempDir('nw-gitsync-st-peer-');
+    git(peer, ['clone', bare, '.']);
+    git(peer, ['config', 'user.name', 'Peer']);
+    git(peer, ['config', 'user.email', 'peer@example.com']);
+    fs.mkdirSync(path.dirname(path.join(peer, sessionRel)), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(peer, trashRel)), { recursive: true });
+    fs.writeFileSync(path.join(peer, sessionRel), '{"id":"s1","from":"peer"}\n', 'utf8');
+    fs.writeFileSync(path.join(peer, trashRel), '远端回收站\n', 'utf8');
+    fs.writeFileSync(path.join(peer, 'chapters', '002-远端.txt'), '远端新章。\n', 'utf8');
+    git(peer, ['add', '-A', '-f']);
+    git(peer, ['commit', '-m', 'peer tracked session and trash']);
+    git(peer, ['push']);
+
+    assert.equal((await mgr.syncNow()).phase, 'synced', mgr.getStatus().detail);
+    assert.equal(fs.readFileSync(path.join(dir, 'chapters', '002-远端.txt'), 'utf8'), '远端新章。\n');
+    assert.equal(fs.readFileSync(path.join(dir, sessionRel), 'utf8'), '{"id":"s1","v":3}\n');
+    assert.equal(fs.readFileSync(path.join(dir, trashRel), 'utf8'), '旧废稿 v3\n');
+    assert.deepEqual(tracked(bare).filter((f) => /\/(sessions|\.trash)\//.test(f)), []);
+  });
+
+  for (const legacyDir of ['.novelforge', '.novel']) {
+    test(`旧格式元数据目录（${legacyDir}/）：默认排除 sessions/ 与 .trash/，已跟踪的停止跟踪并保留本地与历史`, async (t) => {
+      const bare = makeTempDir(`nw-gitsync-${legacyDir.slice(1)}-bare-`);
+      git(bare, ['init', '--bare', '-b', 'main']);
+      const dir = makeTempDir(`nw-gitsync-${legacyDir.slice(1)}-work-`);
+      fs.mkdirSync(path.join(dir, legacyDir, 'sessions'), { recursive: true });
+      fs.mkdirSync(path.join(dir, legacyDir, '.trash', 'chapters'), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'chapters'), { recursive: true });
+      fs.writeFileSync(path.join(dir, legacyDir, 'project.json'), JSON.stringify({ version: 2, title: '旧书', author: '作者' }), 'utf8');
+      fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '旧书第一章。\n', 'utf8');
+      const sessionRel = `${legacyDir}/sessions/old.json`;
+      const trashRel = `${legacyDir}/.trash/chapters/000-废稿.txt`;
+      fs.writeFileSync(path.join(dir, sessionRel), '{"id":"old"}\n', 'utf8');
+      fs.writeFileSync(path.join(dir, trashRel), '旧格式回收站。\n', 'utf8');
+      initGitRepo(dir);
+      git(dir, ['add', '-A']);
+      git(dir, ['commit', '-m', 'legacy init']);
+      const initHash = git(dir, ['rev-parse', 'HEAD']);
+      git(dir, ['remote', 'add', 'origin', bare]);
+      git(dir, ['push', '-u', 'origin', 'main']);
+
+      const project = NovelProject.open(dir);
+      assert.equal(project.novelDirName, legacyDir);
+      const mgr = new GitSyncManager(project, { throttleMs: 50 });
+      t.after(() => mgr.dispose());
+      await mgr.setEnabled(true);
+
+      fs.writeFileSync(path.join(dir, 'chapters', '001-雪夜.txt'), '旧书第一章已改。\n', 'utf8');
+      const status = await mgr.syncNow();
+      assert.equal(status.phase, 'synced', status.detail);
+
+      // 规则落在旧元数据目录下，不新建 .novelwarden/
+      assert.equal(fs.existsSync(path.join(dir, '.novelwarden')), false);
+      const giLines = fs.readFileSync(path.join(dir, legacyDir, '.gitignore'), 'utf8').split('\n');
+      assert.ok(giLines.includes('/sessions/'));
+      assert.ok(giLines.includes('/.trash/'));
+      // 已跟踪的会话与回收站停止跟踪，本地内容与历史均保留，正文正常同步
+      assert.deepEqual(tracked(bare).filter((f) => f.startsWith(`${legacyDir}/sessions/`) || f.startsWith(`${legacyDir}/.trash/`)), []);
+      assert.equal(git(bare, ['show', 'main:chapters/001-雪夜.txt']), '旧书第一章已改。');
+      assert.equal(fs.readFileSync(path.join(dir, sessionRel), 'utf8'), '{"id":"old"}\n');
+      assert.equal(fs.readFileSync(path.join(dir, trashRel), 'utf8'), '旧格式回收站。\n');
+      git(dir, ['merge-base', '--is-ancestor', initHash, 'HEAD']);
+    });
+  }
 });
 
 describe('排除失败安全停止与暂存区核验', () => {
@@ -544,7 +668,7 @@ describe('排除失败安全停止与暂存区核验', () => {
   test('忽略规则未生效（否定规则覆盖）：明确提示未生效路径并停止，不提交不推送，保留本地与原暂存；移除否定规则后恢复', async (t) => {
     const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-gi-neg-');
     const giPath = path.join(dir, '.novelwarden', '.gitignore');
-    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n!/novelwarden.db\n', 'utf8');
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n/sessions/\n/.trash/\n!/novelwarden.db\n', 'utf8');
     const snap = stageChapter2AndDirty(dir);
 
     const status = await mgr.syncNow();
@@ -558,11 +682,45 @@ describe('排除失败安全停止与暂存区核验', () => {
     assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
     assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
 
-    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n', 'utf8');
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n/sessions/\n/.trash/\n', 'utf8');
     const ok = await mgr.syncNow();
     assert.equal(ok.phase, 'synced', ok.detail);
     assert.deepEqual(tracked(bare).filter((f) => /\.db/.test(f)), []);
     assert.equal(fs.readFileSync(path.join(dir, DB), 'utf8'), 'fake-sqlite-bytes');
+  });
+
+  test('会话或回收站忽略规则被否定覆盖：安全停止不提交不推送，保留本地与原暂存；恢复后正文正常同步且不入库', async (t) => {
+    const { bare, dir, mgr, notices } = await remoteBook(t, 'nw-gitsync-st-neg-');
+    const giPath = path.join(dir, '.novelwarden', '.gitignore');
+    const sessionRel = '.novelwarden/sessions/s1.json';
+    const trashRel = '.novelwarden/.trash/chapters/000-旧.txt';
+    fs.mkdirSync(path.dirname(path.join(dir, sessionRel)), { recursive: true });
+    fs.mkdirSync(path.dirname(path.join(dir, trashRel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, sessionRel), '{"id":"s1"}\n', 'utf8');
+    fs.writeFileSync(path.join(dir, trashRel), '回收站内容\n', 'utf8');
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n/sessions/\n/.trash/\n!/sessions/\n!/.trash/\n', 'utf8');
+    const snap = stageChapter2AndDirty(dir);
+
+    const status = await mgr.syncNow();
+    assert.equal(status.phase, 'error', status.detail);
+    assert.equal(status.label, '排除规则未生效');
+    assert.ok(status.detail.includes('.novelwarden/sessions/'), status.detail);
+    assert.ok(notices.some((n) => n.level === 'error' && /未生效/.test(n.msg)), JSON.stringify(notices));
+    assert.equal(git(dir, ['rev-parse', 'HEAD']), snap.head);
+    assert.equal(git(bare, ['rev-parse', 'main']), snap.head);
+    assert.equal(git(dir, ['diff', '--cached', '--name-only']), snap.cachedNames);
+    assert.equal(git(dir, ['diff', '--cached']), snap.cachedDiff);
+    assert.equal(fs.readFileSync(path.join(dir, sessionRel), 'utf8'), '{"id":"s1"}\n');
+    assert.equal(fs.readFileSync(path.join(dir, trashRel), 'utf8'), '回收站内容\n');
+
+    // 移除否定规则后恢复：正文正常同步，会话与回收站排除且本地保留
+    fs.writeFileSync(giPath, '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n/sessions/\n/.trash/\n', 'utf8');
+    const ok = await mgr.syncNow();
+    assert.equal(ok.phase, 'synced', ok.detail);
+    assert.equal(git(bare, ['show', 'main:chapters/001-雪夜.txt']), '第一章未暂存改动。');
+    assert.deepEqual(tracked(bare).filter((f) => /\.db|\/(sessions|\.trash)\//.test(f)), []);
+    assert.equal(fs.readFileSync(path.join(dir, sessionRel), 'utf8'), '{"id":"s1"}\n');
+    assert.equal(fs.readFileSync(path.join(dir, trashRel), 'utf8'), '回收站内容\n');
   });
 
   test('移出跟踪失败（已跟踪库遇外部锁阻塞 rm --cached）：停止且不提交不推送，保留本地与原暂存；解除后移出并同步', async (t) => {
@@ -577,7 +735,7 @@ describe('排除失败安全停止与暂存区核验', () => {
     git(dir, ['push']);
 
     // 先写好规则，使故障精准落在 git rm --cached
-    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n', 'utf8');
+    fs.writeFileSync(path.join(dir, '.novelwarden', '.gitignore'), '/novelwarden.db*\n/novelforge.db*\n.*.nwtmp\n/sessions/\n/.trash/\n', 'utf8');
     const snap = stageChapter2AndDirty(dir);
     const lockPath = path.join(dir, '.git', 'index.lock');
     fs.writeFileSync(lockPath, 'external-lock', 'utf8');

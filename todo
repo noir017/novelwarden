@@ -1,10 +1,9 @@
 # Novelwarden 待办（2026-12-27 逐项核对）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，30 项结项，7 项待办。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，31 项结项，6 项待办。
 
 ## 待办（按优先级）
 
-16. 【P1】Git 自动同步默认排除会话 sessions/ 和回收站 .trash/，保留本地内容，不改写既有 Git 历史。验证新工程、已有跟踪记录的工程和异常路径，数据库与临时文件排除见第 37 项。
 6. 【P1】删除失效的 skills/novelwarden-autopilot（外部 agent 改走 novelwarden-cli + MCP）。实查 SKILL.md:61–62、scripts/nf.py:339,390 仍发 generatePlots / writeManuscripts，当前 src/core/protocol 已无这两个动作；v0.14.0 的 VSIX 仍夹带它。保留现行 CLI 和 MCP 用法。
 7. 【P1】审计 MCP 可达的自动代答：旧「合并重复角色卡」MCP 入口已移除（NOVEL_TOOLS 12 个工具，只有界面可合并）；但 host.ts:205–235 的 confirm/confirmCall 默认选第一项、reviewReplace 默选采纳仍在。按 MCP 可达路径与第 25 条约束逐一验证明确授权、写前存版与可撤销；不能把设计允许的外部 agent 操作一律禁掉，也不能因按钮顺序增加隐式授权。未发现弱证据合并仍可由 MCP 直达；余下审计未做。
 29. 【P1】发布流水线收紧：release.yml:29–30 全局 contents: write，Bun 与 vsce 仍 latest、Action 用浮动版本、Cargo.lock 未跟踪。v0.14.0 实际发布的 VSIX 清单确认夹带 todo、.mcp.json、.agents/mcp_config.json、skills/（含旧 autopilot）、extensions/acp 源码。现有校验只挡一部分私有目录和大二进制。改为最小权限、固定依赖、锁文件与 VSIX 白名单，并以实际产物清单作闸门；不据此断言上述文件含密钥。
@@ -26,6 +25,7 @@
 13. 【完成】d0ee3045：McpHttpHandler 记录 usedAt；下一个 initialize 时清理超过 24 小时未使用且无进行中调用的会话，非后台定时器；server.test.js 验证回收与活跃会话保留。无新连接时不会增长，无需额外定时器。
 14. 【完成】8c2186fa：章节、细纲、人物、设定、叙事线等先列后读遇文件消失时跳过；vanishedFiles.test.js 覆盖扫描过程中消失。
 15. 【完成】45921dd0：docs/guide/configuration.md:84 已列 review.md 并说明写审隔离。
+16. 【完成】gitSync.ts 将元数据目录下的 `sessions/` 与 `.trash/` 纳入默认排除规则（`IGNORE_RULES`、`isForbiddenInternalPath`、`ensureIgnoreRules` 探针、`mergeAside` 远端合并摘除），新旧元数据目录（`.novelwarden/`、`.novelforge/`、`.novel/`）均生效；已跟踪内容在正常同步时停止跟踪，保留本地内容、inode 与既有 Git 历史，不批量改仓库；异常时安全停止并恢复原暂存，修复后正文可正常同步。同步更新 `src/core/workspace/README.md`、`docs/guide/editor.md`、`docs/guide/configuration.md` 与 `src/shells/shared/panes.ts` 说明。补单测（`tests/unit/workspace/gitSync.test.js`）与新/旧格式、已跟踪+远端、否定规则异常恢复集成回归（`tests/integration/workspace/gitSync.test.js`，仅合成书与本地裸仓库）：本机定向 Node 测试 47/47（0 跳过）；全量三阶段测试通过（offload `typecheck` 零错、`test:node` 7823 通过 / 5 跳过 / 7828 条，远端环境差异跳过权限位用例，本机 Bun e2e 118/118）。
 17. 【完成】7e61efa3、b9928665、2c77ee0d：合并前重读、作者改动保留/先进对比、写入再验基线；editedWhileWaiting.test.js 覆盖细纲、角色、设定、叙事线、对比期间再次修改。
 18. 【完成】9804aeb7：collect.ts 检查模型截断并交给模型池；truncatedOutput.test.js 验证无替代模型不写盘、不推水位，有替代模型成功、失败批次保留旧段。
 19. 【完成】ff3b8fa4、0c779118：角色卡仅替换机器负责的字段和明确写出的节；cardKeepsAuthor.test.js 覆盖自定义字段、小节、模型漏写、无 frontmatter 及 Windows 换行。

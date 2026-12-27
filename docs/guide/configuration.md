@@ -86,11 +86,11 @@ drafts/                      章节草稿，路径镜像 chapters/，按需创�
 ├── sensitive.txt            敏感词表（只给编辑器的写作体检用）
 ├── annotations/             批注，路径镜像被批的那份文件、再加 .md，如 annotations/chapters/第二卷/003-夜访.txt.md
 ├── ledger/                  章节履历：外部工具（AI 率检测、去 AI 改写、校准等）经 MCP `ledger` 记下的执行记录，路径镜像 chapters/（扩展名换成 .jsonl），一行一条、只追加，进 Git
-├── sessions/                对话历史
+├── sessions/                对话历史（Git 自动同步默认不收）
 ├── history/                 历史版本（Git 默认不收）
 ├── checkpoints/             存档点（Git 默认不收）
 ├── novelwarden.db            失败记录与日志历史（SQLite，可随时删）
-└── .trash/                  回收站
+└── .trash/                  回收站（Git 自动同步默认不收）
 ```
 
 - **细纲跟着正文的路径走**：`chapters/第二卷/003-夜访.txt` 的细纲是 `.novelwarden/summaries/第二卷/003-夜访.md`，草稿是 `drafts/第二卷/003-夜访.txt`，履历是 `.novelwarden/ledger/第二卷/003-夜访.jsonl`。在工具里改名、挪目录时它们跟着搬；在工具之外改了正文的文件名，旧细纲不会被认过来，那算一章新的。

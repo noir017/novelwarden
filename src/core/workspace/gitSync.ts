@@ -9,8 +9,8 @@
  * - **单飞排队**：同一工程同一时刻只跑一轮同步，同步期间又有新保存则记下待续跑，结束后按节流再跑一轮。
  * - **只管自己的仓库**：工程根必须就是仓库根。在大仓库的子目录里时，`git add -A` 会把别处没写完的改动一起提交推送，别处有没提交的
  *   改动时又次次合不进远端的新提交——所以拒绝开启；以前就开着的停在 `subdir`、只提示一次，作者在工程里自己建了仓库就接着同步。
- * - **工程库不进 Git**：它每记一条日志就变，提交进去之后工作区永远是脏的，次次合不进远端的新提交。每轮提交之前先补
- *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}）；远端带来的那份在合并时就摘掉，本地的库不会被换。
+ * - **内部文件不进 Git**：工程库每记一条日志就变，会话（`sessions/`）与回收站（`.trash/`）也不应进版本库。每轮提交之前先补
+ *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}），保留本地内容与既有历史；远端带来的那份在合并时就摘掉，本地文件不会被换。
  */
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -403,8 +403,10 @@ async function resolveCommit(root: string, ref: string): Promise<string | undefi
   }
 }
 
-/** 写进元数据目录 `.gitignore` 的规则：工程库（连同 `-wal` / `-shm`）与覆盖写用的临时文件。 */
-const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp'];
+/** 元数据目录下默认排除进 Git 的内部目录：对话会话与回收站。 */
+const EXCLUDED_META_DIRS = ['sessions', '.trash'] as const;
+/** 写进元数据目录 `.gitignore` 的规则：工程库（连同 `-wal` / `-shm`）、覆盖写临时文件、会话与回收站。 */
+const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp', ...EXCLUDED_META_DIRS.map((dir) => `/${dir}/`)];
 
 /**
  * 要提交的范围：整个工程，除了覆盖写到一半进程没了留下的临时文件（正文目录里也会有）。用 pathspec 排除，不往作者的 `.gitignore` 里写。
@@ -414,8 +416,8 @@ const EVERYTHING = ['.', `:(exclude,glob)${TMP_FILE_GLOB}`];
 const OWN_TMP_NAME_RE = /^\.[0-9a-f]{12}\.nwtmp$/;
 /** 元数据目录下的临时文件名（与 `.novelwarden/.gitignore` 的 `.*.nwtmp` 对齐）。 */
 const META_TMP_NAME_RE = /^\..*\.nwtmp$/;
-/** 扫描元数据目录实存禁入文件时跳过的大对象目录（不放工程库，且自带忽略规则或文件极多）。 */
-const SKIP_SCAN_DIRS = new Set(['checkpoints', 'history', '.trash']);
+/** 扫描元数据目录实存禁入文件时跳过的大对象目录（自带忽略规则且文件极多）。 */
+const SKIP_SCAN_DIRS = new Set(['checkpoints', 'history']);
 
 class InternalExcludeError extends Error {
   constructor(
@@ -443,6 +445,7 @@ function formatSamplePaths(paths: readonly string[]): string {
 /**
  * 判定一条仓库相对路径是否属于禁止进入 Git 的内部文件：
  * - 元数据目录根下的工程库（`novelwarden.db*` / `novelforge.db*`）；
+ * - 元数据目录下的会话与回收站（`sessions/`、`.trash/`）；
  * - 元数据目录下任意层级的 `.*.nwtmp`；
  * - 工程任意位置的原子写临时文件（`.[0-9a-f]{12}.nwtmp`）。
  */
@@ -458,6 +461,9 @@ export function isForbiddenInternalPath(novelDirName: string, relPath: string): 
   }
   const inside = norm.slice(prefix.length);
   if (META_TMP_NAME_RE.test(base)) {
+    return true;
+  }
+  if (EXCLUDED_META_DIRS.some((dir) => inside === dir || inside.startsWith(`${dir}/`))) {
     return true;
   }
   return !inside.includes('/') && DB_FILES.some((name) => inside.startsWith(name));
@@ -520,12 +526,12 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
   if (missing.length > 0) {
     const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
     try {
-      await writeOnDisk(project, file, `${head}# Novelwarden 的日志库与临时文件，不用进 Git\n${missing.join('\n')}\n`);
+      await writeOnDisk(project, file, `${head}# Novelwarden 的内部文件（日志库、临时文件、会话与回收站），不用进 Git\n${missing.join('\n')}\n`);
     } catch (err) {
       const raw = errorText(err);
       throw new InternalExcludeError(
         '排除规则写入失败',
-        `无法将日志库与临时文件排除规则写入 ${displayFile}，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查目录与文件权限。（${firstErrorLine(raw)}）`,
+        `无法将内部文件排除规则写入 ${displayFile}，自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查目录与文件权限。（${firstErrorLine(raw)}）`,
         raw
       );
     }
@@ -539,6 +545,8 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
     ]),
     `${project.novelDirName}/.000000000000.nwtmp`,
     `${project.novelDirName}/.probe.nwtmp`,
+    `${project.novelDirName}/sessions/probe.json`,
+    `${project.novelDirName}/.trash/probe.txt`,
   ]);
   try {
     for (const rel of await collectExistingForbiddenInNovelDir(project)) {
@@ -577,15 +585,16 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
   if (unignored.length > 0) {
     throw new InternalExcludeError(
       '排除规则未生效',
-      `日志库或临时文件的 Git 忽略规则未生效（${formatSamplePaths(unignored)} 未被忽略），自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查 ${displayFile} 及相关忽略规则中是否存在否定规则（!）。`,
+      `内部文件的 Git 忽略规则未生效（${formatSamplePaths(unignored)} 未被忽略），自动同步已停止（未提交、未推送，本地文件与原暂存均未改动）。请检查 ${displayFile} 及相关忽略规则中是否存在否定规则（!）。`,
       unignored.join('\n')
     );
   }
 }
 
 /**
- * 提交之前把工程库挡在 Git 外面：`.novelwarden/.gitignore` 缺哪条规则补哪条（作者写的留着），已经被跟踪的移出跟踪、
- * 本地文件不动。没跟踪过、规则也齐时什么都不改。会话与回收站收不收由作者自己定，这里不管。
+ * 提交之前把内部文件挡在 Git 外面：元数据目录的 `.gitignore` 缺哪条规则补哪条（作者写的留着），
+ * 工程库、临时文件、会话（`sessions/`）与回收站（`.trash/`）若已被跟踪则移出跟踪、保留本地文件与既有历史。
+ * 没跟踪过、规则也齐时什么都不改。
  * 以前提交进去的临时文件（{@link EVERYTHING}）一起移出。返回这次有没有移出东西。
  * 任何一步失败或规则未生效都会抛出异常、停止本轮同步，不静默放行。
  * `-f`：上一次 `add` 进暂存区、没提交成的那一版跟现在的库对不上，不加会拒绝；配着 `--cached` 只动暂存区。
@@ -604,7 +613,7 @@ async function keepInternalsOut(
   try {
     await gitOnPaths(project.root, ['rm', '--cached', '-f'], trackedForbidden);
     markIndexTouched();
-    log.info('日志库与临时文件已移出 Git 跟踪（本地文件还在）', trackedForbidden.join(', '));
+    log.info('内部文件已移出 Git 跟踪（本地文件还在）', trackedForbidden.join(', '));
   } catch (err) {
     const raw = errorText(err);
     if (/index\.lock|Unable to create .*\.lock/i.test(raw)) {
@@ -620,16 +629,19 @@ async function keepInternalsOut(
   if (stillTracked.length > 0) {
     throw new InternalExcludeError(
       '暂存区仍含禁入文件',
-      `移出跟踪后，暂存区仍包含日志库或临时文件（${formatSamplePaths(stillTracked)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
+      `移出跟踪后，暂存区仍包含禁入内部文件（${formatSamplePaths(stillTracked)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
       stillTracked.join('\n')
     );
   }
   return true;
 }
 
-/** 工程库在仓库里的路径，写成 git 的 pathspec。 */
-function databaseSpecs(project: NovelProject): string[] {
-  return DB_FILES.map((name) => `:(glob)${project.novelDirName}/${name}*`);
+/** 合并远端时顺手摘出跟踪的内部路径（工程库、会话目录、回收站目录），写成 git 的 pathspec。 */
+function excludedInternalSpecs(project: NovelProject): string[] {
+  return [
+    ...DB_FILES.map((name) => `:(glob)${project.novelDirName}/${name}*`),
+    ...EXCLUDED_META_DIRS.map((dir) => `:(literal)${project.novelDirName}/${dir}`),
+  ];
 }
 
 /**
@@ -686,8 +698,8 @@ async function mergeAside(project: NovelProject, before: string, theirs: string,
         throw err;
       }
     }
-    if ((await aside(['rm', '--cached', '-f', '--ignore-unmatch', '--', ...databaseSpecs(project)])).stdout.trim()) {
-      await aside(['commit', '-m', '自动同步：日志库移出跟踪']);
+    if ((await aside(['rm', '--cached', '-r', '-f', '--ignore-unmatch', '--', ...excludedInternalSpecs(project)])).stdout.trim()) {
+      await aside(['commit', '-m', '自动同步：内部文件移出跟踪']);
     }
     return await headRev(dir);
   } finally {
@@ -1190,13 +1202,13 @@ export class GitSyncManager {
             await runLocking(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
             indexTouched = true;
 
-            // 提交前独立核验暂存区：绝不让数据库或临时文件进入提交与推送
+            // 提交前独立核验暂存区：绝不让数据库、临时文件、会话或回收站进入提交与推送
             const forbiddenStaged = await findForbiddenStagedPaths(this.project);
             if (forbiddenStaged.length > 0) {
               await restoreIndex();
               throw new InternalExcludeError(
                 '暂存区仍含禁入文件',
-                `提交前核验发现暂存区仍包含日志库或临时文件（${formatSamplePaths(forbiddenStaged)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
+                `提交前核验发现暂存区仍包含禁入内部文件（${formatSamplePaths(forbiddenStaged)}），自动同步已停止（未提交、未推送，本地文件与原暂存均已保留）。`,
                 forbiddenStaged.join('\n')
               );
             }
