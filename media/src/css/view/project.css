@@ -260,6 +260,107 @@ button.project-tab.active {
 }
 
 /*
+ * 「章节」组标题栏下方的组合筛选栏（GH-8）：按卷、章号或标题、同步状态组合筛选。
+ * 挂在常驻 toolbar 槽里，推树不换节点；控件紧贴窄侧栏，桌面与手机都能自然折行。
+ */
+.chapter-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 2px 6px 14px;
+}
+
+.chapter-filter-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chapter-filter-volume {
+  flex: 0 1 9.5em;
+  width: auto;
+  min-width: 6.5em;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 6px;
+  font-size: 0.85em;
+  border-radius: 3px;
+}
+
+.chapter-filter-search {
+  position: relative;
+  flex: 1 1 8em;
+  min-width: 6em;
+}
+
+.chapter-filter-input {
+  width: 100%;
+  height: 24px;
+  padding: 0 20px 0 6px;
+  font-size: 0.85em;
+  border-radius: 3px;
+}
+
+.chapter-filter-clear {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+  padding: 0 4px;
+  border: none;
+  background: none;
+  color: var(--vscode-descriptionForeground);
+  line-height: 1;
+}
+
+.chapter-filter-clear:hover {
+  color: var(--vscode-foreground);
+}
+
+.chapter-filter-stages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chapter-stage-chip {
+  flex: 0 0 auto;
+  font-size: 0.78em;
+  padding: 1px 7px;
+  border-radius: 10px;
+  color: var(--vscode-descriptionForeground);
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  background: transparent;
+}
+
+.chapter-stage-chip:hover {
+  color: var(--vscode-foreground);
+  background: var(--vscode-list-hoverBackground);
+}
+
+.chapter-stage-chip.is-active {
+  color: var(--vscode-foreground);
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.18));
+  font-weight: 600;
+}
+
+.chapter-filter-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82em;
+  padding: 0 2px;
+}
+
+.chapter-filter-count {
+  font-variant-numeric: tabular-nums;
+}
+
+/*
  * 「叙事线」页签（叙事线重做第 8 个提交）。标题旁那一截（排线失败的 ❗ 与「从大纲排出 / 补充」）挂在 .group-head 里、
  * 折叠开关之外，点它不会把组折起来；与「设定」组的筛选框同一个位置。
  */

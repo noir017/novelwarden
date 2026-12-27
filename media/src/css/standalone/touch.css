@@ -222,6 +222,22 @@
     padding-bottom: 6px;
   }
 
+  /* 章节列表筛选栏（GH-8）：放大触屏点击目标 */
+  .chapter-filter {
+    margin-left: 4px;
+  }
+
+  .chapter-filter-volume,
+  .chapter-filter-input {
+    height: 34px;
+  }
+
+  .chapter-stage-chip {
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 0.85em;
+  }
+
   /* 拖拽调宽的分隔条（宽屏 + 触屏，比如平板横屏）：点击区加宽到 16px（左右各借 8px，占的宽度仍是 0） */
   .wb-resizer {
     flex-basis: 16px;

@@ -37,6 +37,14 @@ import { openCheckpoints } from '../checkpoints';
 import { installCurrentChapter, revealCurrentChapter } from './current';
 import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
+import {
+  buildChapterFilter,
+  buildChapterNoMatchRow,
+  captureChapterFilterFocus,
+  chapterFilterComposing,
+  chapterMatcher,
+  restoreChapterFilterFocus,
+} from './chapterFilter';
 import { hideFailureTip, installFailureTip } from './errorTip';
 import {
   buildLoreFilter,
@@ -56,21 +64,23 @@ export function renderProject(tree: ProjectTree): void {
   setLastTree(tree);
   // 筛选框里正在用输入法组字：这时重画会换掉输入框、打了一半的字就没了。树先记下，
   // 组字结束时（loreFilter.ts 的 compositionend）按最新的这一份重画。
-  if (loreFilterComposing()) {
+  if (loreFilterComposing() || chapterFilterComposing()) {
     return;
   }
   // 整页重建会换掉筛选框：焦点在里面（正打着字、旁边又推来一棵树）就把焦点与光标放回去。
   const focus = captureLoreFilterFocus();
+  const chapterFocus = captureChapterFilterFocus();
   const restoreRow = keepRowFocus();
   buildProjectPage(tree);
   restoreLoreFilterFocus(focus);
+  restoreChapterFilterFocus(chapterFocus);
   restoreRow();
   // 编辑器先换了章、这一章的行这会儿才画出来（刚连上树才到、新建的章、展开了那一卷）：补滚一次。
   revealCurrentChapter();
 }
 
 /** 章节那一页与里面的章节组：建一次一直用，推来新树只对一遍行（{@link refreshGroup}）。别的几页每次重建。 */
-let chaptersPage: { panel: HTMLElement; group: HTMLElement } | undefined;
+let chaptersPage: { panel: HTMLElement; group: HTMLElement; syncFilter: (tree: ProjectTree) => void } | undefined;
 
 /** 「正文」分组标题旁常显的「履历」按钮：按内置编辑器能力显示，点击打开全书履历总览。 */
 function chaptersHead(): HTMLElement | undefined {
@@ -90,13 +100,21 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
   if (chaptersPage) {
     chaptersPage.panel.hidden = currentProjectTab() !== 'chapters';
     refreshGroup(chaptersPage.group, description);
+    chaptersPage.syncFilter(tree);
     return chaptersPage;
   }
   const panel = buildPanel('chapters');
+  const filterBar = buildChapterFilter(rerenderProject);
+  const syncFilter = (current: ProjectTree) => {
+    const match = chapterMatcher(current);
+    const matchedCount = match ? current.plots.filter(match).length : current.plots.length;
+    filterBar.sync(current, matchedCount);
+  };
   // 一个章号一行（细纲号 = 章号）。细纲与正文是同一行的两面。分了卷的书按卷分段，卷里照旧按章号。
   const group = buildGroup('plots', inNav ? '正文' : '章节', description, {
     panel,
     head: chaptersHead(),
+    toolbar: filterBar.el,
     extraItems: () => [
       { label: '新建细纲（接在最后一章之后）', run: () => projectAction('newPlot') },
       { label: '新建章节文件（直接粘正文用）', run: () => projectAction('newChapter') },
@@ -113,11 +131,18 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
       { sep: true },
     ],
     build: () => {
-      const rows = buildChapterRows(lastTree!);
-      return lastTree!.plots.length === 0 ? [...rows, chaptersEmptyRow(lastTree!)] : rows;
+      const current = lastTree!;
+      const match = chapterMatcher(current);
+      const rows = buildChapterRows(current, match);
+      filterBar.sync(current, match ? current.plots.filter(match).length : current.plots.length);
+      if (current.plots.length === 0) {
+        return match ? [buildChapterNoMatchRow(rerenderProject)] : [...rows, chaptersEmptyRow(current)];
+      }
+      return match && rows.length === 0 ? [buildChapterNoMatchRow(rerenderProject)] : rows;
     },
   });
-  chaptersPage = { panel, group };
+  syncFilter(tree);
+  chaptersPage = { panel, group, syncFilter };
   return chaptersPage;
 }
 
