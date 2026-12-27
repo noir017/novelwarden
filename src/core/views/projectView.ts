@@ -49,7 +49,7 @@ const lastConflictSignature = new Map<string, string>();
  *
  * ## 「故事架构」与「章节」两组
  *
- * - **故事架构**：小说配置 / 全书走向 / 角色图谱 / 设定清单 / 情节大纲五行，各带
+ * - **故事架构**：小说配置 / 全书走向 / 角色图谱 / 设定清单四行，各带
  *   「填过没有」。它们是后面一切的上游，排在最前面。
  * - **章节**：一个章号一行（细纲号 = 章号）。一行同时报细纲与正文两面：排过没有、
  *   写了多少、定稿没有、上游变没变。
@@ -307,7 +307,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
 }
 
 /**
- * 一章流水线的完整视图（创作页的流水线条）。
+ * 一章流水线的完整视图（供 controller 推送单章 `pipeline` 状态）。
  *
  * 与 `buildPlotSummaryView` 同一套取舍：数据小、只在切目标时取一次，
  * 所以单独一条消息，不塞进每次文件变动都全量重推的 `ProjectTree`。

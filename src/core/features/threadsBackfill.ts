@@ -4,19 +4,19 @@
  * 「叙事线」一节。
  *
  * ```
- * （一条线都没有、有情节大纲：先排线，排 1 次，没排成不挡补记）
+ * （一条线都没有、有全书走向或细纲梗概：先排线，排 1 次，没排成不挡补记）
  * 第 a 章 → 认事件 / 归并 → 写进细纲「叙事线」节 → 第 a+1 章 → …… → 定稿到的最后一章
  * ```
  *
  * - **串行**：后一章要看前一章刚记下的事件与新认出的线。
  * - **只判定稿过、正文没再改过的章**（第 4 条）：没定稿或正文又改过的跳过，确认框里列出。
  * - ⚑ **一章没判成就停**（认事件没成）：已判的留着，失败挂在那一章上（第 16 条），再点一次从那一章接着判。归并没成不停（黄 ❗）。
- * - ⚑ **还没有一条线、有情节大纲时先排线**（照批量拆细纲「一条线都没有先排一次」，设计稿 ⚑8）：排线算进同一个确认框（`THREAD_PLAN_CALLS`），
- *   没排成不挡补记（线照样能从正文里认出来，完成提示说一句）。没有情节大纲就不排：线全靠从正文里认。
+ * - ⚑ **还没有一条线、有全书走向或细纲梗概时先排线**（沿用原设计稿 ⚑8）：排线算进同一个确认框（`THREAD_PLAN_CALLS`），
+ *   没排成不挡补记（线照样能从正文里认出来，完成提示说一句）。两样都没有就不排：线全靠从正文里认。
  * - 走「定稿」档（`plotSummary`）的池，同立即同步、写完即定稿；排线走「剧情细纲」档（`plotOutline`）。不带思考深度（第 26 条）。
  *
  * 入口：工程页「叙事线」页签标题旁的「从正文补记」与右键（叙事线落后于定稿时才给）；
- * 「从已写正文补齐」（features/derive.ts）在补完架构与情节大纲之后接上它（{@link planThreadsBackfill} + {@link runThreadsBackfill}，
+ * 「从已写正文补齐」（features/derive.ts）在补完细纲与档案之后接上它（{@link planThreadsBackfill} + {@link runThreadsBackfill}，
  * 次数并进它的确认框）。
  */
 import { getHost } from '../host';
@@ -46,7 +46,7 @@ export interface ThreadsBackfillPlan {
   chapters: Chapter[];
   /** 水位之后、定稿到之前，这一次判不了的章（没定稿、定稿之后正文又改过），按章号。 */
   skipped: { no: number; why: string }[];
-  /** 一条线都没有、有（或这一次会有）情节大纲：先排线（加 `THREAD_PLAN_CALLS`）。 */
+  /** 一条线都没有、有（或这一次会有）全书走向或各章细纲梗概：先排线（加 `THREAD_PLAN_CALLS`）。 */
   planFirst: boolean;
   /** 开始之前的水位。 */
   through: number;
@@ -56,7 +56,7 @@ export interface ThreadsBackfillPlan {
 }
 
 /**
- * 补记要判哪几章。一条线都没有、有情节大纲（各章细纲梗概的汇总）时先排线。
+ * 补记要判哪几章。一条线都没有、有全书走向或各章细纲梗概时先排线。
  * `upTo`：只看到第几章为止（补齐只管第 1–N 章）。同号的正文有两份时认路径排序第一份（与流水线、总览同一个口径）。
  */
 export async function planThreadsBackfill(
@@ -143,7 +143,7 @@ export async function runThreadsBackfill(
   const out: ThreadsBackfillOutcome = { calls: 0, judged: [], results: [], left: [], partial: [], through: plan.through };
   const total = plan.chapters.length;
   if (plan.planFirst) {
-    // 一条线都没有：先从情节大纲排一次（没排成不挡补记，失败挂在叙事线目录上，完成提示里说一句）。
+    // 一条线都没有：先从全书走向与各章细纲梗概排一次（没排成不挡补记，失败挂在叙事线目录上，完成提示里说一句）。
     report({ message: '先从全书走向与各章细纲梗概排叙事线', current: 0, total });
     const planned = await planThreadsFromOutline(project, opts.planPool ?? opts.pool, signal);
     out.calls += planned.calls;

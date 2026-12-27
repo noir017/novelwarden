@@ -47,7 +47,7 @@ export class ChangeJournal {
   private marks?: Promise<ProgressMarks>;
   private closed = false;
 
-  /** `note` 是存下的那几版的备注（「Agent：批量写章 之前」）。 */
+  /** `note` 是存下的那几版的备注（如「Agent：write 之前」）。 */
   constructor(
     readonly project: NovelProject,
     private readonly note: string

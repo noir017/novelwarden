@@ -1,7 +1,7 @@
 /**
  * 磁盘上的改动同步到已开的标签。
  *
- * 后端从前只在 `openFile` 时推 `editorOpen`；定稿写回细纲、批量写章、外部 agent 经 MCP 的 `edit`、外部编辑器 /
+ * 后端从前只在 `openFile` 时推 `editorOpen`；定稿写回细纲、外部 agent 经 MCP 的 `edit`、外部编辑器 /
  * git 改了文件，watcher 只触发 `pushState` 刷界面，编辑器里还是旧内容——作者改两笔一保存就撞冲突。
  *
  * - **什么时候核对**：每收到一条 `state` / `init`（每次磁盘变动后的 `pushState` 都会推，哪个页签都推）就去抖

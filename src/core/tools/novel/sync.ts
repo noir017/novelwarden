@@ -312,7 +312,7 @@ async function markSynced(ctx: ToolContext, no: number, chapter: Chapter, expect
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
   }
-  // 与定稿成功时一样收掉同步那几步挂着的旧 ❗：更新细纲（summarize.ts）、批量写章停下（同上）、叙事线
+  // 与定稿成功时一样收掉同步那几步挂着的旧 ❗：更新细纲（summarize.ts）、写正文失败记录（同上）、叙事线
   // （finalizeSteps.ts）、故事时间（storyTime.ts）——agent 说这几样都照正文改好了。
   await clearFailures(ctx.project, 'chapter', chapter.relPath, 'summarize');
   await clearFailures(ctx.project, 'plot', rel, 'manuscript');

@@ -207,7 +207,7 @@ export function countLabel(nodes: ProjectNode[], unit: string): string {
 }
 
 /**
- * 「文风与摘要」那一组：全文大纲、文风指南、审核指南三行。情节大纲在「故事架构」那一组，叙事线在自己的页签。
+ * 「文风与摘要」那一组：全文大纲、文风指南、审核指南三行。叙事线在自己的页签。
  * 导航版的「全书」组把两份指南排在全文大纲前面（线框稿的顺序），所以两半分开给：{@link buildGlobalSummaryRow} 与 {@link buildGuideRows}。
  *
  * 这几行是工程的固定文件，不给类文件操作（`buildFileRow` 不传 depth 即可），
@@ -215,10 +215,10 @@ export function countLabel(nodes: ProjectNode[], unit: string): string {
  *
  * 从前这一组底下还有一行工具（同步过期细纲、提取/更新角色卡，右键再加批量拆细纲、批量写章），
  * 是单章摘要时代留下的：细纲并进 summaries/ 之后只改了字没挪地方，四件事在别处都有入口——
- * 同步在「概览」页顶的黄条上，提取角色卡在「角色」组右键，两个批量在「章节」组右键。
+ * 同步在「概览」页顶的黄条上，提取角色卡在「角色」组右键（批量拆细纲与批量写章已在后续重构中移除）。
  */
 export function buildMetaRows(tree: ProjectTree): HTMLElement[] {
-  // 情节大纲不在这一组：它是「故事架构」那一组的第六行（后面一切的上游）。叙事线也不在：它单占一个页签
+  // 叙事线不在这组：它单占一个页签
   // （叙事线重做第 8 个提交，`threads.ts`），从前这一组里那一行计数删了。
   return [buildGlobalSummaryRow(tree), ...buildGuideRows(tree)];
 }

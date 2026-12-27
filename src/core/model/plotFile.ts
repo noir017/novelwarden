@@ -135,7 +135,7 @@ export type PlotSections = Record<PlotSectionKey, string>;
  */
 export const BLUEPRINT_LIMITS = {
   title: 18,
-  /** 梗概就是情节大纲里这一章那一条：一句话，最多再补两句。 */
+  /** 本章梗概：一句话，最多再补两句。 */
   synopsis: 150,
   timePlace: 120,
   /** 关键事件所有条目加起来最多几个字。 */
@@ -169,7 +169,7 @@ export interface Plot {
   cast: SummaryCast[];
   /** 这一章预计写多少字正文。 */
   targetWords?: number;
-  /** 排这份细纲时梗概（情节大纲里这一章那一条）的指纹。与现在的梗概对不上 = 大纲改了、细纲没跟。 */
+  /** 写入这份细纲时「梗概」一节的指纹。与现在的梗概对不上 = 梗概改了、细纲其余几节没跟。 */
   upstreamHash: string;
   /** 正文据以写成的细纲指纹。见文件头。 */
   writtenFrom: string;
@@ -314,7 +314,7 @@ export function emptyPlotSections(): PlotSections {
  * 这一章有没有真的排过。
  *
  * 判据是**「关键事件」非空**，只有它。「梗概」一句话就能写，拿它当判据的话
- * 只起了个头的空壳会立刻显示「已规划」，紧接着的批量写正文还会照着空壳往下写。
+ * 只起了个头的空壳会立刻显示「已规划」，后续写正文还会照着空壳往下写。
  * 占位文字（`（待补充）`）不算内容。
  *
  * `manuscriptCheck.ts` 的 `notYetFor` 照抄了这一行判据（它要打进浏览器产物，不能 import 本文件——这里带着 node 模块），
@@ -344,7 +344,7 @@ export function normalizeSynopsis(text: string): string {
 }
 
 /**
- * 大纲改了、细纲没跟：记过上游指纹、这一章排过细纲（「关键事件」非空——空壳没有可跟的东西）、梗概现在的指纹对不上。
+ * 梗概改了、细纲没跟：记过上游指纹、这一章填过细纲（「关键事件」非空——空壳没有可跟的东西）、梗概现在的指纹对不上。
  * 没记过（作者手写的）永不标脏（第 18a 条）。
  */
 export function isPlotUpstreamStale(plot: Pick<Plot, 'upstreamHash' | 'sections'> | undefined): boolean {
