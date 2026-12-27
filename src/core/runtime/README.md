@@ -10,7 +10,16 @@
 | [concurrency.ts](concurrency.ts) | `runPool`：有界并发，`current` 只在一项真正结束时才 +1 |
 | [db.ts](db.ts) | 工程内 SQLite（`errors` / `logs` 两张表），见下 |
 | [agentCall.ts](agentCall.ts) | 「这一次是外部 agent 在做」：MCP 的写盘调用跑在 `withAgentCall` 里，`getHost()` 与 `askGate` 在里面替作者作答，答了什么记在这一次上 |
+| [blindShares.ts](blindShares.ts) | 匿名取稿的登记表：分享时存正文快照、发随机引用，`blindRead` 供 `mcp/` 在选书之前取稿或拒绝，见下 |
 | [callScope.ts](callScope.ts) | 「这一次」：作者在调模型之前的确认框上挑的模型与上下文详细度（`model/callChoice.ts`）。`withCallChoice(choice, fn)` 用 `AsyncLocalStorage.run` 把它挂在这一次的调用链上，**`readConfig()` 是唯一读它的地方**（详细度换掉 `contextDetail`，模型成了 `pinnedModel`）；嵌套时模型整项替换、详细度没问就沿用外面那一次；同时跑的两次互不串。不写回设置 |
+
+## 匿名取稿只在内存里
+
+`createShare` 把一版正文的快照放进进程内的登记表，回一个可直接填进 `read` 的 `blind:引用`；`revokeShare` / `revokeSharesOf` 按 `owner` 撤销。
+
+- **不落盘，重启即失效**，重新分享即可。缺省 2 小时，最长 24 小时（要得更长按 24 小时算，看回执里的失效时间）；同时最多 200 份，满了拒绝新的、不挤掉旧的。
+- **不认识工程**：表里只有正文、`owner` 与失效时间，取稿时不选书、不读盘。快照原样给，正文自己写着的章名要不要遮由分享的一方决定。
+- **日志只记分享编号与行号**；`logger.ts` 的 `redact` 另外抹掉混进日志的 `blind:引用`。
 
 ## SQLite 只放痕迹（AGENTS 第 17 条的落点）
 

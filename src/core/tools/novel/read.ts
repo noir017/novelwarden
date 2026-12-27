@@ -18,14 +18,12 @@ import { int, objectSchema, str } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
 import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
 import { hash } from '../../model/fs';
+import { READ_CHAR_LIMIT, READ_LINE_LIMIT } from '../../model/readLimits';
 import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget } from './locator';
 
-/** 一次最多读几行。 */
-export const READ_LINE_LIMIT = 400;
-/** 一次最多读多少字符。正文常常一行几千字，只按行数截等于不截。 */
-export const READ_CHAR_LIMIT = 20000;
+export { READ_CHAR_LIMIT, READ_LINE_LIMIT };
 
 export const readTool: ToolDef = {
   name: 'read',
