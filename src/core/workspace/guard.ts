@@ -25,15 +25,19 @@
  * | 7 | 覆盖前审阅（`reviewReplace` 或确认框） | 用户拒绝 → 调用方 `{skipped:true}` |
  * | 8 | 内容 hash 乐观锁 | `WsConflictError(diskText, diskHash)` |
  *
+ * 6 与 8 在换上去的前一刻还会同步再核一遍（{@link guardLanding}）。
+ *
  * **区界限不在这里**：`fileOps` 的三区约束（章节挪不进角色目录）是**工程页
  * 的产品承诺**，比这里的工程根约束更严。那一层留在 `fileOps` 里，先判区再
  * 调网关。
  */
+import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getHost } from '../host';
 import { scoped } from '../runtime/logger';
-import { hash, readText } from '../model/fs';
+import { hash, isMissingFile, readText } from '../model/fs';
+import { decodeFileText } from '../model/textEncoding';
 import { LEGACY_NOVEL_DIRS, NOVEL_DIR, NovelProject } from '../model/project';
 import { normalizeRel } from './kind';
 
@@ -118,6 +122,8 @@ const METADATA_SUBDIRS = [
   'history',
   // 存档点（workspace/checkpoints.ts）：内部文件，本来就碰不到；列在这里与历史版本一样多一道保险。
   'checkpoints',
+  // 候选稿（workspace/candidates.ts）：同上。
+  'candidates',
 ];
 
 /**
@@ -152,22 +158,19 @@ const DB_PATHS = new Set(
 
 /**
  * Novelwarden 自己的内部文件：工程库（`novelwarden.db` 与 WAL 模式带出的 `-wal` / `-shm`，
- * 旧库 `novelforge.db` 同理）、会话记录与存档点。
+ * 旧库 `novelforge.db` 同理）、会话记录、存档点与章节候选稿。
  * 它们不是作品内容，读出来是二进制乱码、对话流水或一堆按 hash 命名的对象，改坏了是整页起不来、存档点退不回去。
- * 所以列目录、搜索里看不见，读当不存在，写、改、搬一律拒绝。存档点只经「存档点」面板看（workspace/checkpoints.ts）。
+ * 所以列目录、搜索里看不见，读当不存在，写、改、搬一律拒绝。存档点只经「存档点」面板看（workspace/checkpoints.ts）；
+ * 候选稿是还没核准的正文，搜得到、读得到就会被当成现在的书，只经 `candidate:编号@版本` 点名（workspace/candidates.ts）。
  */
 export function isInternalPath(project: NovelProject, rel: string): boolean {
   if (DB_PATHS.has(rel)) {
     return true;
   }
-  const sessions = project.relPath(project.sessionsDir);
-  const checkpoints = project.relPath(project.checkpointsDir);
-  return (
-    rel === sessions ||
-    rel.startsWith(`${sessions}/`) ||
-    rel === checkpoints ||
-    rel.startsWith(`${checkpoints}/`)
-  );
+  return [project.sessionsDir, project.checkpointsDir, project.candidatesDir].some((abs) => {
+    const dir = project.relPath(abs);
+    return rel === dir || rel.startsWith(`${dir}/`);
+  });
 }
 
 /** 回收站目录（新旧元数据目录都认）。`.trash/` 里躺着刚删掉的东西，不是操作对象。 */
@@ -320,13 +323,51 @@ export async function guardWrite(
 }
 
 /**
+ * 守卫 6 与 8 在换上去的前一刻再过一遍：{@link guardWrite} 过了之后还要存历史、记账、写临时文件，作者的保存、改名、新建不占
+ * 生成位，这期间都插得进来。**同步**，由 `writeFileAtomic` 紧挨着改名调；抛出来就什么都没写。
+ *
+ * 没给 `baseHash`、也不是新建的不核（调用方本来就没要乐观锁）；文件没了照旧当新建，除非 `mustExist`。
+ */
+export function guardLanding(
+  rel: string,
+  guarded: GuardWriteResult,
+  opts: Pick<GuardWriteOptions, 'mode' | 'baseHash'> & { mustExist?: boolean }
+): void {
+  if (opts.mode !== 'create' && !opts.baseHash && !opts.mustExist) {
+    return;
+  }
+  let now: string | undefined;
+  try {
+    now = decodeFileText(readFileSync(guarded.abs));
+  } catch (err) {
+    if (!isMissingFile(err)) {
+      throw err;
+    }
+  }
+  if (now === undefined) {
+    if (opts.mustExist) {
+      throw new WsError('notFound', `找不到：${rel}`);
+    }
+    return;
+  }
+  if (opts.mode === 'create') {
+    throw new WsError('exists', `已存在：${rel}`);
+  }
+  // 比的是守卫当时读到的那一份（审阅过的是审阅时最新的那一份），不是调用方更早的基线。
+  if (opts.baseHash && (guarded.current === undefined || hash(now) !== hash(guarded.current))) {
+    log.warn(`写入被拒：${rel} 在落盘前一刻被改过`, '已把磁盘版本交回调用方由用户取舍，未覆盖。');
+    throw new WsConflictError(now, hash(now));
+  }
+}
+
+/**
  * 写、建、复制的落点共用的一道：这三处**不是作者的操作对象**，什么都写不进去——
  *
- * - Novelwarden 自己的内部文件（会话、工程库、存档点）：`protected`
+ * - Novelwarden 自己的内部文件（会话、工程库、存档点、候选稿）：`protected`
  * - 回收站：`inTrash`（里面躺着删掉的东西，往里写等于伪造一份「删掉过的」）
  * - 历史版本：`inHistory`（网关自己存的副本；往里塞文件，「历史」面板里就多出一份作者从没存过的「旧版」）
  *
- * 三处都**读得到**（会话与存档点除外，它们读当不存在）：回收站与历史版本是作者找回东西的地方。
+ * 三处都**读得到**（内部文件除外，它们读当不存在）：回收站与历史版本是作者找回东西的地方。
  */
 function guardArea(project: NovelProject, rel: string): void {
   if (isInternalPath(project, rel)) {

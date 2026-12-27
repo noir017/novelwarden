@@ -28,6 +28,23 @@ test('校验：summary 压成一行、有上限；data 必须是 JSON 对象且�
   assert.match(L.checkLedgerInput({ kind: 'k', data: JSON.stringify({ x: 'x'.repeat(5000) }) }).error, /4096/);
 });
 
+test('校验：requestId 可以不给；给了就要非空、一行、不超过 80 个字符', () => {
+  assert.equal('requestId' in L.checkLedgerInput({ kind: 'k' }), false);
+  assert.equal(L.checkLedgerInput({ kind: 'k', requestId: ' 第3轮-校准 ' }).requestId, '第3轮-校准');
+  // 给了空的不当没给：多半是脚本变量没赋上值，放过去就悄悄失去防重。
+  for (const requestId of ['', '  ', 'a\nb', 'x'.repeat(81)]) {
+    assert.match(L.checkLedgerInput({ kind: 'k', requestId }).error, /requestId/, JSON.stringify(requestId));
+  }
+});
+
+test('requestId 写进那一行、读得回来；没有它的旧行照常读', () => {
+  const line = L.renderLedgerLine({ v: 1, at: 't', kind: 'k', by: 'me', requestId: 'r1', run: 'x' });
+  assert.equal(line, '{"v":1,"at":"t","kind":"k","run":"x","requestId":"r1","by":"me"}\n');
+  const { events, bad } = L.parseLedger(`{"v":1,"at":"a","kind":"zhuque"}\n${line}`);
+  assert.deepEqual(events.map((e) => e.requestId), [undefined, 'r1']);
+  assert.deepEqual(bad, []);
+});
+
 test('一行一个事件，字段顺序固定', () => {
   const line = L.renderLedgerLine({ data: { a: 1 }, kind: 'zhuque', at: 't', v: 1, status: 'high', textHash: 'h' });
   assert.equal(line, '{"v":1,"at":"t","kind":"zhuque","status":"high","textHash":"h","data":{"a":1}}\n');

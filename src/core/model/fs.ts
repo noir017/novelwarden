@@ -1,5 +1,5 @@
 import * as crypto from 'crypto';
-import type { Stats } from 'node:fs';
+import { type Stats, renameSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { decodeFileText } from './textEncoding';
@@ -137,8 +137,14 @@ export const TMP_FILE_GLOB = `**/.${'[0-9a-f]'.repeat(TMP_ID_BYTES * 2)}.nwtmp`;
  *   退回直接写——那几种情况从前写得成，不能因为要更稳反而存不下。**空间不够不退回**，那正是要保住旧稿的时候。
  * - `durable`（缺省是）：改名之前先强制落盘，断电也不会只剩一个空文件。每次几毫秒，Windows 上几十毫秒；写得勤、丢掉最后
  *   一瞬也无妨的（对话记录）传 `false`——照样不会留半截，只是断电时可能退回上一次存的。
+ * - `beforeSwap`：盖过去的前一刻再核一遍原来那份，抛出来就不换、旧稿不动。它与改名在同一个同步步骤里，本进程别处的保存、改名
+ *   插不进来；提前核、再等几次读写才换，中间存进来的字就被盖掉了。
  */
-export async function writeFileAtomic(absPath: string, data: string | Buffer, opts: { mode?: number; durable?: boolean } = {}): Promise<void> {
+export async function writeFileAtomic(
+  absPath: string,
+  data: string | Buffer,
+  opts: { mode?: number; durable?: boolean; beforeSwap?: () => void } = {}
+): Promise<void> {
   const target = await fs.realpath(absPath).catch(() => absPath);
   const before: Stats | undefined = await fs.stat(target).catch(() => undefined);
   const mode = before ? before.mode & 0o777 : opts.mode;
@@ -158,12 +164,13 @@ export async function writeFileAtomic(absPath: string, data: string | Buffer, op
     } finally {
       await handle.close();
     }
-    await renameOver(tmp, target);
+    await renameOver(tmp, target, opts.beforeSwap);
   } catch (err) {
     await fs.unlink(tmp).catch(() => undefined);
     if (!CANNOT_SWAP.has((err as NodeJS.ErrnoException)?.code ?? '')) {
       throw err;
     }
+    opts.beforeSwap?.();
     await direct();
   }
 }
@@ -173,12 +180,17 @@ const RENAME_RETRY_MS = [10, 20, 40, 80, 160, 200];
 
 /**
  * 改名盖过去。Windows 上目标正被谁读着（自己的另一次读、杀毒软件、同步盘）时会报「没有权限 / 被占用」，多半几毫秒就放开：
- * 先等一等再试。马上退回直接写的话，正在读的那一方就会读到半截。
+ * 先等一等再试。马上退回直接写的话，正在读的那一方就会读到半截。`check` 每次试之前都重跑，紧接着同步改名。
  */
-async function renameOver(from: string, to: string): Promise<void> {
+async function renameOver(from: string, to: string, check?: () => void): Promise<void> {
   for (let i = 0; ; i++) {
     try {
-      await fs.rename(from, to);
+      if (check) {
+        check();
+        renameSync(from, to);
+      } else {
+        await fs.rename(from, to);
+      }
       return;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException)?.code ?? '';

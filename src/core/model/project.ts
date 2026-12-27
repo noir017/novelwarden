@@ -404,6 +404,14 @@ export class NovelProject {
     return path.join(this.checkpointsDir, 'syncbase');
   }
 
+  /**
+   * 章节候选稿（`.novelwarden/candidates/<编号>/`）：外部 agent 从某一章另开的稿子，每一版一个不可变的文件（布局见
+   * workspace/candidates.ts）。不是现在的书：界面、检索、上下文、存档点与 Git 自动同步都看不见它。
+   */
+  get candidatesDir(): string {
+    return path.join(this.novelDir, 'candidates');
+  }
+
   /** 同步指纹为 `sourceHash` 的那一版正文（已 trim）。没有、读不出、内容对不上指纹都是 undefined。 */
   async readSyncBase(sourceHash: string): Promise<string | undefined> {
     if (!/^[0-9a-f]{16}$/.test(sourceHash)) {
@@ -935,6 +943,32 @@ export class NovelProject {
         chapter.minorChars = verdict.changed;
       }
     }
+  }
+
+  /**
+   * 磁盘上此刻有哪几份第 `no` 章的正文与细纲（工程相对路径）。同步扫目录、不走缓存、不读内容：给写下新章的前一刻核对用，
+   * 那时等一次异步读写，别处就又能插进来建一章。
+   */
+  filesOfNoNow(no: number): { chapters: string[]; plots: string[] } {
+    const walk = (dir: string, accept: (name: string) => boolean, skip?: ReadonlySet<string>, depth = 1): string[] => {
+      let entries: import('node:fs').Dirent[];
+      try {
+        entries = depth > MAX_TREE_DEPTH ? [] : fsSync.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return [];
+      }
+      return entries.flatMap((e) => {
+        const abs = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          return isIgnoredDir(e.name) || skip?.has(abs) ? [] : walk(abs, accept, skip, depth + 1);
+        }
+        return e.isFile() && accept(e.name) ? [this.relPath(abs)] : [];
+      });
+    };
+    return {
+      chapters: walk(this.chaptersDir, (name) => parseChapterFileName(name)?.order === no, this.chapterSkipDirs()),
+      plots: walk(this.plotsDir, (name) => parsePlotFileName(name)?.no === no),
+    };
   }
 
   /** 这一章的正文（已 trim）。扫完之后又被改过、读不到都是 undefined：下一次扫再判。 */

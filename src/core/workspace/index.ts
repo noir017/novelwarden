@@ -86,6 +86,7 @@ import {
   WsError,
   guardCopySource,
   guardCreate,
+  guardLanding,
   guardMutate,
   guardRead,
   guardWrite,
@@ -134,13 +135,18 @@ export interface WriteOptions {
    *
    * **agent 路径不允许传 false**——「不静默覆盖」是产品承诺，不是偏好设置
    * （AGENTS 第 3 / 19 条）；外部 agent 那条路上这一问由宿主替作者答「采纳」并记下，改之前那一版由改动账存着（`journal.ts`）。留这个开关只给**已经有自己那道闸**的调用方：批量路径（它跳过已有
-   * 产物，根本走不到覆盖）、内置编辑器（乐观锁）、`edit` 与 `setParagraphStyle`（改的就是作者点的那几个字），
+   * 产物，根本走不到覆盖）、内置编辑器（乐观锁）、`edit` 与 `setParagraphStyle`（改的就是作者点的那几个字）、
+   * 候选稿写回（核准的就是这一版对着这一份原稿，两个指纹都验过，`features/candidate.ts`），
    * 以及功能层自己问过作者的覆盖（更新角色卡 / 提取角色的审阅采纳、批量更新时的「全部直接采纳」、整理名字副本
    * 的确认框）——同一件事不问第二次。传了 false 照样过守卫、照样存历史版本。
    */
   review?: boolean;
-  /** 乐观锁基线。给了就比对，磁盘变过报冲突。 */
+  /** 乐观锁基线。给了就比对，磁盘变过报冲突；换上去的前一刻还会再比一次（`guardLanding`）。 */
   baseHash?: string;
+  /** 目标必须还在：改名、移走、删掉了报 `notFound`，不在原路径上重建。缺省是当新建处理。 */
+  mustExist?: boolean;
+  /** 换上去的前一刻再核一次调用方自己的条件，同步，抛出来就不写（候选稿写回新章：章号还没被别处占掉）。 */
+  lastCheck?: () => void;
   /** 覆盖审阅框里显示的名字，如「第 12 章的细纲」。 */
   what?: string;
 }
@@ -293,6 +299,13 @@ export class Workspace {
       baseHash: opts.baseHash,
       text: mode === 'append' ? undefined : text,
     });
+    if (opts.mustExist && !guarded.existed) {
+      throw new WsError('notFound', `找不到：${target}`);
+    }
+    const check = (): void => {
+      guardLanding(target, guarded, { mode, baseHash: opts.baseHash, mustExist: opts.mustExist });
+      opts.lastCheck?.();
+    };
 
     const land = async (final: string): Promise<void> => {
       if (guarded.existed) {
@@ -303,7 +316,7 @@ export class Workspace {
           await keepSyncBaseBeforeWrite(this.project, target, guarded.current);
         }
       }
-      await writeOnDisk(this.project, guarded.abs, final, { mkdir: true });
+      await writeOnDisk(this.project, guarded.abs, final, { mkdir: true, check });
       this.project.invalidate();
     };
 
@@ -1027,9 +1040,12 @@ export class Workspace {
    *
    * 只对同步过的章（细纲有 `sourceHash`）：没同步过的细纲还是计划，刷上指纹等于伪造同步。改之前细纲先存
    * 一版历史（`force`，不受节流），撤销走历史版本或改动账。返回细纲路径；没同步过、正文不在了返回 undefined。
+   *
+   * 给了 `expectedTextHash`（调用方核准的那一版正文的指纹）：落指纹之前拿此刻磁盘上的正文比，对不上抛
+   * {@link WsConflictError}，什么都不写。{@link markSynced} 同。
    */
-  async markPlotUnchanged(chapter: Chapter): Promise<string | undefined> {
-    return this.stampSynced(chapter, { firstTime: false, note: '标为未改剧情之前' });
+  async markPlotUnchanged(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+    return this.stampSynced(chapter, { ...opts, firstTime: false, note: '标为未改剧情之前' });
   }
 
   /**
@@ -1038,14 +1054,14 @@ export class Workspace {
    * 从没同步过的新章也能首次落指纹（细纲已由 agent 照正文整理过，不再是计划）。改之前细纲先存一版历史，可撤销。
    * 返回细纲路径；没有细纲、正文读不出返回 undefined。
    */
-  async markSynced(chapter: Chapter): Promise<string | undefined> {
-    return this.stampSynced(chapter, { firstTime: true, note: '标为已同步之前' });
+  async markSynced(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+    return this.stampSynced(chapter, { ...opts, firstTime: true, note: '标为已同步之前' });
   }
 
   /** {@link markPlotUnchanged} 与 {@link markSynced} 共用：把细纲的 `sourceHash` 刷成正文现在的指纹并存同步基线。 */
   private async stampSynced(
     chapter: Chapter,
-    opts: { firstTime: boolean; note: string }
+    opts: { firstTime: boolean; note: string; expectedTextHash?: string }
   ): Promise<string | undefined> {
     // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
     const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
@@ -1059,6 +1075,10 @@ export class Workspace {
       return undefined;
     }
     const now = hash(body);
+    // 校验与下面落的指纹出自同一次读：核对过的是哪一版，标的就是哪一版。
+    if (opts.expectedTextHash !== undefined && opts.expectedTextHash !== now) {
+      throw new WsConflictError(body, now);
+    }
     if (plot.sourceHash !== now) {
       await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: opts.note });
       if (!(await this.restampPlotChain(plot.relPath, { sourceHash: now }))) {

@@ -91,6 +91,23 @@ describe('edit：动手的那一档', () => {
     assert.ok(intentOf('edit', { ...args, new: '' }).detail.includes('删掉'));
   });
 
+  test('一次改几处：标题说几处，逐处写出原文与改成什么；太多时说还有几处没列', () => {
+    const edits = [{ old: '林昭', new: '林昀' }, { old: '三天', new: '' }];
+    const i = intentOf('edit', { target: PLOT_TARGET, edits });
+    assert.equal(i.gate, 'mutating');
+    assert.equal(i.title, '改第 12 章的细纲里的 2 处文字');
+    assert.equal(i.detail, 'plot:12\n原文：林昭\n改成：林昀\n原文：三天\n改成：（删掉）');
+    const many = intentOf('edit', { target: PLOT_TARGET, edits: Array.from({ length: 13 }, (_, n) => ({ old: `第${n}处`, new: 'x' })) });
+    assert.ok(many.detail.endsWith('另有 3 处没列。'), many.detail);
+  });
+
+  // 意图在参数校验之前就会算（controller/mcp.ts 的 callTool），什么形状都不许抛。
+  test('edits 写歪了也不抛', () => {
+    for (const edits of ['甲', [null, 1, {}], {}, []]) {
+      assert.equal(intentOf('edit', { target: PLOT_TARGET, edits }).gate, 'mutating', JSON.stringify(edits));
+    }
+  });
+
   test('all=true 时说清全文都改', () => {
     assert.ok(intentOf('edit', { ...args, all: true }).detail.includes('所有出现的地方'));
   });

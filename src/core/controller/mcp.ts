@@ -6,8 +6,8 @@
  *
  * | 调用的性质（工具自报的 `gate`） | 这里做什么 |
  * |---|---|
- * | `auto`（catalog / read / search / brief / check / impact、annotations list / open） | 直接跑，只进日志。不占生成位、不进对话页 |
- * | `mutating`（write / edit / sync、annotations done） | 占生成位、走 `runTask`（看得见、能停），在对话页挂一条工具条；**不等人点**，每一步记账、可撤销 |
+ * | `auto`（catalog / read / search / brief / check / impact、annotations list / open、候选稿除写回外的一切） | 直接跑，只进日志。不占生成位、不进对话页 |
+ * | `mutating`（write / edit / sync、annotations done、candidate apply） | 占生成位、走 `runTask`（看得见、能停），在对话页挂一条工具条；**不等人点**，每一步记账、可撤销 |
  *
  * ## 不等人点，靠撤销兜底（第 19 / 25 条）
  *

@@ -14,9 +14,12 @@
  * 给了书单（多书模式，见 [books.ts](books.ts)）时与 MCP 一样：工具多一个 `project` 参数（请求体里给优先于地址），
  * 多一个 `books` 工具，`/api/status` 多回一份 `books`。
  *
+ * 匿名取稿（`blind:引用`）与 MCP 同一个分流：选书之前先问 `blindRead`，它认了就直接回 `{ ok, text }`，不带 `brief`。
+ *
  * 鉴权归壳管，这里只管 `Origin`（规则同 [http.ts](http.ts)）。
  */
 import type { ToolSpec } from '../tools/types';
+import { blindRead } from '../runtime/blindShares';
 import { describeError, scoped } from '../runtime/logger';
 import {
   BOOKS_TOOL,
@@ -192,6 +195,13 @@ export class McpRestHandler {
       args = parsed as Record<string, unknown>;
     }
 
+    // 匿名取稿：必须在取 project、选书之前（理由见 server.ts 文件头）。写在地址上的参数一起看，请求体里的优先。
+    const blind = blindRead(name, { ...Object.fromEntries(url.searchParams), ...args });
+    if (blind) {
+      const payload = { ok: !blind.isError, text: blind.text };
+      return wantsStream(req) ? sse(`: open\n\n${sseEvent('result', payload)}`) : json(payload, 200);
+    }
+
     const deps = { backend: this.opts.backend, books: this.opts.books };
     let project = url.searchParams.get('project')?.trim() || undefined;
     if (this.opts.books) {
@@ -208,7 +218,7 @@ export class McpRestHandler {
     }
     const { backend } = picked;
 
-    if ((req.headers.get('accept') ?? '').includes('text/event-stream')) {
+    if (wantsStream(req)) {
       return this.streamCall(name, args, backend, req.signal);
     }
 
@@ -255,10 +265,7 @@ export class McpRestHandler {
       },
     });
 
-    return new Response(body, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' },
-    });
+    return sse(body);
   }
 
   private async execute(
@@ -318,6 +325,17 @@ function stripPrefix(pathname: string, prefix: string): string | undefined {
     return pathname.slice(prefix.length);
   }
   return undefined;
+}
+
+function wantsStream(req: Request): boolean {
+  return (req.headers.get('accept') ?? '').includes('text/event-stream');
+}
+
+function sse(body: string | ReadableStream<Uint8Array>): Response {
+  return new Response(body, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache' },
+  });
 }
 
 function sseEvent(name: string, payload: unknown): string {

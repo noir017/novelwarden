@@ -101,6 +101,7 @@ describe('isForbiddenInternalPath', () => {
       '.novelwarden/.trash',
       '.novelwarden/.trash/chapters/001-雪夜.txt',
       '.novelwarden/.trash/.novelwarden/sessions/s1.json',
+      '.novelwarden/candidates/abc123/index.json',
       '.novelwarden/.0a1b2c.nwtmp',
       '.novelwarden/summaries/.foo.nwtmp',
       '.012345abcdef.nwtmp',

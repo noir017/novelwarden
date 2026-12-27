@@ -95,7 +95,7 @@ describe('旧工程 .novelforge/ 经 .novelwarden/ 路径调用工具', () => {
       const r = await toolOf('read').run(makeCtx(legacy.project), { target });
       assert.equal(r.error, undefined, r.error);
       assert.ok(r.text.includes('旧工程配置'), r.text);
-      assert.ok(r.text.startsWith('config\n'), r.text);
+      assert.match(r.text, /^config · 文件指纹 [0-9a-f]{16}\n/);
     }
   });
 

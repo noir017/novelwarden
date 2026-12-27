@@ -70,13 +70,27 @@ function formatType(prop) {
   if (Array.isArray(prop.enum)) {
     return prop.enum.map((v) => `\`${v}\``).join(' \\| ');
   }
+  if (prop.type === 'array' && prop.items && prop.items.type === 'object') {
+    const fields = prop.items.properties || {};
+    const required = prop.items.required || [];
+    return `{${Object.keys(fields).map((k) => `${k}${required.includes(k) ? '' : '?'}: ${formatType(fields[k])}`).join(', ')}}[]`;
+  }
   if (prop.type === 'array' && prop.items && prop.items.type) {
     return `${prop.items.type}[]`;
   }
   return String(prop.type ?? 'any');
 }
 
+/** 几组参数二选一的工具：光看 required 拼出来的那一句跑不通，这里给全。 */
+const EXAMPLES = {
+  read: '--target chapter:1',
+  edit: '--target chapter:1 --old "<原文>" --new "<改成>"',
+};
+
 function exampleFor(spec) {
+  if (EXAMPLES[spec.name]) {
+    return `novelwarden mcp ${spec.name} ${EXAMPLES[spec.name]}`;
+  }
   const props = (spec.parameters && spec.parameters.properties) || {};
   const required = Array.isArray(spec.parameters && spec.parameters.required) ? spec.parameters.required : [];
   const parts = [`novelwarden mcp ${spec.name}`];

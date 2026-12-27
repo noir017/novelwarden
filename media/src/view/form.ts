@@ -1,5 +1,5 @@
 /**
- * 通用表单弹窗（W3）。一句话、拆细纲两个弹窗都是它。
+ * 通用表单弹窗（W3），供欢迎页「新建一本书」「导入写好的书」等表单使用。
  *
  * 复用 `providerModal` 那一层遮罩：两种形态（插件 webview 与独立版）都装配了它
  * （`shells/shared/panes.ts`），于是这里一份代码两边都能用——不必像独立版的
@@ -38,7 +38,7 @@ export type FormField =
       browse?: { label: string; run(current: string, set: (value: string) => void): void };
     }
   | { kind: 'number'; key: string; label: string; value?: number; min?: number; max?: number; step?: number }
-  /** 几选一（批量写章的模式、这一次用哪个模型）。值是字符串。 */
+  /** 几选一（如模型选择等）。值是字符串。 */
   | { kind: 'select'; key: string; label: string; value?: string; options: SelectOption[] };
 
 /** 下拉框的一项。`group` 相同的相邻几项收进一个 `optgroup`（模型按服务商分组，同对话页）。 */
@@ -85,7 +85,7 @@ export interface FormSpec {
   submitLabel: string;
   /**
    * 提交要点两下（按钮文案两段式，不叠弹窗）：返回第二下的字，第一下只把提交键换成它；
-   * 返回 undefined 就一下提交。任何一个值改了都退回第一段。批量写章「写完即定稿」用它（W9）。
+   * 返回 undefined 就一下提交。任何一个值改了都退回第一段。
    */
   confirm?: (values: FormValues) => string | undefined;
   onSubmit: (values: FormValues) => void;

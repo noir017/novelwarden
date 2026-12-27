@@ -10,12 +10,12 @@ export type { RhythmIssue } from './pipeline';
  * 找出连着几章没有兑现、同一类看点连用、章末没有钩子、这一章什么都没变。
  *
  * - **纯函数、不调模型、不落盘**（第 18 条）：取数在 views/threads.ts，工程页「叙事线」页签、叙事线总览、写前检查共用这一份。
- * - **看点的类型写在每一行行首**（`- 打脸：……`），排细纲与同步的提示词同一句。认不出类型的行照旧是看点，只是不进统计（第 1 条）；
+ * - **看点的类型写在每一行行首**（`- 打脸：……`），与同步提示词同一句。认不出类型的行照旧是看点，只是不进统计（第 1 条）；
  *   一章一条都认不出就当「不知道」，切断连续——老书、作者手写的细纲不误报。
  * - **只摆给作者看**：调研里 inkos 早期为「伏笔只加不收」加了排期、催收，后来又删了，改成「不要因为章龄制造紧迫感」。这里的结论
  *   只进提醒（零调用、不拦人、不进主按钮，第 20 条），不进任何一步的上下文。
  *
- * 问题的形状与说法（`RhythmIssue`、`describeRhythmIssue`）在 model/pipeline.ts：前端也要（批量写章弹窗、工程页那几行），那个文件零 import。
+ * 问题的形状与说法（`RhythmIssue`、`describeRhythmIssue`）在 model/pipeline.ts：前端也要（工程页「叙事线」页签那几行），那个文件零 import。
  */
 
 /** 看点的八种类型。前七种是「兑现」，钩子是章末吊着读者的那一下。 */
@@ -23,7 +23,7 @@ export const HIGHLIGHT_TYPES = ['打脸', '逆袭', '收获', '对决', '反转'
 export type { HighlightType } from './pipeline';
 
 /**
- * 「看点」一行怎么写类型：排细纲（context/prompts.ts 的 `blueprintFormat`）与同步（features/summarizePrompt.ts）同一句，
+ * 「看点」一行怎么写类型：同步（features/summarizePrompt.ts）引用同一句，
  * 认法是下面的 {@link highlightTypeOf}。
  */
 export const HIGHLIGHT_TYPE_RULE = `每条行首先写类型和冒号（如「- 打脸：……」），类型是${HIGHLIGHT_TYPES.join('、')}之一，照抄这几个字；前七种是兑现，钩子是章末吊着读者的那一下`;

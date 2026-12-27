@@ -16,7 +16,8 @@
 | [gender.ts](gender.ts) | 角色卡 `gender` 的归一（`normalizeGender`）与合并口径（`keepGender`：卡上写了的不动）。 |
 | [pipeline.ts](pipeline.ts) | ★ **章节状态与共用纯函数**：章节状态推导（`empty` / `unsynced` / `synced` + `upstreamStale`）、`ChatMode` / `WriteMode`、章名格式化、整理类调用估算与叙事线/节奏提醒。零 import，前端直接打包。 |
 | [settingFile.ts](settingFile.ts) | ★ 架构层两份文档（`config.md`、`premise.md`）的格式与读写。 |
-| [ledgerFile.ts](ledgerFile.ts) | 章节履历 `ledger/…/NNN-标题.jsonl` 的格式：一行一个事件、只追加，信封校验（kind / status / summary / run / textHash / data 上限）、容错读、每一类最新一条；写手那一侧不读它。 |
+| [ledgerFile.ts](ledgerFile.ts) | 章节履历 `ledger/…/NNN-标题.jsonl` 的格式：一行一个事件、只追加，信封校验（kind / status / summary / run / requestId / textHash / data 上限）、容错读、每一类最新一条；写手那一侧不读它。 |
+| [candidate.ts](candidate.ts) | ★ 章节候选稿的格式：`candidate:编号@版本` 的认法、索引的容错解析、拿正文现状判能不能写回、两版差异（行号、字数、专名），改完放回原来的 BOM 与换行，以及分享给盲审时抹掉章标题。纯函数，写手那一侧不读它。 |
 | [reviewFile.ts](reviewFile.ts) | ★ 审核指南 `review.md` 的两节（逻辑审核 / 语感审核）、模板与填写状态；只给审核 agent，写审隔离不进生成链。 |
 | [plotFile.ts](plotFile.ts) | ★ 一章细纲的格式：镜像正文路径、七节加「设定」「叙事线」「故事时间」、梗概的指纹；写之前是计划，定稿后是实际。 |
 | [loreFile.ts](loreFile.ts) | ★ 设定的格式与认法：细纲「设定」一节一行一条、条目的一句话与明面 / 「变化」/「暗设」三分、分类就是目录、写一章时的设定分档（常驻底盘 / 点名 / 命中）与只扩一层的连带（`cascadeLore`）。 |
@@ -24,6 +25,7 @@
 | [markdown.ts](markdown.ts) | 轻量 Markdown 工具：frontmatter 与「## 小节」的解析 / 序列化、取值兜底；解析失败忽略该行、不抛。 |
 | [nameCopies.ts](nameCopies.ts) | ★ 名字的副本：旧版本在卡、设定、细纲、叙事线里另记的名字（`name` / `title` / `no`、开头的标题行），分成与文件名一致（可删）与对不上（不动、报出来）两组。纯函数。 |
 | [fileCache.ts](fileCache.ts) | ★ 按文件缓存解析结果（章节、细纲、角色卡、设定）：每次先看大小与改动时间，没动过才用记着的。 |
+| [readLimits.ts](readLimits.ts) | 一次最多给外部 agent 读多少行、多少字符，普通 `read` 与匿名取稿共用。纯数据、零 import。 |
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、名字能否原样当文件名（`isFileSafeName`）、机器新建对象的落点（`newObjectSlug`，同名不覆盖）与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
 | [castState.ts](castState.ts) | 从细纲「状态变更」按章推算人物最近处境，`sourcedStateOf` 同步过的优先并注明来源（纯函数，不落盘）。 |
@@ -43,6 +45,7 @@
 | [sensitiveWords.ts](sensitiveWords.ts) | 自定义敏感词表 `.novelwarden/sensitive.txt` 的解析（写作体检用），坏行跳过并记原因。 |
 | [paragraphFormat.ts](paragraphFormat.ts) | ★ **正文的分段格式与一键排版**（`paragraphStyle` 三个值，`formatProse` / `layoutProse`）。 |
 | [lexSearch.ts](lexSearch.ts) | 词法检索：汉字二元切分 + BM25，内存建索引、不写盘，`brief` 的设定兜底与「更早·相关」连续性事实用它。纯函数、零 import。 |
+| [textEdits.ts](textEdits.ts) | 一批定点替换同时落在同一份原文上（`applyEditsAtOnce`）：每个 `old` 非空、唯一、互不重叠，一项不对整批不动；与网关逐条替换的 `applyTextEdits` 语义不同。纯函数、零 import。 |
 | [textFind.ts](textFind.ts) | 查找替换的匹配口径（编正则、找全部匹配、`$1` 展开、只换选中的几处），编辑器查找条与全书查找替换共用。 |
 | [bookDir.ts](bookDir.ts) | 新建一本书时的文件夹名（`bookDirName`）。纯函数，前端也打包它。 |
 | [bookFindScope.ts](bookFindScope.ts) | 全书查找替换的范围表与上限（`BOOK_FIND_LIMIT`）。纯数据，前端也打包它。 |

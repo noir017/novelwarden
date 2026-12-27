@@ -269,7 +269,7 @@ function readContextDetail(value: unknown): ContextDetail {
 }
 
 /**
- * 单项覆盖上下文上限，**只给测试用**：走 `readConfig()` 的那几条链（批量写章、定稿）没有地方
+ * 单项覆盖上下文上限，**只给测试用**：走 `readConfig()` 的那几条链（如定稿、补齐等）没有地方
  * 递一份手写配置进去。生产代码从不调用——config.json 里不认这一项，作者能动的只有级别。
  */
 let contextOverride: Partial<ContextLimits> | undefined;

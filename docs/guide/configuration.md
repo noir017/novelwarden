@@ -89,6 +89,7 @@ drafts/                      章节草稿，路径镜像 chapters/，按需创�
 ├── sessions/                对话历史（Git 自动同步默认不收）
 ├── history/                 历史版本（Git 默认不收）
 ├── checkpoints/             存档点（Git 默认不收）
+├── candidates/              章节候选稿：外部 agent 从某一章另开的稿子，一份一个目录、每版一个文件，核准后才写回正文（Git 默认不收）
 ├── novelwarden.db            失败记录与日志历史（SQLite，可随时删）
 └── .trash/                  回收站（Git 自动同步默认不收）
 ```

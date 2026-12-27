@@ -9,7 +9,7 @@
  * - **单飞排队**：同一工程同一时刻只跑一轮同步，同步期间又有新保存则记下待续跑，结束后按节流再跑一轮。
  * - **只管自己的仓库**：工程根必须就是仓库根。在大仓库的子目录里时，`git add -A` 会把别处没写完的改动一起提交推送，别处有没提交的
  *   改动时又次次合不进远端的新提交——所以拒绝开启；以前就开着的停在 `subdir`、只提示一次，作者在工程里自己建了仓库就接着同步。
- * - **内部文件不进 Git**：工程库每记一条日志就变，会话（`sessions/`）与回收站（`.trash/`）也不应进版本库。每轮提交之前先补
+ * - **内部文件不进 Git**：工程库每记一条日志就变，会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）也不应进版本库。每轮提交之前先补
  *   忽略规则、把已跟踪的移出跟踪（{@link keepInternalsOut}），保留本地内容与既有历史；远端带来的那份在合并时就摘掉，本地文件不会被换。
  */
 import { execFile } from 'node:child_process';
@@ -403,9 +403,9 @@ async function resolveCommit(root: string, ref: string): Promise<string | undefi
   }
 }
 
-/** 元数据目录下默认排除进 Git 的内部目录：对话会话与回收站。 */
-const EXCLUDED_META_DIRS = ['sessions', '.trash'] as const;
-/** 写进元数据目录 `.gitignore` 的规则：工程库（连同 `-wal` / `-shm`）、覆盖写临时文件、会话与回收站。 */
+/** 元数据目录下默认排除进 Git 的内部目录：对话会话、回收站与章节候选稿。 */
+const EXCLUDED_META_DIRS = ['sessions', '.trash', 'candidates'] as const;
+/** 写进元数据目录 `.gitignore` 的规则：工程库（连同 `-wal` / `-shm`）、覆盖写临时文件、会话、回收站与候选稿。 */
 const IGNORE_RULES = [...DB_FILES.map((name) => `/${name}*`), '.*.nwtmp', ...EXCLUDED_META_DIRS.map((dir) => `/${dir}/`)];
 
 /**
@@ -445,7 +445,7 @@ function formatSamplePaths(paths: readonly string[]): string {
 /**
  * 判定一条仓库相对路径是否属于禁止进入 Git 的内部文件：
  * - 元数据目录根下的工程库（`novelwarden.db*` / `novelforge.db*`）；
- * - 元数据目录下的会话与回收站（`sessions/`、`.trash/`）；
+ * - 元数据目录下的会话、回收站与候选稿（`sessions/`、`.trash/`、`candidates/`）；
  * - 元数据目录下任意层级的 `.*.nwtmp`；
  * - 工程任意位置的原子写临时文件（`.[0-9a-f]{12}.nwtmp`）。
  */
@@ -526,7 +526,7 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
   if (missing.length > 0) {
     const head = text === '' || text.endsWith('\n') ? text : `${text}\n`;
     try {
-      await writeOnDisk(project, file, `${head}# Novelwarden 的内部文件（日志库、临时文件、会话与回收站），不用进 Git\n${missing.join('\n')}\n`);
+      await writeOnDisk(project, file, `${head}# Novelwarden 的内部文件（日志库、临时文件、会话、回收站与候选稿），不用进 Git\n${missing.join('\n')}\n`);
     } catch (err) {
       const raw = errorText(err);
       throw new InternalExcludeError(
@@ -547,6 +547,7 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
     `${project.novelDirName}/.probe.nwtmp`,
     `${project.novelDirName}/sessions/probe.json`,
     `${project.novelDirName}/.trash/probe.txt`,
+    `${project.novelDirName}/candidates/probe/index.json`,
   ]);
   try {
     for (const rel of await collectExistingForbiddenInNovelDir(project)) {
@@ -593,7 +594,7 @@ async function ensureIgnoreRules(project: NovelProject): Promise<void> {
 
 /**
  * 提交之前把内部文件挡在 Git 外面：元数据目录的 `.gitignore` 缺哪条规则补哪条（作者写的留着），
- * 工程库、临时文件、会话（`sessions/`）与回收站（`.trash/`）若已被跟踪则移出跟踪、保留本地文件与既有历史。
+ * 工程库、临时文件、会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）若已被跟踪则移出跟踪、保留本地文件与既有历史。
  * 没跟踪过、规则也齐时什么都不改。
  * 以前提交进去的临时文件（{@link EVERYTHING}）一起移出。返回这次有没有移出东西。
  * 任何一步失败或规则未生效都会抛出异常、停止本轮同步，不静默放行。
@@ -636,7 +637,7 @@ async function keepInternalsOut(
   return true;
 }
 
-/** 合并远端时顺手摘出跟踪的内部路径（工程库、会话目录、回收站目录），写成 git 的 pathspec。 */
+/** 合并远端时顺手摘出跟踪的内部路径（工程库与 {@link EXCLUDED_META_DIRS}），写成 git 的 pathspec。 */
 function excludedInternalSpecs(project: NovelProject): string[] {
   return [
     ...DB_FILES.map((name) => `:(glob)${project.novelDirName}/${name}*`),
@@ -1202,7 +1203,7 @@ export class GitSyncManager {
             await runLocking(this.project.root, ['add', '-A', '--', ...EVERYTHING]);
             indexTouched = true;
 
-            // 提交前独立核验暂存区：绝不让数据库、临时文件、会话或回收站进入提交与推送
+            // 提交前独立核验暂存区：绝不让数据库、临时文件、会话、回收站或候选稿进入提交与推送
             const forbiddenStaged = await findForbiddenStagedPaths(this.project);
             if (forbiddenStaged.length > 0) {
               await restoreIndex();

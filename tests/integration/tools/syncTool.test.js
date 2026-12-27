@@ -14,13 +14,14 @@
  * | 同步之后只有微改：按已同步算，不调模型 | 第 18 条 (c)：改几个字不该再烧一整章 |
  * | plotUnchanged：同步过的章不调模型标回已同步；没同步过的拒 | 作者说了没改剧情就不用模型再看一遍；计划不能冒充同步 |
  * | markSynced：不调模型落同步指纹（含没同步过的新章）、存基线、先存一版、清掉同步挂着的 ❗；改过再标刷新指纹；没改过不标；没细纲拒；与 plotUnchanged 同带拒 | agent 自己照正文改好细纲后彻底绕开内置模型同步，brief / check 不再报待同步 |
+ * | expectedTextHash：正文不是核对过的那一版就拒，细纲一个字节不动、零调用；不配免模型标记时拒，不悄悄走付费同步 | 看完到标上之间作者可能又改了：不能给没人看过的字盖章 |
  * | 没有可用模型：回 error，不回成功 | 从前回普通文本，agent 当成同步成功了 |
  * | 模型回的东西解析不出：error 写着同步第 N 章失败 | 失败挂在章节上、细纲没动 |
  * | 外层 signal 一断：长任务跟着停，任务表清空，回「已取消」 | 断链后任务照跑、锁不放，agent 再调什么都说「另一个任务在跑」 |
  * | intent：标题同步第 N 章，detail 写预计次数 | 第 4 条：这条路上没有确认框 |
  * | description 写着唯一调模型、一次一章，不提已经拿掉的工具 | 文案口径 |
  */
-const { describe, test, before, after } = require('node:test');
+const { describe, test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
@@ -127,10 +128,10 @@ after(() => {
 });
 
 describe('工具定义本身', () => {
-  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced；costly、mutating', () => {
+  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / expectedTextHash；costly、mutating', () => {
     assert.equal(tool().costly, true);
     assert.equal(tool().mutating, true);
-    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced']);
+    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced', 'expectedTextHash']);
     assert.equal(tool().parameters.properties.chapter.type, 'integer');
     assert.equal(tool().parameters.properties.plotUnchanged.type, 'boolean');
     assert.equal(tool().parameters.properties.markSynced.type, 'boolean');
@@ -471,6 +472,112 @@ describe('markSynced：agent 改好细纲后不调模型标为已同步', () => 
     const r = await run({ chapter: 13, plotUnchanged: true });
     assert.ok(r.error && r.error.includes('还没同步过'), JSON.stringify(r));
     assert.equal((await project.plotOfChapter(await chapterNo(13))).sourceHash, '');
+  });
+});
+
+describe('expectedTextHash：只给核对过的那一版落指纹', () => {
+  const CH = 'chapters/014-核准.md';
+  const PLOT = '.novelwarden/summaries/014-核准.md';
+  const body = (s) => `# 核准\n\n${s}\n`;
+  const approved = '林昭把剑谱还了回去，守阁的老人没有抬头，只说了一句天凉了，让他把门带上，他就在门外站了一会儿。';
+  const chapterNow = async () => {
+    project.invalidate();
+    return (await project.listChapters()).find((c) => c.order === 14);
+  };
+  const readHash = async () =>
+    /正文指纹 ([0-9a-f]{16})/.exec((await bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'read').run(ctx, { target: 'chapter:14' })).text)[1];
+
+  before(async () => {
+    await new bundle.ws.Workspace(project).writePlot({
+      no: 14,
+      title: '核准',
+      upstreamHash: '',
+      done: false,
+      sections: { ...bundle.plotFile.emptyPlotSections(), 梗概: '林昭还剑谱。' },
+    });
+  });
+
+  beforeEach(async () => {
+    t.write(CH, body(approved));
+    await refresh();
+    resetCtx();
+  });
+
+  // 从没同步过的先用 markSynced 标一次，之后 plotUnchanged 才有得标。
+  for (const flag of ['markSynced', 'plotUnchanged']) {
+    test(`${flag}：对得上就标，指纹是核对过的那一版`, async () => {
+      t.write(CH, body(`${approved}${flag === 'markSynced' ? '' : '后来雨停了，檐下的水还在滴，他数到第一百下才转身下楼，走得很慢，像是怕惊动了谁，又像是在等人叫住他。'}`));
+      await refresh();
+      const expectedTextHash = await readHash();
+      const r = await run({ chapter: 14, [flag]: true, expectedTextHash });
+      assert.equal(r.error, undefined, r.error);
+      assert.equal((await project.readPlot(PLOT)).sourceHash, expectedTextHash);
+      assert.equal(fake.calls.length, 0);
+    });
+
+    test(`${flag}：核对之后作者又改了：拒，细纲一个字节不动，不改走调模型的同步`, async () => {
+      const expectedTextHash = await readHash();
+      t.write(CH, body(`${approved}他又折了回来。`));
+      await refresh();
+      const plot = t.read(PLOT);
+      const r = await run({ chapter: 14, [flag]: true, expectedTextHash });
+      const now = (await chapterNow()).contentHash;
+      for (const want of [expectedTextHash, now, '没有落同步指纹', '没有调用模型']) {
+        assert.ok(r.error && r.error.includes(want), `${want}｜${JSON.stringify(r)}`);
+      }
+      assert.equal(t.read(PLOT), plot);
+      assert.equal(fake.calls.length, 0);
+      assert.equal(ctx.usage.calls, 0);
+    });
+
+    // 工具看过一眼、网关还没落指纹的那一瞬间作者存了一次：最后一道在网关里。
+    test(`${flag}：校验完到落指纹之间被改：网关那一道拦下`, async () => {
+      const expectedTextHash = await readHash();
+      const plot = t.read(PLOT);
+      const readPlot = project.readPlot;
+      project.readPlot = async (...args) => {
+        project.readPlot = readPlot;
+        t.write(CH, body(`${approved}抢在落指纹之前改的。`));
+        return readPlot.apply(project, args);
+      };
+      try {
+        // 章节列表里的旧指纹得与细纲的不同，才走得到网关：这里直接调网关的那一个方法。
+        const ws = new bundle.ws.Workspace(project);
+        const method = flag === 'markSynced' ? 'markSynced' : 'markPlotUnchanged';
+        await assert.rejects(ws[method](await chapterNow(), { expectedTextHash }), (e) => e.code === 'conflict' && e.diskHash !== expectedTextHash);
+      } finally {
+        project.readPlot = readPlot;
+      }
+      assert.equal(t.read(PLOT), plot);
+    });
+  }
+
+  test('已同步、现在就是这一版：不用标；给的是别的版本：照样拒，不说「不用标」', async () => {
+    const now = await readHash();
+    await run({ chapter: 14, markSynced: true });
+    await refresh();
+    const same = await run({ chapter: 14, plotUnchanged: true, expectedTextHash: now });
+    assert.ok(same.text.includes('不用标'), JSON.stringify(same));
+    const other = await run({ chapter: 14, plotUnchanged: true, expectedTextHash: '0123456789abcdef' });
+    assert.ok(other.error && other.error.includes('0123456789abcdef'), JSON.stringify(other));
+  });
+
+  test('不带免模型标记却给了它：拿锁前就拒，不走付费同步', async () => {
+    const expectedTextHash = await readHash();
+    for (const extra of [{}, { plotUnchanged: false }, { markSynced: false, plotUnchanged: false }]) {
+      const args = { chapter: 14, expectedTextHash, ...extra };
+      const issue = tool().check(args);
+      assert.ok(issue && issue.includes('只配 plotUnchanged / markSynced'), String(issue));
+      assert.equal((await run(args)).error, issue);
+    }
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('写法不对（空的、不是 16 位指纹）：拒，不当没给', () => {
+    for (const expectedTextHash of ['', 'abc', 'ZZZZZZZZZZZZZZZZ', 1]) {
+      assert.equal(tool().check({ chapter: 14, markSynced: true, expectedTextHash }), 'expectedTextHash 是 read 正文时首行给的 16 位正文指纹。');
+    }
+    assert.equal(tool().check({ chapter: 14, markSynced: true, expectedTextHash: null }), undefined);
   });
 });
 
