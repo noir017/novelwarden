@@ -103,6 +103,15 @@ export type {
 } from './threadsOverview';
 export type { BriefPreview, BriefPreviewSection } from './briefPreview';
 export type { SlicePreview } from './slicePreview';
+export { IMPACT_LIMIT } from './impactPreview';
+export type {
+  ImpactArchive,
+  ImpactGroup,
+  ImpactHit,
+  ImpactKind,
+  ImpactReport,
+  ImpactTarget,
+} from './impactPreview';
 export type {
   TimelineOverview,
   TimelineOverviewCard,

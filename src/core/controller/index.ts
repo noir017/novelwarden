@@ -60,6 +60,8 @@ import { buildThreadsOverview, buildTimelineOverview } from '../views/threads';
 import { buildChapterLedgerDetail, buildLedgerOverview } from '../views/ledger';
 import { buildBriefPreview } from '../views/briefPreview';
 import { buildSlicePreview } from '../views/slicePreview';
+import { buildImpact } from '../views/impact';
+import type { ImpactTarget } from '../protocol';
 import { chapterIndexOf } from '../views/chapterIndex';
 import { DEFAULT_PARAGRAPH_STYLE } from '../model/paragraphFormat';
 import {
@@ -799,6 +801,11 @@ export class ChatController {
         await pushSlicePreview(this, msg.requestId, msg.relPath, msg.chapter);
         return;
 
+      case 'requestImpactPreview':
+        // 工程页章节、细纲、角色、设定行「查看改动影响」：与 MCP impact 同一份聚合（views/impact.ts）。纯读盘、不调模型、不写盘。
+        await pushImpactPreview(this, msg.requestId, msg.target, msg.after, msg.limit);
+        return;
+
       case 'requestTimelineOverview':
         // 编辑区「时间线总览」标签（2026-10-24）要数据：纯读盘、不调模型。回复是广播，前端认 requestId。
         this.post({ type: 'timelineOverview', requestId: msg.requestId, overview: await buildTimelineOverview(this.project) });
@@ -1296,5 +1303,46 @@ async function pushSlicePreview(c: ChatController, requestId: string, relPath: s
   } catch (err) {
     log.warn(`拼「${relPath}」第 ${chapter} 章的切片失败`, describeError(err));
     c.post({ type: 'slicePreview', requestId, relPath, chapter, error: `没拼出来：${describeError(err)}` });
+  }
+}
+
+const IMPACT_KINDS = new Set(['chapter', 'plot', 'character', 'lore']);
+
+/**
+ * 回一份改动影响报告（`requestImpactPreview`）。目标或参数不对、读不出来都回一条带 `error` 的 `impactPreview`，不抛。
+ * 聚合直接走 `views/impact.ts` 的 `buildImpact`，与 MCP `impact` 保持同一口径；只读、不写盘、不调模型。
+ */
+async function pushImpactPreview(
+  c: ChatController,
+  requestId: string,
+  target: ImpactTarget,
+  after?: number,
+  limit?: number
+): Promise<void> {
+  if (!target || typeof target.relPath !== 'string' || !IMPACT_KINDS.has(target.kind)) {
+    c.post({ type: 'impactPreview', requestId, target, error: '只支持查看章节、细纲、角色卡或设定的改动影响。' });
+    return;
+  }
+  if (after !== undefined && (!Number.isInteger(after) || after < 0)) {
+    c.post({ type: 'impactPreview', requestId, target, error: '起始章号要是 ≥ 0 的整数。' });
+    return;
+  }
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1)) {
+    c.post({ type: 'impactPreview', requestId, target, error: '每组上限要是 ≥ 1 的整数。' });
+    return;
+  }
+  try {
+    const res = await buildImpact(c.project, target, {
+      ...(after !== undefined ? { after } : {}),
+      ...(limit !== undefined ? { limit } : {}),
+    });
+    if ('error' in res) {
+      c.post({ type: 'impactPreview', requestId, target, error: res.error });
+      return;
+    }
+    c.post({ type: 'impactPreview', requestId, target, report: res });
+  } catch (err) {
+    log.warn(`算「${target.relPath}」改动影响失败`, describeError(err));
+    c.post({ type: 'impactPreview', requestId, target, error: `没算出改动影响：${describeError(err)}` });
   }
 }

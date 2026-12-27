@@ -12,6 +12,7 @@ import type { ParagraphStyle } from '../model/paragraphFormat';
 import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AnnotationOp } from './annotations';
+import type { ImpactTarget } from './impactPreview';
 
 export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
@@ -243,6 +244,11 @@ export type InMessage =
    * 不写盘）。回 `slicePreview`，带同一个 `requestId`。
    */
   | { type: 'requestSlicePreview'; requestId: string; relPath: string; chapter: number }
+  /**
+   * 工程页章节、细纲、角色、设定行右键「查看改动影响」：改这一份之后后文哪几章、哪几份档案可能受影响
+   * （`views/impact.ts` 的 `buildImpact`，与 MCP `impact` 同一口径；只读、不调模型、不写盘）。回 `impactPreview`，带同一个 `requestId`。
+   */
+  | { type: 'requestImpactPreview'; requestId: string; target: ImpactTarget; after?: number; limit?: number }
   /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。

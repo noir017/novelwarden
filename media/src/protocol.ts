@@ -16,6 +16,12 @@ export type {
   BriefPreview,
   BriefPreviewSection,
   SlicePreview,
+  ImpactArchive,
+  ImpactGroup,
+  ImpactHit,
+  ImpactKind,
+  ImpactReport,
+  ImpactTarget,
   ThreadLineView,
   ThreadsView,
   ThreadUnfiledView,
@@ -363,6 +369,7 @@ export {
 } from '../../src/core/model/manuscriptCheck';
 export type { TermHits } from '../../src/core/model/manuscriptCheck';
 export type { CheckSensitiveTerm, CheckTermsView } from '../../src/core/protocol';
+export { IMPACT_LIMIT } from '../../src/core/protocol/impactPreview';
 
 export type {
   AgentTurnError,

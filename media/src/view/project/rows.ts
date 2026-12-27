@@ -32,6 +32,7 @@ import type {
 import { linkBtn } from '../buttons';
 import { openBriefPreview } from '../briefPreview';
 import { openSlicePreview } from '../slicePreview';
+import { openImpactPreview } from '../impactPreview';
 import { formatWords } from '../format';
 import { onContextMenu } from '../menu';
 import { openPath, vscode } from '../store';
@@ -288,6 +289,15 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
       { label: '进入这一章', run: () => vscode.postMessage({ type: 'selectPlot', plotRelPath: p.relPath }) },
       // 外部 agent 写这一章前调 brief 拿到的原样（只读、不调模型）：作者看它带了什么、省略了什么。
       { label: '预览写前简报', run: () => openBriefPreview(p.no, p.label) },
+      // 改动影响（只读、不自动改稿、不调模型）：同 MCP impact，看后文与档案会被波及哪些。
+      {
+        label: '查看改动影响',
+        run: () =>
+          openImpactPreview(
+            { kind: p.chapterPath ? 'chapter' : 'plot', relPath: p.chapterPath || p.plotPath || p.relPath, no: p.no },
+            p.label
+          ),
+      },
       // 章节履历（只读、不写盘、不调模型）：仅对已有正文文件的章且有内置编辑器时显示。
       ...(p.chapterPath && queryChapterLedger()
         ? [{ label: '章节履历', run: () => commandChapterLedger(p.no) }]
@@ -601,7 +611,13 @@ function buildCharacterRow(f: ProjectFile, depth: number, tree?: ProjectTree): H
     } else {
       items.push({ label: '未在同步过的章里出现，无法自动更新', disabled: true });
     }
-    items.push({ sep: true }, sliceItem(f, tree), { sep: true }, ...entryItems(f.relPath));
+    items.push(
+      { sep: true },
+      sliceItem(f, tree),
+      { label: '查看改动影响', run: () => openImpactPreview({ kind: 'character', relPath: f.relPath }, f.label) },
+      { sep: true },
+      ...entryItems(f.relPath)
+    );
     return items;
   });
   return row;
@@ -666,6 +682,7 @@ function buildLoreRow(f: ProjectFile, depth: number, tree?: ProjectTree): HTMLEl
         ]
       : []),
     sliceItem(f, tree),
+    { label: '查看改动影响', run: () => openImpactPreview({ kind: 'lore', relPath: f.relPath }, f.label) },
     { sep: true },
     ...entryItems(f.relPath),
   ]);
