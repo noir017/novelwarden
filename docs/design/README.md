@@ -8,6 +8,10 @@
 - 旧工程手工迁移指南（一类信息一个写入处）：[docs/migration/single-source.md](../migration/single-source.md)
 - 旧工程迁移指南（名字就是文件名）：[docs/migration/name-from-filename.md](../migration/name-from-filename.md)
 
+## 待确认的设计稿（`specs/`）
+
+- [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
+
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
