@@ -212,7 +212,7 @@ describe('批注：MCP 工具', () => {
     const again = await tool().run(ctx, { action: 'done', target: 'chapter:3', id: 'a1' });
     assert.match(again.error, /没有编号 a1/);
     const reply = await tool().run(ctx, { action: 'reply', target: 'chapter:3', id: 'a1', text: '…' });
-    assert.match(reply.error, /list \/ open \/ done/);
+    assert.match(reply.error, /list \/ open \/ resolve \/ reopen \/ done/);
     const del = await tool().run(ctx, { action: 'delete', target: 'chapter:3', id: 'a1' });
     assert.match(del.error, /有意的/);
     assert.equal(tool().intent({ action: 'list' }).gate, 'auto');
@@ -359,5 +359,74 @@ describe('批注：搬家', () => {
       all.map((f) => f.target),
       ['.novelwarden/characters/林晚.md', 'chapters/003-夜探.txt', 'chapters/旧格式.txt', 'drafts/003-夜探.txt']
     );
+  });
+});
+
+describe('批注：状态流转与摘要统计（GH-12）', () => {
+  test('resolve / reopen / list(status) / open / done 区分；全书摘要与目录只统计待处理', async () => {
+    const target = 'chapters/003-夜探.txt';
+    const text = t.read(target);
+    await bundle.feat.clearAnnotations(ws, project, target);
+    const id1 = await bundle.feat.addAnnotationTo(ws, project, target, {
+      mode: 'modify',
+      note: '换个动作',
+      ...anchorOf(text, '门开了。'),
+    });
+    const id2 = await bundle.feat.addAnnotationTo(ws, project, target, {
+      mode: 'delete',
+      note: '太啰嗦',
+      ...anchorOf(text, '她没说话。'),
+    });
+
+    const beforeSummary = await bundle.views.summarizePendingAnnotations(project);
+    const res = await tool().run(ctx, { action: 'resolve', target, id: id1 });
+    assert.equal(res.error, undefined, res.error);
+    assert.match(res.text, /标为已解决/);
+
+    const afterResolve = await bundle.views.readAnnotations(ws, project, target);
+    const item1 = afterResolve.items.find((i) => i.id === id1);
+    assert.equal(item1.status, 'resolved');
+    assert.equal(item1.quote, '门开了。');
+    assert.equal(item1.note, '换个动作');
+
+    const openList = await tool().run(ctx, { action: 'list', target });
+    assert.doesNotMatch(openList.text, new RegExp(`\\[${id1}\\]`));
+    assert.match(openList.text, new RegExp(`\\[${id2}\\]`));
+
+    const resolvedList = await tool().run(ctx, { action: 'list', target, status: 'resolved' });
+    assert.match(resolvedList.text, new RegExp(`\\[${id1}\\]`));
+    assert.doesNotMatch(resolvedList.text, new RegExp(`\\[${id2}\\]`));
+
+    const allList = await tool().run(ctx, { action: 'list', target, status: 'all' });
+    assert.match(allList.text, new RegExp(`\\[${id1}\\] .*已解决`));
+    assert.match(allList.text, new RegExp(`\\[${id2}\\] .*待处理`));
+
+    const openView = await tool().run(ctx, { action: 'open', target });
+    assert.doesNotMatch(openView.text, new RegExp(`<${id1}>|\\[${id1}\\]`));
+    assert.match(openView.text, new RegExp(`<${id2}>`));
+
+    const afterSummary = await bundle.views.summarizePendingAnnotations(project);
+    assert.equal(afterSummary.total, beforeSummary.total - 1);
+    assert.equal(await bundle.views.openAnnotationCount(project, target), 1);
+
+    // resolve all 标为已解决（保留记录），不同于 done（删除）
+    const resAll = await tool().run(ctx, { action: 'resolve', target, id: 'all' });
+    assert.match(resAll.text, /已将 .* 的 1 条待处理批注标为已解决/);
+    const openWhenNone = await tool().run(ctx, { action: 'open', target });
+    assert.match(openWhenNone.text, /没有待处理批注.*另有 2 条已解决/);
+
+    // reopen 恢复待处理且保留 quote / note
+    const re = await tool().run(ctx, { action: 'reopen', target, id: id1 });
+    assert.equal(re.error, undefined, re.error);
+    assert.match(re.text, /已重新打开/);
+    const reopened = (await bundle.views.readAnnotations(ws, project, target)).items.find((i) => i.id === id1);
+    assert.equal(reopened.status, undefined);
+    assert.equal(reopened.quote, '门开了。');
+    assert.equal(reopened.note, '换个动作');
+
+    // done 仍按删除语义移除条目
+    const del = await tool().run(ctx, { action: 'done', target, id: id2 });
+    assert.equal(del.error, undefined, del.error);
+    assert.equal((await bundle.views.readAnnotations(ws, project, target)).items.length, 1);
   });
 });

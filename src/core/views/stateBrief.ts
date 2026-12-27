@@ -30,7 +30,7 @@ import { parseChapterFileName } from '../model/chapterFile';
 import { buildPipelineIndex, buildPlotPipeline } from './pipeline';
 import type { PipelineIndex, PlotPipeline } from './pipeline';
 import { rhythmOf } from './threads';
-import { annotatedRefOf, listAnnotationFiles } from './annotations';
+import { annotatedRefOf, summarizePendingAnnotations } from './annotations';
 
 /** 清单最多点名几章，超了写「等 N 章」。 */
 export const STALE_LIST_LIMIT = 5;
@@ -89,12 +89,9 @@ export async function buildStateBrief(
     const rest = rhythm.length > STALE_LIST_LIMIT ? `；等 ${rhythm.length} 处` : '';
     lines.push(`节奏提醒（交给作者判断，不要为它自己重排细纲）：${named}${rest}`);
   }
-  // 批注：只报数目（在文件里的都是还没处理的）与在哪几份上，内容由 agent 自己 `annotations open` 去看。
-  const annotated = (await listAnnotationFiles(project))
-    .map((f) => ({ target: f.target, open: f.items.length }))
-    .filter((f) => f.open > 0);
-  if (annotated.length > 0) {
-    const total = annotated.reduce((n, f) => n + f.open, 0);
+  // 批注：只统计待处理项（已解决不计）与在哪几份上，内容由 agent 自己 `annotations open` 去看。
+  const { total, files: annotated } = await summarizePendingAnnotations(project);
+  if (total > 0) {
     // 与 `annotations list / open` 首行同一个对象名（同号多份正文、孤儿细纲、被批文件已删的退回路径）。
     const named = (
       await Promise.all(

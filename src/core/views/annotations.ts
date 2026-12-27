@@ -15,6 +15,7 @@ import {
   Annotation,
   AnchorState,
   AnnotatedView,
+  isAnnotationOpen,
   locateAnnotation,
   paragraphAt,
   parseAnnotationDoc,
@@ -159,14 +160,27 @@ async function walk(dir: string, project: NovelProject, depth = 0): Promise<stri
   return out;
 }
 
-/** 这一份文件有几条批注（都是还没处理的；`read` 工具在末尾提一句用）。读不到当 0。 */
+/** 这一份文件有几条待处理批注（已解决不计；`read` 工具、Agent 附件与全书汇总用）。读不到当 0。 */
 export async function openAnnotationCount(project: NovelProject, targetRel: string): Promise<number> {
   const target = normalizeRel(targetRel);
   if (!target) {
     return 0;
   }
   const raw = await readRaw(project, project.annotationPathFor(target));
-  return raw ? parseAnnotationDoc(raw).items.length : 0;
+  return raw ? parseAnnotationDoc(raw).items.filter(isAnnotationOpen).length : 0;
+}
+
+/** 全书待处理批注汇总（仅统计待处理项，供工程简报、目录总览与 GH-9 全书汇总复用）。 */
+export interface PendingAnnotationSummary {
+  total: number;
+  files: Array<{ target: string; open: number }>;
+}
+
+export async function summarizePendingAnnotations(project: NovelProject): Promise<PendingAnnotationSummary> {
+  const files = (await listAnnotationFiles(project))
+    .map((f) => ({ target: f.target, open: f.items.filter(isAnnotationOpen).length }))
+    .filter((f) => f.open > 0);
+  return { total: files.reduce((n, f) => n + f.open, 0), files };
 }
 
 /**
@@ -176,6 +190,7 @@ export async function openAnnotationCount(project: NovelProject, targetRel: stri
 export function agentHowLines(ref: string): string[] {
   return [
     `改正文用 edit（target=${ref}）：old 照抄正文原字，不带批注标记。${ANNOTATION_SCOPE_RULE}`,
+    `需要保留处理记录时用 annotations resolve（target=${ref}，id=批注编号 或 all）标为已解决；重开用 annotations reopen。`,
     `全部处理完用 annotations done（target=${ref}，id=all）一次清空，不用回应。`,
     `有拿不准的就只逐条 annotations done（target=${ref}，id=批注编号）删处理好的；拿不准的不改也不删，在对话里说清楚为什么，留给作者。`,
   ];
@@ -205,7 +220,7 @@ export async function annotatedViewOf(
   const raw = (await readRaw(project, project.annotationPathFor(target))) ?? '';
   const items = parseAnnotationDoc(raw).items;
   let text: string | undefined;
-  if (items.length > 0) {
+  if (items.some(isAnnotationOpen)) {
     try {
       text = (await ws.read(target)).text;
     } catch {

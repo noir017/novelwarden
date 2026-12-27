@@ -121,6 +121,28 @@ describe('批注：消息', () => {
     assert.deepEqual([item.quote, item.start, item.end], ['门开了。', 2, 6]);
   });
 
+  test('标为已解决 / 重新打开：保留 id / quote / note；全已解决时不挂交给 Agent 的附件', async () => {
+    posted = [];
+    await controller.handle({ type: 'annotationOp', requestId: 'op-res', path: CH, op: { kind: 'resolve', id: 'a1' } });
+    assert.equal(lastOf('annotationOpDone').ok, true);
+    let item = lastOf('annotations').items[0];
+    assert.equal(item.status, 'resolved');
+    assert.equal(item.quote, '门开了。');
+
+    if (!ACP_SKIP) {
+      posted = [];
+      await controller.handle({ type: 'attachAnnotations', paths: [CH] });
+      assert.equal(posted.filter((m) => m.type === 'agentAttachments').length, 0, '只有已解决批注时不挂附件');
+    }
+
+    posted = [];
+    await controller.handle({ type: 'annotationOp', requestId: 'op-reopen', path: CH, op: { kind: 'reopen', id: 'a1' } });
+    assert.equal(lastOf('annotationOpDone').ok, true);
+    item = lastOf('annotations').items[0];
+    assert.equal(item.status, undefined);
+    assert.equal(item.quote, '门开了。');
+  });
+
   test('交给 Agent：有待处理批注的才挂附件、不重复挂；发送时生成带标记的全文', { skip: ACP_SKIP }, async () => {
     posted = [];
     await controller.handle({ type: 'attachAnnotations', paths: [CH, 'chapters/没有批注.txt'] });

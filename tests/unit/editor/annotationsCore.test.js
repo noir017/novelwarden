@@ -51,7 +51,7 @@ describe('locateLive', () => {
       { id: 'a2', quote: '不在里面', start: 0, end: 4 },
     ];
     const out = c.locateLive(text, items);
-    assert.deepEqual(out.get('a1'), { start, end: start + 10 });
+    assert.deepEqual(out.get('a1'), { start, end: start + 10, state: 'exact' });
     assert.equal(out.has('a2'), false);
   });
 });

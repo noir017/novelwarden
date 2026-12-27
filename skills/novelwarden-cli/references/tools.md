@@ -161,13 +161,14 @@ novelwarden mcp sync --chapter 1
 
 ## `annotations`（写盘）
 
-作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 其它，可以附一句说明。可用的 action：list=列目录：哪几份有批注、每条一句（给了 target 就只列那一份）。内容用 open 看（不调模型）；open=看一份的批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾（不调模型，要 target）；done=批注处理完了：删掉一条，或 id=all 清空这一份（先存一版，作者在 Agent 页上能连正文一起撤销）。拿不准的不要删（不调模型，要 target / id）。处理批注的流程：open 那个对象或文件（拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有）→ 照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ 全部处理完用 done id=all 一次清空（批注不要回应）；有拿不准的就只逐条 done 处理好的，拿不准的不改也不删，在对话里说清楚为什么，留给作者。
+作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 其它，可以附一句说明。支持待处理 / 已解决状态。可用的 action：list=列目录：按状态列出哪几份有批注、每条一句（默认 open 待处理，可传 status=resolved|all；给了 target 就只列那一份）。内容用 open 看（不调模型）；open=看一份的待处理批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾（不含已解决项）（不调模型，要 target）；resolve=标为已解决：保留编号、引文和意见，不再算待处理（与 done 删除不同；id=all 解决这一份全部待处理，先存一版可撤销）（不调模型，要 target / id）；reopen=重新打开已解决的批注，恢复为待处理（先存一版可撤销）（不调模型，要 target / id）；done=删除批注：从批注文件里移掉一条，或 id=all 清空这一份（先存一版可撤销；要保留处理记录请用 resolve）。拿不准的不要删（不调模型，要 target / id）。处理批注的流程：open 那个对象或文件（默认只给待处理项，拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有，list 可传 status=open|resolved|all 按状态筛选）→ 照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ 改完后：要保留处理记录用 resolve 标为已解决（保留编号、引文和意见，id=all 解决全部待处理，reopen 可恢复待处理）；要直接从批注文件删掉用 done（id=all 清空这一份）。有拿不准的不改、不解决也不删，在对话里说清楚为什么，留给作者。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `action` | `list` \| `open` \| `done` | 是 | 要执行哪个动作。 |
-| `target` | string | 否 | 被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / done 必填；list 不给就列全书。 |
-| `id` | string | 否 | 批注编号（如 a3），open 的标记与末尾都写着；done 写 all 清空这一份的全部批注。 |
+| `action` | `list` \| `open` \| `resolve` \| `reopen` \| `done` | 是 | 要执行哪个动作。 |
+| `target` | string | 否 | 被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / resolve / reopen / done 必填；list 不给就列全书。 |
+| `id` | string | 否 | 批注编号（如 a3），open 的标记与末尾都写着；resolve 写 all 解决这一份的全部待处理批注，done 写 all 清空这一份的全部批注。 |
+| `status` | `open` \| `resolved` \| `all` | 否 | 按状态筛选（仅 list 生效）：open 待处理（默认）、resolved 已解决、all 全部。 |
 
 ```sh
 novelwarden mcp annotations --action list

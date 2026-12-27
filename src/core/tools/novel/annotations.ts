@@ -25,7 +25,15 @@ import { clip, text } from './naming';
 import { isTargetError, mapLegacyMeta, parseTarget, resolveForRead } from './locator';
 import type { ParsedTarget } from './locator';
 import { normalizeRel } from '../../workspace';
-import { clipQuoteText, modeSpec } from '../../model/annotation';
+import {
+  AnnotationStatusFilter,
+  annotationStatus,
+  clipQuoteText,
+  isAnnotationOpen,
+  isAnnotationResolved,
+  modeSpec,
+  statusLabel,
+} from '../../model/annotation';
 import {
   AnnotationFile,
   LocatedAnnotation,
@@ -35,7 +43,13 @@ import {
   listAnnotationFiles,
   readAnnotations,
 } from '../../views/annotations';
-import { clearAnnotations, closeAnnotation } from '../../features/annotations';
+import {
+  clearAnnotations,
+  closeAnnotation,
+  reopenAnnotation,
+  resolveAllAnnotations,
+  resolveAnnotation,
+} from '../../features/annotations';
 
 /** `done` 的 `id` 写这个就是清空这一份。 */
 const ALL_ID = 'all';
@@ -46,35 +60,40 @@ const LIST_LIMIT = 60;
 export const annotationsTool = defineActionTool({
   name: 'annotations',
   summary:
-    '作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 其它，可以附一句说明。',
+    '作者在编辑器里给正文、细纲、角色卡等文件留的批注：选中一段，标上删除 / 修改 / 增加 / 其它，可以附一句说明。支持待处理 / 已解决状态。',
   usage:
-    '处理批注的流程：open 那个对象或文件（拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有）→ ' +
-    '照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ 全部处理完用 done id=all 一次清空（批注不要回应）；' +
-    '有拿不准的就只逐条 done 处理好的，拿不准的不改也不删，在对话里说清楚为什么，留给作者。',
+    '处理批注的流程：open 那个对象或文件（默认只给待处理项，拿到带 <aN>…</aN> 标记的全文，末尾是每条批注的说明与处理要求；全书的先用 annotations list 找出哪几份有，list 可传 status=open|resolved|all 按状态筛选）→ ' +
+    '照末尾的要求用 edit 改正文（old 照抄正文原字、不带标记）→ ' +
+    '改完后：要保留处理记录用 resolve 标为已解决（保留编号、引文和意见，id=all 解决全部待处理，reopen 可恢复待处理）；要直接从批注文件删掉用 done（id=all 清空这一份）。' +
+    '有拿不准的不改、不解决也不删，在对话里说清楚为什么，留给作者。',
 
   params: {
     target: str(
-      '被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / done 必填；list 不给就列全书。'
+      '被批的那一个：对象名（chapter:3、plot:3、character:名…）或任意可批注文件的工程内相对路径。open / resolve / reopen / done 必填；list 不给就列全书。'
     ),
-    id: str('批注编号（如 a3），open 的标记与末尾都写着；done 写 all 清空这一份的全部批注。'),
+    id: str('批注编号（如 a3），open 的标记与末尾都写着；resolve 写 all 解决这一份的全部待处理批注，done 写 all 清空这一份的全部批注。'),
+    status: str('按状态筛选（仅 list 生效）：open 待处理（默认）、resolved 已解决、all 全部。', ['open', 'resolved', 'all']),
   },
 
   actions: {
     list: {
-      label: '列目录：哪几份有批注、每条一句（给了 target 就只列那一份）。内容用 open 看',
+      label: '列目录：按状态列出哪几份有批注、每条一句（默认 open 待处理，可传 status=resolved|all；给了 target 就只列那一份）。内容用 open 看',
       costly: false,
       gate: 'auto',
-      uses: ['target'],
+      uses: ['target', 'status'],
       async run(ctx, args) {
         const one = text(args.target) ? await annotatedOf(ctx, text(args.target)) : undefined;
+        const rawStatus = text(args.status).toLowerCase();
+        const status: AnnotationStatusFilter =
+          rawStatus === 'resolved' || rawStatus === 'all' ? rawStatus : 'open';
         const files = one
           ? [await readAnnotations(ctx.workspace, ctx.project, one.rel)]
           : await listAnnotationFiles(ctx.project, ctx.workspace);
-        return { text: await renderList(ctx, files, one), calls: 0 };
+        return { text: await renderList(ctx, files, one, status), calls: 0 };
       },
     },
     open: {
-      label: '看一份的批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾',
+      label: '看一份的待处理批注：全文原样，批注处插着 <aN>…</aN> 编号标记，每条的说明与处理要求在末尾（不含已解决项）',
       costly: false,
       gate: 'auto',
       uses: ['target'],
@@ -83,13 +102,93 @@ export const annotationsTool = defineActionTool({
         const one = await annotatedOf(ctx, text(args.target));
         const view = await annotatedViewOf(ctx.workspace, ctx.project, one.rel);
         if (view.open === 0) {
+          const file = await readAnnotations(ctx.workspace, ctx.project, one.rel);
+          const resolved = file.items.filter(isAnnotationResolved).length;
+          if (resolved > 0) {
+            return {
+              text: `${one.ref} 没有待处理批注（另有 ${resolved} 条已解决，可用 annotations list target=${one.ref} status=resolved 查看）。`,
+              calls: 0,
+            };
+          }
           return { text: `${one.ref} 没有批注（annotations list 列出全书还有哪几份有）。`, calls: 0 };
         }
         return { text: [one.note, view.text].filter(Boolean).join('\n'), calls: 0 };
       },
     },
+    resolve: {
+      label: '标为已解决：保留编号、引文和意见，不再算待处理（与 done 删除不同；id=all 解决这一份全部待处理，先存一版可撤销）',
+      costly: false,
+      uses: ['target', 'id'],
+      requires: ['target', 'id'],
+      intent(args): ToolIntent {
+        const all = text(args.id).toLowerCase() === ALL_ID;
+        return {
+          gate: 'mutating',
+          title: all ? '将全部待处理批注标为已解决' : `将批注 ${text(args.id)} 标为已解决`,
+          detail: text(args.target),
+        };
+      },
+      async run(ctx, args) {
+        const one = await annotatedOf(ctx, text(args.target));
+        if (text(args.id).toLowerCase() === ALL_ID) {
+          let n: number;
+          try {
+            n = await resolveAllAnnotations(ctx.workspace, ctx.project, one.rel);
+          } catch (err) {
+            throw new ArgError(err instanceof Error ? err.message : String(err));
+          }
+          return {
+            text:
+              n > 0
+                ? `已将 ${one.ref} 的 ${n} 条待处理批注标为已解决（保留编号、引文与意见；需要恢复用 reopen，要删除用 done）。`
+                : `${one.ref} 没有待处理批注。`,
+            calls: 0,
+          };
+        }
+        let res;
+        try {
+          res = await resolveAnnotation(ctx.workspace, ctx.project, one.rel, text(args.id));
+        } catch (err) {
+          throw new ArgError(err instanceof Error ? err.message : String(err));
+        }
+        return {
+          text: res.changed
+            ? `已将 ${one.ref} 的批注 ${res.item.id}（${modeSpec(res.item.mode).label}）标为已解决（保留编号、引文与意见；需要恢复用 reopen，要删除用 done）。`
+            : `${one.ref} 的批注 ${res.item.id} 本来就是已解决状态。`,
+          calls: 0,
+        };
+      },
+    },
+    reopen: {
+      label: '重新打开已解决的批注，恢复为待处理（先存一版可撤销）',
+      costly: false,
+      uses: ['target', 'id'],
+      requires: ['target', 'id'],
+      intent(args): ToolIntent {
+        return {
+          gate: 'mutating',
+          title: `重新打开批注 ${text(args.id)}`,
+          detail: text(args.target),
+        };
+      },
+      async run(ctx, args) {
+        const one = await annotatedOf(ctx, text(args.target));
+        let res;
+        try {
+          res = await reopenAnnotation(ctx.workspace, ctx.project, one.rel, text(args.id));
+        } catch (err) {
+          throw new ArgError(err instanceof Error ? err.message : String(err));
+        }
+        return {
+          text: res.changed
+            ? `已重新打开 ${one.ref} 的批注 ${res.item.id}（${modeSpec(res.item.mode).label}），恢复为待处理。`
+            : `${one.ref} 的批注 ${res.item.id} 本来就是待处理状态。`,
+          calls: 0,
+        };
+      },
+    },
     done: {
-      label: '批注处理完了：删掉一条，或 id=all 清空这一份（先存一版，作者在 Agent 页上能连正文一起撤销）。拿不准的不要删',
+      label: '删除批注：从批注文件里移掉一条，或 id=all 清空这一份（先存一版可撤销；要保留处理记录请用 resolve）。拿不准的不要删',
       costly: false,
       uses: ['target', 'id'],
       requires: ['target', 'id'],
@@ -193,15 +292,43 @@ async function missingAnnotated(ctx: ToolContext, parsed: ParsedTarget): Promise
   return undefined;
 }
 
-async function renderList(ctx: ToolContext, files: AnnotationFile[], one: Annotated | undefined): Promise<string> {
-  const picked = files.filter((f) => f.items.length > 0).map((f) => ({ file: f, items: f.items }));
+function matchesStatus(item: LocatedAnnotation, status: AnnotationStatusFilter): boolean {
+  if (status === 'all') {
+    return true;
+  }
+  return status === 'resolved' ? isAnnotationResolved(item) : isAnnotationOpen(item);
+}
+
+async function renderList(
+  ctx: ToolContext,
+  files: AnnotationFile[],
+  one: Annotated | undefined,
+  status: AnnotationStatusFilter
+): Promise<string> {
+  const picked = files
+    .map((f) => ({ file: f, items: f.items.filter((item) => matchesStatus(item, status)) }))
+    .filter((f) => f.items.length > 0);
   const total = picked.reduce((n, f) => n + f.items.length, 0);
   if (total === 0) {
-    return `${one ? `${one.ref} ` : '全书'}没有批注。`;
+    const scope = one ? `${one.ref} ` : '全书';
+    if (status === 'open') {
+      const resolvedTotal = files.reduce((n, f) => n + f.items.filter(isAnnotationResolved).length, 0);
+      if (resolvedTotal > 0) {
+        return `${scope}没有待处理批注（另有 ${resolvedTotal} 条已解决，可用 status=resolved 或 status=all 查看）。`;
+      }
+      return `${scope}没有批注。`;
+    }
+    return status === 'resolved' ? `${scope}没有已解决批注。` : `${scope}没有批注。`;
   }
-  const lines: string[] = [
-    `批注 ${total} 条，在 ${picked.length} 份文件上。要处理哪一份就 open 它（target=下面的小标题），拿到带标记的全文与处理要求。`,
-  ];
+  const openTotal = picked.reduce((n, f) => n + f.items.filter(isAnnotationOpen).length, 0);
+  const resolvedTotal = total - openTotal;
+  const head =
+    status === 'open'
+      ? `待处理批注 ${total} 条，在 ${picked.length} 份文件上。要处理哪一份就 open 它（target=下面的小标题），拿到带标记的全文与处理要求。`
+      : status === 'resolved'
+        ? `已解决批注 ${total} 条，在 ${picked.length} 份文件上。需要恢复处理时用 reopen。`
+        : `批注 ${total} 条（待处理 ${openTotal}、已解决 ${resolvedTotal}），在 ${picked.length} 份文件上。要处理待处理项就 open 它（target=下面的小标题）。`;
+  const lines: string[] = [head];
   if (one?.note) {
     lines.push(one.note);
   }
@@ -220,7 +347,7 @@ async function renderList(ctx: ToolContext, files: AnnotationFile[], one: Annota
         break;
       }
       shown++;
-      lines.push(renderItem(item));
+      lines.push(renderItem(item, status === 'all'));
     }
   }
   if (shown < total) {
@@ -230,9 +357,16 @@ async function renderList(ctx: ToolContext, files: AnnotationFile[], one: Annota
 }
 
 /** 目录里的一条：编号、模式、在哪、作者说了什么（一行）。 */
-function renderItem(item: LocatedAnnotation): string {
+function renderItem(item: LocatedAnnotation, showStatus = false): string {
   const spec = modeSpec(item.mode);
-  const where = item.hit ? `第 ${item.hit.para} 段` : '原文已改动';
+  const where = item.hit
+    ? item.hit.state === 'moved'
+      ? `第 ${item.hit.para} 段（位置已移）`
+      : item.hit.state === 'fuzzy'
+        ? `第 ${item.hit.para} 段（近似定位）`
+        : `第 ${item.hit.para} 段`
+    : '原文已改动';
+  const statusPart = showStatus ? ` · ${statusLabel(annotationStatus(item))}` : '';
   const note = item.note.trim() ? clip(item.note.replace(/\s*\n\s*/g, ' '), 80) : `（没写说明）${clipQuoteText(item.quote, 30)}`;
-  return `- [${item.id}] ${spec.label} · ${where}：${note}`;
+  return `- [${item.id}] ${spec.label}${statusPart} · ${where}：${note}`;
 }

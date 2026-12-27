@@ -26,7 +26,7 @@ import type { ChangeLine } from '../../model/slice';
 import { foreshadowingOf, isForeshadowClosed, threadStatus } from '../../model/threadFile';
 import type { ThreadFileBase } from '../../model/threadFile';
 import { isLeadCard } from '../../context/layers/render';
-import { listAnnotationFiles } from '../../views/annotations';
+import { summarizePendingAnnotations } from '../../views/annotations';
 import { buildCastIndex } from '../../views/cast';
 import { buildLoreIndex } from '../../views/lore';
 import { PipelineIndex, PlotPipeline, buildPipelineIndex, duplicateChapterNos } from '../../views/pipeline';
@@ -156,7 +156,7 @@ const REVIEW_STATE: Record<'missing' | 'template' | 'written', string> = {
 
 async function overview(project: NovelProject): Promise<{ text: string; count: number }> {
   const index = await buildPipelineIndex(project);
-  const [cards, entries, threadPaths, layout, styleUntouched, review, global, annotationFiles, loose] = await Promise.all([
+  const [cards, entries, threadPaths, layout, styleUntouched, review, global, pendingAnnotations, loose] = await Promise.all([
     project.listCharacters(),
     project.listLore(),
     project.listThreadPaths(),
@@ -164,7 +164,7 @@ async function overview(project: NovelProject): Promise<{ text: string; count: n
     project.styleGuideUntouched(),
     project.reviewGuideState(),
     project.readGlobalSummary(),
-    listAnnotationFiles(project),
+    summarizePendingAnnotations(project),
     looseFiles(project),
   ]);
   const filled = await project.settingFilled({ config: index.config, characters: cards, lore: entries, chapters: index.chapters });
@@ -208,7 +208,7 @@ async function overview(project: NovelProject): Promise<{ text: string; count: n
   out.push(namesLine('设定', byName(entries.map((e) => formatTarget(project, e.relPath, tindex))), 'lore'));
   out.push(namesLine('叙事线', threadPaths.map((rel) => formatTarget(project, rel, tindex)), 'thread'));
 
-  const openNotes = annotationFiles.reduce((n, f) => n + f.items.length, 0);
+  const openNotes = pendingAnnotations.total;
   const others: string[] = [];
   if (openNotes > 0) {
     others.push(`- 待处理批注 ${openNotes} 条：annotations list`);

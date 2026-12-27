@@ -20,6 +20,10 @@ export type AnnotationOp =
   | { kind: 'close'; id: string }
   /** 「清空本文件批注」：这一份的全部移掉（旧版在历史版本里，编号不重置）。 */
   | { kind: 'clear' }
+  /** 「标为已解决」：保留编号、引文与说明，不再算待处理（旧版在历史版本里）。 */
+  | { kind: 'resolve'; id: string }
+  /** 「重新打开」：恢复为待处理（旧版在历史版本里）。 */
+  | { kind: 'reopen'; id: string }
   /** 「重新圈定」：这一条改圈编辑区里选中的那段（见 `features/annotations.ts` 的 `reanchorAnnotation`）。 */
   | ({ kind: 'reanchor'; id: string } & AnnotationAnchor);
 

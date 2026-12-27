@@ -10,13 +10,14 @@
  * （core 的 `followTextChange`，压在批注上的改动并进批注——agent 改的、整份写回的走那一条），前端重问一次批注就对上了。
  */
 import { ANNOTATION_MODES, locateAnnotation } from '../protocol';
-import type { Annotation, AnnotationMode } from '../protocol';
+import type { AnchorState, Annotation, AnnotationMode } from '../protocol';
 import type { TextChange } from './history';
 
 /** 一条批注此刻在编辑区里的位置。 */
 export interface LiveRange {
   start: number;
   end: number;
+  state?: AnchorState;
 }
 
 /** 一处改动之后这一段挪到哪里。整段都删掉了是 undefined。在两头紧挨着的插入算在外面。 */
@@ -37,9 +38,9 @@ export function mapLiveRange(r: LiveRange, change: TextChange): LiveRange | unde
   return end > start ? { start, end } : undefined;
 }
 
-/** 高亮镜像层上的一段：模式定颜色，当前看着的那一条另加一个 class。 */
-export function annotationClass(mode: AnnotationMode, current = false): string {
-  return `ed-hl-ann ed-hl-ann-${mode}${current ? ' ed-hl-ann-current' : ''}`;
+/** 高亮镜像层上的一段：模式定颜色，已解决降噪展示，当前看着的那一条另加一个 class。 */
+export function annotationClass(mode: AnnotationMode, current = false, resolved = false): string {
+  return `ed-hl-ann ed-hl-ann-${mode}${resolved ? ' ed-hl-ann-resolved' : ''}${current ? ' ed-hl-ann-current' : ''}`;
 }
 
 /** 按编辑区里的字定位全部批注（第一次拿到、或者批注换了）。找不到的不在结果里。 */
@@ -48,7 +49,7 @@ export function locateLive(text: string, items: readonly Annotation[]): Map<stri
   for (const item of items) {
     const hit = locateAnnotation(text, item);
     if (hit) {
-      out.set(item.id, { start: hit.start, end: hit.end });
+      out.set(item.id, { start: hit.start, end: hit.end, state: hit.state });
     }
   }
   return out;
@@ -61,7 +62,7 @@ export function locateLive(text: string, items: readonly Annotation[]): Map<stri
  */
 export function agentPrompt(scope: { path?: string; count: number }): string {
   const how =
-    '照每条批注末尾的说明与处理要求改，改正文用 edit；全部处理完用 annotations done id=all 清空，有拿不准的只逐条 done 处理好的，拿不准的不改不删，在对话里说清楚。';
+    '照每条批注末尾的说明与处理要求改，改正文用 edit；处理完可用 annotations resolve 标为已解决（保留记录）或用 annotations done id=all 清空，有拿不准的只逐条处理已完成的，拿不准的不改不删，在对话里说清楚。';
   return scope.path
     ? `处理 ${scope.path} 上的 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没有附件就先用 annotations open target=${scope.path} 看。${how}`
     : `处理全书 ${scope.count} 条待处理批注。带 <aN> 标记的全文在附件里；没挂上的几份先用 annotations list 找、annotations open 看。${how}`;

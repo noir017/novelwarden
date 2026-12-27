@@ -138,7 +138,7 @@ describe('故意不给的动作', () => {
 describe('认不出的动作', () => {
   test('列出这个工具可用的动作，且只列它自己的', async () => {
     const r = await toolOf('annotations').run(ctx, { action: '把书写完' });
-    assert.equal(r.error, '认不出动作「把书写完」。annotations 可用的是：list / open / done。');
+    assert.equal(r.error, '认不出动作「把书写完」。annotations 可用的是：list / open / resolve / reopen / done。');
   });
 
   // 旧提示词里最常见的错：拿已经删掉的 summary 的动作来调。列表里看得见这个工具能做什么。
@@ -149,7 +149,7 @@ describe('认不出的动作', () => {
 
   test('action 必填', async () => {
     const r = await toolOf('annotations').run(ctx, {});
-    assert.equal(r.error, 'action 是必填的。annotations 可用的是：list / open / done。');
+    assert.equal(r.error, 'action 是必填的。annotations 可用的是：list / open / resolve / reopen / done。');
   });
 
   test('前后的空白不算', async () => {

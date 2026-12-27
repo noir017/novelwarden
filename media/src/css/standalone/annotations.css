@@ -27,6 +27,7 @@
   --nf-ann-add-bg: rgba(115, 201, 145, 0.16);
   --nf-ann-other-bg: rgba(160, 160, 160, 0.22);
   --nf-ann-current-bg: rgba(255, 210, 90, 0.42);
+  --nf-ann-resolved-bg: rgba(128, 128, 128, 0.12);
 }
 
 :root[data-theme='light'] {
@@ -37,6 +38,7 @@
   --nf-ann-add-bg: rgba(46, 139, 87, 0.12);
   --nf-ann-other-bg: rgba(110, 110, 110, 0.16);
   --nf-ann-current-bg: rgba(255, 170, 0, 0.4);
+  --nf-ann-resolved-bg: rgba(110, 110, 110, 0.1);
 }
 
 :root[data-theme='sepia'] {
@@ -47,6 +49,7 @@
   --nf-ann-add-bg: rgba(61, 122, 58, 0.14);
   --nf-ann-other-bg: rgba(110, 90, 60, 0.16);
   --nf-ann-current-bg: rgba(200, 130, 20, 0.38);
+  --nf-ann-resolved-bg: rgba(110, 90, 60, 0.1);
 }
 
 /* ---- annotations 图层 */
@@ -71,6 +74,11 @@
 
 :where(.ed-mirror) mark.ed-hl-ann-other {
   background: var(--nf-ann-other-bg);
+}
+
+:where(.ed-mirror) mark.ed-hl-ann-resolved {
+  background: var(--nf-ann-resolved-bg);
+  text-decoration: none;
 }
 
 :where(.ed-mirror) mark.ed-hl-ann-current {
@@ -106,10 +114,32 @@
   background: var(--nf-ann-other-bg);
 }
 
+.ann-status {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.ann-status-open {
+  background: rgba(226, 192, 141, 0.18);
+  color: var(--vscode-foreground);
+}
+
+.ann-status-resolved {
+  background: var(--nf-ann-resolved-bg);
+  color: var(--vscode-descriptionForeground);
+}
+
 .ann-where,
 .ann-id {
   font-size: 11px;
   color: var(--vscode-descriptionForeground);
+}
+
+.ann-where-warn {
+  color: var(--nf-ann-delete);
 }
 
 .ann-id {
@@ -147,6 +177,7 @@
 .ann-tip-head,
 .ann-item-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -266,7 +297,8 @@ body.nf-focus .wb-side.an-open {
   gap: 4px;
 }
 
-.ann-view.active {
+.ann-view.active,
+.ann-filter.active {
   outline: 2px solid var(--vscode-focusBorder);
   outline-offset: -2px;
 }
@@ -309,6 +341,11 @@ body.nf-focus .wb-side.an-open {
   border-left-color: var(--nf-ann-add);
 }
 
+.ann-item-resolved {
+  opacity: 0.78;
+  border-left-color: var(--vscode-panel-border);
+}
+
 .ann-item.picked {
   background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.15));
 }
@@ -332,6 +369,7 @@ body.nf-focus .wb-side.an-open {
 
 .ann-item-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   margin-top: 6px;
 }
