@@ -16,6 +16,7 @@
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-27-candidate-review-design.md](specs/2026-12-27-candidate-review-design.md) | 作者审阅章节候选稿 | 章节列表与编辑区入口、手机连续阅读、版本对比、采纳与放弃、跨端刷新（方案已确认，待实现） |
 | [2026-12-27-brief-continuity-review-design.md](specs/2026-12-27-brief-continuity-review-design.md) | 写前上下文与审核改进 | 手动同步时交带正文原句的连续性事实，简报提示事实缺口、在旧事实后面接上后来的变化、核对原句，写手与审核员独立查证前文（产品部分已落地，旧章回填待定） |
 | [2026-12-27-chapter-candidates-design.md](specs/2026-12-27-chapter-candidates-design.md) | 章节候选稿与代理审改 | 跨会话传稿、匿名盲审、局部修改、版本核验与正式写回；允许多个写手同时交稿（已落地） |
 | [2026-12-18-name-from-filename-design.md](specs/2026-12-18-name-from-filename-design.md) | 名字只存一处 | 章、角色卡、设定、叙事线的名字就是文件名；改名只改文件名（工程页与 MCP `rename` 共用），撤销即改回原名；旧工程「整理名字副本」 |
