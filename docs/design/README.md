@@ -10,6 +10,7 @@
 
 ## 待确认的设计稿（`specs/`）
 
+- [章节候选稿与代理审改](specs/2026-12-27-chapter-candidates-design.md) 约定跨会话传稿、匿名盲审、局部修改、版本核验与正式写回。
 - [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
 
 ## 当前有效设计稿（`specs/`）
