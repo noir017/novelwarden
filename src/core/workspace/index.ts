@@ -1040,9 +1040,12 @@ export class Workspace {
    *
    * 只对同步过的章（细纲有 `sourceHash`）：没同步过的细纲还是计划，刷上指纹等于伪造同步。改之前细纲先存
    * 一版历史（`force`，不受节流），撤销走历史版本或改动账。返回细纲路径；没同步过、正文不在了返回 undefined。
+   *
+   * 给了 `expectedTextHash`（调用方核准的那一版正文的指纹）：落指纹之前拿此刻磁盘上的正文比，对不上抛
+   * {@link WsConflictError}，什么都不写。{@link markSynced} 同。
    */
-  async markPlotUnchanged(chapter: Chapter): Promise<string | undefined> {
-    return this.stampSynced(chapter, { firstTime: false, note: '标为未改剧情之前' });
+  async markPlotUnchanged(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+    return this.stampSynced(chapter, { ...opts, firstTime: false, note: '标为未改剧情之前' });
   }
 
   /**
@@ -1051,14 +1054,14 @@ export class Workspace {
    * 从没同步过的新章也能首次落指纹（细纲已由 agent 照正文整理过，不再是计划）。改之前细纲先存一版历史，可撤销。
    * 返回细纲路径；没有细纲、正文读不出返回 undefined。
    */
-  async markSynced(chapter: Chapter): Promise<string | undefined> {
-    return this.stampSynced(chapter, { firstTime: true, note: '标为已同步之前' });
+  async markSynced(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+    return this.stampSynced(chapter, { ...opts, firstTime: true, note: '标为已同步之前' });
   }
 
   /** {@link markPlotUnchanged} 与 {@link markSynced} 共用：把细纲的 `sourceHash` 刷成正文现在的指纹并存同步基线。 */
   private async stampSynced(
     chapter: Chapter,
-    opts: { firstTime: boolean; note: string }
+    opts: { firstTime: boolean; note: string; expectedTextHash?: string }
   ): Promise<string | undefined> {
     // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
     const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
@@ -1072,6 +1075,10 @@ export class Workspace {
       return undefined;
     }
     const now = hash(body);
+    // 校验与下面落的指纹出自同一次读：核对过的是哪一版，标的就是哪一版。
+    if (opts.expectedTextHash !== undefined && opts.expectedTextHash !== now) {
+      throw new WsConflictError(body, now);
+    }
     if (plot.sourceHash !== now) {
       await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: opts.note });
       if (!(await this.restampPlotChain(plot.relPath, { sourceHash: now }))) {

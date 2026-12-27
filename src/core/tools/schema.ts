@@ -27,15 +27,32 @@
  * `{target, offset, limit}`（target 是一个字符串 `chapter:12`）好过 `{target: {kind, chapterNo}}`。嵌套
  * 对象是模型最容易填错的地方，而填错的表现是一次白花的往返。所以
  * {@link validateToolDef} **直接拒绝嵌套对象属性**，不是靠人记得。
+ *
+ * 只放行一种：**元素只有标量字段的对象数组**（{@link objArray}），给「一次交几处修改」（`edit` 的
+ * `edits: [{old, new}]`）用。拆成几次调用，中间就会留下只改了一半的稿；拆成两个并排的数组，模型
+ * 数错一格就张冠李戴。元素里再套对象或数组照旧拒绝；缺字段、多字段、类型不对由 {@link checkArgs}
+ * 说清是第几项。
  */
 import type { ToolDef } from './types';
 
+type ScalarType = 'string' | 'number' | 'integer' | 'boolean';
+
+/** 对象数组的元素：字段只有标量。 */
+interface ItemObjectSchema {
+  type: 'object';
+  properties: Record<string, PropSchema>;
+  required: string[];
+  additionalProperties: false;
+}
+
 interface PropSchema {
-  type: 'string' | 'number' | 'integer' | 'boolean' | 'array';
+  type: ScalarType | 'array';
   description: string;
-  items?: { type: 'string' | 'number' | 'integer' | 'boolean' };
+  items?: { type: ScalarType } | ItemObjectSchema;
   enum?: string[];
 }
+
+const SCALAR_TYPES: readonly string[] = ['string', 'number', 'integer', 'boolean'] satisfies ScalarType[];
 
 export function str(description: string, values?: string[]): PropSchema {
   return values ? { type: 'string', description, enum: values } : { type: 'string', description };
@@ -51,6 +68,11 @@ export function bool(description: string): PropSchema {
 
 export function strArray(description: string): PropSchema {
   return { type: 'array', description, items: { type: 'string' } };
+}
+
+/** 对象数组，元素的字段只能是标量（见文件头）。`required` 缺省是全部字段。 */
+export function objArray(description: string, props: Record<string, PropSchema>, required: string[] = Object.keys(props)): PropSchema {
+  return { type: 'array', description, items: { type: 'object', properties: props, required, additionalProperties: false } };
 }
 
 /**
@@ -109,24 +131,49 @@ export function validateToolDef(def: ToolDef, seen: ReadonlySet<string>): string
     if (type === 'object') {
       return `参数 ${key} 是嵌套对象。摊平成几个标量参数（{path, offset, limit} 好过 {target:{…}}）`;
     }
-    if (type === 'array' && items?.type === undefined) {
-      return `参数 ${key} 是数组但没说元素类型`;
-    }
-    if (type === 'array' && items?.type === 'object') {
-      return `参数 ${key} 是对象数组。摊平它`;
+    if (type === 'array') {
+      if (items?.type === undefined) {
+        return `参数 ${key} 是数组但没说元素类型`;
+      }
+      if (items.type === 'object') {
+        const issue = itemObjectIssue(key, items);
+        if (issue) {
+          return issue;
+        }
+      } else if (!SCALAR_TYPES.includes(String(items.type))) {
+        return `参数 ${key} 的元素不是标量。摊平它`;
+      }
     }
   }
 
-  const required = schema.required ?? [];
+  return requiredIssue(schema.required, props);
+}
+
+/** 对象数组的元素：字段要列出来、都是标量、各有说明；再套一层就拒。 */
+function itemObjectIssue(key: string, items: Record<string, unknown>): string | undefined {
+  const fields = isPlainObject(items.properties) ? items.properties : {};
+  if (Object.keys(fields).length === 0) {
+    return `参数 ${key} 是对象数组但没列出元素的字段。列出来，或者摊平它`;
+  }
+  for (const [name, field] of Object.entries(fields)) {
+    if (!isPlainObject(field) || !SCALAR_TYPES.includes(String(field.type))) {
+      return `参数 ${key} 的元素里 ${name} 不是标量：对象数组的元素只能有标量字段，再嵌套就摊平它`;
+    }
+    if (typeof field.description !== 'string' || !field.description.trim()) {
+      return `参数 ${key} 的元素里 ${name} 没有 description——模型看不出该填什么`;
+    }
+  }
+  const issue = requiredIssue(items.required, fields);
+  return issue && `参数 ${key} 的元素：${issue}`;
+}
+
+function requiredIssue(raw: unknown, props: Record<string, unknown>): string | undefined {
+  const required = raw ?? [];
   if (!Array.isArray(required)) {
     return 'required 必须是数组';
   }
-  for (const key of required) {
-    if (!(key in props)) {
-      return `required 里的 ${String(key)} 不在 properties 里`;
-    }
-  }
-  return undefined;
+  const stray = required.find((key) => !(String(key) in props));
+  return stray === undefined ? undefined : `required 里的 ${String(stray)} 不在 properties 里`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -160,6 +207,12 @@ export function checkArgs(parameters: Record<string, unknown>, args: Record<stri
     if (!matchesType(prop.type, value) || (items && !(value as unknown[]).every((v) => matchesType(items.type, v)))) {
       return `${key} 应该是${TYPE_NAMES[prop.type]}${items ? `（元素是${TYPE_NAMES[items.type]}）` : ''}。`;
     }
+    if (items?.type === 'object') {
+      const issue = checkItems(key, items, value as Record<string, unknown>[]);
+      if (issue) {
+        return issue;
+      }
+    }
     if (prop.enum && !prop.enum.includes(value as string)) {
       return `${key} 只能是：${prop.enum.join(' / ')}。`;
     }
@@ -167,15 +220,46 @@ export function checkArgs(parameters: Record<string, unknown>, args: Record<stri
   return undefined;
 }
 
-const TYPE_NAMES: Record<PropSchema['type'], string> = {
+/** 对象数组逐项查：缺字段、多字段、类型。第几项从 1 数，与 `applyEditsAtOnce` 的报错同一个数法。 */
+function checkItems(key: string, items: ItemObjectSchema, list: readonly Record<string, unknown>[]): string | undefined {
+  for (let i = 0; i < list.length; i++) {
+    const at = `${key} 第 ${i + 1} 项`;
+    const item = list[i];
+    const missing = items.required.filter((name) => item[name] === undefined || item[name] === null);
+    if (missing.length > 0) {
+      return `${at}缺少：${missing.map((name) => `${name}（${items.properties[name]?.description ?? ''}）`).join('；')}`;
+    }
+    for (const [name, value] of Object.entries(item)) {
+      if (value === undefined || value === null) {
+        continue;
+      }
+      const field = Object.hasOwn(items.properties, name) ? items.properties[name] : undefined;
+      if (!field) {
+        return `${at}没有 ${name} 这个字段。可用的是：${Object.keys(items.properties).join(' / ')}。`;
+      }
+      if (!matchesType(field.type, value)) {
+        return `${at}的 ${name} 应该是${TYPE_NAMES[field.type]}。`;
+      }
+      if (field.enum && !field.enum.includes(value as string)) {
+        return `${at}的 ${name} 只能是：${field.enum.join(' / ')}。`;
+      }
+    }
+  }
+  return undefined;
+}
+
+type ValueType = PropSchema['type'] | 'object';
+
+const TYPE_NAMES: Record<ValueType, string> = {
   string: '字符串',
   number: '数字',
   integer: '整数',
   boolean: 'true / false',
   array: '数组',
+  object: '对象',
 };
 
-function matchesType(type: PropSchema['type'], value: unknown): boolean {
+function matchesType(type: ValueType, value: unknown): boolean {
   switch (type) {
     case 'string':
       return typeof value === 'string';
@@ -187,5 +271,7 @@ function matchesType(type: PropSchema['type'], value: unknown): boolean {
       return typeof value === 'boolean';
     case 'array':
       return Array.isArray(value);
+    case 'object':
+      return isPlainObject(value);
   }
 }

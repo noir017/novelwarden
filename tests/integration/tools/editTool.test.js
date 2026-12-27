@@ -1,7 +1,7 @@
 /**
  * `edit` 工具：定点替换。
  *
- * 五件事：
+ * 七件事：
  *
  * 1. **唯一才改**——命中多处且没给 all 时报错，且错误里说清几处。
  * 2. **找不到时指路「先 read 一遍」**，否则模型会把同一个 old 再发一遍。
@@ -10,8 +10,10 @@
  * 5. **指纹链不断**：改细纲只动小节文字，正文落盘时记在细纲 frontmatter 上的 `writtenFrom`
  *    原样留着——于是改过细纲之后，同号那一章的正文如实挂 ⟳（细纲在正文之后改过）。
  *    定稿记的 `sourceHash` 也在同一份 frontmatter 里，同样原样留着：定稿过的章只挂 ⟳，不被拉回。
+ * 6. **`edits` 一次改几处**：都在同一份原文里定位，只写一次盘；一项不对整批不落盘，守卫与单处一道不少。
+ * 7. **`baseHash`**：不是调用方读到的那一版就拒。
  */
-const { describe, test, before, after } = require('node:test');
+const { describe, test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
@@ -55,6 +57,7 @@ before(async () => {
     tools: './src/core/tools/novel/index.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     db: './src/core/runtime/db.ts',
+    history: './src/core/workspace/history.ts',
   });
 
   h = makeFakeHost({ name: 'standalone', settings: () => ({}) });
@@ -342,15 +345,13 @@ describe('工具定义本身', () => {
     assert.ok(!tool().costly, String(tool().costly));
   });
 
-  test('参数是扁平的四个标量', () => {
-    const props = tool().parameters.properties;
-    assert.deepEqual(Object.keys(props).sort(), ['all', 'new', 'old', 'target']);
-    assert.ok(Object.values(props).every((p) => p.type !== 'object'), JSON.stringify(props));
-  });
-
-  // 不收 edits 数组：一次一处，出错时状态清楚。
-  test('不收多处批量编辑', () => {
-    assert.ok(!('edits' in tool().parameters.properties), JSON.stringify(tool().parameters.properties));
+  test('参数除 edits 外都是标量；edits 的元素只有 old / new 两个必填字符串', () => {
+    const { edits, ...scalars } = tool().parameters.properties;
+    assert.deepEqual(Object.keys(scalars).sort(), ['all', 'baseHash', 'new', 'old', 'target']);
+    assert.ok(Object.values(scalars).every((p) => p.type === 'string' || p.type === 'boolean'), JSON.stringify(scalars));
+    assert.deepEqual(Object.entries(edits.items.properties).map(([k, p]) => [k, p.type]), [['old', 'string'], ['new', 'string']]);
+    assert.deepEqual(edits.items.required, ['old', 'new']);
+    assert.deepEqual(tool().parameters.required, ['target']);
   });
 
   test('描述里说清了 old 要逐字相同且唯一', () => {
@@ -432,5 +433,202 @@ describe('#小节：只在这一节里改，改完当场校验', () => {
     const r = await run({ target: 'character:林昀#身份', old: '外门弟子。', new: '第 3 章起是内门弟子。' });
     assert.equal(r.error, undefined, r.error);
     assert.ok(r.text.includes('plot:N#状态变更'), r.text);
+  });
+});
+
+/** 一次改几处（设计稿验收第 2 条）：同一份原文定位，只写一次盘；哪一项不对，磁盘上一个字节都不动。 */
+describe('edits：一次改几处', () => {
+  const REL = 'chapters/020-长夜.txt';
+  // BOM、CRLF、空行、行首全角空格、结尾两个换行都在：没改到的地方逐字节照旧。
+  const RAW = '\uFEFF　　雨下了三天。\r\n\r\n林默走了过去。\r\n　　「你来了。」她说。\r\n\r\n\r\n灯灭了，他没有说话。\r\n天亮了。\r\n\r\n';
+  let writes;
+
+  const bytes = () => require('node:fs').readFileSync(t.rel(REL));
+  const batch = (edits, extra = {}) => run({ target: 'chapter:20', edits, ...extra });
+
+  beforeEach(() => {
+    t.write(REL, RAW);
+    project.invalidate();
+    resetCtx();
+    writes = 0;
+    const write = ctx.workspace.write.bind(ctx.workspace);
+    ctx.workspace.write = (...args) => {
+      writes += 1;
+      return write(...args);
+    };
+  });
+
+  test('五处一起换：只写一次盘，BOM、CRLF、空行与没改到的字照旧', async () => {
+    const r = await batch([
+      { old: '灯灭了', new: '灯还亮着' },
+      { old: '三天', new: '三夜' },
+      { old: '走了过去', new: '走过去' },
+      { old: '「你来了。」她说。\n\n\n', new: '她没抬头。\n\n' },
+      { old: '天亮了。', new: '' },
+    ]);
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.startsWith('已替换 5 处：chapter:20'), r.text);
+    assert.equal(writes, 1);
+    assert.equal(
+      bytes().toString('utf8'),
+      '\uFEFF　　雨下了三夜。\r\n\r\n林默走过去。\r\n　　她没抬头。\r\n\r\n灯还亮着，他没有说话。\r\n\r\n\r\n'
+    );
+    const snaps = await bundle.history.listSnapshots(project, REL);
+    assert.equal(snaps.length, 1, JSON.stringify(snaps));
+  });
+
+  const good = [{ old: '三天', new: '三夜' }, { old: '走了过去', new: '走过去' }];
+  for (const [name, third, ...wants] of [
+    ['第 3 项找不到', { old: '没有这句', new: 'x' }, '第 3 项', '找不到'],
+    ['第 3 项命中多处', { old: '了', new: 'x' }, '第 3 项', '不唯一'],
+    ['第 3 项与前面的交叠', { old: '林默走了', new: 'x' }, '第 3 项', '第 2 项'],
+    ['第 3 项接着前一项改完的字', { old: '默走过去', new: 'x' }, '第 3 项', '找不到'],
+  ]) {
+    test(`${name}：整批不落盘，说清第几项`, async () => {
+      const before_ = bytes();
+      const r = await batch([...good, third, { old: '天亮了', new: '天黑了' }]);
+      for (const want of [...wants, '整批没有落盘']) {
+        assert.ok(r.error && r.error.includes(want), `${want}｜${JSON.stringify(r)}`);
+      }
+      assert.equal(writes, 0);
+      assert.ok(bytes().equals(before_), '磁盘上一个字节都不动');
+    });
+  }
+
+  test('与 old / new / all 互斥；空数组、空 old、形状不对都在动手前拒', async () => {
+    const registry = bundle.tools.createNovelTools(ctx);
+    for (const [args, want] of [
+      [{ edits: good, old: '甲' }, 'old'],
+      [{ edits: good, new: '' }, 'new'],
+      [{ edits: good, all: false }, 'all'],
+      [{ edits: [] }, '至少给一项'],
+      [{ edits: [good[0], { old: '', new: 'x' }] }, '第 2 项的 old 是空的'],
+      [{ edits: [good[0], { old: '走了过去' }] }, '第 2 项缺少：new'],
+      [{ edits: [{ ...good[0], all: true }] }, '第 1 项没有 all'],
+      [{ edits: ['三天'] }, 'edits 应该是数组'],
+      [{ edits: '三天' }, 'edits 应该是数组'],
+      [{}, 'old 是必填的'],
+    ]) {
+      const issue = registry.check('edit', { target: 'chapter:20', ...args });
+      assert.ok(issue && issue.includes(want), `${JSON.stringify(args)}｜${issue}`);
+      assert.equal((await run({ target: 'chapter:20', ...args })).error, issue);
+    }
+    assert.equal(writes, 0);
+  });
+
+  test('没用 edits 的调用缺 old：报错与从前逐字一致', () => {
+    const registry = bundle.tools.createNovelTools(ctx);
+    for (const args of [{ new: 'x' }, { old: '', new: 'x' }, { old: null, new: 'x' }, { old: 1, new: 'x' }]) {
+      assert.equal(
+        registry.check('edit', { target: 'chapter:20', ...args }),
+        'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。',
+        JSON.stringify(args)
+      );
+    }
+  });
+
+  test('照抄进来的批注标记逐项去掉', async () => {
+    const r = await batch([{ old: '雨下了<a1>三天</a1>', new: '雨下了三夜' }, { old: '天亮了', new: '<a2>天黑了</a2>' }]);
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('4 个批注标记已去掉'), r.text);
+    const now = bytes().toString('utf8');
+    assert.ok(now.includes('雨下了三夜。') && now.includes('天黑了。') && !now.includes('<a'), now);
+  });
+
+  test('旧调用照旧：单处替换回执一字不差', async () => {
+    const r = await run({ target: 'chapter:20', old: '三天', new: '三夜' });
+    assert.equal(r.text, '已替换 1 处：chapter:20');
+  });
+});
+
+/** 批量走的是与单处同一条路：该拒的一样拒，而且是整批拒——合格的那几项也不落盘。 */
+describe('edits：守卫一道不少', () => {
+  const REL = '.novelwarden/summaries/021-守卫.md';
+  const fine = { old: '林昀翻墙', new: '林昀绕路' };
+  let before_;
+
+  beforeEach(async () => {
+    resetCtx();
+    t.write(
+      REL,
+      [
+        '---', 'sourceHash: 0123456789abcdef', 'targetWords: 2000', '---', '',
+        '## 梗概', '', '林昀翻墙。', '', '## 关键事件', '', '- 林昀翻墙进去', '',
+        '## 状态变更', '', '一段手写的老话', '- 林昀：受伤', '', '## 连续性事实', '', '- 令牌在林昀手里', '',
+      ].join('\n')
+    );
+    project.invalidate();
+    before_ = t.read(REL);
+  });
+
+  for (const [name, bad, want] of [
+    ['机器字段', { old: 'sourceHash: 0123456789abcdef', new: 'sourceHash: fedcba9876543210' }, '程序记的账（sourceHash）'],
+    ['连续性事实', { old: '令牌在林昀手里', new: '令牌丢了' }, '连续性事实'],
+    ['结构小节里新写的行', { old: '- 林昀：受伤', new: '- 重伤了一整晚' }, '认不出是谁的'],
+    ['自定义小节', { old: '- 林昀翻墙进去', new: '- 林昀翻墙进去\n\n## 场景节拍\n\n一二三' }, '同步时会被抹掉'],
+  ]) {
+    test(`${name}：拒，同一批里合格的那一项也不落盘`, async () => {
+      const r = await run({ target: 'plot:21', edits: [{ ...fine, old: '林昀翻墙。', new: '林昀绕路。' }, bad] });
+      assert.ok(r.error && r.error.includes(want), JSON.stringify(r));
+      assert.equal(t.read(REL), before_);
+    });
+  }
+
+  test('带 #小节：每一项都只在这一节里找，节外有的说出来', async () => {
+    const ok = await run({ target: 'plot:21#关键事件', edits: [fine, { old: '进去', new: '进门' }] });
+    assert.equal(ok.error, undefined, ok.error);
+    assert.ok(t.read(REL).includes('- 林昀绕路进门') && t.read(REL).includes('## 梗概\n\n林昀翻墙。'), t.read(REL));
+    const now = t.read(REL);
+    const r = await run({ target: 'plot:21#关键事件', edits: [{ old: '进门', new: 'x' }, { old: '林昀翻墙', new: 'y' }] });
+    assert.ok(r.error && r.error.includes('第 2 项') && r.error.includes('old 在「关键事件」这一节之外出现 1 处'), JSON.stringify(r));
+    assert.equal(t.read(REL), now);
+  });
+});
+
+describe('baseHash：不是读到的那一版就拒', () => {
+  const REL = 'chapters/022-改稿.txt';
+  const fingerprints = async () => {
+    const head = (await bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'read').run(ctx, { target: 'chapter:22' })).text.split('\n')[0];
+    return { text: /正文指纹 ([0-9a-f]{16})/.exec(head)[1], file: /文件指纹 ([0-9a-f]{16})/.exec(head)[1] };
+  };
+
+  beforeEach(() => {
+    resetCtx();
+    t.write(REL, '\uFEFF他走了过去。\r\n灯灭了。\r\n');
+    project.invalidate();
+  });
+
+  test('对得上：照改（BOM、CRLF 的文件也对得上），单处与批量都认', async () => {
+    const one = await run({ target: 'chapter:22', old: '走了过去', new: '走过去', baseHash: (await fingerprints()).file });
+    assert.equal(one.error, undefined, one.error);
+    const many = await run({ target: 'chapter:22', edits: [{ old: '灯灭了', new: '灯亮着' }], baseHash: (await fingerprints()).file });
+    assert.equal(many.error, undefined, many.error);
+    assert.equal(t.read(REL), '\uFEFF他走过去。\r\n灯亮着。\r\n');
+  });
+
+  // 只在末尾添了个空行：正文指纹不变，文件指纹变了，照样算改过。
+  for (const [name, now] of [
+    ['改了字', '\uFEFF他走了过去。\r\n灯灭了，又亮了。\r\n'],
+    ['只在末尾添了空行', '\uFEFF他走了过去。\r\n灯灭了。\r\n\r\n'],
+  ]) {
+    test(`读完之后作者${name}：拒，哪怕 old 还找得到`, async () => {
+      const { file } = await fingerprints();
+      t.write(REL, now);
+      project.invalidate();
+      for (const args of [{ old: '走了过去', new: '走过去' }, { edits: [{ old: '走了过去', new: '走过去' }] }]) {
+        const r = await run({ target: 'chapter:22', baseHash: file, ...args });
+        assert.ok(r.error && r.error.includes('不是你读的那一版') && r.error.includes(file), JSON.stringify(r));
+        assert.equal(t.read(REL), now);
+      }
+    });
+  }
+
+  test('错拿正文指纹来填：说清要的是文件指纹；写法不对的动手前就拒', async () => {
+    const { text } = await fingerprints();
+    const r = await run({ target: 'chapter:22', old: '走了过去', new: '走过去', baseHash: text });
+    assert.ok(r.error && r.error.includes('文件指纹'), JSON.stringify(r));
+    for (const baseHash of ['', 'abc', 'absent']) {
+      assert.ok(tool().check({ target: 'chapter:22', old: 'a', new: 'b', baseHash }).includes('16 位文件指纹'), baseHash);
+    }
   });
 });

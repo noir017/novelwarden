@@ -8,7 +8,7 @@
  *
  * ## 先在工具层改完、校验过，再一次落盘
  *
- * 1. 读盘（`ws.read`），圈定范围：带 `#小节` 时只在这一节的正文里匹配（与 `read` 报的行号同一套，`model/markdown.ts`
+ * 1. 读盘（`ws.read`），给了 `baseHash` 先核对，再圈定范围：带 `#小节` 时只在这一节的正文里匹配（与 `read` 报的行号同一套，`model/markdown.ts`
  *    的 `sectionSpan`），否则整份。
  * 2. 在范围里跑网关同一份 `applyTextEdits`：`old` 命中多处且没给 `all` 报错、不猜改哪一处；找不到报错并指路「先 read」，
  *    限定了小节、节外却有的，说出来在哪。
@@ -20,16 +20,29 @@
  *    读完到写之前作者改过就报冲突），越界、回收站、保护路径、大小上限照样在网关里拦；记账（细纲的 `upstreamHash`）
  *    照样在 handler 里记。
  *
- * ## 不做多处批量编辑
+ * ## 一次改几处（`edits`）
  *
- * 不收 `edits: [{old,new}]` 数组。一次一处，出错时状态清楚（网关那一层虽然支持「要么全成要么全不成」，但模型拿到
- * 「第 3 条对不上，整批没落盘」之后往往会重发一份改了一半的批次）。
+ * `edits: [{old,new}]` 与 `old` / `new` / `all` 二选一。每一项都在**改之前的同一份原文**里定位（带 `#小节` 时只在这一节里），
+ * 各自非空、唯一、互不重叠（`model/textEdits.ts` 的 `applyEditsAtOnce`）；一项不对整批不落盘，报错写明第几项、为什么。合成全文
+ * 之后走的是与单处同一条路：同样的守卫、同一次 `ws.write`，只存一版历史。
+ *
+ * 从前不收，是怕「第 3 条对不上，整批没落盘」之后模型重发一份改了一半的批次。那是逐条接着改的毛病：每条的原文取决于前一条
+ * 改完的样子，错一条后面全要重算。同一份原文定位就没有这回事——整批失败时原文没动，改好那一项原样重发即可；反过来一处一处
+ * 调，五处改到第三处失败，留下的才是没人看过的半成品，还多出两版历史。
+ *
+ * ## 照哪一版改的（`baseHash`）
+ *
+ * 第 4 步的乐观锁只管「这一次调用读到写之间」。调用方可能十分钟前就读了，所以可以带上它读到的那一版的文件指纹：读盘之后先比，
+ * 对不上就拒，不去新文字里碰运气找 `old`。
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
-import { bool, objectSchema, str } from '../schema';
-import { clip, text } from './naming';
+import { bool, checkArgs, objArray, objectSchema, str } from '../schema';
+import { clip, given, text } from './naming';
 import { WsConflictError, WsError, applyTextEdits } from '../../workspace';
 import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
+import { hash } from '../../model/fs';
+import { TEXT_HASH_RE } from '../../model/ledgerFile';
+import { applyEditsAtOnce } from '../../model/textEdits';
 import { clearFailures } from '../../runtime/errorLog';
 import { describeError, scoped } from '../../runtime/logger';
 import { asString, exactSectionMatch, hasContent, inspectFrontmatter, sectionSpan, setFrontmatterField } from '../../model/markdown';
@@ -73,6 +86,12 @@ import { candidateEditIssue, candidateIntent, editCandidateTarget, isCandidateTa
 
 const log = scoped('MCP');
 
+/** 工具条上最多列几处改动，其余说「另有 N 处」。 */
+const INTENT_EDITS = 10;
+
+/** 要改的那几处：单处带 `all`，批量一次给几项。 */
+type EditRequest = { old: string; new: string; all: boolean } | { edits: { old: string; new: string }[] };
+
 export const editTool: ToolDef = {
   name: 'edit',
   mutating: true,
@@ -86,13 +105,19 @@ export const editTool: ToolDef = {
       return candidateIntent(args, '改');
     }
     const p = parseTarget(args.target);
+    // 这里在参数校验之前就会被调到，`edits` 可能什么形状都有。
+    const batch = Array.isArray(args.edits) ? (args.edits as ({ old?: unknown; new?: unknown } | null)[]) : undefined;
+    const pair = (e: { old?: unknown; new?: unknown } | null): string[] => [
+      `原文：${clip(text(e?.old))}`,
+      `改成：${clip(text(e?.new)) || '（删掉）'}`,
+    ];
     return {
       gate: 'mutating',
-      title: `改${isTargetError(p) ? '（target 写错了）' : labelOfParsed(p)}里的一段文字`,
+      title: `改${isTargetError(p) ? '（target 写错了）' : labelOfParsed(p)}里的${batch ? ` ${batch.length} 处` : '一段'}文字`,
       detail: [
         isTargetError(p) ? '' : targetName(p),
-        `原文：${clip(text(args.old))}`,
-        `改成：${clip(text(args.new)) || '（删掉）'}`,
+        ...(batch ? batch.slice(0, INTENT_EDITS).flatMap(pair) : pair(args)),
+        batch && batch.length > INTENT_EDITS ? `另有 ${batch.length - INTENT_EDITS} 处没列。` : '',
         args.all === true ? '范围里所有出现的地方都改。' : '',
       ]
         .filter(Boolean)
@@ -105,6 +130,9 @@ export const editTool: ToolDef = {
     '带 #小节 时只在这一节里找（如 plot:12#状态变更）；改已存在的文件也可以给工程内相对路径。' +
     'old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，' +
     '这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。' +
+    '同一个对象要改几处时用 edits 一次交齐（与 old / new / all 二选一）：每一项的 old 都在改之前的原文里找，各自唯一、互不重叠，' +
+    '不能接着前一项改完的字再改；有一项不对整批不落盘，报错写明是第几项。' +
+    '怕读完之后作者又改过，就把 read 给的文件指纹填进 baseHash，对不上不落盘。' +
     '改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；' +
     '程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。' +
     '拿不准现在写的是什么就先 read 一遍。' +
@@ -113,11 +141,19 @@ export const editTool: ToolDef = {
   parameters: objectSchema(
     {
       target: str('要改的对象：plot:12、plot:12#状态变更、character:林默 这样的对象名；改已存在的文件也可以给工程内相对路径。'),
-      old: str('要被替换掉的原文，逐字相同且在范围里唯一。'),
+      old: str('要被替换掉的原文，逐字相同且在范围里唯一。只改一处时用，与 new 一起给。'),
       new: str('替换成什么。留空表示删掉这段。'),
       all: bool('命中多处时是否全部替换。缺省 false：不唯一就报错，不猜改哪一处。'),
+      edits: objArray(
+        '一次改几处：[{"old":"原文","new":"改成"}, …]，与 old / new / all 二选一。每一项都在改之前的同一份原文里定位，一项不对整批不落盘。',
+        {
+          old: str('要被替换掉的原文，逐字相同、在范围里唯一，不与别的项重叠。'),
+          new: str('替换成什么。空字符串表示删掉这段。'),
+        }
+      ),
+      baseHash: str('你读到的那一版的文件指纹（read 正文 chapter:N 时首行给的 16 位「文件指纹」，不是正文指纹）。对不上就不落盘。可以不给。'),
     },
-    ['target', 'old', 'new']
+    ['target']
   ),
 
   check(args) {
@@ -134,6 +170,26 @@ export const editTool: ToolDef = {
     if (p.field) {
       return `${p.section} 是字段，用 write(target="${targetName(p)}") 改；edit 只改正文里的字。`;
     }
+    if (given(args.baseHash) && !(typeof args.baseHash === 'string' && TEXT_HASH_RE.test(args.baseHash.trim()))) {
+      return 'baseHash 是 read 正文时首行给的 16 位文件指纹；不知道就不传。';
+    }
+    if (given(args.edits)) {
+      const both = ['old', 'new', 'all'].filter((key) => given(args[key]));
+      if (both.length > 0) {
+        return `edits 与 old / new / all 二选一（同时给了 ${both.join('、')}）：改一处用 old + new，改几处全写进 edits。`;
+      }
+      // 每一项的形状（缺字段、多字段、类型）由通用校验说（schema.ts 的 checkArgs）。
+      if (Array.isArray(args.edits)) {
+        if (args.edits.length === 0) {
+          return 'edits 是空的：至少给一项 {old, new}。';
+        }
+        const blank = args.edits.findIndex((e) => (e as { old?: unknown } | null)?.old === '');
+        if (blank >= 0) {
+          return `edits 第 ${blank + 1} 项的 old 是空的：给一段现有的、逐字相同的文字。`;
+        }
+      }
+      return undefined;
+    }
     if (typeof args.old !== 'string' || !args.old) {
       return 'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。';
     }
@@ -148,11 +204,15 @@ export const editTool: ToolDef = {
     if (isCandidateTarget(args.target)) {
       return editCandidateTarget(ctx, args);
     }
-    const issue = editTool.check?.(args);
+    const issue = editTool.check?.(args) ?? checkArgs(editTool.parameters, args);
     const p = parseTarget(args.target);
-    if (issue || isTargetError(p) || typeof args.old !== 'string' || typeof args.new !== 'string') {
-      return { text: '', error: issue ?? (isTargetError(p) ? p.error : 'old / new 是必填的。') };
+    if (issue || isTargetError(p)) {
+      return { text: '', error: issue ?? (isTargetError(p) ? p.error : '') };
     }
+    // 形状上面两道都校验过了。
+    const request: EditRequest = given(args.edits)
+      ? { edits: args.edits as { old: string; new: string }[] }
+      : { old: args.old as string, new: args.new as string, all: args.all === true };
     const r = await resolveForWrite(ctx.project, p, {});
     if (isTargetError(r)) {
       return { text: '', error: r.error };
@@ -160,17 +220,30 @@ export const editTool: ToolDef = {
     if (!r.exists) {
       return { text: '', error: `${r.label}还没有，先用 write(target="${r.canonical}") 建；edit 只改已有的文字。` };
     }
-    return editResolved(ctx, r, args.old, args.new, args.all === true);
+    return editResolved(ctx, r, request, typeof args.baseHash === 'string' ? args.baseHash.trim() : undefined);
   },
 };
 
-async function editResolved(ctx: ToolContext, r: ResolvedTarget, rawOld: string, rawNew: string, all: boolean): Promise<ToolResult> {
+async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRequest, baseHash?: string): Promise<ToolResult> {
   const failureKey = await failureKeyOf(ctx.project, r);
+  /** 没落盘：挂到这一章的细纲上（第 16 条），回一句给 agent。 */
+  const refuse = async (message: string): Promise<ToolResult> => {
+    if (failureKey) {
+      await noteWriteFailure(ctx.project, failureKey, `编辑 ${targetName(r)} 失败：${message}`, '这一次编辑没有落盘，磁盘上那份未改动。');
+    }
+    return { text: '', error: message };
+  };
   let disk: DiskText;
   try {
     disk = await readDisk(ctx, r.relPath);
   } catch (err) {
     return { text: '', error: describe(err, r) };
+  }
+  if (baseHash !== undefined && baseHash !== disk.hash) {
+    if (baseHash === hash(disk.raw.trim())) {
+      return { text: '', error: 'baseHash 给的是正文指纹，这里要的是 read 首行的「文件指纹」。未落盘。' };
+    }
+    return refuse(`这份文件已经不是你读的那一版（baseHash ${baseHash}，现在是 ${disk.hash}），没有落盘。先 read 再改。`);
   }
   const lf = disk.lf;
   const objectKind: ObjectKind | undefined = r.kind === 'file' ? undefined : r.kind;
@@ -193,39 +266,49 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, rawOld: string,
   const region = lf.slice(from, to);
 
   // 照抄了 `annotations open` 那份带标记全文里的 `<a3>`：old 原样对不上才去掉，new 里这份文件本来没有的去掉。
-  let oldText = rawOld.replace(/\r\n/g, '\n');
-  let newText = rawNew.replace(/\r\n/g, '\n');
   let stripped = 0;
-  if (hasAnnotationMarker(oldText) || hasAnnotationMarker(newText)) {
-    if (!region.includes(oldText)) {
-      const o = stripAnnotationMarkers(oldText, lf);
-      oldText = o.text;
-      stripped += o.removed;
-    }
-    const n = stripAnnotationMarkers(newText, lf);
-    newText = n.text;
-    stripped += n.removed;
-  }
-
-  let replaced: number;
-  let after: string;
-  try {
-    const edited = applyTextEdits(region, [{ old: oldText, new: newText, all }], targetName(r));
-    replaced = edited.replaced;
-    after = `${lf.slice(0, from)}${edited.text}${lf.slice(to)}`;
-  } catch (err) {
-    let message = describe(err, r);
-    if (err instanceof WsError && err.code === 'notFound' && r.section !== undefined && oldText) {
-      const outside = lf.split(oldText).length - 1;
-      if (outside > 0) {
-        message += `（old 在「${r.section}」这一节之外出现 ${outside} 处：去掉 #${r.section} 在整份里改，或换成那一节。）`;
+  const clean = (raw: { old: string; new: string }): { old: string; new: string } => {
+    let oldText = raw.old.replace(/\r\n/g, '\n');
+    let newText = raw.new.replace(/\r\n/g, '\n');
+    if (hasAnnotationMarker(oldText) || hasAnnotationMarker(newText)) {
+      if (!region.includes(oldText)) {
+        const o = stripAnnotationMarkers(oldText, lf);
+        oldText = o.text;
+        stripped += o.removed;
       }
+      const n = stripAnnotationMarkers(newText, lf);
+      newText = n.text;
+      stripped += n.removed;
     }
-    if (failureKey) {
-      await noteWriteFailure(ctx.project, failureKey, `编辑 ${targetName(r)} 失败：${message}`, '这一次编辑没有落盘，磁盘上那份未改动。');
+    return { old: oldText, new: newText };
+  };
+  /** 限定了小节、节外却有：说出来在哪。 */
+  const outsideHint = (oldText: string): string => {
+    const outside = r.section !== undefined && oldText && !region.includes(oldText) ? lf.split(oldText).length - 1 : 0;
+    return outside > 0 ? `（old 在「${r.section}」这一节之外出现 ${outside} 处：去掉 #${r.section} 在整份里改，或换成那一节。）` : '';
+  };
+
+  const items = ('edits' in request ? request.edits : [request]).map(clean);
+  let replaced: number;
+  let edited: string;
+  if ('edits' in request) {
+    const batch = applyEditsAtOnce(region, items);
+    if ('error' in batch) {
+      return refuse(`${batch.error}${outsideHint(items[batch.index].old)}整批没有落盘：先 read ${targetName(r)} 核对，改好这一项再整批重发。`);
     }
-    return { text: '', error: message };
+    replaced = items.length;
+    edited = batch.text;
+  } else {
+    try {
+      const one = applyTextEdits(region, [{ ...items[0], all: request.all }], targetName(r));
+      replaced = one.replaced;
+      edited = one.text;
+    } catch (err) {
+      const missing = err instanceof WsError && err.code === 'notFound';
+      return refuse(`${describe(err, r)}${missing ? outsideHint(items[0].old) : ''}`);
+    }
   }
+  let after = `${lf.slice(0, from)}${edited}${lf.slice(to)}`;
 
   const recognized: string[] = [];
   const changed: string[] = [];
@@ -269,7 +352,7 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, rawOld: string,
       }
     }
     lines.push(...r.notes, ...notes);
-    const hint = objectKind ? chapterRefHint(objectKind, newText, r.section) : undefined;
+    const hint = objectKind ? chapterRefHint(objectKind, items.map((x) => x.new).join('\n'), r.section) : undefined;
     if (hint) {
       lines.push(hint);
     }

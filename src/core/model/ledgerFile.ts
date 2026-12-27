@@ -28,6 +28,7 @@ export const LEDGER_LIMITS = {
   status: 24,
   summary: 200,
   run: 80,
+  requestId: 80,
   by: 40,
   dataBytes: 4096,
 } as const;
@@ -55,6 +56,8 @@ export interface LedgerEvent {
   summary?: string;
   /** 外部留底的编号（脚本的产物目录名之类），完整明细到那里找。 */
   run?: string;
+  /** 这一次追加的编号，调用方起的：断线后拿同一个编号重发不会多记一行（features/ledger.ts）。旧行没有。 */
+  requestId?: string;
   /** 谁记的（MCP 客户端报的名字）。由 Novelwarden 填。 */
   by?: string;
   /** 这一类自己的数据，原样存。 */
@@ -67,6 +70,7 @@ export interface LedgerInput {
   status?: string;
   summary?: string;
   run?: string;
+  requestId?: string;
   textHash?: string;
   /** JSON 对象的文本（MCP 的参数只收扁平标量），或已经解析好的对象。 */
   data?: string | Record<string, unknown>;
@@ -107,6 +111,14 @@ export function checkLedgerInput(input: LedgerInput): CheckedLedgerInput | { err
       return { error: `run 是外部留底的编号，一行、最多 ${LEDGER_LIMITS.run} 个字符。` };
     }
     out.run = run;
+  }
+  if (input.requestId !== undefined) {
+    // 给了却是空的不当没给：多半是脚本里的变量没赋上值，放过去就悄悄失去防重。
+    const requestId = input.requestId.trim();
+    if (!requestId || requestId.length > LEDGER_LIMITS.requestId || CONTROL_RE.test(requestId)) {
+      return { error: `requestId 是这一次追加的编号，非空、一行、最多 ${LEDGER_LIMITS.requestId} 个字符；用不着就不传。` };
+    }
+    out.requestId = requestId;
   }
   const textHash = (input.textHash ?? '').trim();
   if (textHash) {
@@ -157,7 +169,7 @@ function parseData(raw: string | Record<string, unknown>): Record<string, unknow
 /** 拼一行事件（字段顺序固定，diff 好读），带换行。 */
 export function renderLedgerLine(e: LedgerEvent): string {
   const ordered: Record<string, unknown> = { v: e.v, at: e.at, kind: e.kind };
-  for (const key of ['status', 'textHash', 'chars', 'summary', 'run', 'by', 'data'] as const) {
+  for (const key of ['status', 'textHash', 'chars', 'summary', 'run', 'requestId', 'by', 'data'] as const) {
     if (e[key] !== undefined) {
       ordered[key] = e[key];
     }
