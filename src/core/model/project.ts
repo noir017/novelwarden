@@ -404,6 +404,14 @@ export class NovelProject {
     return path.join(this.checkpointsDir, 'syncbase');
   }
 
+  /**
+   * 章节候选稿（`.novelwarden/candidates/<编号>/`）：外部 agent 从某一章另开的稿子，每一版一个不可变的文件（布局见
+   * workspace/candidates.ts）。不是现在的书：界面、检索、上下文、存档点与 Git 自动同步都看不见它。
+   */
+  get candidatesDir(): string {
+    return path.join(this.novelDir, 'candidates');
+  }
+
   /** 同步指纹为 `sourceHash` 的那一版正文（已 trim）。没有、读不出、内容对不上指纹都是 undefined。 */
   async readSyncBase(sourceHash: string): Promise<string | undefined> {
     if (!/^[0-9a-f]{16}$/.test(sourceHash)) {

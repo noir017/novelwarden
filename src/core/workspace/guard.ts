@@ -118,6 +118,8 @@ const METADATA_SUBDIRS = [
   'history',
   // 存档点（workspace/checkpoints.ts）：内部文件，本来就碰不到；列在这里与历史版本一样多一道保险。
   'checkpoints',
+  // 候选稿（workspace/candidates.ts）：同上。
+  'candidates',
 ];
 
 /**
@@ -152,22 +154,19 @@ const DB_PATHS = new Set(
 
 /**
  * Novelwarden 自己的内部文件：工程库（`novelwarden.db` 与 WAL 模式带出的 `-wal` / `-shm`，
- * 旧库 `novelforge.db` 同理）、会话记录与存档点。
+ * 旧库 `novelforge.db` 同理）、会话记录、存档点与章节候选稿。
  * 它们不是作品内容，读出来是二进制乱码、对话流水或一堆按 hash 命名的对象，改坏了是整页起不来、存档点退不回去。
- * 所以列目录、搜索里看不见，读当不存在，写、改、搬一律拒绝。存档点只经「存档点」面板看（workspace/checkpoints.ts）。
+ * 所以列目录、搜索里看不见，读当不存在，写、改、搬一律拒绝。存档点只经「存档点」面板看（workspace/checkpoints.ts）；
+ * 候选稿是还没核准的正文，搜得到、读得到就会被当成现在的书，只经 `candidate:编号@版本` 点名（workspace/candidates.ts）。
  */
 export function isInternalPath(project: NovelProject, rel: string): boolean {
   if (DB_PATHS.has(rel)) {
     return true;
   }
-  const sessions = project.relPath(project.sessionsDir);
-  const checkpoints = project.relPath(project.checkpointsDir);
-  return (
-    rel === sessions ||
-    rel.startsWith(`${sessions}/`) ||
-    rel === checkpoints ||
-    rel.startsWith(`${checkpoints}/`)
-  );
+  return [project.sessionsDir, project.checkpointsDir, project.candidatesDir].some((abs) => {
+    const dir = project.relPath(abs);
+    return rel === dir || rel.startsWith(`${dir}/`);
+  });
 }
 
 /** 回收站目录（新旧元数据目录都认）。`.trash/` 里躺着刚删掉的东西，不是操作对象。 */
@@ -322,11 +321,11 @@ export async function guardWrite(
 /**
  * 写、建、复制的落点共用的一道：这三处**不是作者的操作对象**，什么都写不进去——
  *
- * - Novelwarden 自己的内部文件（会话、工程库、存档点）：`protected`
+ * - Novelwarden 自己的内部文件（会话、工程库、存档点、候选稿）：`protected`
  * - 回收站：`inTrash`（里面躺着删掉的东西，往里写等于伪造一份「删掉过的」）
  * - 历史版本：`inHistory`（网关自己存的副本；往里塞文件，「历史」面板里就多出一份作者从没存过的「旧版」）
  *
- * 三处都**读得到**（会话与存档点除外，它们读当不存在）：回收站与历史版本是作者找回东西的地方。
+ * 三处都**读得到**（内部文件除外，它们读当不存在）：回收站与历史版本是作者找回东西的地方。
  */
 function guardArea(project: NovelProject, rel: string): void {
   if (isInternalPath(project, rel)) {

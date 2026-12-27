@@ -10,12 +10,15 @@
  *   重名与别名冲突、核心与常驻角色的断档（`buildCastIndex`）、按章切片的格式问题（`sliceLines`：认不出的变化行、暗设挂了叙事线里没有的伏笔、
  *   底稿里写着章号的行）。
  *
- * 每组最多 {@link CHECK_LIST_LIMIT} 条，多出来的说「另有 N 条」（第 2 条）。
+ * - **候选稿**（给 `target=candidate:编号@版本`）：正文与字数取候选稿，规则照它绑定的那一章，命中分新增、原有、消除（candidateTarget.ts）。
+ *
+ * 每组最多 {@link CHECK_LIST_LIMIT} 条，多出来的说「另有 N 条」（第 2 条）。规则要的原料读不出来时说「检查失败」，不当成没有命中。
  */
 import { nameCopyIssues, scanBookNameCopies } from '../../features/tidyNames';
 import type { ToolContext, ToolDef, ToolResult } from '../types';
-import { int, objectSchema } from '../schema';
-import { chapterArg } from './naming';
+import { int, objectSchema, str } from '../schema';
+import { chapterArg, text } from './naming';
+import { candidateCheckIssue, checkCandidateTarget } from './candidateTarget';
 import { formatTarget } from '../../workspace';
 import { latinAcronyms } from '../../model/manuscriptCheck';
 import { describeRhythmIssue, isFallbackChapterTitle } from '../../model/pipeline';
@@ -25,7 +28,7 @@ import type { Plot } from '../../model/plotFile';
 import type { Chapter } from '../../model/types';
 import { isLeadCard } from '../../context/layers/render';
 import { BUILD_MIN_CHAPTERS } from '../../features/lore';
-import { chapterCheckMaterial, describeHardHits, hardHits } from '../../generation/chapterCheck';
+import { chapterCheckMaterial, describeHardHits, describeUnread, hardHits } from '../../generation/chapterCheck';
 import { buildCastIndex, describePlots } from '../../views/cast';
 import { buildLoreIndex } from '../../views/lore';
 import { buildPipelineIndex } from '../../views/pipeline';
@@ -56,13 +59,20 @@ export const checkTool: ToolDef = {
     `每组最多列 ${CHECK_LIST_LIMIT} 条，多出来的会说还有几条。`,
   parameters: objectSchema({
     chapter: int('章号（整数 ≥ 1）。留空做全书体检。'),
+    target: str('只收章节候选稿 candidate:编号@版本：查那一版，命中分新增、原有、消除。与 chapter 二选一。'),
   }),
 
   check(args) {
+    if (text(args.target)) {
+      return candidateCheckIssue(args);
+    }
     return chapterArgIssue(args.chapter);
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    if (text(args.target)) {
+      return checkCandidateTarget(ctx, args);
+    }
     if (args.chapter === undefined || args.chapter === null) {
       const out = await bookCheck(ctx.project);
       return { text: out, display: { title: 'check 全书', detail: '全书体检' } };
@@ -130,7 +140,11 @@ async function chapterCheck(project: NovelProject, chapter: Chapter, dup?: strin
               : `还没同步（sync chapter=${no} 同步）`
     }`
   );
-  lines.push(hits.length > 0 ? `硬伤：\n${hits.map((h) => `- ${h}`).join('\n')}` : '硬伤：无（五项全过）');
+  const unread = describeUnread(m);
+  if (unread) {
+    lines.push(unread);
+  }
+  lines.push(hits.length > 0 ? `硬伤：\n${hits.map((h) => `- ${h}`).join('\n')}` : unread ? '硬伤：查得了的几项里没有命中' : '硬伤：无（五项全过）');
   const acronyms = latinAcronyms(body);
   if (acronyms.length > 0) {
     lines.push(`提示：出现英文缩写 ${acronyms.join('、')}，注意贴合故事年代（都市、科幻题材里正常的可以不管）。`);

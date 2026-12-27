@@ -73,7 +73,7 @@ MCP 没有「每回合往 system 里注入」这个口子，于是纯客观的�
 
 花钱或写盘的调用占的是与对话页单步创作同一个生成位（两条路都往对话页里流正文、挂卡片，同时跑会互相盖）。
 占不到就当场回 `isError`（说清谁占着、跑了多久，`controller/mcp.ts` 的 `describeBusy`），不排队——排着的调用作者看不见，等它突然开始写盘时他早就忘了这回事。占到了就走 `runTask`：
-进度条上看得见、能停；停止会中断那一次调用。客户端断开（超时、取消）同样中断：工具把调用的 `signal` 透传进 feature 的 `runTask`，不留占着锁的幽灵任务。查询（`catalog` / `read` / `search` / `brief` / `check` / `impact`、`annotations list/open`）不占锁、不进对话页。
+进度条上看得见、能停；停止会中断那一次调用。客户端断开（超时、取消）同样中断：工具把调用的 `signal` 透传进 feature 的 `runTask`，不留占着锁的幽灵任务。查询（`catalog` / `read` / `search` / `brief` / `check` / `impact`、`annotations list/open`）不占锁、不进对话页；章节候选稿的变更（`candidate` 除 `apply` 外、目标是候选稿的 `edit` / `write`）同样如此，几个写手可以同时交稿。
 
 ## 长调用
 

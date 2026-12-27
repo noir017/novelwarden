@@ -103,3 +103,42 @@ describe('notYetFor：本章不出场的名单', () => {
     assert.deepEqual(K.notYetFor(undefined, undefined, plots, []), []);
   });
 });
+
+describe('compareHardHits：改之前与改之后对着看', () => {
+  const hits = (text, m) => K.hardHits(text, { ...EMPTY, ...m });
+  const words = { banned: ['能量'], sensitive: [{ term: '赌博', replacement: '博戏', line: 1 }], notYet: [{ name: '沈秋', no: 7 }] };
+
+  test('词按次数分：2 次变 3 次是原有 2、新增 1；变 1 次是原有 1、消除 1', () => {
+    const [two, three, one] = ['能量能量。', '能量能量能量。', '能量。'].map((x) => hits(x, words));
+    const up = K.compareHardHits(two, three);
+    assert.deepEqual([up.kept.banned, up.added.banned, up.removed.banned], [[{ term: '能量', count: 2 }], [{ term: '能量', count: 1 }], []]);
+    const down = K.compareHardHits(two, one);
+    assert.deepEqual([down.kept.banned, down.added.banned, down.removed.banned], [[{ term: '能量', count: 1 }], [], [{ term: '能量', count: 1 }]]);
+  });
+
+  test('五项都分得开，替换词跟着走', () => {
+    const before = hits('他在赌博。沈秋来了，他推门出去，站在', words);
+    const after = hits('能量。沈秋又来了。', words);
+    const d = K.compareHardHits(before, after);
+    assert.deepEqual(K.describeHardHits(d.added), ['禁用词：「能量」1 次']);
+    assert.deepEqual(d.kept.early.map((e) => e.quote), ['沈秋又来了。']);
+    assert.deepEqual(d.removed.sensitive, [{ term: '赌博', count: 1, replacement: '博戏' }]);
+    assert.ok(d.removed.midSentence);
+    assert.equal(d.added.midSentence, undefined);
+  });
+
+  test('重演上一章结尾：改掉了算消除，新犯的算新增', () => {
+    const m = { previous: { no: 4, tail: PREV_TAIL } };
+    const [bad, good] = [`${PREV_TAIL}\n\n第二天。`, '第二天一早，他出了门。'].map((x) => hits(x, m));
+    assert.equal(K.compareHardHits(bad, good).removed.replay.no, 4);
+    assert.equal(K.compareHardHits(good, bad).added.replay.no, 4);
+    assert.equal(K.compareHardHits(bad, bad).kept.replay.no, 4);
+  });
+});
+
+describe('describeUnread：原料没读全', () => {
+  test('说是哪几样、不能当作没有命中；都读到了不说', () => {
+    assert.match(K.describeUnread({ unread: ['敏感词表', '禁用词表'] }), /检查失败：敏感词表、禁用词表读不出来.*不能当作没有命中/);
+    assert.equal(K.describeUnread({}), undefined);
+  });
+});

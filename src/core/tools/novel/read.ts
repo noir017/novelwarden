@@ -21,6 +21,7 @@ import { hash } from '../../model/fs';
 import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget } from './locator';
+import { isCandidateTarget, readCandidateTarget } from './candidateTarget';
 
 /** 一次最多读几行。 */
 export const READ_LINE_LIMIT = 400;
@@ -36,7 +37,8 @@ export const readTool: ToolDef = {
     '基础文档还没建时不报错，回一句怎么建；' +
     '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。' +
     `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
-    'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。',
+    'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。' +
+    '章节候选稿写 candidate:编号@版本，同一版本读到的永远是同一份。',
   parameters: objectSchema(
     {
       target: str('要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。'),
@@ -47,6 +49,9 @@ export const readTool: ToolDef = {
   ),
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    if (isCandidateTarget(args.target)) {
+      return readCandidateTarget(ctx, args, { lines: READ_LINE_LIMIT, chars: READ_CHAR_LIMIT });
+    }
     const parsed = parseTarget(args.target);
     if (isTargetError(parsed)) {
       return { text: '', error: parsed.error };

@@ -19,7 +19,7 @@ novelwarden mcp catalog
 
 ## `read`（只读）
 
-读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。
+读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带 16 位正文指纹（记 ledger 时填 textHash）。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。章节候选稿写 candidate:编号@版本，同一版本读到的永远是同一份。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -75,6 +75,7 @@ novelwarden mcp brief --chapter 1
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `chapter` | integer | 否 | 章号（整数 ≥ 1）。留空做全书体检。 |
+| `target` | string | 否 | 只收章节候选稿 candidate:编号@版本：查那一版，命中分新增、原有、消除。与 chapter 二选一。 |
 
 ```sh
 novelwarden mcp check
@@ -96,7 +97,7 @@ novelwarden mcp impact --target chapter:1
 
 ## `write`（写盘）
 
-新建、覆盖或追加书里的一个对象，或其中一节、一个字段。target 写对象名：chapter:N 正文、plot:N 细纲、character:名、lore:[分类/]名、thread:名、config、premise、style、review（审核指南，只给审核用）、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份、review#逻辑审核），带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；sourceHash、cast 这类程序记的账写了也会被忽略；细纲的「连续性事实」只由 sync 照正文生成，写、改、删都会被拒（整份覆盖时原样带回或不写都行）。title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。删除、改名、移动没有对应的工具——那些由作者自己做。
+新建、覆盖或追加书里的一个对象，或其中一节、一个字段。target 写对象名：chapter:N 正文、plot:N 细纲、character:名、lore:[分类/]名、thread:名、config、premise、style、review（审核指南，只给审核用）、global；带 #小节 只写这一节（如 plot:12#状态变更、character:林默#身份、review#逻辑审核），带 #字段 只改这个字段（如 character:林默#aliases、plot:12#targetWords）。改已存在的文件也可以给工程内相对路径，新建只认对象名。mode=create 新建（缺省；对象已存在、或这一节已有内容时报错），overwrite 整份或整节替换，append 接在末尾（分小节的对象只能按节追加）。content 不必带小节标题，带了自动去掉；细纲与线文件的结构小节当场校验，格式认不出不落盘并给出正确写法，成功时回执说认出了什么；sourceHash、cast 这类程序记的账写了也会被忽略；细纲的「连续性事实」只由 sync 照正文生成，写、改、删都会被拒（整份覆盖时原样带回或不写都行）。title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。向章节候选稿交整份正文写 candidate:编号@版本（必须是当前版本），不用 mode，回执里给新版本，正式章节不动。删除、改名、移动没有对应的工具——那些由作者自己做。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -112,7 +113,7 @@ novelwarden mcp write --target chapter:1 --content "<值>"
 
 ## `edit`（写盘）
 
-把一个对象里的一段文字换成另一段。target 写对象名（chapter:12、plot:12、character:林默、lore:势力/黑雾、thread:主线、config 等），带 #小节 时只在这一节里找（如 plot:12#状态变更）；改已存在的文件也可以给工程内相对路径。old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。拿不准现在写的是什么就先 read 一遍。
+把一个对象里的一段文字换成另一段。target 写对象名（chapter:12、plot:12、character:林默、lore:势力/黑雾、thread:主线、config 等），带 #小节 时只在这一节里找（如 plot:12#状态变更）；改已存在的文件也可以给工程内相对路径。old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。拿不准现在写的是什么就先 read 一遍。章节候选稿写 candidate:编号@版本（必须是当前版本），改完回执里给新版本，正式章节不动。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -187,6 +188,26 @@ novelwarden mcp annotations --action list
 
 ```sh
 novelwarden mcp ledger --action append
+```
+
+## `candidate`（写盘）
+
+章节候选稿：从某一章另开一份稿，几个写手可以同时各改各的，审核员按固定版本读，核准之后按版本写回正式章节。每改一次多一版，旧版本永远读得到；候选稿不影响正文、字数、同步状态与搜索。可用的 action：create=另开一份候选稿（不调模型，要 target）；list=列候选稿：版本、状态、原稿变没变、最近一次操作（不返回正文）（不调模型）；diff=看这一版改了什么：行号、改动片段、字数与比例、涉及的专名（不调模型，要 target）；apply=把核准的那一版写回正式章节（改之前那一版会存下，作者可以撤销）（不调模型，要 target / baseHash / expectedTextHash）；discard=标为放弃（各版本都留着，之后还能从某一版另开）（不调模型，要 target）。读一版用 read、改用 edit、交整份正文用 write、体检用 check，target 都写 candidate:编号@版本；改只认当前版本，回执里给新版本。退回旧版、捡回放弃的稿：create 的 target 写 candidate:编号@版本，从那一版另开一份。
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `action` | `create` \| `list` \| `diff` \| `apply` \| `discard` | 是 | 要执行哪个动作。 |
+| `target` | string | 否 | create：chapter:N（同号多份时给路径），或 candidate:编号@版本 从那一版另开。list：chapter:N 或 candidate:编号，只看这一章或这一份。其余动作：candidate:编号@版本。 |
+| `mode` | `copy` \| `rewrite` \| `new` | 否 | create：copy 从已有正文开始；rewrite 绑定原章、给写手空稿（盲写）；new 写还没有的一章。从候选稿另开时不用给。 |
+| `title` | string | 否 | create mode=new：新章标题（进文件名）；细纲已经有了就沿用细纲的文件名。 |
+| `volume` | string | 否 | create mode=new：放进哪个分卷，规矩同 write 的 volume；缺省跟上一章。 |
+| `from` | string | 否 | diff：与同一份稿的哪一版比，写 candidate:编号@版本 或版本号。不给就与创建时的原稿比。 |
+| `status` | `open` \| `applied` \| `discarded` | 否 | list：只看进行中 open、已写回 applied 或已放弃 discarded 的。 |
+| `baseHash` | string | 否 | apply：原章的文件指纹（create 的回执里有）；新章写 absent。 |
+| `expectedTextHash` | string | 否 | apply：核准的那一版的正文指纹。 |
+
+```sh
+novelwarden mcp candidate --action create
 ```
 
 ## `books`（只读）

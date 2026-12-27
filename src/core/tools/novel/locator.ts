@@ -39,6 +39,7 @@ import {
 } from '../../model/threadFile';
 import { CONFIG_SECTION_KEYS, PREMISE_SECTION_KEYS } from '../../model/settingFile';
 import { REVIEW_DOC_LABEL, REVIEW_SECTION_KEYS } from '../../model/reviewFile';
+import { isCandidateTarget } from '../../model/candidate';
 import { chapterFileName } from '../../model/chapterFile';
 import { SETTING_DOC_LABEL, isFallbackChapterTitle } from '../../model/pipeline';
 import { parseNumber } from '../../model/timelineFile';
@@ -311,6 +312,9 @@ export function parseTarget(raw: unknown): ParsedTarget | TargetError {
       return base;
     }
     return withSection({ ...base, raw }, at < 0 ? undefined : rest.slice(at + 1));
+  }
+  if (isCandidateTarget(s)) {
+    return fail('章节候选稿 candidate:编号@版本 只有 candidate、read、edit、write 与 check（target）认。');
   }
   const hint = freeFormHint(s);
   if (hint) {

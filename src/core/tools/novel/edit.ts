@@ -69,6 +69,7 @@ import {
   watermark,
   type DiskText,
 } from './write';
+import { candidateEditIssue, candidateIntent, editCandidateTarget, isCandidateTarget } from './candidateTarget';
 
 const log = scoped('MCP');
 
@@ -81,6 +82,9 @@ export const editTool: ToolDef = {
    * old → new 两段原文写在 `detail` 里，就是工具条上看得见的那份 diff。零 I/O。
    */
   intent(args): ToolIntent {
+    if (isCandidateTarget(args.target)) {
+      return candidateIntent(args, '改');
+    }
     const p = parseTarget(args.target);
     return {
       gate: 'mutating',
@@ -103,7 +107,8 @@ export const editTool: ToolDef = {
     '这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。' +
     '改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；' +
     '程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。' +
-    '拿不准现在写的是什么就先 read 一遍。',
+    '拿不准现在写的是什么就先 read 一遍。' +
+    '章节候选稿写 candidate:编号@版本（必须是当前版本），改完回执里给新版本，正式章节不动。',
 
   parameters: objectSchema(
     {
@@ -116,6 +121,9 @@ export const editTool: ToolDef = {
   ),
 
   check(args) {
+    if (isCandidateTarget(args.target)) {
+      return candidateEditIssue(args);
+    }
     const p = parseTarget(args.target);
     if (isTargetError(p)) {
       return p.error;
@@ -137,6 +145,9 @@ export const editTool: ToolDef = {
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    if (isCandidateTarget(args.target)) {
+      return editCandidateTarget(ctx, args);
+    }
     const issue = editTool.check?.(args);
     const p = parseTarget(args.target);
     if (issue || isTargetError(p) || typeof args.old !== 'string' || typeof args.new !== 'string') {

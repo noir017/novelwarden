@@ -50,6 +50,8 @@ function metadataSubdirRe(sub: string): RegExp {
 const HISTORY_RE = metadataSubdirRe('history');
 /** 存档点目录同上。 */
 const CHECKPOINTS_RE = metadataSubdirRe('checkpoints');
+/** 候选稿目录同上。 */
+const CANDIDATES_RE = metadataSubdirRe('candidates');
 /** SQLite 的 `-wal` / `-shm` / `-journal`。 */
 const DB_SIDE_FILE_RE = /\.db-(?:wal|shm|journal)$/i;
 
@@ -77,13 +79,14 @@ export function shouldIgnoreChange(name: string): boolean {
   }
   // 历史版本同理：网关每覆盖一份产物就先往 `<元数据目录>/history/` 存一版（workspace/history.ts），
   // 不挡的话每存一个快照就多一轮全量重扫。插件壳那边快照是 `.txt`，`watchGlobs` 本来就扫不到。
-  // 存档点（workspace/checkpoints.ts）一次存几十上百个对象，更要挡。
+  // 存档点（workspace/checkpoints.ts）一次存几十上百个对象，更要挡。候选稿（workspace/candidates.ts）界面上看不见，
+  // 几个写手同时交稿时每一版都重扫一遍全书没有意义。
   const posix = name.replace(/\\/g, '/');
   // Git 自动同步或外部 git 操作会频繁写 `.git/`，与工程内容无关，必须忽略以免触发重扫循环。
   if (/(^|\/)\.git(\/|$)/.test(posix)) {
     return true;
   }
-  if (HISTORY_RE.test(posix) || CHECKPOINTS_RE.test(posix)) {
+  if (HISTORY_RE.test(posix) || CHECKPOINTS_RE.test(posix) || CANDIDATES_RE.test(posix)) {
     return true;
   }
   // 工程库的附属文件：每记一条日志都会动它们，`.db` 本身由下面的扩展名挡。
