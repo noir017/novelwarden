@@ -68,6 +68,34 @@ describe('parseMcpArgs & parseValue', () => {
     assert.equal(c3.args.path, 'a.md');
   });
 
+  test('工具名后面没有参数名的值：两种写法都当场报错，说清怎么写、不回显内容', () => {
+    const secret = 'blind:nwb_AbCdEfGhIjKlMnOpQrStUv';
+    for (const argv of [
+      ['read', secret],
+      ['call', 'read', secret],
+      ['read', '--offset', '3', secret, '--json'],
+      ['call', 'read', '--target', 'chapter:1', secret, '另一个'],
+    ]) {
+      assert.throws(
+        () => cli.parseMcpArgs(argv),
+        (err) => {
+          assert.match(err.message, /多了 [12] 个没有参数名的值。.*--参数名 值/);
+          assert.match(err.message, /mcp tools read$/);
+          assert.ok(!err.message.includes('nwb_') && !err.message.includes('另一个'), err.message);
+          return true;
+        },
+        argv.join(' ')
+      );
+    }
+    // 引用写到了工具名的位置上、或 --arg 少写了等号，同样不照抄。
+    for (const argv of [[secret, 'x'], ['read', '--arg', secret], ['read', `--arg==${secret}`], ['read', '--arg', ` =${secret}`]]) {
+      assert.throws(() => cli.parseMcpArgs(argv), (err) => !err.message.includes('nwb_'), argv.join(' '));
+    }
+    // 负数、多行文本、开关后面跟别的参数，照旧认成值，不算多余。
+    assert.deepEqual(cli.parseMcpArgs(['read', '--target', 'chapter:1', '--offset', '-5', '--plain']).args, { target: 'chapter:1', offset: -5, plain: true });
+    assert.equal(cli.parseMcpArgs(['tools', 'read']).tool, 'read');
+  });
+
   test('支持 --<key>-file <路径|-> 与 --<key>-file=<路径>', () => {
     const c1 = cli.parseMcpArgs(['call', 'write', '--path', 'a.md', '--content-file', '/tmp/card.md']);
     assert.deepEqual(c1.fileArgs, { content: '/tmp/card.md' });
@@ -121,6 +149,16 @@ describe('runMcpCli 对接 McpRestHandler', () => {
     };
     return { run, calls, seenHeaders };
   }
+
+  test('多余的位置参数：退出码 2，一次请求都不发，两路输出里都没有那个值', async () => {
+    const h = harness();
+    const r = await h.run(['call', 'read', 'blind:nwb_AbCdEfGhIjKlMnOpQrStUv']);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /^参数错误：多了 1 个没有参数名的值/);
+    assert.ok(!(r.out + r.err).includes('nwb_'), r.err);
+    assert.deepEqual(h.calls, []);
+    assert.deepEqual(h.seenHeaders, []);
+  });
 
   test('status、tools 与 guide 输出正常并带 Bearer 令牌与指引入口提示', async () => {
     const h = harness({ token: 'secret-token-123456' });
