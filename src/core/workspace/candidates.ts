@@ -34,6 +34,7 @@ import {
   parseCandidateIndex,
 } from '../model/candidate';
 import { countWords, hash, isMissingFile, writeFileAtomic } from '../model/fs';
+import { trashPathFor } from '../model/project';
 import type { NovelProject } from '../model/project';
 import { MAX_EDITABLE_BYTES } from './guard';
 
@@ -226,6 +227,24 @@ export function updateCandidate<T>(project: NovelProject, id: string, fn: (s: Ca
       },
       save: (patch) => commit({ ...index, ...patch }),
     });
+  });
+}
+
+/**
+ * 整份搬进回收站（第 6 条：不真删，落点与别处的删除同一套）。与改稿排同一个队：`seen` 是作者看到的那一份，轮到时已经
+ * 不是它了（又交了一版、写回了、索引坏了）就不搬，回 false；本来就不在了也是 false。
+ */
+export function trashCandidate(project: NovelProject, seen: CandidateRecord): Promise<boolean> {
+  const dir = dirOf(project, seen.id);
+  return serialize(path.resolve(dir), async () => {
+    const now = await readCandidate(project, seen.id);
+    if (!now || JSON.stringify(now) !== JSON.stringify(seen)) {
+      return false;
+    }
+    const dest = await trashPathFor(project, project.relPath(dir));
+    await fs.mkdir(path.dirname(dest), { recursive: true });
+    await fs.rename(dir, dest);
+    return true;
   });
 }
 

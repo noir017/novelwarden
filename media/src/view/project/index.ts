@@ -108,6 +108,8 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
       { label: '导出全文（txt）', run: () => projectAction('exportBook') },
       // 零调用：名字只认文件名，删掉旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的那份名字（先确认、先存存档点）。
       { label: '整理名字副本', run: () => projectAction('tidyNames') },
+      // 零调用：外部 agent 另开的候选稿越攒越多，写回了的、放弃了的（或全部）搬进回收站（后端弹框问清哪些）。
+      { label: '清理候选稿…', run: () => projectAction('cleanCandidates') },
       { sep: true },
     ],
     build: () => {

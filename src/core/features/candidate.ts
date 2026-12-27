@@ -51,6 +51,7 @@ import {
   readCandidate,
   readCandidateBase,
   readCandidateText,
+  trashCandidate,
   updateCandidate,
 } from '../workspace/candidates';
 
@@ -67,6 +68,9 @@ export interface CandidateEnv {
    */
   landing(no: number, opts: { title?: string; volume?: string }): Promise<{ relPath: string } | { error: string }>;
 }
+
+/** 只看不改的那几个用得着的。 */
+type CandidateReader = Pick<CandidateEnv, 'workspace' | 'project'>;
 
 const stamp = (env: CandidateEnv): { at: string; by?: string } => ({ at: localIso(new Date()), ...(env.by ? { by: env.by } : {}) });
 const titleOf = (relPath: string): string => parseChapterFileName(path.posix.basename(relPath))?.stem.trim() ?? '';
@@ -174,7 +178,7 @@ async function rebind(env: CandidateEnv, base: CandidateBase): Promise<Candidate
 
 // ---------------------------------------------------------------- 现状与列表
 
-async function fileHashAt(env: CandidateEnv, relPath: string): Promise<string | undefined> {
+async function fileHashAt(env: CandidateReader, relPath: string): Promise<string | undefined> {
   try {
     return (await env.workspace.read(relPath)).hash;
   } catch (err) {
@@ -189,7 +193,7 @@ async function fileHashAt(env: CandidateEnv, relPath: string): Promise<string | 
  * 绑定的那一章此刻在哪、文件指纹是什么；没有时 `hash` 缺席。已有的章认路径；新章认章号——别处用另一个标题建了第 N 章，
  * 也是「已被创建」。调用方先 `project.invalidate()`。
  */
-async function originNow(env: CandidateEnv, { base }: CandidateIndex): Promise<{ relPath: string; hash?: string }> {
+async function originNow(env: CandidateReader, { base }: CandidateIndex): Promise<{ relPath: string; hash?: string }> {
   let relPath = base.relPath;
   if (base.fileHash === CANDIDATE_ABSENT) {
     const same = (await env.project.listChapters()).filter((c) => c.order === base.no);
@@ -208,14 +212,14 @@ export interface CandidateView {
   status?: CandidateStatus;
 }
 
-export async function viewCandidate(env: CandidateEnv, index: CandidateIndex): Promise<Required<CandidateView>> {
+export async function viewCandidate(env: CandidateReader, index: CandidateIndex): Promise<Required<CandidateView>> {
   const origin = originState(index, (await originNow(env, index)).hash);
   return { record: { id: index.id, index }, origin, status: candidateStatus(index, origin) };
 }
 
 /** 按章与状态筛；索引坏了的没法判断归哪一章、什么状态，一律列出来。 */
 export async function listCandidateViews(
-  env: CandidateEnv,
+  env: CandidateReader,
   filter: { no?: number; relPath?: string; id?: string; status?: CandidateStatus } = {}
 ): Promise<CandidateView[]> {
   env.project.invalidate();
@@ -567,4 +571,13 @@ export async function discardCandidate(
     }
     return { index: s.index, already, revoked: revokeSharesOf(shareOwner(env.project, ref.id)) };
   });
+}
+
+/** 作者清理（candidateCleanup.ts）：整份搬进回收站，分出去的匿名引用一并撤销。看过之后又被动过的不搬，回 false。 */
+export async function removeCandidate(project: NovelProject, seen: CandidateRecord): Promise<boolean> {
+  const moved = await trashCandidate(project, seen);
+  if (moved) {
+    revokeSharesOf(shareOwner(project, seen.id));
+  }
+  return moved;
 }

@@ -788,6 +788,7 @@ describe('工程页的右键菜单', { skip: JSDOM_SKIP }, () => {
   for (const [label, action] of [
     ['新建细纲（接在最后一章之后）', 'newPlot'],
     ['新建章节文件（直接粘正文用）', 'newChapter'],
+    ['清理候选稿…', 'cleanCandidates'],
   ]) {
     test(`「${label}」发 ${action}`, () => {
       ui.pick(ui.rightClick(plotHead), label);
