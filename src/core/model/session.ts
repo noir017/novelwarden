@@ -91,22 +91,19 @@ export interface ChatTurn {
   /** 仅 user 轮：本轮被手动取消勾选的上下文条目 id。 */
   excludedIds?: string[];
   /**
-   * 仅 user 轮：主按钮带过来的章号区间（「拆细纲（第 6–10 章）」「续写情节大纲（第 21–40 章）」）。
-   * 记下来是为了「重来一轮」原样重跑——那条路上前端给的是输入框当下的参数，不是这一轮的。
+   * 历史兼容字段（旧会话 user 轮记录的章号区间，如从前的批量拆细纲 / 续写大纲）。
    */
   range?: { from: number; to: number };
-  /** 仅 user 轮：一句话弹窗带过来的规模。同上，重来时要用。 */
+  /** 历史兼容字段（从前一句话弹窗带过来的规模）。 */
   setup?: { totalChapters: number; wordsPerChapter: number };
   /** 仅 user 轮：写正文的写法（「接着写」「重写」）。同上，重来时要用。 */
   writeMode?: 'continue' | 'rewrite';
   /**
-   * 仅 user 轮：这一轮是 `/落定设定`（完善设定二期）。它在任何一层都能下，这一轮临时把目标换成设定目录、
-   * 落完回到原来的目标——于是事后会话停在哪一层都推不出它来。记下来是为了「重来一轮」照样换过去再换回来。
+   * 历史兼容字段（旧会话记录的 `/落定设定` 标记，保留以容错读取旧会话）。
    */
   settleLore?: boolean;
   /**
-   * 仅 user 轮：这一轮是续写情节大纲（`/续写大纲` 或主按钮的「生成 / 续写情节大纲」，2026-10-24）。`/续写大纲` 在任何
-   * 一层都能下，同 {@link settleLore}：临时换到情节大纲、跑完回到原来的目标，「重来一轮」照样换过去再换回来。
+   * 历史兼容字段（旧会话记录的续写大纲标记，保留以容错读取旧会话）。
    */
   continueOutline?: boolean;
   /** 仅 assistant 轮：本次装配明细。 */
@@ -317,7 +314,7 @@ export interface ChatSession {
    * 这个会话让模型想多深。
    *
    * **跟着会话走而不是全局设置**：想多深是「这件事有多难」的函数，不是偏好。
-   * 排一份情节大纲值得让它想透，改一个错别字不值得——而这两件事往往就是相邻
+   * 构思整卷走向值得让它想透，改一个错别字不值得——而这两件事往往就是相邻
    * 的两个会话。缺席 = 不思考（`DEFAULT_THINKING_DEPTH`），也就是这个字段
    * 出现之前的行为，老会话读进来一个字都不用改。
    */
@@ -438,7 +435,7 @@ export class SessionStore {
    * 新建一个空会话（尚未落盘——没有内容的会话不该在历史里占位）。
    *
    * `seed` 让新会话继承上一个的落点：作者点「新对话」多半是想换个话题
-   * 接着在**同一个地方**写，把他弹回情节大纲纯属添乱。
+   * 接着在**同一个地方**写，把他弹回全书自由讨论纯属添乱。
    */
   create(seed?: {
     target?: CreationTarget;
@@ -595,9 +592,8 @@ function summarize(session: ChatSession): SessionSummary {
 /**
  * 容错读取：字段缺失或类型不对时补默认值，绝不抛。
  *
- * 认不出的 target 一律回落到情节大纲——它是唯一一个不依赖任何细纲就一定
- * 存在的产物。换轴之前的会话记的是章节路径，那些路径现在指不到任何东西，
- * 归一化时会落回大纲；作者重新选一章就好，比把它指到一个错的章上强。
+ * 认不出的 target 一律回落到全书自由讨论（`{ kind: 'book' }`）——它不依赖任何细纲。
+ * 换轴之前的旧会话若记着已失效的目标，归一化时会落回全书自由讨论，作者重新选一章就好。
  */
 function normalize(id: string, raw: unknown): ChatSession {
   const o = (raw ?? {}) as Partial<ChatSession>;
@@ -657,7 +653,7 @@ function normalizeSessionAgent(raw: unknown): SessionAgent | undefined {
  * 会话文件的 `drafts` 字段 → 一批草稿。不是数组就当空。
  *
  * **只要 `id` 在就不整体作废**：坏掉的字段按默认值补，气泡上那一轮至少还
- * 认得出产出过什么。`target` 走 `normalizeTarget`（认不出回落情节大纲），
+ * 认得出产出过什么。`target` 走 `normalizeTarget`（认不出回落全书自由讨论），
  * `action` 走 `normalizeAction`，两者都不抛。展开一条设定的草稿（`{ kind: 'lore', relPath }`）原样认回来——
  * 采纳时它还是那一条设定，不会被当成整批设定清单（`{ kind: 'setting', doc: 'lore' }`）。
  *

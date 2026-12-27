@@ -420,7 +420,7 @@ export interface CastCardsPlan {
 
 /**
  * 定稿里出现过、还没建卡的人，各要通读哪几章、分几批。`minAppearances` 只收出场至少这么多章的人
- * （批量写章开跑前补卡用 2：只露过一面的路人不值得一张卡）。零调用。
+ * （如「从已写正文补齐」按出场次数门槛过滤只露过一面的路人）。零调用。
  */
 export async function planCastCards(project: NovelProject, opts: { minAppearances?: number } = {}): Promise<CastCardsPlan> {
   const index = await buildCastIndex(project);
@@ -456,7 +456,7 @@ export async function planCastCards(project: NovelProject, opts: { minAppearance
 /**
  * 按 {@link planCastCards} 排好的建卡：各人之间没有先后依赖，按 `lanes` 并发。每位先落一张空卡再让模型来填——
  * 即便调用失败或被取消，作者也拿到了一个可手写的档案；失败挂在那张卡上。不弹框、不开任务，调用方负责
- * 确认与进度条（工程页的「全部建卡」、批量写章开跑前的补卡）。`calls` 是实际调了几次（只算写的，转写不计）。
+ * 确认与进度条（工程页的「全部建卡」、「从已写正文补齐」的建卡步骤）。`calls` 是实际调了几次（只算写的，转写不计）。
  */
 export async function createCastCards(
   project: NovelProject,

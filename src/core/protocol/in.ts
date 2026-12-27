@@ -259,11 +259,7 @@ export type InMessage =
    */
   | { type: 'requestChapterLedger'; requestId: string; chapter: number }
   /**
-   * `range` 只有「批量拆细纲」用：弹窗里选的区间（W5）。`call` 表示弹窗已经把
-   * 调用次数写给作者看过了，带着作者在弹窗上为这一次挑的模型与详细度，后端不再弹第二个确认框
-   * （弹窗与确认框算的是同一个 `planPlotBatches`，不叠弹窗）。「批量写章」（W9）同样带 `range` / `call`，另带
-   * `mode`：只写正文，还是写完一章就定稿（`planWriteBatch`）；`review`：写完一章先审一遍，
-   * 报告放进一个新会话（五期补遗 §4）。
+   * 工程页动作。`range` 供「重推故事时间（`refreshTimeline`）」传章号区间。
    */
   | {
       type: 'projectAction';
@@ -303,8 +299,8 @@ export type InMessage =
   | { type: 'openNativeSettings' }
   | { type: 'cancelTask'; id: string }
   /**
-   * 「写完这一章就停」（W8）：批量写章只在章与章之间停——正在写的那一章照常写完、落盘，
-   * 然后收。与 `cancelTask`（中断正在写的）是两回事。
+   * 「写完这一项就停」：用于 `pausable` 长任务，在当前项完成后再收尾（从前用于批量写章，
+   * 保留协议能力）。与 `cancelTask`（立即中断）是两回事。
    */
   | { type: 'stopAfterItem'; id: string }
   | { type: 'requestLogs' }
@@ -400,7 +396,7 @@ export type ProjectAction =
   | 'generateThreads'
   /**
    * 从已写正文补记叙事线（叙事线重做四期）：水位之后、定稿到之前还没判的章逐章走定稿第三步。动手前后端报章数与调用次数；
-   * 一条线都没有时先从情节大纲排一次（算在同一个确认框里）。
+   * 一条线都没有时先从全书走向与各章细纲梗概排一次（算在同一个确认框里）。
    */
   | 'backfillThreads'
   /**

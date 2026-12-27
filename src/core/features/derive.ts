@@ -7,7 +7,7 @@
  * 二、角色卡（只补空白）                             ← 第二次确认：细纲出来之后次数才算得准
  *     → 设定条目（还一条都没有时，从名录建）
  *     → 全文大纲（落后就增量更新）
- *     → 叙事线（一条线都没有时先从情节大纲排一次；再从水位之后逐章补记，每章写 1–3 次、每次写完转写 1 次）
+ *     → 叙事线（一条线都没有时先从全书走向与各章细纲梗概排一次；再从水位之后逐章补记，每章写 1–3 次、每次写完转写 1 次）
  * ```
  *
  * 第一步就是定稿的第一步（`summarizeChapters`）：照正文写出 `summaries/NNN-<章名>.md`，带 `sourceHash`
@@ -286,7 +286,7 @@ async function deriveRest(
         let threadsNote = '';
         if (!halt && !signal.aborted && plan.threads && summaryPool) {
           report({ message: '叙事线', current: step, total: steps });
-          // 走到这里时情节大纲、角色卡都补好了：照盘上再认一遍要判哪几章；先排线只在确认框里报过时才排（不超过报的数，第 4 条）。
+          // 走到这里时细纲、角色卡都补好了：照盘上再认一遍要判哪几章；先排线只在确认框里报过时才排（不超过报的数，第 4 条）。
           project.invalidate();
           const fresh = await planThreadsBackfill(project, { upTo: through });
           const now = { ...fresh, planFirst: fresh.planFirst && plan.threads.planFirst };
@@ -354,7 +354,7 @@ async function planRest(project: NovelProject, through: number): Promise<DeriveP
     }
   }
 
-  // 叙事线（四期）：第 1–N 章里定稿了、还没判的章；一条线都没有、有情节大纲（细纲整理出来了，梗概就是大纲）时先排。
+  // 叙事线（四期）：第 1–N 章里定稿了、还没判的章；一条线都没有、有全书走向或各章细纲梗概时先排。
   const threads = await planThreadsBackfill(project, { upTo: through });
   return {
     cards,

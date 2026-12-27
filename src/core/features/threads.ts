@@ -344,8 +344,8 @@ export async function planThreadsFromOutline(
 }
 
 /**
- * 工程页「从大纲排出叙事线」：先问一句（调用次数），再排。返回实际调用次数（取消、没有
- * 情节大纲时是 0）。
+ * 工程页「排出叙事线」：先问一句（调用次数），再排。返回实际调用次数（取消、全书走向与
+ * 各章细纲梗概都为空时是 0）。
  */
 export async function generateThreads(project: NovelProject, run: TaskRunOptions = {}): Promise<number> {
   if (!(await hasThreadPlanSource(project))) {

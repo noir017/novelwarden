@@ -412,8 +412,8 @@ export async function summarizeChapter(
   const { rel: relPath, trashed } = await new Workspace(project).finalizePlot(chapter, sections, cast, lore);
   // 这一章好了：把它挂着的旧感叹号收掉（上次可能是超时/解析失败）。
   await clearFailures(project, 'chapter', chapter.relPath, 'summarize');
-  // 批量写章停在这一章时挂在细纲上的黄 ❗（「写进去了，但没写够八成……没有定稿」）：作者看过、定稿了，它就过时了
-  // （定稿是人工闸口，第 23 条）。从前只有批量把这一章写成才清，单章定稿、立即同步之后一直挂着（试跑报告第 11 条）。
+  // 从前批量写章停在这一章时可能挂在细纲上的黄 ❗（或写正文留下的 manuscript 失败记录）：作者看过、定稿了，它就过时了
+  // （定稿是人工闸口，第 23 条）。
   await clearFailures(project, 'plot', relPath, 'manuscript');
   const usageNote = describeUsage(estimated, usage);
   log.info(

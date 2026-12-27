@@ -55,8 +55,8 @@ import { TimelineProgress, buildTimelineMatrix, chapterDayLabels, timelineGroupO
  * 一行的说法、排序与「现在」都与工程页同一份。故事时间的「时间线」组与「时间线总览」的数据在 `views/timeline.ts`（2026-10-24 挪出去），
  * 时间线总览读盘的那一半（{@link buildTimelineOverview}）和叙事线总览共用读章节的那一段，所以在这里。
  *
- * 写前检查的两类提醒（二期，{@link threadReminders}）也在这里取数：工作台、对话页写正文之前、批量写章的确认框用它；
- * 前端批量写章弹窗拿工程页数据里的 `watch` 自己算（同一个 `threadRemindersFor`）。
+ * 写前检查的叙事线与节奏提醒（{@link threadReminders}）也在这里取数，供工作区卡（`views/workbench.ts`）使用；
+ * 工程页「叙事线」页签从 `watch` 读全书节奏提醒。
  *
  * ## 两个「到哪」（四期）
  *
@@ -82,7 +82,7 @@ function clipLine(text: string, max: number): string {
 export interface ThreadsProgress extends TimelineProgress {
   /** 叙事线的水位与水位之后另外判过的章（`project.json`）。 */
   mark: ThreadsMark;
-  /** 全书的节奏问题（2026-11-27，{@link rhythmOf}）：挂进 `watch`，页签最上面那几行与批量写章弹窗都从那里拿。 */
+  /** 全书的节奏问题（2026-11-27，{@link rhythmOf}）：挂进 `watch`，工程页「叙事线」页签最上面那几行从那里拿。 */
   rhythm?: RhythmIssue[];
 }
 
@@ -143,7 +143,7 @@ export function buildThreadsView(book: ThreadBook, current: number, progress?: T
   const unfiled = unfiledOf(book.unfiled, through);
   const behind = progress ? unjudgedChapters(progress.mark, progress.finalized) : [];
   const timeline = timelineGroupOf(book.timeline, progress);
-  // 写前提醒要的数（二期）：按现在的样子算，前端批量写章弹窗照它与要写的那几章算提醒（与后端确认框同一个函数）。
+  // 写前提醒与节奏体检要的数：按现在的样子算（工程页「叙事线」页签读取其中的节奏问题）。
   return {
     lines,
     ...(unfiled ? { unfiled } : {}),

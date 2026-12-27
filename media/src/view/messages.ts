@@ -12,7 +12,7 @@
  * 🔧 list 2 项            ┐ 相邻的工具段并进同一串
  * 🔧 read 19 行           ┘
  * ┌ 我先看看工程现在的结构。      ← 一段文字
- * ✨ 生成 · 情节大纲 · 6104 字   ← generate 单独一张卡，正文限高滚动
+ * ✨ 生成 · 第 3 章 · 3200 字   ← generate 单独一张卡，正文限高滚动
  * ┌ 大纲已经生成并落盘到…        ← 又一段文字
  * ```
  *
@@ -127,7 +127,7 @@ export function renderSession(session: typeof store.session): void {
   }
 
   syncThinkingSelect();
-  // 目标下拉框与流水线条都跟着会话走——会话里的 target 是唯一真相。
+  // 目标下拉框与工作区卡都跟着会话走——会话里的 target 是唯一真相。
   if (store.state) {
     renderState(store.state);
   }
@@ -636,7 +636,7 @@ function isGenerate(call: SerializedToolCall): boolean {
  *
  * ```
  * ┌ ✨ generate                              23.6s ▾ ┐
- * │ ✓ 情节大纲 · 6104 字 · 已写入 .novelwarden/outline.md│
+ * │ ✓ 第 3 章 · 3200 字 · 已写入 chapters/003-夜访.txt  │
  * ├──────────────────────────────────────────────────┤
  * │ ### 全书结构一览                                  │
  * │ **第一卷 活着**：半世界陷入病灾…                   │ ← 限高，卡内滚动
@@ -651,7 +651,7 @@ function isGenerate(call: SerializedToolCall): boolean {
  *
  * 落盘的结论由后端拼在 `summary` 后面（「已生成 4/4 节 · 已写入 X」），画成**单独
  * 一行**而不是挤进头里：那一行在侧栏的宽度下会被截成
- * `gener… 情节大纲 · 6104 字 · 已写入 .novelforg…`，而「写到哪儿了」恰恰是作者
+ * `gener… 第 3 章 · 3200 字 · 已写入 chapters/…`，而「写到哪儿了」恰恰是作者
  * 最要看清的一句。这两行都长在 `<summary>` 里，所以**收起来之后它们还在**——
  * 折叠只藏产物正文。
  */
