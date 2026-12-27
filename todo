@@ -1,22 +1,22 @@
 # Novelwarden 待办（2026-12-27 逐项核对）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：原 36 项中 27 项结项、9 项仍待办或待决策，新增 1 项。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 37 项，29 项结项，8 项待办。
 
 ## 待办（按优先级）
 
 37. 【P1，新发现，已复现】Git 自动同步的内部文件排除失败时必须停止，不能继续 git add -A / commit / push。gitSync.ts 的 keepInternalsOut 捕获读写 .gitignore / git rm --cached 异常后返回 false，主流程仍继续；2026-12-27 用一次性假书和本地裸仓库，将 .novelwarden/.gitignore 置为目录，syncNow 返回 synced，假 novelwarden.db 同时进了本地提交和裸仓库。没有使用真实小说或外网远端。修复时独立检查暂存区及排除项，失败明确提示、不提交不推送、不改作者文件与原有暂存；补故障回归测试。src/core/workspace/gitSync.ts:406–439,973–981。
-6. 【P1】删除失效的 skills/novelwarden-autopilot（外部 agent 改走 novelwarden-cli + MCP）。实查 SKILL.md:61–62、scripts/nf.py:339,390 仍发 generatePlots / writeManuscripts，当前 src/core/protocol 已无这两个动作；v0.14.0 的 VSIX 仍夹带它。删除待确认。
+16. 【P1】Git 自动同步默认排除会话 sessions/ 和回收站 .trash/，保留本地内容，不改写既有 Git 历史。验证新工程、已有跟踪记录的工程和异常路径，数据库与临时文件排除见第 37 项。
+6. 【P1】删除失效的 skills/novelwarden-autopilot（外部 agent 改走 novelwarden-cli + MCP）。实查 SKILL.md:61–62、scripts/nf.py:339,390 仍发 generatePlots / writeManuscripts，当前 src/core/protocol 已无这两个动作；v0.14.0 的 VSIX 仍夹带它。保留现行 CLI 和 MCP 用法。
 7. 【P1】审计 MCP 可达的自动代答：旧「合并重复角色卡」MCP 入口已移除（NOVEL_TOOLS 12 个工具，只有界面可合并）；但 host.ts:205–235 的 confirm/confirmCall 默认选第一项、reviewReplace 默选采纳仍在。按 MCP 可达路径与第 25 条约束逐一验证明确授权、写前存版与可撤销；不能把设计允许的外部 agent 操作一律禁掉，也不能因按钮顺序增加隐式授权。未发现弱证据合并仍可由 MCP 直达；余下审计未做。
 29. 【P1】发布流水线收紧：release.yml:29–30 全局 contents: write，Bun 与 vsce 仍 latest、Action 用浮动版本、Cargo.lock 未跟踪。v0.14.0 实际发布的 VSIX 清单确认夹带 todo、.mcp.json、.agents/mcp_config.json、skills/（含旧 autopilot）、extensions/acp 源码。现有校验只挡一部分私有目录和大二进制。改为最小权限、固定依赖、锁文件与 VSIX 白名单，并以实际产物清单作闸门；不据此断言上述文件含密钥。
 35. 【P2】讨论页前缀缓存：src/core/context/builder.ts:218 的 history 消息仍在文风、设定等大块上下文之前，连续讨论可能使稳定前缀失配；先实测缓存命中率、输入 token 和回答质量，再决定稳定内容前置；未实测收益，不直接改装配顺序。
 9. 【P2，部分完成】清理仍误导 agent 的旧注释和模块 README：2fa8be93 已修原列出的 world.md、manuscriptCheck 路径等，当前源码/AGENTS 无 docs/design/plans/ 引用，旧路径只剩在 13 份归档计划中，不必把历史稿当现行文档修。活跃源码仍有过时说明，例如 features/askCall.ts:29 的批量写章、views/lore.ts:22 的批量写章、views/pipeline.ts:22 的情节大纲；media/src/view/README.md 仍描述已删弹窗。核对真实调用链，删除误导说法，保留明确的历史解释；不要误改提示词。
 33. 【P2，部分完成】壳层加固已落地：f6540646（ACP 结构化权限）、2e7f397d（回环 Host / frame-ancestors）、49c98524（Android 备份规则）、12872d9e（0600）、6c7da85b（stdio 单测）、e8796d1b（依赖升级）。2026-12-27 npm audit 全量仍有 1 项 moderate：devDependencies 的 esbuild <=0.24.2（GHSA-67mh-4wv8-2f99，开发服务器场景，当前未发现 esbuild.serve 调用）；npm audit --omit=dev 为 0。需评估升 esbuild 后构建与测试兼容性，不直接 audit fix --force。
-16. 【待作者定，部分完成】Git 忽略数据库与写盘临时文件已实现（75b466af、7c6c32ce；gitSync.ts、gitSync.test.js），已跟踪的会移出索引、不删本地；正文目录 nwtmp 也排除。异常路径另见 #37。sessions/ 含对话和上下文、.trash/ 含历史正文，当前明确由作者选择是否入库；建议先明确默认策略，不自动清除历史或改已有仓库。
-12. 【待作者定】远端分支实查仍有 backup/main-pre-refactor（比 main 多 27 个未合并提交，建议保留）、git-sync / history-diff / tab-scroll（已合并）；另外 feat/lore-char-archive 亦已合并。是否清除已合并的 4 个分支待确认；不删 backup。
-4. 【待作者定，部分完成】正式发布流程已解决：v0.14.0 是 Latest、正式 Release，8 个资产齐全，release workflow 51942257442 成功。旧草稿 v0.2.17–v0.5.1 仍有 13 个，v0.5.1 无需转正；是否删除旧草稿待确认，建议先保留。
 
 ## 已完成 / 结项（原编号，核对证据）
 
+4. 【完成】v0.14.0 正式发布。清理 v0.2.17 至 v0.5.1 的 13 个历史 Release 草稿，复核草稿剩余 0 个，38 个已发布版本及全部远端标签保持不变。
+12. 【完成】逐个验证相对 main 的未合并提交为 0 后，按已核实的提交删除 git-sync、history-diff、tab-scroll 和 feat/lore-char-archive 四个远端分支。保留 main 和含 27 个未合并提交的备份分支。
 1. 【完成】全项目全文搜索已有；与 #2 合并结项。按支持的文件种类搜，草稿/回收站/历史/二进制等不纳入默认搜索，审核指南、批注和敏感词表须点名，超大文件会明示跳过，并非声称任意文件都已搜索。
 2. 【完成】3a441458：search.ts 支持 count=true、offset/limit，kinds 含 annotation/sensitive；searchAll.test.js 覆盖总数不截断、62 条逐页不漏不重、显式 kinds、超大片单独告知。
 3. 【完成】64a9efa2：gitSync.ts probeGitRepo 判仓库根（兼顾路径表达差异），子目录拒绝开启、已开启则停止；gitSync.test.js、gitSync DOM 回归。
