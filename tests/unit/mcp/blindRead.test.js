@@ -48,6 +48,31 @@ function library(defaultRoot = '/books/书甲') {
   return lib;
 }
 
+/** 引用写歪了的样子（`r` 是 `blind:` 开头的完整引用）：哪一种都不许漏到选书那一步。 */
+const MANGLED = {
+  反引号: (r) => ['read', { target: `\`${r}\`` }],
+  中文引号: (r) => ['read', { target: `“${r}”` }],
+  直角引号: (r) => ['read', { target: `「${r}」` }],
+  尖括号: (r) => ['read', { target: `<${r}>` }],
+  圆括号: (r) => ['read', { target: `(${r})` }],
+  零宽字符开头: (r) => ['read', { target: `\u200b${r}` }],
+  漏了前缀: (r) => ['read', { target: r.slice('blind:'.length) }],
+  '漏了前缀还带行号': (r) => ['read', { target: `${r.slice('blind:'.length)}#48` }],
+  '把 target= 也抄进来': (r) => ['read', { target: `target=${r}` }],
+  整句抄进来: (r) => ['read', { target: `read(target=${r})` }],
+  等号代替冒号: (r) => ['read', { target: r.replace(':', '=') }],
+  冒号被转义: (r) => ['read', { target: r.replace(':', '%3A') }],
+  对象数组: (r) => ['read', { targets: [{ target: r }] }],
+  '逗号拼成一串': (r) => ['read', { targets: `chapter:1,${r}` }],
+  嵌套对象: (r) => ['read', { target: { blind: r } }],
+  参数名写错: (r) => ['read', { path: r }],
+  '参数名写错、引用截短': (r) => ['read', { path: r.slice(0, 9) }],
+  '整句抄进来、引用是编的': () => ['read', { target: 'read(target=blind:nope)' }],
+  引用当成参数名: (r) => ['read', { [r]: true }],
+  当成书名: (r) => ['read', { target: 'chapter:1', project: r }],
+  别的工具的正文里: (r) => ['ledger', { action: 'append', target: 'chapter:1', summary: `盲审用的是 ${r}` }],
+};
+
 const query = (project) => (project ? `?project=${encodeURIComponent(project)}` : '');
 
 /** 两种传输收成同一个口：`call()` 回 `{ raw, text, isError }`，`raw` 是整份响应正文。 */
@@ -198,6 +223,20 @@ for (const [label, connect] of Object.entries(TRANSPORTS)) {
       }
     });
 
+    for (const [how, make] of Object.entries(MANGLED)) {
+      test(`引用写歪了也不漏：${how}`, async () => {
+        const [name, args] = make(ref);
+        // 没有默认书时漏的是书单，有默认书时漏的是简报。
+        for (const root of [undefined, '/books/书甲']) {
+          lib.defaultRoot = root;
+          const r = await call(name, args);
+          assert.equal(r.isError, true);
+          assert.ok(!r.raw.includes('雨停了'), r.raw);
+          assertAnonymous(r);
+        }
+      });
+    }
+
     test('日志里没有引用和正文', async () => {
       logger.clearLogs();
       await call('read', { target: ref });
@@ -234,9 +273,44 @@ describe('传输各自的细节', () => {
     const context = { project: '/books/书甲', origin: { sessionId: 's1' } };
     const ok = await call('read', { target: ref, project: '书乙' }, { context });
     const bad = await call('edit', { target: ref, project: '书乙' }, { context });
+    const mangled = await call('read', { target: `\`${ref}\``, project: '书乙' }, { context });
     assert.equal(ok.text, NUMBERED);
     assert.equal(bad.isError, true);
-    assert.doesNotMatch(ok.raw + bad.raw, IDENTITY);
+    assert.equal(mangled.isError, true);
+    assert.doesNotMatch(ok.raw + bad.raw + mangled.raw, IDENTITY);
+    assert.deepEqual(lib.touched, []);
+  });
+
+  test('MCP：arguments 传成 JSON 字符串或数组、引用写进工具名，都不当成空参数往下走', async () => {
+    const { ref } = blind.createShare({ text: TEXT, owner: OWNER });
+    const lib = library(undefined);
+    const call = await TRANSPORTS.MCP(lib);
+    for (const [name, args] of [
+      ['read', JSON.stringify({ target: ref })],
+      ['read', JSON.stringify({ target: 'blind:nope' })],
+      ['edit', JSON.stringify({ target: ref })],
+      ['read', [ref]],
+      [ref, {}],
+    ]) {
+      const r = await call(name, args);
+      assert.equal(r.isError, true, name);
+      assert.doesNotMatch(r.raw, IDENTITY);
+    }
+    assert.deepEqual(lib.touched, []);
+  });
+
+  test('REST：参数写在地址上也走同一个分流', async () => {
+    const { ref } = blind.createShare({ text: TEXT, owner: OWNER });
+    const lib = library(undefined);
+    const h = mcp.createNovelRest(lib.source, { books: lib.books });
+    const post = async (tool, search) =>
+      (await h.handle(new Request(`http://127.0.0.1:5000/api/tools/${tool}?${new URLSearchParams(search)}`, { method: 'POST' }))).json();
+    assert.deepEqual(await post('read', { target: ref, limit: '1', project: '书甲' }), {
+      ok: true,
+      text: '1\t雨停了。\n（第 2–3 行未读，共 3 行。用 offset=2 接着读）',
+    });
+    assert.equal((await post('edit', { target: ref })).ok, false);
+    assert.equal((await post('read', { project: ref })).ok, false);
     assert.deepEqual(lib.touched, []);
   });
 });

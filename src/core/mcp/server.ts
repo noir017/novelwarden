@@ -288,13 +288,12 @@ export class McpServer {
     if (!name) {
       throw new RpcFailure(RPC.invalidParams, 'tools/call 缺 name。');
     }
-    let args =
-      params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
-        ? (params.arguments as Record<string, unknown>)
-        : {};
+    const given = params.arguments;
+    let args = given && typeof given === 'object' && !Array.isArray(given) ? (given as Record<string, unknown>) : {};
 
-    // 匿名取稿：必须在取 project、选书之前（见文件头）。
-    const blind = blindRead(name, args);
+    // 匿名取稿：必须在取 project、选书之前（见文件头）。参数没传成对象的（有的客户端传 JSON 字符串）原样递过去看一眼，
+    // 免得里面写着引用、却当成空参数走到选书。
+    const blind = blindRead(name, args === given ? args : { arguments: given });
     if (blind) {
       return toCallResult(blind);
     }

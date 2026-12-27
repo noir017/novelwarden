@@ -195,8 +195,8 @@ export class McpRestHandler {
       args = parsed as Record<string, unknown>;
     }
 
-    // 匿名取稿：必须在取 project、选书之前（理由见 server.ts 文件头）。
-    const blind = blindRead(name, args);
+    // 匿名取稿：必须在取 project、选书之前（理由见 server.ts 文件头）。写在地址上的参数一起看，请求体里的优先。
+    const blind = blindRead(name, { ...Object.fromEntries(url.searchParams), ...args });
     if (blind) {
       const payload = { ok: !blind.isError, text: blind.text };
       return wantsStream(req) ? sse(`: open\n\n${sseEvent('result', payload)}`) : json(payload, 200);

@@ -8,7 +8,8 @@
  * | 取稿 | 只有行号和正文；CRLF、末尾换行、空行的行号；快照不跟着后来的分享变 |
  * | 分页 | 400 行 / 20000 字符取先到的；写明剩哪几行、用哪个 offset；负数倒数；越界与非整数报错 |
  * | 失效 | 不存在、过期、已撤销逐字同一句；撤销只认自己的 owner |
- * | 误用 | 别的工具、targets、混读、其他参数里的引用都拒绝；普通调用（含恰好以 blind: 开头的正文）放行 |
+ * | 误用 | 别的工具、targets、混读、其他参数里的引用都拒绝；普通调用（含恰好以 blind: 开头的正文、书名）放行 |
+ * | 长输入 | 脱敏与认引用的耗时不随输入平方增长；嵌套很深的参数不爆栈 |
  * | 日志 | 引用与正文都不进日志 |
  */
 const { describe, test, afterEach, mock } = require('node:test');
@@ -36,7 +37,7 @@ describe('分享', () => {
   test('引用可直接当 target，两次分享互不相同，也看不出分享编号与 owner', () => {
     const a = share('雨停了。');
     const b = share('雨停了。');
-    assert.match(a.ref, /^blind:[A-Za-z0-9_-]{22}$/);
+    assert.match(a.ref, /^blind:nwb_[A-Za-z0-9_-]{22}$/);
     assert.notEqual(a.ref, b.ref);
     assert.notEqual(a.shareId, b.shareId);
     assert.ok(!a.ref.includes(a.shareId) && !a.ref.includes(OWNER));
@@ -200,11 +201,34 @@ describe('误用', () => {
       ['read', { target: 12, targets: null }],
       ['write', { target: 'chapter:1', content: 'blind: 他在黑板上写下这个词。' }],
       ['edit', { target: 'chapter:1', old: 'blind:', new: 'blind:x' }],
-      ['ledger', { target: 'chapter:1', summary: `盲审用的是 ${share('甲').ref}` }],
+      ['read', { target: 'thread:Love is blind: 上' }],
+      ['read', { target: './abcdefghijklmnopqrstuv' }],
+      ['read', { target: 'chapter:1', project: 'Blind: A Novel' }],
     ];
     for (const [tool, args] of calls) {
       assert.equal(blind.blindRead(tool, args), undefined, JSON.stringify(args));
     }
+  });
+});
+
+// 日志的 message 不截断，MCP 握手报的客户端名会写进去：正则一旦回溯，一个请求就能卡住整个进程。
+describe('长输入不卡', () => {
+  const REPEAT = 16_000;
+  const inputs = ['blind:', 'blind: ', 'blind', '(', ', ', '"blind ', 'nwb_', ' '].map((s) => s.repeat(REPEAT));
+  const under = (ms, fn) => {
+    const at = performance.now();
+    fn();
+    const spent = performance.now() - at;
+    assert.ok(spent < ms, `用了 ${Math.round(spent)} ms`);
+  };
+
+  test('脱敏', () => under(500, () => inputs.forEach((s) => logger.redact(`${s}!`))));
+  test('认引用', () => under(500, () => inputs.forEach((s) => blind.blindRead('read', { target: `${s}!`, targets: [s] }))));
+  test('认引用：单个 target', () => under(500, () => inputs.forEach((s) => read(`${s}!`))));
+  test('嵌套很深的参数不爆栈', () => {
+    let deep = 'blind:nope';
+    for (let i = 0; i < 100_000; i++) deep = [deep];
+    assert.equal(blind.blindRead('read', { targets: deep })?.isError, true);
   });
 });
 
@@ -221,12 +245,12 @@ describe('日志', () => {
     assert.ok(!dump.includes('绝不能进日志'), dump);
   });
 
-  test('别处把引用写进日志也会被抹掉', () => {
+  test('别处把引用写进日志也会被抹掉，漏了前缀、转义过的也一样', () => {
     const { ref } = share('甲');
     const bare = ref.slice('blind:'.length);
-    for (const text of [`参数 {"target":"${ref}"}`, `Blind：${bare}`, `blind:${ref}`]) {
+    for (const text of [`参数 {"target":"${ref}"}`, `Blind：${bare}`, `blind:${ref}`, bare, `blind%3A${bare}`]) {
       const out = logger.redact(text);
-      assert.ok(!out.includes(bare) && out.includes('已隐去'), out);
+      assert.ok(!out.includes(bare.slice(-22)) && out.includes('已隐去'), out);
     }
   });
 });
