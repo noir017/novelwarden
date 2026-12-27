@@ -58,6 +58,7 @@ import { installForm } from './form';
 import { installCheckpoints, renderCheckpointDiff, renderCheckpoints } from './checkpoints';
 import { installBriefPreview, renderBriefPreview } from './briefPreview';
 import { installSlicePreview, renderSlicePreview } from './slicePreview';
+import { installImpactPreview, renderImpactPreview } from './impactPreview';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
 import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
@@ -79,6 +80,7 @@ installPrompt();
 installCheckpoints();
 installBriefPreview();
 installSlicePreview();
+installImpactPreview();
 installLogs();
 installSettings();
 installGitSync();
@@ -306,6 +308,11 @@ onAnyMessage((rawMsg) => {
     // 工程页角色、设定行「按章看…」弹窗（view/slicePreview.ts）：没开着、不是最后发的那一个都不认。
     case 'slicePreview':
       renderSlicePreview(msg);
+      break;
+
+    // 工程页章节、细纲、角色、设定行「查看改动影响」弹窗（view/impactPreview.ts）：没开着、不是最后发的那一个都不认。
+    case 'impactPreview':
+      renderImpactPreview(msg);
       break;
 
     case 'workspaces':

@@ -29,71 +29,22 @@ import { Chapter, CharacterCard, LoreEntry } from '../model/types';
 import { formatTarget } from '../workspace/target';
 import { buildCastIndex, cardLookup } from './cast';
 import { buildLoreIndex } from './lore';
+import {
+  IMPACT_LIMIT,
+  type ImpactArchive,
+  type ImpactGroup,
+  type ImpactHit,
+  type ImpactKind,
+  type ImpactReport,
+  type ImpactTarget,
+} from '../protocol/impactPreview';
 
-/** 认得的目标种类。 */
-export type ImpactKind = 'chapter' | 'plot' | 'character' | 'lore';
-
-/** 要查的那一份：种类、工程内相对路径、章号（正文与细纲才有）；`ref` 是调用方给的对象名，报错时用它说话。 */
-export interface ImpactTarget {
-  kind: ImpactKind;
-  relPath: string;
-  no?: number;
-  ref?: string;
-}
-
-/** 一组默认最多几条。 */
-export const IMPACT_LIMIT = 30;
+export { IMPACT_LIMIT };
+export type { ImpactArchive, ImpactGroup, ImpactHit, ImpactKind, ImpactReport, ImpactTarget };
 /** 盲区那一行最多给几个建议关键词。 */
 const KEYWORD_MAX = 12;
 /** 说明里引原文最多几个字。 */
 const NOTE_CHARS = 40;
-
-/** 可能受影响的一章。 */
-export interface ImpactHit {
-  no: number;
-  title: string;
-  /** 正文写了是正文路径，否则是细纲路径。 */
-  relPath: string;
-  /** `planned`：还没写正文（计划细纲，可调整）；`written`：已经写了正文（只读核对）。 */
-  zone: 'planned' | 'written';
-  /** 「计划」「已同步」「待同步」「同步后改过」。 */
-  state: string;
-  /** 有伏笔、设定、状态继承这类强信号。 */
-  strong: boolean;
-  reasons: string[];
-}
-
-/** 一条档案水位滞后或关联档案。`kind` / `name` 是哪一张卡、哪一条设定、还是全文大纲；对象名由调用方按 `relPath` 换算。 */
-export interface ImpactArchive {
-  kind: 'character' | 'lore' | 'global';
-  /** 卡上的名字、条目标题；全文大纲是「全文大纲」。 */
-  name: string;
-  label: string;
-  relPath: string;
-  note: string;
-}
-
-export interface ImpactGroup<T> {
-  items: T[];
-  /** 超出 `limit` 没列的条数。 */
-  dropped: number;
-}
-
-export interface ImpactReport {
-  /** `title`：章的标题（细纲上的），角色卡的名字、设定的标题；没有是空串。 */
-  target: { kind: ImpactKind; relPath: string; label: string; title: string; no?: number; ref?: string };
-  /** 只看这一章之后。 */
-  after: number;
-  limit: number;
-  /** 置顶的告警（旧快照、撞名……）。 */
-  warnings: string[];
-  /** 「关联：…」一行：这一份牵出了哪些人、线、设定。 */
-  links: string[];
-  planned: ImpactGroup<ImpactHit>;
-  written: ImpactGroup<ImpactHit>;
-  archives: ImpactGroup<ImpactArchive>;
-  blind: { facts: number; keywords: string[] };
-}
 
 /** 一章在这次查询里的样子（细纲 + 正文）。 */
 interface Row {
@@ -135,7 +86,9 @@ export async function buildImpact(
   const rows: Row[] = project
     .pairPlots(allPlots, chapters)
     .map((plot) => ({ no: plot.no, plot, ...(written.has(plot.no) ? { chapter: written.get(plot.no) } : {}) }));
-  const ctx: Ctx = { project, rows, cards, entries, limit, hits: new Map() };
+  const plotNos = new Set(rows.map((r) => r.no));
+  const unplottedWritten = [...written.keys()].filter((n) => !plotNos.has(n)).sort((a, b) => a - b);
+  const ctx: Ctx = { project, rows, cards, entries, limit, hits: new Map(), unplottedWritten };
 
   if (target.kind === 'chapter' || target.kind === 'plot') {
     if (target.no === undefined) {
@@ -164,6 +117,8 @@ interface Ctx {
   entries: LoreEntry[];
   limit: number;
   hits: Map<number, ImpactHit>;
+  /** 已写正文但没有配对细纲的章号（升序），用来说明「缺少细纲」的盲区。 */
+  unplottedWritten: number[];
 }
 
 // ---------------------------------------------------------------- 改了第 N 章
@@ -419,6 +374,7 @@ function report(
   const all = [...ctx.hits.values()];
   const order = (a: ImpactHit, b: ImpactHit) => Number(b.strong) - Number(a.strong) || a.no - b.no;
   const group = <T>(list: T[]): ImpactGroup<T> => ({ items: list.slice(0, ctx.limit), dropped: Math.max(0, list.length - ctx.limit) });
+  const missingPlots = ctx.unplottedWritten.filter((n) => n > after);
   return {
     target,
     after,
@@ -428,7 +384,11 @@ function report(
     planned: group(all.filter((h) => h.zone === 'planned').sort(order)),
     written: group(all.filter((h) => h.zone === 'written').sort(order)),
     archives: group(archives),
-    blind: { facts: blind.facts, keywords: blind.keywords.slice(0, KEYWORD_MAX) },
+    blind: {
+      facts: blind.facts,
+      keywords: blind.keywords.slice(0, KEYWORD_MAX),
+      ...(missingPlots.length > 0 ? { missingPlots } : {}),
+    },
   };
 }
 
