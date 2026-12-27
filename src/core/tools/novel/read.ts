@@ -30,16 +30,15 @@ import { bool, checkArgs, int, objectSchema, str, strArray } from '../schema';
 import { WsError, describeTarget } from '../../workspace';
 import { frontmatterFieldSpan, sectionSpan, sectionSpans } from '../../model/markdown';
 import { hash } from '../../model/fs';
+import { READ_CHAR_LIMIT, READ_LINE_LIMIT } from '../../model/readLimits';
 import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget, TargetError } from './locator';
 import { clip, given } from './naming';
 import { isCandidateTarget, readCandidateTarget } from './candidateTarget';
 
-/** 一次最多读几行。 */
-export const READ_LINE_LIMIT = 400;
-/** 一次最多读多少字符。正文常常一行几千字，只按行数截等于不截。 */
-export const READ_CHAR_LIMIT = 20000;
+export { READ_CHAR_LIMIT, READ_LINE_LIMIT };
+
 /**
  * `targets` 一次合起来最多回多少字符（连行号与每项的抬头一起算）。取单份上限的两倍：平常三五千字一章能读八到十章，与 `brief`
  * 简报加前文正文放到最满时差不多大——再大，不少客户端会把整个结果截掉或转存成文件，反而读不到。

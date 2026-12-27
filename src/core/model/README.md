@@ -25,6 +25,7 @@
 | [markdown.ts](markdown.ts) | 轻量 Markdown 工具：frontmatter 与「## 小节」的解析 / 序列化、取值兜底；解析失败忽略该行、不抛。 |
 | [nameCopies.ts](nameCopies.ts) | ★ 名字的副本：旧版本在卡、设定、细纲、叙事线里另记的名字（`name` / `title` / `no`、开头的标题行），分成与文件名一致（可删）与对不上（不动、报出来）两组。纯函数。 |
 | [fileCache.ts](fileCache.ts) | ★ 按文件缓存解析结果（章节、细纲、角色卡、设定）：每次先看大小与改动时间，没动过才用记着的。 |
+| [readLimits.ts](readLimits.ts) | 一次最多给外部 agent 读多少行、多少字符，普通 `read` 与匿名取稿共用。纯数据、零 import。 |
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、名字能否原样当文件名（`isFileSafeName`）、机器新建对象的落点（`newObjectSlug`，同名不覆盖）与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
 | [castState.ts](castState.ts) | 从细纲「状态变更」按章推算人物最近处境，`sourcedStateOf` 同步过的优先并注明来源（纯函数，不落盘）。 |

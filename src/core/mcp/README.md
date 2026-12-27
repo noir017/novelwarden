@@ -9,12 +9,12 @@ agent 做得更好，自己再做一份只是更弱的重复。工程读写经 `
 
 | 文件 | 职责 |
 |---|---|
-| [server.ts](server.ts) | ★ 协议：`initialize` / `ping` / `tools/list` / `tools/call` / `notifications/cancelled`，会话（含执行端跨调用记事的小本子 `McpSessionMemo`），`origin` 透传，状态简报 |
+| [server.ts](server.ts) | ★ 协议：`initialize` / `ping` / `tools/list` / `tools/call` / `notifications/cancelled`，会话（含执行端跨调用记事的小本子 `McpSessionMemo`），`origin` 透传，匿名取稿分流，状态简报 |
 | [books.ts](books.ts) | 多书寻址：给每个工具补可选参数 `project`、加只读工具 `books`，按书名或工程目录选书，锁定的会话只认绑定的那本 |
 | [grants.ts](grants.ts) | 一次性授权令牌：内存 `mint` / `verify`（常量时间）/ `revoke`，绑定工程根与托管 `sessionId` |
 | [http.ts](http.ts) | Streamable HTTP 传输：POST 回 JSON（`tools/call` 回 SSE 带进度保活）、会话头、DELETE、一天没动静的会话自动清掉、GET 405、Origin 校验。只用标准 `Request` / `Response` |
 | [nodeHttp.ts](nodeHttp.ts) | `node:http` 与标准 `Request` / `Response` 的轻量适配器（含 SSE 流式刷头、背压与断连取消），供 VS Code 等纯 Node 宿主接入 `McpHttpHandler` |
-| [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/guide`、`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活），给 curl 与 CLI 用 |
+| [rest.ts](rest.ts) | 普通 HTTP REST 传输：`GET /api/guide`、`GET /api/status`、`GET /api/tools[/:name]`、`POST /api/tools/:name`（支持 JSON 与 SSE 保活，匿名取稿同样分流），给 curl 与 CLI 用 |
 | [instructions.ts](instructions.ts) | 外部 agent 单源使用指引（对象名速查、单源边界、创作闭环、结构小节格式、批注与安全边界），供 MCP `initialize`、`GET /api/guide` 与 CLI 技能复用 |
 | [index.ts](index.ts) | `createNovelMcp` / `createNovelRest`：工具清单 + 说明 + 两种 HTTP 传输，壳只给「当前工程的执行端」 |
 
@@ -74,6 +74,14 @@ MCP 没有「每回合往 system 里注入」这个口子，于是纯客观的�
 花钱或写盘的调用占的是与对话页单步创作同一个生成位（两条路都往对话页里流正文、挂卡片，同时跑会互相盖）。
 占不到就当场回 `isError`（说清谁占着、跑了多久，`controller/mcp.ts` 的 `describeBusy`），不排队——排着的调用作者看不见，等它突然开始写盘时他早就忘了这回事。占到了就走 `runTask`：
 进度条上看得见、能停；停止会中断那一次调用。客户端断开（超时、取消）同样中断：工具把调用的 `signal` 透传进 feature 的 `runTask`，不留占着锁的幽灵任务。查询（`catalog` / `read` / `search` / `brief` / `check` / `impact`、`annotations list/open`）不占锁、不进对话页；章节候选稿的变更（`candidate` 除 `apply` 外、目标是候选稿的 `edit` / `write`）同样如此，几个写手可以同时交稿。
+
+## 匿名取稿
+
+盲审的 agent 只用 `read(target=blind:引用)` 取稿，可带 `offset`、`limit`，上限与普通 `read` 一致；响应里只有行号、正文与续读位置。
+
+- **在选书之前分流**：`tools/call` 与 `POST /api/tools/:name` 先问 [`blindRead`](../runtime/blindShares.ts)，它认了就直接回。`project`（参数与地址上的）一律忽略，没打开工程也取得到；不取执行端、不贴简报，也不算这条会话「贴过简报」。
+- **失败也不带工程信息**：不存在、过期、已撤销回同一句话；引用写歪了（漏掉 `blind:`、包上引号、抄成整句），或用在别的工具、`targets`、其他参数里，同样在选书之前拒绝。引用自带记号 `nwb_`，写在参数的哪一层都认得出；没带记号的，只有寻址参数里 `blind:` 在开头，或紧跟在引号、括号、等号、逗号后面时才认得出，其余当成普通调用。
+- **只保证输出脱敏**：同一条连接照样能调别的工具。要强隔离，由宿主限制盲审 agent 可用的工具与凭据。
 
 ## 长调用
 
