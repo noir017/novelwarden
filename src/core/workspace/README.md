@@ -17,10 +17,11 @@
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
 | [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清（一天最多清一遍）。 |
+| [candidates.ts](candidates.ts) | 章节候选稿的版本存储（`.novelwarden/candidates/<编号>/`）：版本文件写下就不再动、索引原子换掉、一份稿一个队列；索引坏了只读不写。 |
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
-| [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库、临时文件、会话（`sessions/`）与回收站（`.trash/`）默认挡在 Git 外面。 |
+| [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库、临时文件、会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）默认挡在 Git 外面。 |
 | [gitLock.ts](gitLock.ts) | 自动同步的 git 被强杀留下的 `index.lock`：确认是自己留下、没人在用才清。 |
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
@@ -46,7 +47,8 @@
 | 7 | 覆盖前审阅（`reviewReplace` 或合并视图 `opts.merge`；已确认调用方可传 `review: false`）；审阅期间别处又存过就拿最新的再审一次；作者手改过的没写进去就说明原因、拿它再审一次 | 拒绝 → `{ skipped: true }` |
 | 8 | 内容 hash 乐观锁（内置编辑器对磁盘消失更严，见 `files/fileEditing.ts`） | `WsConflictError(diskText, diskHash)` |
 
-- **写不进去的三处**：内部文件（`sessions/`、工程库、`checkpoints/`）、`.trash/`、`.novelwarden/history/`。区界限（如章节不能挪进角色目录）属工程页规则，由 `files/fileOps.ts` 先判再调网关。
+- **落盘前一刻再核一遍**：第 6、8 条在换上去的前一刻同步重核（`guardLanding`），守卫过后别处的保存、改名、新建插不进来；核没过的不写、不进改动账。
+- **写不进去的三处**：内部文件（`sessions/`、工程库、`checkpoints/`、`candidates/`）、`.trash/`、`.novelwarden/history/`。区界限（如章节不能挪进角色目录）属工程页规则，由 `files/fileOps.ts` 先判再调网关。
 - **不真删（第 6 条）**：`remove` 与 `deletePlot` 均经 `trashPathFor` 保留原相对路径搬入 `.novelwarden/.trash/`（同名加序号）。
 - **改名先预检**：名字就是文件名，改名只 `move` 不写内容；先调只读 `checkMove(from, to, { plot: true })`，一章正文与细纲要么都改名、要么都不动。
 - **复制（`copy`）与建目录（`mkdir`）**：均过守卫；`copy` 整棵树预检全过才动盘、原样字节拷贝（`COPYFILE_EXCL`）、不带伴生文件；细纲副本走 `afterCopy` 清掉 `writtenFrom` / `sourceHash` / `cast` 并保留原 `upstreamHash`（章号变更时清除）。
@@ -65,6 +67,7 @@
 - **存档点（`checkpoints.ts`）**：`.novelwarden/checkpoints/` 按 sha256 内容寻址存整本快照（不碰 `.git`）；手动永留、自动留 30 个并按锁清理孤立对象；单份超 2 MB 记进 `skipped`（第 2 条）；退回走 `restoreBytes` 原样写回且不重跑 handler。
 - **同步基线（`syncBase.ts`）**：`finalizePlot`、`markPlotUnchanged`、`markSynced` 与覆盖一章已同步正文之前各存一份 `checkpoints/syncbase/<sourceHash>.txt`；内容对不上文件名当没有，找不到时到这一章的历史版本里找（第 18 条 (c)）。
 - **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），搬家记成一条 `moved`（原路径 → 新路径），结账输出供 `features/agentUndo.ts` 按文件撤销：改了的放回、建的进回收站、删的建回、改名的改回原名（`restoreMove`，第 25 条）。
+- **章节候选稿（`candidates.ts`）**：内部文件，列目录、检索、存档点、Git 与普通读写改名都碰不到，只经 `candidate:编号@版本` 点名；变更不进改动账（第 25 条的例外），写回正式章节走 `write`。
 - **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped`、路径列在 `oversize`，如实返回（第 2 条），每份文件的命中数（`files`）不受上限影响，坏正则降级字面量，默认按章号排序。
 
 ## 领域写入器（`index.ts`）

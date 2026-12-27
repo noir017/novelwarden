@@ -272,19 +272,62 @@ describe('read', () => {
     assert.ok(r.text.includes('1\t# 北行'), JSON.stringify(r.text.slice(0, 80)));
   });
 
-  // 正文的首行还带正文指纹（与 Chapter.contentHash 同一个口径），外部工具记 ledger 时填 textHash 用。
-  test('首行是「对象名（路径）」，正文带正文指纹', async () => {
+  // 正文的首行带两个指纹：正文指纹与 Chapter.contentHash 同一个口径（记 ledger 时填 textHash），文件指纹是工作区乐观锁的
+  // 那一个（edit 的 baseHash）。
+  test('首行是「对象名（路径）」，正文带正文指纹与文件指纹', async () => {
     const r = await run(toolOf('read'), { target: 'chapter:9' });
-    assert.match(r.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16}\n/, r.text.slice(0, 60));
     const ch9 = (await project.listChapters()).find((c) => c.order === 9);
-    assert.ok(r.text.startsWith(`chapter:9（chapters/009-北行.md） · 正文指纹 ${ch9.contentHash}\n`), r.text.slice(0, 60));
+    const file = await ctx.workspace.read('chapters/009-北行.md');
+    assert.notEqual(ch9.contentHash, file.hash, '前提：文件末尾有换行，两个指纹不一样');
+    assert.equal(r.text.split('\n')[0], `chapter:9（chapters/009-北行.md） · 正文指纹 ${ch9.contentHash} · 文件指纹 ${file.hash}`);
   });
 
-  test('元数据目录里的对象首行只有对象名；路径点名的对象也换成对象名', async () => {
+  test('元数据目录里的对象首行只有对象名与文件指纹；路径点名的对象也换成对象名', async () => {
     const byName = await run(toolOf('read'), { target: 'plot:12' });
-    assert.ok(byName.text.startsWith('plot:12\n'), byName.text.slice(0, 40));
+    const plot = await ctx.workspace.read('.novelwarden/summaries/012-入宗.md');
+    assert.equal(byName.text.split('\n')[0], `plot:12 · 文件指纹 ${plot.hash}`);
     const byPath = await run(toolOf('read'), { target: 'chapters/009-北行.md' });
-    assert.match(byPath.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16}\n/, byPath.text.slice(0, 60));
+    assert.match(byPath.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16} · 文件指纹 [0-9a-f]{16}\n/, byPath.text.slice(0, 80));
+  });
+
+  test('首行的文件指纹原样填进 edit 的 baseHash 就对得上：细纲（整份与一节）、角色卡、设定、叙事线、基础文档；对象以外的文件不给', async () => {
+    const files = {
+      'character:沈秋': ['.novelwarden/characters/沈秋.md', '## 身份\n\n镖师。\n'],
+      'lore:渡口': ['.novelwarden/lore/渡口.md', '## 概要\n\n水边。\n'],
+      'thread:寻灯': ['.novelwarden/threads/寻灯.md', '## 作者意图\n\n找灯。\n'],
+      style: ['.novelwarden/style.md', '# 文风\n\n短句。\n'],
+    };
+    // 改细纲会补记一行梗概指纹：原样收回去，别的用例数着它的行号。
+    const PLOT30 = '.novelwarden/summaries/030-远行.md';
+    const kept = new Map([[PLOT30, t.read(PLOT30)]]);
+    for (const [rel, text] of Object.values(files)) {
+      kept.set(rel, t.has(rel) ? t.read(rel) : undefined);
+      t.write(rel, text);
+    }
+    project.invalidate();
+    try {
+      for (const [target, old, next] of [
+        ['character:沈秋', '镖师。', '女镖师。'],
+        ['lore:渡口', '水边。', '江边。'],
+        ['thread:寻灯', '找灯。', '寻灯。'],
+        ['style', '短句。', '多用短句。'],
+        ['plot:30#看点', '- 回头', '- 他回头'],
+      ]) {
+        const head = (await run(toolOf('read'), { target })).text.split('\n')[0];
+        assert.doesNotMatch(head, /正文指纹/);
+        const baseHash = / · 文件指纹 ([0-9a-f]{16})$/.exec(head)?.[1];
+        assert.ok(baseHash, head);
+        const r = await run(toolOf('edit'), { target, old, new: next, baseHash });
+        assert.equal(r.error, undefined, `${target}｜${r.error}`);
+        // 改过之后旧指纹就对不上了。
+        const again = await run(toolOf('edit'), { target, old: next, new: old, baseHash });
+        assert.match(again.error ?? '', /已经不是你读的那一版/, target);
+      }
+      assert.doesNotMatch((await run(toolOf('read'), { target: 'README.md' })).text.split('\n')[0], /指纹/);
+    } finally {
+      for (const [rel, text] of kept) text === undefined ? t.remove(rel) : t.write(rel, text);
+      project.invalidate();
+    }
   });
 
   test('短文件不加截断说明；结尾的换行不多算一行', async () => {
@@ -331,7 +374,9 @@ describe('read', () => {
     const r = await run(toolOf('read'), { target: 'plot:30#关键事件' });
     assert.equal(r.error, undefined, r.error);
     const [head, ...body] = r.text.split('\n');
-    assert.equal(head, 'plot:30#关键事件 · 第 13–20 行');
+    // 只读一节也给整份的文件指纹：edit #小节 的 baseHash 核对的是整份。
+    const file = await ctx.workspace.read('.novelwarden/summaries/030-远行.md');
+    assert.equal(head, `plot:30#关键事件 · 第 13–20 行 · 文件指纹 ${file.hash}`);
     assert.equal(body[0], '13\t## 关键事件');
     assert.ok(body.includes('18\t### 细处'), '### 子标题在节内');
     assert.ok(!r.text.includes('## 看点'), r.text);
@@ -418,6 +463,155 @@ describe('read', () => {
   test('目录不是文件，给 error', async () => {
     const r = await run(toolOf('read'), { target: 'chapters/' });
     assert.ok(r.error, JSON.stringify(r));
+  });
+
+  test('plain=true：不带行号，正文与前后的说明各隔一个空行；行首空白与空行原样', async () => {
+    const REL = 'chapters/040-原样.txt';
+    t.write(REL, '　　雨停了。\r\n\r\n　　他推开门。\r\n第四行\r\n');
+    project.invalidate();
+    try {
+      const [head, ...rest] = (await run(toolOf('read'), { target: 'chapter:40', plain: true })).text.split('\n\n');
+      assert.match(head, /^chapter:40（.*） · 正文指纹 \w{16} · 文件指纹 \w{16}$/);
+      assert.equal(rest.join('\n\n'), '　　雨停了。\n\n　　他推开门。\n第四行');
+      const cut = await run(toolOf('read'), { target: 'chapter:40', plain: true, offset: 3, limit: 1 });
+      assert.deepEqual(cut.text.split('\n\n').slice(1), ['　　他推开门。', '（第 4–4 行未读，共 4 行。用 offset=4 接着读）']);
+    } finally {
+      t.remove(REL);
+      project.invalidate();
+    }
+  });
+});
+
+/** 一次读几份：每一项就是单读那一份的结果，某一项出错不影响别的；装不下的逐个列出来。 */
+describe('read targets：一次读几份', () => {
+  const LIMITS = { batch: 40000, one: 20000 };
+  const read = (args) => run(toolOf('read'), args);
+  /** 拆成 [{ head, body }]，末尾「没读」那一句归 `tail`。 */
+  const parse = (text) => {
+    const parts = text.split(/^(?==== 第 )/m).map((x) => x.trimEnd());
+    const last = parts.length - 1;
+    const at = parts[last].lastIndexOf('\n\n（合计到了');
+    const tail = at < 0 ? '' : parts[last].slice(at + 2);
+    if (at >= 0) parts[last] = parts[last].slice(0, at);
+    return { tail, items: parts.map((x) => ({ head: x.slice(0, x.indexOf('\n')), body: x.slice(x.indexOf('\n') + 1) })) };
+  };
+
+  test('按给的顺序逐项回，每一项与单读那一份一字不差；读完的写「完整」', async () => {
+    const targets = ['chapter:12', 'plot:30#关键事件', 'chapter:3', 'README.md'];
+    const r = await read({ targets });
+    assert.equal(r.error, undefined, r.error);
+    const { items, tail } = parse(r.text);
+    assert.equal(tail, '');
+    assert.deepEqual(items.map((x) => x.head), targets.map((x, i) => `=== 第 ${i + 1}/4 项 ${x} · 完整 ===`));
+    for (const [i, target] of targets.entries()) {
+      assert.equal(items[i].body, (await read({ target })).text, target);
+    }
+  });
+
+  test('某一项认不出、不存在：只在它那里说，别的照读，整次不算失败', async () => {
+    const r = await read({ targets: ['第9章', 'chapter:9', 'chapter:99', 'chapters/没有.md', 'plot:12#状态变更', 'chapter:3'] });
+    assert.equal(r.error, undefined, r.error);
+    const { items } = parse(r.text);
+    assert.deepEqual(items.map((x) => /· (.*) ===$/.exec(x.head)[1]), ['出错', '完整', '出错', '出错', '还没有', '完整']);
+    assert.equal(items[2].body, (await read({ target: 'chapter:99' })).error);
+    assert.equal(r.display.detail, '读到 3 份，出错 3 份');
+  });
+
+  test('一项都没读成：整次算失败，照样逐项说', async () => {
+    const r = await read({ targets: ['chapter:98', 'chapter:99', 'chapter:99'] });
+    assert.ok(r.error && r.error.includes('第 1/3 项') && r.error.includes('第 3/3 项'), JSON.stringify(r));
+  });
+
+  test('没读完的写明下一行；#行号 从那一行读起', async () => {
+    const REL = 'chapters/041-多行.txt';
+    t.write(REL, Array.from({ length: 450 }, (_, i) => `行${i + 1}`).join('\n'));
+    project.invalidate();
+    try {
+      const { items } = parse((await read({ targets: ['chapter:41', 'chapter:41#401'] })).text);
+      assert.equal(items[0].head, '=== 第 1/2 项 chapter:41 · 没读完，下一行 401 ===');
+      assert.ok(items[1].head.endsWith('chapter:41#401 · 完整 ==='), items[1].head);
+      assert.ok(items[1].body.includes('\n401\t行401\n'), items[1].body.slice(0, 120));
+    } finally {
+      t.remove(REL);
+      project.invalidate();
+    }
+  });
+
+  test('同一份给了两次（路径与对象名也算同一份）：只在第一次给内容', async () => {
+    const { items } = parse((await read({ targets: ['chapter:9', 'chapter:3', 'chapter:009', 'chapters/009-北行.md', 'chapter:9#2'] })).text);
+    assert.deepEqual(items.map((x) => /· (.*) ===$/.exec(x.head)[1]), ['完整', '完整', '与第 1 项相同', '与第 1 项相同', '完整']);
+    assert.equal(items[2].body, '（内容见第 1 项，不重复给）');
+  });
+
+  test('合计有上限：停在装得下的最后一项，没读到的照抄就能接着读；后面的小份不插队', async () => {
+    const big = [42, 43, 44].map((no) => `chapters/0${no}-大章.txt`);
+    for (const rel of big) t.write(rel, Array.from({ length: 30 }, () => '字'.repeat(499)).join('\n'));
+    project.invalidate();
+    try {
+      const r = await read({ targets: ['chapter:42', 'chapter:43', 'chapter:44', 'chapter:9'] });
+      assert.equal(r.error, undefined, r.error);
+      assert.ok(r.text.length <= LIMITS.batch + 200, String(r.text.length));
+      const { items, tail } = parse(r.text);
+      assert.equal(items.length, 2);
+      assert.equal(tail, `（合计到了 ${LIMITS.batch} 字符的上限，后面 2 项没读，用 targets=["chapter:44","chapter:9"] 接着读）`);
+      assert.equal(r.display.detail, '读到 2 份，没读 2 份');
+      const rest = parse((await read({ targets: JSON.parse(/targets=(\[.*\]) 接着读/.exec(tail)[1]) })).text);
+      assert.deepEqual([rest.items.length, rest.tail], [2, '']);
+    } finally {
+      for (const rel of big) t.remove(rel);
+      project.invalidate();
+    }
+  });
+
+  test('一行就超过合计上限的文件排第一项时照样给，不会永远读不到', async () => {
+    const REL = 'chapters/045-一行.txt';
+    t.write(REL, '字'.repeat(LIMITS.batch + 10));
+    project.invalidate();
+    try {
+      const { items, tail } = parse((await read({ targets: ['chapter:45', 'chapter:9'] })).text);
+      assert.equal(items.length, 1);
+      assert.ok(tail.includes('["chapter:9"]'), tail);
+    } finally {
+      t.remove(REL);
+      project.invalidate();
+    }
+  });
+
+  test('plain 对每一项都生效', async () => {
+    const { items } = parse((await read({ targets: ['chapter:9', 'chapter:3'], plain: true })).text);
+    assert.equal(items[0].body, (await read({ target: 'chapter:9', plain: true })).text);
+    assert.ok(!/^\d+\t/m.test(items[1].body), items[1].body);
+  });
+
+  test('target 与 targets 二选一；targets 不带 offset / limit；空数组、元素不是字符串都在调用前拒', async () => {
+    for (const [args, want] of [
+      [{ target: 'chapter:9', targets: ['chapter:3'] }, '二选一'],
+      [{ targets: [] }, '至少给一个'],
+      [{ targets: ['chapter:9'], offset: 2 }, 'offset 只配 target'],
+      [{ targets: ['chapter:9'], offset: 2, limit: 1 }, 'offset / limit 只配 target'],
+      [{ targets: [9] }, '元素是字符串'],
+      [{ targets: 'chapter:9' }, 'targets 应该是数组'],
+    ]) {
+      const issue = registry().check('read', args);
+      assert.ok(issue && issue.includes(want), `${JSON.stringify(args)}｜${issue}`);
+      assert.equal((await read(args)).error, issue);
+    }
+  });
+
+  // 没用新参数的调用，报错与 target 还是 required 时逐字一致。
+  test('两个都没给：照旧报缺少 target', () => {
+    for (const args of [{}, { offset: 3 }, { target: null }, { target: null, targets: null }]) {
+      assert.equal(
+        registry().check('read', args),
+        '缺少参数：target（要读的对象名（如 chapter:12、plot:12#梗概、character:林默），或对象以外文件的工程内相对路径。）',
+        JSON.stringify(args)
+      );
+    }
+  });
+
+  test('上限写在参数说明里', () => {
+    const d = toolOf('read').parameters.properties.targets.description;
+    for (const want of [LIMITS.batch, LIMITS.one, '重复给只返回一次']) assert.ok(d.includes(want), String(want));
   });
 });
 
@@ -556,6 +750,7 @@ describe('三个工具都不写盘', () => {
     }
     await run(toolOf('read'), { target: 'chapter:9' });
     await run(toolOf('read'), { target: 'plot:30#关键事件' });
+    await run(toolOf('read'), { targets: ['chapter:9', 'plot:30', 'chapter:99'], plain: true });
     await run(toolOf('search'), { pattern: '北境' });
   });
 

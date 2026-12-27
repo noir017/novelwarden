@@ -6,7 +6,7 @@
  * 转换本身（那是十行）。四件事各有一批断言：
  *
  * 1. **schema 合法**——名字合规、不重、必填字段在 properties 里；
- * 2. **参数扁平**——嵌套对象直接拒，那是模型最容易填错的地方；
+ * 2. **参数扁平**——嵌套对象直接拒，那是模型最容易填错的地方；只放行元素全是标量字段的对象数组；
  * 3. **描述不空**——没有描述的工具/参数模型只能瞎猜；
  * 4. **`invoke` 绝不抛**——认不出的名字、工具自己炸掉，都变成一条模型读得懂的
  *    结果。一个工具炸掉不该带走整轮对话。
@@ -147,6 +147,43 @@ describe('校验：参数必须扁平', () => {
     assert.throws(() => specsOf([def({ parameters })]), /摊平/);
   });
 
+  const listOf = (items) => ({
+    type: 'object',
+    properties: { edits: { type: 'array', description: '若干编辑', items } },
+    required: [],
+  });
+  const word = { type: 'string', description: '一段文字' };
+
+  test('元素只有标量字段的对象数组放行，原样透传', () => {
+    const parameters = schema.objectSchema({ edits: schema.objArray('若干编辑', { old: schema.str('原文'), n: schema.int('第几处') }, ['old']) });
+    assert.deepEqual(specsOf([def({ parameters })])[0].parameters.properties.edits.items, {
+      type: 'object',
+      properties: { old: { type: 'string', description: '原文' }, n: { type: 'integer', description: '第几处' } },
+      required: ['old'],
+      additionalProperties: false,
+    });
+  });
+
+  test('objArray 没给 required 时每个字段都必填', () => {
+    assert.deepEqual(schema.objArray('x', { old: schema.str('原文'), new: schema.str('改成') }).items.required, ['old', 'new']);
+  });
+
+  test('元素里再套对象、数组照旧拒', () => {
+    for (const inner of [
+      { type: 'object', description: '再套一层', properties: { a: word } },
+      { type: 'array', description: '再套一层', items: { type: 'string' } },
+    ]) {
+      const parameters = listOf({ type: 'object', properties: { old: word, where: inner }, required: [] });
+      assert.throws(() => specsOf([def({ parameters })]), /edits 的元素里 where 不是标量.*摊平/);
+    }
+    assert.throws(() => specsOf([def({ parameters: listOf({ type: 'array', items: { type: 'string' } }) })]), /摊平/);
+  });
+
+  test('元素的字段没有说明、required 写了没有的字段：拒', () => {
+    assert.throws(() => specsOf([def({ parameters: listOf({ type: 'object', properties: { old: { type: 'string' } } }) })]), /old 没有 description/);
+    assert.throws(() => specsOf([def({ parameters: listOf({ type: 'object', properties: { old: word }, required: ['new'] }) })]), /edits 的元素：required 里的 new/);
+  });
+
   test('没说元素类型的数组被拒', () => {
     const parameters = {
       type: 'object',
@@ -285,6 +322,43 @@ describe('入参校验：run 之前先过一遍', () => {
     assert.equal(r.ok, false);
     assert.equal(ran, false);
     assert.ok(r.text.includes('path 应该是字符串'), r.text);
+  });
+});
+
+describe('入参校验：对象数组逐项查', () => {
+  const batch = def({
+    name: 'batch',
+    parameters: schema.objectSchema({
+      edits: schema.objArray('若干编辑', { old: schema.str('原文'), new: schema.str('改成'), how: schema.str('怎么改', ['once', 'all']) }, ['old', 'new']),
+    }),
+  });
+  const check = (edits) => new reg.ToolRegistry([batch], ENV).check('batch', { edits });
+  const good = { old: '甲', new: '' };
+
+  test('合法的放过：可选字段可以不给或给 null，空串不算缺', () => {
+    assert.equal(check([good, { ...good, how: 'all' }, { ...good, how: null }]), undefined);
+    assert.equal(check([]), undefined);
+  });
+
+  test('缺字段：说出第几项、缺哪个、那个字段是干什么的', () => {
+    assert.equal(check([good, { old: '乙' }]), 'edits 第 2 项缺少：new（改成）');
+    assert.equal(check([good, good, { old: null, new: 'x' }]), 'edits 第 3 项缺少：old（原文）');
+  });
+
+  test('多字段：说出第几项、可用的是哪几个', () => {
+    assert.equal(check([{ ...good, all: true }]), 'edits 第 1 项没有 all 这个字段。可用的是：old / new / how。');
+    assert.ok(check([JSON.parse('{"old":"甲","new":"乙","__proto__":"x"}')]).includes('没有 __proto__ 这个字段'));
+  });
+
+  test('类型不对、不在枚举里', () => {
+    assert.equal(check([good, { old: 1, new: '' }]), 'edits 第 2 项的 old 应该是字符串。');
+    assert.equal(check([{ ...good, how: 'twice' }]), 'edits 第 1 项的 how 只能是：once / all。');
+  });
+
+  test('元素根本不是对象、整个不是数组', () => {
+    for (const bad of [['甲'], [null], [[good]], good, '甲']) {
+      assert.equal(check(bad), 'edits 应该是数组（元素是对象）。', JSON.stringify(bad));
+    }
   });
 });
 

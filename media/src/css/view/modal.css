@@ -96,7 +96,7 @@
   background: var(--vscode-list-hoverBackground);
 }
 
-/* 通用表单弹窗（view/form.ts）：一句话、拆细纲。多行文本占满一行，数字框并排在下面。 */
+/* 通用表单弹窗（view/form.ts）：如欢迎页新建/导入表单。多行文本占满一行，数字框并排在下面。 */
 .nf-form {
   display: flex;
   flex-direction: column;

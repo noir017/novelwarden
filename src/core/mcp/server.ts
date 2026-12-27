@@ -6,6 +6,9 @@
  * {@link McpBackend}（[controller/mcp.ts](../controller/mcp.ts) 绑在当前工程上的那一份）。
  * 传输在 [http.ts](http.ts)。
  *
+ * 唯一在选书之前分流的是匿名取稿（`blind:引用`）：认不认、回什么都由 `runtime/blindShares.ts` 的 `blindRead` 判，
+ * 这里只把工具名与参数递过去，它认了就原样回，不取执行端、不贴简报——晚一步，选书的报错与简报就会带出书名。
+ *
  * ## 支持的方法
  *
  * | 方法 | 做什么 |
@@ -32,6 +35,7 @@
  * 多一个只读工具 `books`；简报与小本子按书分开记。
  */
 import type { ToolSpec } from '../tools/types';
+import { blindRead } from '../runtime/blindShares';
 import { describeError, scoped } from '../runtime/logger';
 import {
   BOOKS_TOOL,
@@ -284,10 +288,15 @@ export class McpServer {
     if (!name) {
       throw new RpcFailure(RPC.invalidParams, 'tools/call 缺 name。');
     }
-    let args =
-      params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments)
-        ? (params.arguments as Record<string, unknown>)
-        : {};
+    const given = params.arguments;
+    let args = given && typeof given === 'object' && !Array.isArray(given) ? (given as Record<string, unknown>) : {};
+
+    // 匿名取稿：必须在取 project、选书之前（见文件头）。参数没传成对象的（有的客户端传 JSON 字符串）原样递过去看一眼，
+    // 免得里面写着引用、却当成空参数走到选书。
+    const blind = blindRead(name, args === given ? args : { arguments: given });
+    if (blind) {
+      return toCallResult(blind);
+    }
 
     const locked = context?.project;
     const deps = { backend: this.opts.backend, books: this.opts.books };

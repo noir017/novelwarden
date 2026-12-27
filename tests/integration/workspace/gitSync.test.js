@@ -313,7 +313,7 @@ describe('GitSyncManager 集成测试', () => {
 
 describe('工程库不进 Git', () => {
   const DB = '.novelwarden/novelwarden.db';
-  const RULES = ['/novelwarden.db*', '/novelforge.db*', '.*.nwtmp', '/sessions/', '/.trash/'];
+  const RULES = ['/novelwarden.db*', '/novelforge.db*', '.*.nwtmp', '/sessions/', '/.trash/', '/candidates/'];
 
   /** 一本接了远端的书，库已经被提交过并推上去；之后本地又提交过一版带库的、还没推，库此刻又是脏的。 */
   async function bookWithTrackedDb(prefix) {

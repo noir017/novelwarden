@@ -68,7 +68,7 @@ function buildTaskRow(t: TaskSnapshot): HTMLElement {
   head.appendChild(mk('span', 'meta task-counter', counterText(t)));
   head.appendChild(spacer());
   head.appendChild(mk('span', 'meta task-time', durationText(t.elapsedMs || 0)));
-  // 批量写章只在章与章之间停（D10）：「写完这一章就停」让正在写的这一章写完、落盘再收；
+  // 可暂停任务只在项与项之间停（从前用于批量写章，D10）：让当前项写完、落盘再收；
   // 「停止」是中断，正在写的那一章不要了。点过之后按钮换成一句说明，不再能点第二下。
   if (t.pausable) {
     if (t.stopping) {

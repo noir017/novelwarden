@@ -1,6 +1,6 @@
 # MCP 领域抽象重构与外部写作技能解耦设计
 
-> 2026-12-13 修订：方向、工具清单、写入规则与第 9 节拍板项均已与作者确认，进入施工。
+> 已于 v0.7.0 落地。之后工具清单、`annotations` 动作、连续性事实的写权限与 `sync` 参数都改过，现状以 [src/core/tools/README.md](../../../src/core/tools/README.md) 为准。
 > 关联约束：[docs/CONSTRAINTS.md](../../CONSTRAINTS.md)（第 1、2、3、4、7、8、14、18、19、24、25、28 条）；[2026-12-02-single-source-design.md](2026-12-02-single-source-design.md)。
 
 ## 1. 底层思想

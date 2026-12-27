@@ -10,13 +10,13 @@
 
 ## 待确认的设计稿（`specs/`）
 
-- [章节候选稿与代理审改](specs/2026-12-27-chapter-candidates-design.md) 约定跨会话传稿、匿名盲审、局部修改、版本核验与正式写回。
 - [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
 
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-27-chapter-candidates-design.md](specs/2026-12-27-chapter-candidates-design.md) | 章节候选稿与代理审改 | 跨会话传稿、匿名盲审、局部修改、版本核验与正式写回；允许多个写手同时交稿（已落地） |
 | [2026-12-18-name-from-filename-design.md](specs/2026-12-18-name-from-filename-design.md) | 名字只存一处 | 章、角色卡、设定、叙事线的名字就是文件名；改名只改文件名（工程页与 MCP `rename` 共用），撤销即改回原名；旧工程「整理名字副本」 |
 | [2026-12-16-chapter-sliced-cards-design.md](specs/2026-12-16-chapter-sliced-cards-design.md) | 角色卡与设定条目按章切片 | 底稿 + 带章号的「变化」行 + 挂伏笔才揭开的暗设，读侧统一切片，整理任务改了底稿记 `baseThrough` |
 | [2026-12-14-workbench-layout-design.md](specs/2026-12-14-workbench-layout-design.md) | 工作台布局改版 | 照多面板工作台布局的思路重排独立版页面：侧栏只放列表、编辑区标签加标题栏、对话挪右侧栏、状态栏与「≡」菜单按钮、三档宽度；附线框稿 |

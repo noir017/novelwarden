@@ -49,6 +49,7 @@ import { type ObjectKind, type ParsedTarget, type ResolvedTarget, isTargetError,
 import { parseGlobalSummary } from '../../model/globalSummary';
 import { type FactNeed, FACT_SECTIONS, type WriteFacts, chapterRefHint, factsNeeded, syncFateOf, validateFrontmatterShape } from './writeRules';
 import { type WriteMode, isPlanError, planWrite, templateOf } from './writePlan';
+import { candidateIntent, candidateWriteIssue, isCandidateTarget, writeCandidateTarget } from './candidateTarget';
 
 const log = scoped('MCP');
 
@@ -102,6 +103,9 @@ export const writeTool: ToolDef = {
 
   /** 写盘（`mutating`）：不等人点，改之前那一版由改动账存下（`workspace/journal.ts`），作者在对话页上撤销这一步。零 I/O。 */
   intent(args): ToolIntent {
+    if (isCandidateTarget(args.target)) {
+      return candidateIntent(args, '交');
+    }
     const mode = (MODES as readonly string[]).includes(text(args.mode)) ? (text(args.mode) as WriteMode) : 'create';
     const p = parseTarget(args.target);
     if (isTargetError(p)) {
@@ -124,6 +128,7 @@ export const writeTool: ToolDef = {
     'title 只在新建 chapter:N / plot:N 时定文件名；volume 只在新建一章（正文与细纲都还没有）时选分卷，缺省跟上一章。' +
     '写或重写第 N 章正文之前，先调 brief(chapter=N) 看写前简报；新建或整份覆盖一章正文后会当场做一次硬伤体检，有问题附在结果末尾（不拦落盘）。' +
     '写入不等作者确认：改之前的那一版会存下来，作者可以在对话页撤销这一步。' +
+    '向章节候选稿交整份正文写 candidate:编号@版本（必须是当前版本），不用 mode，回执里给新版本，正式章节不动。' +
     '删除、改名、移动没有对应的工具——那些由作者自己做。',
 
   parameters: objectSchema(
@@ -142,6 +147,9 @@ export const writeTool: ToolDef = {
   ),
 
   check(args) {
+    if (isCandidateTarget(args.target)) {
+      return candidateWriteIssue(args);
+    }
     const p = parseTarget(args.target);
     if (isTargetError(p)) {
       return p.error;
@@ -160,6 +168,9 @@ export const writeTool: ToolDef = {
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    if (isCandidateTarget(args.target)) {
+      return writeCandidateTarget(ctx, args);
+    }
     const issue = writeTool.check?.(args);
     const p = parseTarget(args.target);
     if (issue || isTargetError(p) || typeof args.content !== 'string') {

@@ -29,7 +29,11 @@ import { readTextIfExists } from '../model/fs';
 import { Plot } from '../model/plotFile';
 import { NovelProject } from '../model/project';
 import { SensitiveTerm, parseSensitiveWords } from '../model/sensitiveWords';
+import type { Chapter, CharacterCard } from '../model/types';
+import { describeError, scoped } from '../runtime/logger';
 import { readBannedTerms } from '../views/checkTerms';
+
+const log = scoped('体检');
 
 export { notYetFor } from '../model/manuscriptCheck';
 
@@ -50,21 +54,41 @@ export interface ChapterCheckMaterial {
   banned: string[];
   sensitive: SensitiveTerm[];
   notYet: NotYet[];
+  /**
+   * 读的时候出错的原料（没有这份文件不算出错）。靠它们查的几项没有结论，调用方要说「检查失败」，不能当成没有命中。
+   */
+  unread?: string[];
 }
 
-/** 读盘取第 `no` 章的体检原料。读不到的一样当没有（第 1 条：绝不抛）。 */
-export async function chapterCheckMaterial(project: NovelProject, no: number): Promise<ChapterCheckMaterial> {
+/**
+ * 读盘取第 `no` 章的体检原料。绝不抛（第 1 条）：读不出来的当没有，记进 `unread`。
+ * 同号有几份正文时给 `relPath` 点名查的是哪一份，细纲取它镜像的那一份；不给就按章号认。
+ */
+export async function chapterCheckMaterial(
+  project: NovelProject,
+  no: number,
+  opts: { relPath?: string } = {}
+): Promise<ChapterCheckMaterial> {
+  const unread: string[] = [];
+  const orElse =
+    <T>(what: string, fallback: T) =>
+    (err: unknown): T => {
+      unread.push(what);
+      log.warn(`体检第 ${no} 章时读不出${what}`, describeError(err));
+      return fallback;
+    };
   const [plots, chapters, cards, banned, book, sensitiveRaw] = await Promise.all([
-    project.listPlots().catch(() => []),
-    project.listChapters().catch(() => []),
-    project.listCharacters().catch(() => []),
-    readBannedTerms(project).catch(() => [] as string[]),
-    project.readBookConfig().catch(() => undefined),
-    readTextIfExists(project.sensitivePath).catch(() => undefined),
+    project.listPlots().catch(orElse('细纲', [] as Plot[])),
+    project.listChapters().catch(orElse('章节列表', [] as Chapter[])),
+    project.listCharacters().catch(orElse('角色卡', [] as CharacterCard[])),
+    readBannedTerms(project).catch(orElse('禁用词表', [] as string[])),
+    project.readBookConfig().catch(orElse('小说配置', undefined)),
+    readTextIfExists(project.sensitivePath).catch(orElse('敏感词表', undefined)),
   ]);
-  const plot = project.plotFor(no, plots, chapters);
+  const mirror = opts.relPath !== undefined ? project.plotPathForChapter(opts.relPath) : undefined;
+  const plot = mirror !== undefined ? plots.find((p) => p.relPath === mirror) : project.plotFor(no, plots, chapters);
   const prev = chapters.filter((c) => c.order < no && c.wordCount > 0).sort((a, b) => b.order - a.order)[0];
-  const tail = prev ? previousEnding(await project.readChapterText(prev).catch(() => '')) : '';
+  const tail = prev ? previousEnding(await project.readChapterText(prev).catch(orElse('上一章正文', ''))) : '';
   const targetWords = plot?.targetWords ?? book?.wordsPerChapter;
   return {
     no,
@@ -74,7 +98,15 @@ export async function chapterCheckMaterial(project: NovelProject, no: number): P
     banned,
     sensitive: parseSensitiveWords(sensitiveRaw).terms,
     notYet: notYetFor(plot, no, project.pairPlots(plots, chapters), cards),
+    ...(unread.length > 0 ? { unread: unread.sort() } : {}),
   };
+}
+
+/** 原料没读全时的那一句；都读到了是 undefined。 */
+export function describeUnread(m: Pick<ChapterCheckMaterial, 'unread'>): string | undefined {
+  return m.unread?.length
+    ? `检查失败：${m.unread.join('、')}读不出来，靠它们查的几项没有结论，不能当作没有命中。`
+    : undefined;
 }
 
 /** 五项硬伤的命中。全空 = 全过。 */
@@ -113,6 +145,35 @@ export function hardHits(text: string, m: Pick<ChapterCheckMaterial, 'previous' 
 /** 有没有命中任何一项。 */
 export function hasHardHits(h: HardHits): boolean {
   return !!h.midSentence || h.banned.length > 0 || h.sensitive.length > 0 || h.early.length > 0 || !!h.replay;
+}
+
+/**
+ * 改之前与改之后两份命中对着看：`added` 新冒出来的、`kept` 两边都有的、`removed` 改掉了的。词按次数算——原来 2 次、
+ * 现在 3 次，是原有 2 次、新增 1 次；其余几项只看有没有（引的原文以改后那份为准）。纯函数。
+ */
+export function compareHardHits(before: HardHits, after: HardHits): { added: HardHits; kept: HardHits; removed: HardHits } {
+  const terms = <T extends { term: string; count: number }>(a: readonly T[], b: readonly T[], pick: (was: number, now: number) => number): T[] => {
+    const counts = (list: readonly T[]) => new Map(list.map((x) => [x.term, x.count]));
+    const [was, now] = [counts(a), counts(b)];
+    const all = new Map([...a, ...b].map((x) => [x.term, x]));
+    return [...all.values()].map((x) => ({ ...x, count: pick(was.get(x.term) ?? 0, now.get(x.term) ?? 0) })).filter((x) => x.count > 0);
+  };
+  const part = (pick: (was: number, now: number) => number, from: HardHits, want: (inBefore: boolean, inAfter: boolean) => boolean): HardHits => {
+    const names = (h: HardHits) => new Set(h.early.map((e) => e.name));
+    const [was, now] = [names(before), names(after)];
+    return {
+      ...(from.midSentence && want(!!before.midSentence, !!after.midSentence) ? { midSentence: from.midSentence } : {}),
+      banned: terms(before.banned, after.banned, pick),
+      sensitive: terms(before.sensitive, after.sensitive, pick),
+      early: from.early.filter((e) => want(was.has(e.name), now.has(e.name))),
+      ...(from.replay && want(!!before.replay, !!after.replay) ? { replay: from.replay } : {}),
+    };
+  };
+  return {
+    added: part((was, now) => now - was, after, (b, a) => a && !b),
+    kept: part(Math.min, after, (b, a) => a && b),
+    removed: part((was, now) => was - now, before, (b, a) => b && !a),
+  };
 }
 
 /** 一项一句，全过是空数组。 */

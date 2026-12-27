@@ -28,7 +28,7 @@ export interface TaskSnapshot {
   /** 已运行毫秒数（快照时刻）。前端自己续着走秒。 */
   elapsedMs: number;
   /**
-   * 能在「这一项做完之后」停下（批量写章：只在章与章之间停，D10）。前端据此多给一颗
+   * 能在「这一项做完之后」停下（可暂停长任务只在项与项之间停，从前用于批量写章，D10）。前端据此多给一颗
    * 「写完这一章就停」。
    */
   pausable?: boolean;
@@ -43,7 +43,7 @@ export interface TaskSnapshot {
 export interface TaskNotice {
   message: string;
   level?: 'info' | 'error';
-  /** 提示条上的按钮：打开这一章（章节工作台那一条，W6），或者打开一个会话（批量审稿的报告，五期补遗 §4）。 */
+  /** 提示条上的按钮：打开这一章（`plotRelPath`），或者打开一个会话（`sessionId`）。 */
   open?: TaskOpen;
 }
 
