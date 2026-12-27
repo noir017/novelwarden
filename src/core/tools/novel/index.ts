@@ -10,7 +10,7 @@
  * | `sync` | 同步一章：照正文反向更新那一章细纲（唯一调模型的） |
  * | `annotations` | 作者留的批注：列出来、看全文、回一句话（改正文仍用 `edit`） |
  * | `ledger` | 章节履历：外部工具对一章做过什么（检测、改写、校准），只追加；当前状态与「之后正文改过没有」现算 |
- * | `candidate` | 章节候选稿：从某一章另开一份、比、按核准的版本写回、放弃；读改查一版用 `read` / `edit` / `write` / `check` |
+ * | `candidate` | 章节候选稿：从某一章另开一份、比、匿名分享、按核准的版本写回、放弃；读改查一版用 `read` / `edit` / `write` / `check` |
  *
  * 全部以对象名 `target` 说话（`chapter:12`、`character:林默#身份`），磁盘布局只由 [locator.ts](locator.ts) 换算。
  * 读写几个是 `Workspace` 读写网关的**薄包装**；三个查询工具是 `views/` 与 `generation/chapterCheck.ts` 已有聚合的只读口子。

@@ -19,7 +19,9 @@
 | [novel/catalog.ts](novel/catalog.ts) | 看全书有什么：按对象（章、细纲、角色卡、设定、叙事线）列，取代按目录列文件的旧 `list` |
 | [novel/writePlan.ts](novel/writePlan.ts) | `write` 的落盘计划（纯函数）：磁盘原文 + 入参 → 要落盘的全文，只换动到的小节与可写字段，机器字段沿用磁盘 |
 | [novel/writeRules.ts](novel/writeRules.ts) | `write` / `edit` 落盘前的当场校验（纯函数）：格式认不出拒写并给标准写法，内容疑似越界只提示 |
-| [novel/candidate.ts](novel/candidate.ts) | `candidate` 的动作表与回执：建、列、比、写回、放弃；规则在 `features/candidate.ts` |
+| [novel/candidate.ts](novel/candidate.ts) | `candidate` 的动作表与回执：建、列、比、匿名分享、写回、放弃；规则在 `features/candidate.ts` |
+| [novel/editRequest.ts](novel/editRequest.ts) | `edit` 的参数规则（单处 / 一批 `edits`、`baseHash`）与归一，书里的对象与候选稿共用（纯函数） |
+| [novel/readPage.ts](novel/readPage.ts) | `read` 切行、定起点、按两条上限取一页、排成带行号或纯文字，书里的对象与候选稿共用（纯函数） |
 | [novel/candidateTarget.ts](novel/candidateTarget.ts) | `read` / `edit` / `write` / `check` 的目标是候选稿时走的那一支，四个工具只在开头分流 |
 | [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步；`markSynced: true` 不调模型给 agent 照正文改好的细纲落同步指纹（含新章）；两者可带 `expectedTextHash`，正文不是核对过的那一版就拒 |
 
@@ -75,7 +77,7 @@ intent: (args, project) => ({
 | 工具 | 动作 / 用法 | 参数 |
 |---|---|---|
 | `catalog` | 看全书有什么：缺省一屏总览（开头附「一类信息只写一处」，基础文档含审核指南 `review` 的状态），按种类列全，`file` 列对象以外的文件 | `scope` `from` `to` `limit` |
-| `read` | 读一个对象或其中一节（如 `review#逻辑审核`），带行号；`offset` 可负，从末尾读起；基础文档还没建不报错；正文首行给正文指纹与文件指纹；`targets` 一次读几份（逐项报错、合计 40000 字符、没读到的列出来、重复的只给一次）；`plain=true` 不带行号 | `target` 或 `targets`、`offset` `limit` `plain` |
+| `read` | 读一个对象或其中一节（如 `review#逻辑审核`），带行号；`offset` 可负，从末尾读起；基础文档还没建不报错；首行给文件指纹（正文另有正文指纹）；`targets` 一次读几份（逐项报错、合计 40000 字符、没读到的列出来、重复的只给一次）；`plain=true` 不带行号 | `target` 或 `targets`、`offset` `limit` `plain` |
 | `search` | 全文搜索，按章号排；按种类与章号区间限定；审核指南（写审隔离）、批注、敏感词表缺省不搜，点名 `kinds=review` / `annotation` / `sensitive` 才搜；缺省每份最多 4 条、一次 40 条，`offset=0` 起逐条翻页拿全，`count=true` 只报每份文件各几次 | `pattern` `kinds` `from` `to` `regex` `count` `offset` `limit` |
 | `brief` | 写或重写第 N 章正文前的写前简报，严格只看第 N 章之前（新鲜度、文风指南与全局要求（放不下整份降精简版）、按章切片的相关设定整条与近章一句话、按章切片的角色卡与处境断档（点名与主角先给整卡，只因前几章出场的只给处境一行；只带第 N 章之前的「变化」，暗设只带挂的伏笔收过的，本章计划收的附在叙事线告警，按切片没带的写进「省略」）、全文大纲里整段在第 N 章之前的段（和前 3 章细纲重叠的只给一行）与更早没进大纲的章一行梗概（`recap`）、前 3 章细纲（梗概与关键事件，可降一行）、近期连续性事实、故事时间、叙事线与伏笔、提前登场名单、本章细纲（不带连续性事实）与后 3 章边界；全文大纲落后连续同步 15 章以上时切片头提示一句；「相关对象」只列未完整内联或需补查的），按字数预算公平装箱（按级依次分）、逐档降级/裁剪并写明省略（`maxChars` 缺省 12000、上限缺省 24000，作者可在设置页「写前简报」调，`config.ts` 的 `briefCharsCap` 每次现读；装配走 `core/context/` 的 `brief` 配方，与写正文同一套挑人、设定与暗设口径）；附前 `prevChapters` 章正文（0–3，不传 `sections` 时缺省 1，共享独立预算 20000 字、先保最新一章；`includePrevChapter` 为兼容旧参数）。同一 MCP 会话里文风指南与全局要求整份给过、没改时，接下来最多 2 次只给一行（`BRIEF_STYLE_REUSE`，记在会话小本子上）；作者端预览走 `previewBrief`，永远整份、不记账 | `chapter` `characters` `sections` `includeEvidence` `prevChapters` `includePrevChapter` `maxChars` |
 | `check` | 确定性体检：给章号查那一章五项硬伤（停在半句、禁用词、敏感词、提前登场、重演上一章结尾）与字数、同步；不给做全书体检（待同步、节奏、未建卡人物、细纲点名还没有条目的设定、撞名、断档、按章切片的格式问题、旧版本留下的名字副本）；给候选稿查那一版，命中分新增、原有、消除；规则要的原料读不出来说「检查失败」 | `chapter` `target` |
@@ -86,7 +88,7 @@ intent: (args, project) => ({
 | `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定；计划区原样保留、梗概没明显偏离不动），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具**；agent 自己改好细纲时用 `markSynced` 不调模型标为已同步；`expectedTextHash` 只配这两个免模型标记，落同步指纹前核对正文 | `chapter`、`plotUnchanged`、`markSynced`、`expectedTextHash` |
 | `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`done`（处理完删掉一条，`id=all` 清空这一份；先存一版、可随 agent 改动撤销）。改正文仍用 `edit`（混进 old / new 的标记由它去掉） | `action` `target` `id` |
 | `ledger` | 章节履历（外部工具对一章做过什么：检测、改写、校准）：`append`（往一章的履历末尾记一行，信封由 Novelwarden 填；带 `requestId` 的原样重发不多记，内容不同报冲突）`show`（一章：每一类最新一条、对着的是不是此刻的正文、最近几条原样）`list`（全书一览，按 `kind` / `status` / `changed` / 章号区间筛）。三个动作都报 `auto`：不占生成位、不进对话页、不进改动账（只追加机器记录，第 25 条的例外）；工具整体仍报 `mutating` | `action` `target` `kind` `status` `summary` `data` `run` `textHash` `requestId` `changed` `from` `to` `limit` |
-| `candidate` | 章节候选稿：`create`（`copy` 从已有正文开始、`rewrite` 绑定原章给空稿、`new` 写还没有的一章；target 给某一版就从那一版另开）`list`（版本、状态、原稿变没变、最近一次操作）`diff`（与创建时的原稿或同稿另一版比）`apply`（按核准的版本写回正式章节，两个指纹都要对上；同一版再提交按正文现状判）`discard`（标为放弃，各版本都留着）。读、改、交稿、体检用 `read` / `edit` / `write` / `check`，target 写 `candidate:编号@版本`。只有 `apply` 报 `mutating`（第 25 条的例外） | `action` `target` `mode` `title` `volume` `from` `status` `baseHash` `expectedTextHash` |
+| `candidate` | 章节候选稿：`create`（`copy` 从已有正文开始、`rewrite` 绑定原章给空稿、`new` 写还没有的一章；target 给某一版就从那一版另开）`list`（版本、状态、原稿变没变、最近一次操作）`diff`（与创建时的原稿或同稿另一版比；盲写稿与原稿比缺省只报字数与比例，`showOriginal` 才出原文）`share`（把某一版分享成匿名只读的引用，盲审用 `read(target=引用)` 取稿；带 `shareId` 与 `revoke` 是撤销）`apply`（按核准的版本写回正式章节，两个指纹都要对上；同一版再提交按正文现状判）`discard`（标为放弃，各版本都留着，匿名引用一并撤销）。读、改、交稿、体检用 `read` / `edit` / `write` / `check`，target 写 `candidate:编号@版本`。只有 `apply` 报 `mutating`（第 25 条的例外） | `action` `target` `mode` `title` `volume` `from` `showOriginal` `ttlMinutes` `shareId` `revoke` `status` `baseHash` `expectedTextHash` |
 
 **怎么分**：一个工具的参数就是它的全部用法——每个参数都对这个工具的大多数用法有意义，模型不必记
 「哪个动作认哪个参数」。二选一的几组参数（`read` 的 `target` / `targets`、`edit` 的 `old` + `new` / `edits`）由工具自己的 `check` 说清。带动作的是 `annotations`、`ledger` 与 `candidate`：每个动作声明自己认哪几个参数（`uses`）、哪几个必填（`requires`），

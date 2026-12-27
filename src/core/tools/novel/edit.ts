@@ -37,11 +37,9 @@
  */
 import type { ToolContext, ToolDef, ToolIntent, ToolResult } from '../types';
 import { bool, checkArgs, objArray, objectSchema, str } from '../schema';
-import { clip, given, text } from './naming';
+import { clip, text } from './naming';
 import { WsConflictError, WsError, applyTextEdits } from '../../workspace';
-import { hasAnnotationMarker, stripAnnotationMarkers } from '../../model/annotation';
 import { hash } from '../../model/fs';
-import { TEXT_HASH_RE } from '../../model/ledgerFile';
 import { applyEditsAtOnce } from '../../model/textEdits';
 import { clearFailures } from '../../runtime/errorLog';
 import { describeError, scoped } from '../../runtime/logger';
@@ -82,15 +80,13 @@ import {
   watermark,
   type DiskText,
 } from './write';
-import { candidateEditIssue, candidateIntent, editCandidateTarget, isCandidateTarget } from './candidateTarget';
+import { candidateIntent, candidateRefIssue, editCandidateTarget, isCandidateTarget } from './candidateTarget';
+import { type EditRequest, baseHashOf, cleanPair, editArgsIssue, editRequestOf } from './editRequest';
 
 const log = scoped('MCP');
 
 /** 工具条上最多列几处改动，其余说「另有 N 处」。 */
 const INTENT_EDITS = 10;
-
-/** 要改的那几处：单处带 `all`，批量一次给几项。 */
-type EditRequest = { old: string; new: string; all: boolean } | { edits: { old: string; new: string }[] };
 
 export const editTool: ToolDef = {
   name: 'edit',
@@ -136,7 +132,7 @@ export const editTool: ToolDef = {
     '改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；' +
     '程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。' +
     '拿不准现在写的是什么就先 read 一遍。' +
-    '章节候选稿写 candidate:编号@版本（必须是当前版本），改完回执里给新版本，正式章节不动。',
+    '章节候选稿写 candidate:编号@版本（必须是当前版本），一次调用只生成一个新版本，回执里给出来，正式章节不动。',
 
   parameters: objectSchema(
     {
@@ -151,14 +147,14 @@ export const editTool: ToolDef = {
           new: str('替换成什么。空字符串表示删掉这段。'),
         }
       ),
-      baseHash: str('你读到的那一版的文件指纹（read 正文 chapter:N 时首行给的 16 位「文件指纹」，不是正文指纹）。对不上就不落盘。可以不给。'),
+      baseHash: str('你读到的那一版的文件指纹（read 首行给的 16 位「文件指纹」，不是正文指纹）。对不上就不落盘。可以不给。'),
     },
     ['target']
   ),
 
   check(args) {
     if (isCandidateTarget(args.target)) {
-      return candidateEditIssue(args);
+      return candidateRefIssue(args.target, true) ?? editArgsIssue(args);
     }
     const p = parseTarget(args.target);
     if (isTargetError(p)) {
@@ -170,49 +166,21 @@ export const editTool: ToolDef = {
     if (p.field) {
       return `${p.section} 是字段，用 write(target="${targetName(p)}") 改；edit 只改正文里的字。`;
     }
-    if (given(args.baseHash) && !(typeof args.baseHash === 'string' && TEXT_HASH_RE.test(args.baseHash.trim()))) {
-      return 'baseHash 是 read 正文时首行给的 16 位文件指纹；不知道就不传。';
-    }
-    if (given(args.edits)) {
-      const both = ['old', 'new', 'all'].filter((key) => given(args[key]));
-      if (both.length > 0) {
-        return `edits 与 old / new / all 二选一（同时给了 ${both.join('、')}）：改一处用 old + new，改几处全写进 edits。`;
-      }
-      // 每一项的形状（缺字段、多字段、类型）由通用校验说（schema.ts 的 checkArgs）。
-      if (Array.isArray(args.edits)) {
-        if (args.edits.length === 0) {
-          return 'edits 是空的：至少给一项 {old, new}。';
-        }
-        const blank = args.edits.findIndex((e) => (e as { old?: unknown } | null)?.old === '');
-        if (blank >= 0) {
-          return `edits 第 ${blank + 1} 项的 old 是空的：给一段现有的、逐字相同的文字。`;
-        }
-      }
-      return undefined;
-    }
-    if (typeof args.old !== 'string' || !args.old) {
-      return 'old 是必填的，而且不能是空串：给一段现有的、逐字相同的文字。';
-    }
-    // `new` 允许是空串（删掉这一段），所以只校验类型不校验长度。
-    if (typeof args.new !== 'string') {
-      return 'new 是必填的：要替换成什么。删掉这一段就传空字符串。';
-    }
-    return undefined;
+    return editArgsIssue(args);
   },
 
   async run(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
+    const issue = editTool.check?.(args) ?? checkArgs(editTool.parameters, args);
+    if (issue) {
+      return { text: '', error: issue };
+    }
     if (isCandidateTarget(args.target)) {
       return editCandidateTarget(ctx, args);
     }
-    const issue = editTool.check?.(args) ?? checkArgs(editTool.parameters, args);
     const p = parseTarget(args.target);
-    if (issue || isTargetError(p)) {
-      return { text: '', error: issue ?? (isTargetError(p) ? p.error : '') };
+    if (isTargetError(p)) {
+      return { text: '', error: p.error };
     }
-    // 形状上面两道都校验过了。
-    const request: EditRequest = given(args.edits)
-      ? { edits: args.edits as { old: string; new: string }[] }
-      : { old: args.old as string, new: args.new as string, all: args.all === true };
     const r = await resolveForWrite(ctx.project, p, {});
     if (isTargetError(r)) {
       return { text: '', error: r.error };
@@ -220,7 +188,7 @@ export const editTool: ToolDef = {
     if (!r.exists) {
       return { text: '', error: `${r.label}还没有，先用 write(target="${r.canonical}") 建；edit 只改已有的文字。` };
     }
-    return editResolved(ctx, r, request, typeof args.baseHash === 'string' ? args.baseHash.trim() : undefined);
+    return editResolved(ctx, r, editRequestOf(args), baseHashOf(args));
   },
 };
 
@@ -265,22 +233,11 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRe
   }
   const region = lf.slice(from, to);
 
-  // 照抄了 `annotations open` 那份带标记全文里的 `<a3>`：old 原样对不上才去掉，new 里这份文件本来没有的去掉。
   let stripped = 0;
   const clean = (raw: { old: string; new: string }): { old: string; new: string } => {
-    let oldText = raw.old.replace(/\r\n/g, '\n');
-    let newText = raw.new.replace(/\r\n/g, '\n');
-    if (hasAnnotationMarker(oldText) || hasAnnotationMarker(newText)) {
-      if (!region.includes(oldText)) {
-        const o = stripAnnotationMarkers(oldText, lf);
-        oldText = o.text;
-        stripped += o.removed;
-      }
-      const n = stripAnnotationMarkers(newText, lf);
-      newText = n.text;
-      stripped += n.removed;
-    }
-    return { old: oldText, new: newText };
+    const pair = cleanPair(raw, region, lf);
+    stripped += pair.stripped;
+    return { old: pair.old, new: pair.new };
   };
   /** 限定了小节、节外却有：说出来在哪。 */
   const outsideHint = (oldText: string): string => {

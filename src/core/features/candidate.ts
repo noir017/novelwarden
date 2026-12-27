@@ -1,5 +1,5 @@
 /**
- * 章节候选稿的业务编排：建、列、比、交新版、体检、写回、放弃（格式在 model/candidate.ts，存储在 workspace/candidates.ts，
+ * 章节候选稿的业务编排：建、列、比、交新版、体检、写回、匿名分享、放弃（格式在 model/candidate.ts，存储在 workspace/candidates.ts，
  * 对外的话在 tools/novel/candidate.ts 与 candidateTarget.ts）。零模型调用。
  *
  * - **改只认当前版本**：交稿时报的版本不是当前那一版就拒，并说出现在是哪一版、正文指纹是什么——丢了回执的一方照指纹就认得出
@@ -20,6 +20,7 @@ import {
   CandidateStatus,
   CandidateVersion,
   OriginState,
+  anonymousText,
   applyVerdict,
   candidateBody,
   candidateStatus,
@@ -37,6 +38,7 @@ import type { NovelProject } from '../model/project';
 import { freshnessOf, isSynced } from '../model/syncFresh';
 import type { Chapter } from '../model/types';
 import { HardHits, chapterCheckMaterial, compareHardHits, describeUnread, hardHits } from '../generation/chapterCheck';
+import { createShare, revokeShare, revokeSharesOf } from '../runtime/blindShares';
 import { describeError, scoped } from '../runtime/logger';
 import { Workspace, WsConflictError, WsError } from '../workspace';
 import {
@@ -514,16 +516,55 @@ async function synced(project: NovelProject, chapter: Chapter): Promise<boolean>
   return isSynced((await project.plotOfChapter(chapter))?.sourceHash, chapter);
 }
 
+// ---------------------------------------------------------------- 匿名分享
+
+/** 分享登记表是整个进程一张、几本书共用：两本书里编号碰巧一样的稿不能互相撤销，所以带上工程根。 */
+const shareOwner = (project: NovelProject, id: string): string => `${path.resolve(project.root)}\n${id}`;
+
+export interface SharedCandidate {
+  index: CandidateIndex;
+  version: CandidateVersion;
+  /** 完整的引用（带 `blind:`），原样给盲审。 */
+  ref: string;
+  shareId: string;
+  expiresAt: string;
+}
+
+/** 把某一版分享成匿名只读的引用。存的是快照，之后返修不影响已经分出去的；章标题先抹成空行（`anonymousText`）。 */
+export async function shareCandidate(env: CandidateEnv, ref: Required<CandidateRef>, ttlMinutes?: number): Promise<SharedCandidate> {
+  const index = await needCandidate(env.project, ref.id);
+  const version = needVersion(index, ref.version);
+  requireOpen(index);
+  const text = await readCandidateText(env.project, { id: index.id, index }, version.n);
+  const share = createShare({
+    text: anonymousText(index.base, text),
+    owner: shareOwner(env.project, index.id),
+    ...(ttlMinutes !== undefined ? { ttlMinutes } : {}),
+  });
+  if ('error' in share) {
+    throw new CandidateError(share.error);
+  }
+  return { index, version, ...share };
+}
+
+/** 提前撤销一份分享。不读索引：索引坏了也要撤得掉。 */
+export function unshareCandidate(env: CandidateEnv, id: string, shareId: string): boolean {
+  return revokeShare(shareOwner(env.project, id), shareId);
+}
+
 // ---------------------------------------------------------------- 放弃
 
-/** 标为放弃：正文与各版本都留着。已经放弃过的再来一次不算错。 */
-export async function discardCandidate(env: CandidateEnv, ref: Required<CandidateRef>): Promise<{ index: CandidateIndex; already: boolean }> {
+/** 标为放弃：正文与各版本都留着，分出去的匿名引用一并撤销。已经放弃过的再来一次不算错。 */
+export async function discardCandidate(
+  env: CandidateEnv,
+  ref: Required<CandidateRef>
+): Promise<{ index: CandidateIndex; already: boolean; revoked: number }> {
   return updateCandidate(env.project, ref.id, async (s) => {
     requireCurrent(s.index, needVersion(s.index, ref.version));
-    if (s.index.state === 'discarded') {
-      return { index: s.index, already: true };
+    const already = s.index.state === 'discarded';
+    if (!already) {
+      await s.save({ state: 'discarded', last: { op: 'discard', ok: true, ...stamp(env) } });
     }
-    await s.save({ state: 'discarded', last: { op: 'discard', ok: true, ...stamp(env) } });
-    return { index: s.index, already: false };
+    return { index: s.index, already, revoked: revokeSharesOf(shareOwner(env.project, ref.id)) };
   });
 }

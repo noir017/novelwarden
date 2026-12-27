@@ -6,6 +6,8 @@
  * | 建 → 改 → 比 → 查 → 读 → 写回，全程正式章节只在 apply 那一步变 | 主流程 |
  * | 改一处，其余字节（BOM、CRLF、首尾空白）不变，写回之后也一样 | 逐字保真 |
  * | 盲写稿的读、交稿、改、体检里没有原稿的一个字 | 写手看见旧稿就不是盲写了 |
+ * | 一批 `edits` 只生成一版，一项不对版本号不动；read 的 `plain` / `targets` 与书里的对象同一个样子 | 返修不留半截，几份稿一次取齐 |
+ * | 匿名分享抹掉章标题、行号不变；撤销、放弃、别的书各管各的 | 盲审看不出是哪一章，意见又要对得回来 |
  * | 体检分新增、原有、消除；原料读不出来说「检查失败」 | 查不了不等于没有命中 |
  * | 原章改过、改名、删掉、被抢先创建、旧版本、放弃的、指纹不对都不写 | 不覆盖作者的字 |
  * | 同一版再提交：已经是它就回原回执；撤销过就再写一次 | 丢了响应重试、撤销后重来 |
@@ -66,6 +68,7 @@ before(async () => {
     ws: './src/core/workspace/index.ts',
     history: './src/core/workspace/history.ts',
     tools: './src/core/tools/novel/index.ts',
+    blind: './src/core/runtime/blindShares.ts',
     db: './src/core/runtime/db.ts',
   });
   const host = makeFakeHost({ name: 'standalone', settings: () => ({}) });
@@ -199,6 +202,200 @@ describe('改不成的一次什么都不留', () => {
   });
 });
 
+describe('一批 edits', () => {
+  const FIVE = [
+    { old: '走了过去', new: '走过去' },
+    { old: '灯火璀璨', new: '灯火通明' },
+    { old: '血腥味很重', new: '铁锈味很重' },
+    { old: '。\n\n　　他停下了脚步。', new: '。\n\n　　他停住。' },
+    { old: '独门暗语', new: '' },
+  ];
+  const five = (s) => FIVE.reduce((x, e) => x.replace(e.old.replace(/\n/g, '\r\n'), e.new.replace(/\n/g, '\r\n')), s);
+
+  test('五处一次改完只生成一版；BOM、CRLF、空行、首尾空白逐字不变，写回之后也一样', async () => {
+    const v1 = await copy();
+    const text = await ok('edit', { target: v1, edits: FIVE, baseHash: h(ORIGINAL) });
+    assert.match(text, new RegExp(`已生成 ${idOf(v1)}@2（.*接在第 1 版之后，替换 5 处）`));
+    assert.match(text, /机检：/);
+    assert.equal(chapter(), ORIGINAL);
+    const v2 = { ref: refOf(text), hash: textHash(text) };
+    await cand('apply', applyArgs(v2));
+    assert.equal(chapter(), five(ORIGINAL));
+    assert.notEqual(five(ORIGINAL), ORIGINAL);
+    assert.match(await cand('list'), /@2 /);
+  });
+
+  test('任一项不对：写明第几项，版本号与各版内容都不动', async () => {
+    const v1 = await copy();
+    const seen = await ok('read', { target: v1 });
+    const bad = (i, item) => FIVE.map((e, k) => (k === i ? item : e));
+    await fails('edit', { target: v1, edits: bad(2, { old: '没有这句', new: 'x' }) }, /第 3 项（共 5 项）找不到/, /整批没有生成新版本/);
+    await fails('edit', { target: v1, edits: bad(1, { old: '　　', new: '' }) }, /第 2 项.*不唯一/);
+    await fails('edit', { target: v1, edits: bad(4, { old: '血腥味很重，独', new: 'x' }) }, /第 5 项.*同一段文字/);
+    await fails('edit', { target: v1, edits: bad(3, { old: '走过去', new: 'x' }) }, /第 4 项.*只在第 1 项的 new 里/);
+    assert.equal(await ok('read', { target: idOf(v1) }), seen);
+    assert.match(seen, /第 1 版，共 1 版/);
+  });
+
+  test('参数的规矩与书里的对象一个说法：二选一、空批、空 old、多余的字段、baseHash', async () => {
+    const v1 = await copy();
+    const both = [v1, 'chapter:2'];
+    for (const args of [
+      { edits: FIVE, old: 'a', new: 'b' },
+      { edits: FIVE, all: true },
+      { edits: [] },
+      { edits: [{ old: '', new: 'x' }] },
+      { edits: [{ old: 'a', new: 'b', all: true }] },
+      { edits: [{ old: 'a' }] },
+      { old: 'a' },
+      { old: 'a', new: 'b', baseHash: '不是指纹' },
+    ]) {
+      const [mine, book] = await Promise.all(both.map((target) => run('edit', { target, ...args })));
+      assert.ok(mine.error, JSON.stringify(args));
+      assert.equal(mine.error, book.error, JSON.stringify(args));
+    }
+    await fails('edit', { target: v1, edits: FIVE, baseHash: h(ORIGINAL.trim()) }, /给的是正文指纹/);
+    await fails('edit', { target: v1, edits: FIVE, baseHash: h('别的') }, /不是你读的那一版/);
+    assert.match(await cand('list'), /@1 /);
+    assert.equal(chapter(), ORIGINAL);
+  });
+
+  test('照抄进来的批注标记不进正文；几个写手同时交一批，只成一次', async () => {
+    const v1 = await copy();
+    const all = await Promise.all(
+      ['甲', '乙'].map((x) => run('edit', { target: v1, edits: [{ old: '<a3>走了过去</a3>', new: `<a3>${x}走过去</a3>` }, FIVE[1]] }, `写手${x}`))
+    );
+    const won = all.filter((r) => !r.error);
+    assert.equal(won.length, 1);
+    assert.match(await ok('read', { target: refOf(won[0].text) }), /林默[甲乙]走过去，灯火通明/);
+  });
+});
+
+describe('read 候选稿：plain 与 targets', () => {
+  test('plain 不带行号，正文前后各隔一个空行', async () => {
+    const v1 = await copy();
+    const [head, ...rest] = (await ok('read', { target: v1, plain: true, offset: 2, limit: 1 })).split('\n\n');
+    assert.ok(head.startsWith(`${v1}（`) && head.includes(`文件指纹 ${h(ORIGINAL)}`), head);
+    assert.deepEqual(rest, ['　　林默走了过去，灯火璀璨。', `（第 3–7 行未读，共 7 行。用 offset=3 接着读，target 写 ${v1}）`]);
+  });
+
+  test('targets：候选稿与书里的对象混着给，逐项与单读一字不差；重复的只给一次，一项出错不影响别的', async () => {
+    const v1 = await copy();
+    const v2 = (await edit(v1, '走了过去', '走过去')).ref;
+    const targets = [v1, 'chapter:1', v2, idOf(v1), 'candidate:zzzzzz@1', `${idOf(v1)}@9`];
+    const text = await ok('read', { targets });
+    const items = text.split(/^(?==== 第 )/m).map((x) => x.trimEnd());
+    for (const i of [0, 1, 2]) {
+      // 末行是空行时项与项之间的分隔会连着它，两边都去掉末尾空白再比。
+      assert.equal(items[i], `=== 第 ${i + 1}/6 项 ${targets[i]} · 完整 ===\n${(await ok('read', { target: targets[i] })).trimEnd()}`);
+    }
+    assert.match(items[3], /与第 3 项相同/);
+    assert.match(items[4], /出错 ===\n这本书里没有 candidate:zzzzzz/);
+    assert.match(items[5], /出错 ===\n没有 .*@9 这一版/);
+    // plain 一样管到每一项。
+    assert.doesNotMatch(await ok('read', { targets: [v1, v2], plain: true }), /^\d+\t/m);
+  });
+
+  test('候选稿没读完：抬头给下一行，接着读停在同一个版本', async () => {
+    t.write('chapters/004-长章.txt', Array.from({ length: 405 }, (_, i) => `句${i + 1}。`).join('\n'));
+    project.invalidate();
+    const v1 = await create({ target: 'chapter:4', mode: 'copy' });
+    assert.match(await ok('read', { targets: [v1, 'chapter:1'] }), new RegExp(`项 ${v1} · 没读完，下一行 401 ===`));
+    assert.match(await ok('read', { target: v1, offset: 401 }), /\n401\t句401。\n[\s\S]*405\t句405。$/);
+  });
+});
+
+describe('匿名分享', () => {
+  const blind = (target, args = {}) => b.blind.blindRead('read', { target, ...args });
+  const linesOf = (text) => text.split('\n').filter((l) => /^\d+\t/.test(l));
+  const share = async (ref, args = {}) => {
+    const text = await cand('share', { target: ref, ...args });
+    return { text, ref: text.split('\n')[1], id: /分享编号 ([0-9a-f]+)/.exec(text)[1] };
+  };
+
+  test('引用原样就能取稿；分出去的是快照，之后返修不影响；取到的没有章号、章名与编号', async () => {
+    const v2 = await edit(await copy(), '走了过去', '走过去');
+    const s = await share(v2.ref);
+    assert.match(s.ref, /^blind:nwb_[A-Za-z0-9_-]+$/);
+    assert.match(s.text, /失效，服务重启也会失效/);
+    await edit(v2.ref, '停下了脚步', '停住');
+    const got = blind(s.ref);
+    assert.equal(got.isError, false);
+    assert.deepEqual(got.text.split('\n'), linesOf(await ok('read', { target: v2.ref })));
+    for (const word of ['雨夜', '第 2 章', 'candidate:', 'chapters', idOf(v2.ref).slice(10)]) assert.ok(!got.text.includes(word), word);
+  });
+
+  test('开头的章标题换成空行、行号不错位；正文里提到第几章不动', async () => {
+    const cases = [
+      ['chapters/005-渡口.md', '# 第 5 章 渡口\n\n船来了。\n第五章他没看完。\n'],
+      ['chapters/005-渡口.txt', '\uFEFF\r\n第五章　渡口\r\n\r\n船来了。\r\n'],
+      ['chapters/005-渡口.txt', '渡口\n\n船来了。\n'],
+      ['chapters/005-渡口.txt', '第一卷 江湖\n第5章\n\n船来了。\n'],
+      ['chapters/005-渡口.md', '# 渡口夜话\n船来了。\n'],
+    ];
+    for (const [rel, body] of cases) {
+      t.write(rel, body);
+      project.invalidate();
+      const v1 = await create({ target: 'chapter:5', mode: 'copy' });
+      const got = blind((await share(v1)).ref).text.split('\n');
+      const plain = linesOf(await ok('read', { target: v1 }));
+      assert.equal(got.length, plain.length, body);
+      const boat = plain.findIndex((l) => l.includes('船来了'));
+      assert.deepEqual(got.slice(0, boat), plain.slice(0, boat).map((_, i) => `${i + 1}\t`), body);
+      assert.deepEqual(got.slice(boat), plain.slice(boat), body);
+      t.remove(rel);
+    }
+    // 第一行就是正文的不动。
+    const v1 = await copy();
+    assert.match(blind((await share(v1)).ref).text, /2\t　　林默走了过去/);
+  });
+
+  test('带分享编号提前撤销；别的稿、别的书拿着编号都撤不掉；索引坏了也撤得掉', async () => {
+    const v1 = await copy();
+    const other = await copy();
+    const [s, s2] = [await share(v1), await share(v1)];
+    await fails('candidate', { action: 'share', target: other, shareId: s.id, revoke: true }, /没有 .* 这份分享/);
+
+    // 另一本书里正好有同一个编号的稿。
+    const twin = await makeTempProject(b.project, { prefix: 'candidate-twin' });
+    try {
+      fs.cpSync(t.rel('.novelwarden/candidates'), twin.rel('.novelwarden/candidates'), { recursive: true });
+      const env = { ...ctx, project: twin.project, workspace: new b.ws.Workspace(twin.project) };
+      const { signal, usage, report } = ctx;
+      const there = (args) => b.tools.createNovelTools(env).invoke('candidate', args, { signal, usage, report });
+      assert.match((await there({ action: 'share', target: v1, shareId: s.id, revoke: true })).error, /没有 .* 这份分享/);
+      const gone = await there({ action: 'discard', target: v1 });
+      assert.equal(gone.error, undefined);
+      assert.doesNotMatch(gone.text, /撤销了/);
+      assert.equal(blind(s.ref).isError, false);
+    } finally {
+      cleanup(twin.dir, undefined);
+    }
+
+    t.write(`.novelwarden/candidates/${idOf(v1).slice(10)}/index.json`, '{');
+    assert.match(await cand('share', { target: idOf(v1), shareId: s.id, revoke: true }), /已撤销/);
+    assert.equal(blind(s.ref).isError, true);
+    assert.equal(blind(s2.ref).isError, false);
+  });
+
+  test('放弃时全部撤销；放弃过的、空稿、时间不对的不给分享', async () => {
+    const v1 = await copy();
+    const [s1, s2] = [await share(v1), await share(v1, { ttlMinutes: 5 })];
+    assert.match(await cand('discard', { target: v1 }), /连带撤销了 2 份匿名分享/);
+    assert.equal(blind(s1.ref).text, blind(s2.ref).text);
+    assert.equal(blind(s1.ref).isError, true);
+    await fails('candidate', { action: 'share', target: v1 }, /已经放弃/);
+
+    const empty = await create({ target: 'chapter:2', mode: 'rewrite' });
+    await fails('candidate', { action: 'share', target: empty }, /还没有正文/);
+    const v2 = await copy();
+    await fails('candidate', { action: 'share', target: v2, ttlMinutes: 0 }, /大于 0 分钟/);
+    await fails('candidate', { action: 'share', target: idOf(v2) }, /要写明/);
+    await fails('candidate', { action: 'share', target: v2, revoke: true }, /要写 shareId/);
+    await fails('candidate', { action: 'share', target: v2, shareId: 'abc' }, /要同时给 revoke=true/);
+  });
+});
+
 describe('盲写', () => {
   /** 原稿里有、盲写一方不该看到的几段字。 */
   const SECRETS = ['林默', '璀璨', '血腥', '独门暗语', '停下了脚步'];
@@ -223,11 +420,27 @@ describe('盲写', () => {
     clean((await edit(v2, '他没有说话', '他没有说话。')).text, 'edit');
   });
 
+  test('diff 与原稿比缺省只报字数与比例；同一份稿两版之间比没有原文，照常给片段', async () => {
+    const v1 = await create({ target: 'chapter:2', mode: 'rewrite' });
+    const v2 = refOf(await ok('write', { target: v1, content: '雨停了，沈青站在巷口。\n' }));
+    for (const args of [{ target: v2 }, { target: v2, showOriginal: false }, { target: idOf(v2) }]) {
+      const text = await cand('diff', args);
+      clean(text, 'diff');
+      // 专名两边的都不说：写手新写的人名旁边列着「少了谁」，也是在说旧稿。
+      assert.doesNotMatch(text, /沈青|专名：|改前第/);
+      assert.match(text, /改动：\d+ 字（占改前的 [\d.]+%）/);
+    }
+    const v3 = await edit(v2, '站在巷口', '守在巷口');
+    assert.match(await cand('diff', { target: v3.ref, from: v2 }), /〔站 → 守〕/);
+  });
+
   test('写回时照原稿的 BOM 与换行；统筹自己比的时候看得到原稿', async () => {
     const v1 = await create({ target: 'chapter:2', mode: 'rewrite' });
     const text = await ok('write', { target: v1, content: '雨停了。\n\n他走了。\n' });
     const v2 = { ref: refOf(text), hash: textHash(text) };
-    assert.match(await cand('diff', { target: v2.ref }), /独门暗语/);
+    const shown = await cand('diff', { target: v2.ref, showOriginal: true });
+    assert.match(shown, /独门暗语/);
+    assert.match(shown, /涉及专名：林默/);
     await cand('apply', applyArgs(v2));
     assert.equal(chapter(), '\uFEFF雨停了。\r\n\r\n他走了。\r\n');
   });
@@ -623,6 +836,7 @@ describe('参数与别的工具', () => {
     await fails('candidate', { action: 'create', target: 'chapter:9', mode: 'copy' }, /没有第 9 章正文/, /mode=new/);
     await fails('candidate', { action: 'create', target: `${await copy()}`, mode: 'copy' }, /不用给 mode/);
     await fails('candidate', { action: 'delete', target: 'chapter:2' }, /有意的/);
+    await fails('candidate', { action: 'list', showOriginal: true }, /只有 diff 认/);
     await fails('candidate', { action: 'diff', target: await copy(), from: await copy() }, /同一份稿/);
 
     t.write('chapters/002-重号.txt', '另一份第二章。\n');
@@ -663,7 +877,7 @@ describe('参数与别的工具', () => {
 
   test('意图：只有写回是写盘档，工具整体不报只读', () => {
     const gate = (name, args) => tool(name).intent(args, project).gate;
-    for (const action of ['create', 'list', 'diff', 'discard']) assert.equal(gate('candidate', { action, target: 'candidate:abc123@1' }), 'auto', action);
+    for (const action of ['create', 'list', 'diff', 'share', 'discard']) assert.equal(gate('candidate', { action, target: 'candidate:abc123@1' }), 'auto', action);
     assert.equal(gate('candidate', { action: 'apply', target: 'candidate:abc123@1' }), 'mutating');
     for (const name of ['edit', 'write']) {
       assert.equal(gate(name, { target: 'candidate:abc123@1' }), 'auto', name);

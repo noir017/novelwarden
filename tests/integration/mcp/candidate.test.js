@@ -54,6 +54,7 @@ before(async () => {
     controller: './src/core/controller/index.ts',
     history: './src/core/workspace/history.ts',
     ws: './src/core/workspace/index.ts',
+    mcp: './src/core/mcp/index.ts',
     db: './src/core/runtime/db.ts',
   });
   b.host.initHost(makeFakeHost({ name: 'standalone', settings: () => ({}) }).host);
@@ -101,6 +102,55 @@ describe('写手同时交稿', () => {
     assert.deepEqual(posted.filter((m) => ['toolCall', 'toolResult', 'busy', 'turnDone'].includes(m.type)), []);
     assert.deepEqual(saved, []);
     assert.deepEqual(await b.history.listSnapshots(project, CH1), []);
+  });
+});
+
+describe('写手从两种传输同时交稿', () => {
+  /** MCP 与 REST 的处理器都接在同一个执行端上，与独立版一样。 */
+  const clients = async () => {
+    const at = (p) => `http://127.0.0.1:5000${p}`;
+    const post = (url, body, headers = {}) =>
+      new Request(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', ...headers }, body: JSON.stringify(body) });
+    const mcp = b.mcp.createNovelMcp(() => backend);
+    const rest = b.mcp.createNovelRest(() => backend);
+    const rpc = (method, params) => ({ jsonrpc: '2.0', id: 1, method, params });
+    const init = await mcp.handle(post(at('/mcp'), rpc('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: '甲' } })));
+    const sid = { 'mcp-session-id': init.headers.get('mcp-session-id') };
+    return {
+      async mcp(name, args) {
+        const raw = await (await mcp.handle(post(at('/mcp'), rpc('tools/call', { name, arguments: args }), sid))).text();
+        const body = raw.startsWith('{') ? raw : raw.split('\n').filter((l) => l.startsWith('data: ')).map((l) => l.slice(6)).find((l) => l.includes('"result"'));
+        const { result } = JSON.parse(body);
+        return { text: result.content[0].text, isError: result.isError === true };
+      },
+      async rest(name, args) {
+        const body = await (await rest.handle(post(at(`/api/tools/${name}`), args))).json();
+        return { text: body.text, isError: !body.ok };
+      },
+    };
+  };
+
+  test('生成位被占着：一个走 MCP、一个走 REST，各向自己那份稿交一批 edits，都成', async () => {
+    const via = await clients();
+    const [x, y] = [await open('chapter:1'), await open('chapter:1')];
+    const lease = controller.beginGeneration('对话页的生成');
+    try {
+      const [a, z] = await Promise.all([
+        via.mcp('edit', { target: x, edits: [{ old: '走了过去', new: '走过去' }, { old: '雨停了', new: '雨住了' }] }),
+        via.rest('edit', { target: y, edits: [{ old: '走了过去', new: '跑过去' }, { old: '雨停了', new: '雨歇了' }] }),
+      ]);
+      for (const r of [a, z]) {
+        assert.equal(r.isError, false, r.text);
+        assert.match(r.text, /@2（.*替换 2 处）/);
+      }
+      assert.match((await via.rest('read', { target: refOf(a.text) })).text, /他走过去。[\s\S]*雨住了/);
+      assert.match((await via.mcp('read', { target: refOf(z.text) })).text, /他跑过去。[\s\S]*雨歇了/);
+      // 写盘档的照旧要等：占着位的人看得见。
+      assert.match((await via.rest('edit', { target: 'chapter:1', old: '雨停了', new: 'x' })).text, /对话页的生成/);
+    } finally {
+      lease.release();
+    }
+    assert.equal(t.read(CH1), TEXT1);
   });
 });
 

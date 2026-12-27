@@ -1,12 +1,14 @@
 /**
  * `read` / `edit` / `write` / `check` 的目标是候选稿（`candidate:编号@版本`）时走的那一支，以及 `candidate` 工具共用的说法。
- * 四个工具只在开头分流一下，规则都在 features/candidate.ts：候选稿不是书里的对象，没有路径、小节与批注，不进 locator。
+ * 四个工具只分流一下，规则都在 features/candidate.ts，参数与分页同书里的对象（editRequest.ts、readPage.ts）：候选稿不是书里的对象，没有路径、小节与批注，不进 locator。
  *
  * 改候选稿一律报 `auto`（{@link candidateIntent}）：不占生成位、不进对话页、不触发 Git 同步，几个写手才能同时交稿
  * （第 25 条的例外）。写回正式章节是 `candidate apply`，那一步才走写盘档。
  */
 import type { ToolContext, ToolIntent, ToolResult } from '../types';
 import { text } from './naming';
+import { baseHashOf, cleanPair, editRequestOf } from './editRequest';
+import { layoutPage, showLines, splitLines, startOf, takePage } from './readPage';
 import { isTargetError, parseTarget, resolveForWrite } from './locator';
 import {
   CANDIDATE_MODE_LABEL,
@@ -27,11 +29,12 @@ import {
 import { stripAnnotationMarkers } from '../../model/annotation';
 import { hash } from '../../model/fs';
 import { LEDGER_LIMITS } from '../../model/ledgerFile';
+import { applyEditsAtOnce } from '../../model/textEdits';
 import { CandidateCheck, CandidateEnv, SubmittedVersion, checkCandidate, needCandidate, submitCandidate } from '../../features/candidate';
 import { describeHardHits } from '../../generation/chapterCheck';
 import { describeError, scoped } from '../../runtime/logger';
 import { WsError, applyTextEdits } from '../../workspace';
-import { noSuchCandidate, readCandidate, readCandidateText } from '../../workspace/candidates';
+import { CandidateRecord, noSuchCandidate, readCandidate, readCandidateText } from '../../workspace/candidates';
 
 export { isCandidateTarget } from '../../model/candidate';
 
@@ -170,13 +173,13 @@ function hitGroups(c: CandidateCheck): [string, string[]][] {
 }
 
 /** 交新版的回执。盲写稿只报字数：改了什么要拿旧稿比，那正是不该给写手看的。 */
-function describeSubmitted(r: SubmittedVersion, check: CandidateCheck | undefined, verb: string): string {
+function describeSubmitted(r: SubmittedVersion, check: CandidateCheck | undefined, what: string): string {
   const ref = formatCandidateRef(r.index.id, r.version.n);
   if (r.version.n === r.from.n) {
     return `内容与 ${ref} 一字不差，没有生成新版本。`;
   }
   return [
-    `已${verb} ${ref}（${chapterOf(r.index)}的候选稿，接在第 ${r.from.n} 版之后）`,
+    `已生成 ${ref}（${chapterOf(r.index)}的候选稿，接在第 ${r.from.n} 版之后，${what}）`,
     `正文指纹 ${r.version.textHash} · 文件指纹 ${r.version.fileHash} · ${r.version.words} 字`,
     ...(r.index.mode === 'rewrite' ? [] : [`改动：${describeAmount(r.diff, r.namesUnread)}`]),
     ...(check ? [describeCheckLine(check)] : []),
@@ -185,105 +188,114 @@ function describeSubmitted(r: SubmittedVersion, check: CandidateCheck | undefine
 
 // ---------------------------------------------------------------- read
 
-/** 读候选稿的一版，带行号。没写版本读当前那一版，首行写明读的是第几版。 */
-export function readCandidateTarget(
-  ctx: ToolContext,
-  args: Record<string, unknown>,
-  limits: { lines: number; chars: number }
-): Promise<ToolResult> {
-  return answering('读候选稿', async () => {
-    const ref = anyRef(args.target);
-    const record = await readCandidate(ctx.project, ref.id);
+/** 找到的一版：`ref` 总带着版本号，没写版本的按当前那一版。 */
+export interface FoundCandidate {
+  record: CandidateRecord;
+  n: number;
+  ref: string;
+}
+
+/** 引用 → 哪份稿的哪一版。认不出、没有是一句报错。 */
+export async function findCandidate(ctx: ToolContext, raw: unknown): Promise<FoundCandidate | { error: string }> {
+  try {
+    const { id, version } = anyRef(raw);
+    const record = await readCandidate(ctx.project, id);
     if (!record) {
-      throw new CandidateError(noSuchCandidate(ref.id));
+      return { error: noSuchCandidate(id) };
     }
-    const numbers = record.damaged === undefined ? record.index.versions.map((v) => v.n) : record.numbers;
-    const n = ref.version ?? numbers[numbers.length - 1];
-    if (n === undefined) {
-      throw new CandidateError(`${formatCandidateRef(ref.id)} 的索引坏了（${record.damaged}），一版正文也没找到。`);
-    }
-    const full = await readCandidateText(ctx.project, record, n);
-    const about =
-      record.damaged === undefined
-        ? `${chapterOf(record.index)}的候选稿，第 ${n} 版，共 ${numbers.length} 版${record.index.state === 'discarded' ? '，已放弃' : ''}`
-        : `索引坏了：${record.damaged}。只读得出正文，没法核对是不是当时那一版，也不能写回`;
-    const head = `${formatCandidateRef(ref.id, n)}（${about}） · 正文指纹 ${hash(full.trim())} · 文件指纹 ${hash(full)}`;
-    const page = pageOf(full, toInt(args.offset), toInt(args.limit), limits);
-    if (typeof page === 'string') {
-      throw new CandidateError(page);
-    }
-    return { text: `${head}\n${page.body}`, display: { title: `read ${formatCandidateRef(ref.id, n)}`, detail: `${page.count} 行` } };
-  });
+    const numbers = numbersOf(record);
+    const n = version ?? numbers[numbers.length - 1];
+    return n === undefined
+      ? { error: `${formatCandidateRef(id)} 的索引坏了（${record.damaged}），一版正文也没找到。` }
+      : { record, n, ref: formatCandidateRef(id, n) };
+  } catch (err) {
+    return { error: messageOf(err, '读候选稿') };
+  }
 }
 
-/** 一页带行号的正文；行号口径、负数 offset 与两条上限同 `read`（read.ts）。起点超出时回一句话。 */
-function pageOf(
-  full: string,
-  offset: number | undefined,
-  limit: number | undefined,
-  limits: { lines: number; chars: number }
-): { body: string; count: number } | string {
-  const lines = full === '' ? [] : full.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines.length > 1 && lines[lines.length - 1] === '') {
-    lines.pop();
+const numbersOf = (record: CandidateRecord): number[] =>
+  record.damaged === undefined ? record.index.versions.map((v) => v.n) : record.numbers;
+
+/** 读候选稿的一版。首行写明读的是第几版；分页与 `plain` 同书里的对象（readPage.ts）。 */
+export async function readCandidatePage(
+  ctx: ToolContext,
+  { record, n, ref }: FoundCandidate,
+  opts: { offset?: number; limit?: number; plain: boolean }
+): Promise<ToolResult & { next?: number }> {
+  let full: string;
+  try {
+    full = await readCandidateText(ctx.project, record, n);
+  } catch (err) {
+    return { text: '', error: messageOf(err, '读候选稿') };
   }
+  const about =
+    record.damaged === undefined
+      ? `${chapterOf(record.index)}的候选稿，第 ${n} 版，共 ${numbersOf(record).length} 版${record.index.state === 'discarded' ? '，已放弃' : ''}`
+      : `索引坏了：${record.damaged}。只读得出正文，没法核对是不是当时那一版，也不能写回`;
+  const head = `${ref}（${about}） · 正文指纹 ${hash(full.trim())} · 文件指纹 ${hash(full)}`;
+  const lines = splitLines(full.replace(/^\uFEFF/, ''));
   const total = lines.length;
-  if (total === 0) {
-    return { body: '（空稿，还没有正文）', count: 0 };
+  const start = startOf(opts.offset, 1, total, ref, total);
+  if (typeof start === 'string') {
+    return { text: '', error: start };
   }
-  const start = offset === undefined ? 1 : offset < 0 ? Math.max(1, total + offset + 1) : Math.max(1, offset);
-  if (start > total) {
-    return `第 ${start} 行超出了：这一版共 ${total} 行。`;
-  }
-  const want = Math.min(limits.lines, Math.max(1, limit ?? limits.lines));
-  const kept: string[] = [];
-  let chars = 0;
-  for (const line of lines.slice(start - 1, start - 1 + want)) {
-    if (chars + line.length > limits.chars && kept.length > 0) {
-      break;
-    }
-    kept.push(line);
-    chars += line.length + 1;
-  }
+  const kept = takePage(lines, start, total, opts.limit);
   const last = start - 1 + kept.length;
-  const more = last < total ? `\n（第 ${last + 1}–${total} 行未读，共 ${total} 行。用 offset=${last + 1} 接着读，target 写明同一个版本）` : '';
-  return { body: kept.map((line, i) => `${start + i}\t${line}`).join('\n') + more, count: kept.length };
-}
-
-function toInt(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.trunc(value) : undefined;
+  const more = last < total ? [`（第 ${last + 1}–${total} 行未读，共 ${total} 行。用 offset=${last + 1} 接着读，target 写 ${ref}）`] : [];
+  return {
+    text: layoutPage(head, total === 0 ? '（空稿，还没有正文）' : showLines(kept, start, opts.plain), more, opts.plain),
+    display: { title: `read ${ref}`, detail: `${kept.length} 行` },
+    ...(last < total ? { next: last + 1 } : {}),
+  };
 }
 
 // ---------------------------------------------------------------- edit / write
 
-export function candidateEditIssue(args: Record<string, unknown>): string | undefined {
-  if (typeof args.old === 'string' && !args.old) {
-    return 'old 不能是空串：给一段现有的、逐字相同的文字。';
-  }
-  return candidateRefIssue(args.target, true);
-}
-
-/** 在指定版本上替换一段，生成新版本。没动的地方一个字节都不变（`keepShape`）。 */
+/**
+ * 在指定版本上改一处或一批，生成**一个**新版本；一项不对就什么都不生成。没动的地方一个字节都不变（`keepShape`）。
+ * 参数规则与书里的对象同一份（editRequest.ts），由 `edit` 先校验过。
+ */
 export function editCandidateTarget(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
-  const { old, new: next } = args;
-  if (typeof old !== 'string' || !old || typeof next !== 'string') {
-    return Promise.resolve({ text: '', error: 'old / new 是必填的，old 不能是空串。' });
-  }
-  return submit(ctx, args, 'edit', '改成', (raw) => {
-    const lf = toLf(raw);
-    try {
-      // new 里照抄进来的批注标记（`<a3>`）不是正文。
-      const fresh = stripAnnotationMarkers(toLf(next), lf).text;
-      const edited = applyTextEdits(lf, [{ old: toLf(old), new: fresh, all: args.all === true }], text(args.target));
-      return keepShape(raw, edited.text);
-    } catch (err) {
-      if (err instanceof WsError && (err.code === 'notFound' || err.code === 'notUnique')) {
-        const how = err.code === 'notFound' ? '。先 read 这一版，照着上面的原文（含标点与空格）再来一次。' : ' 把 old 写长一点让它唯一，或者传 all=true。';
-        throw new CandidateError(`${err.message}${how}没有生成新版本。`);
+  const ref = text(args.target);
+  const request = editRequestOf(args);
+  const baseHash = baseHashOf(args);
+  let replaced = 0;
+  return submit(
+    ctx,
+    args,
+    'edit',
+    (raw) => {
+      if (baseHash !== undefined && baseHash !== hash(raw)) {
+        throw new CandidateError(
+          baseHash === hash(raw.trim())
+            ? 'baseHash 给的是正文指纹，这里要的是 read 首行的「文件指纹」。没有生成新版本。'
+            : `${ref} 不是你读的那一版（baseHash ${baseHash}，这一版是 ${hash(raw)}），没有生成新版本。先 read 再改。`
+        );
       }
-      throw err;
-    }
-  });
+      const lf = toLf(raw);
+      const items = ('edits' in request ? request.edits : [request]).map((e) => cleanPair(e, lf, lf));
+      if ('edits' in request) {
+        const batch = applyEditsAtOnce(lf, items);
+        if ('error' in batch) {
+          throw new CandidateError(`${batch.error}整批没有生成新版本：先 read ${ref} 核对，改好这一项再整批重发。`);
+        }
+        replaced = items.length;
+        return keepShape(raw, batch.text);
+      }
+      try {
+        const one = applyTextEdits(lf, [{ ...items[0], all: request.all }], ref);
+        replaced = one.replaced;
+        return keepShape(raw, one.text);
+      } catch (err) {
+        if (err instanceof WsError && (err.code === 'notFound' || err.code === 'notUnique')) {
+          const how = err.code === 'notFound' ? '。先 read 这一版，照着上面的原文（含标点与空格）再来一次。' : ' 把 old 写长一点让它唯一，或者传 all=true。';
+          throw new CandidateError(`${err.message}${how}没有生成新版本。`);
+        }
+        throw err;
+      }
+    },
+    () => `替换 ${replaced} 处`
+  );
 }
 
 export function candidateWriteIssue(args: Record<string, unknown>): string | undefined {
@@ -305,20 +317,21 @@ export function writeCandidateTarget(ctx: ToolContext, args: Record<string, unkn
   if (issue) {
     return Promise.resolve({ text: '', error: issue });
   }
-  return submit(ctx, args, 'write', '交', async (raw, baseText) => {
+  const make = async (raw: string, baseText: () => Promise<string | undefined>): Promise<string> => {
     // 照抄了 `annotations open` 那份带标记全文：标记不是正文。
     const next = stripAnnotationMarkers(toLf(String(args.content)), raw).text;
     // 上一版有字就只换改了的行；空稿没有样子可照，用原稿的 BOM 与换行。
     return raw.trim() ? keepShape(raw, next) : dressLike(next, (await baseText()) ?? '');
-  });
+  };
+  return submit(ctx, args, 'write', make, () => '整份交稿');
 }
 
 function submit(
   ctx: ToolContext,
   args: Record<string, unknown>,
   op: 'write' | 'edit',
-  verb: string,
-  make: Parameters<typeof submitCandidate>[3]
+  make: Parameters<typeof submitCandidate>[3],
+  what: () => string
 ): Promise<ToolResult> {
   return answering('改候选稿', async () => {
     const env = candidateEnv(ctx);
@@ -326,7 +339,7 @@ function submit(
     // 体检只读，放在这份稿的队列之外：别让下一个交稿的等它扫全书。
     const check = r.version.n === r.from.n ? undefined : await checkCandidate(env, r.index, r.version);
     return {
-      text: describeSubmitted(r, check, verb),
+      text: describeSubmitted(r, check, what()),
       display: { title: `${op} ${formatCandidateRef(r.index.id, r.version.n)}`, detail: `${r.version.words} 字` },
     };
   });

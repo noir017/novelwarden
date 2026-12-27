@@ -22,8 +22,9 @@
  *
  * ## 两个指纹
  *
- * 正文首行给两个：**正文指纹**去掉首尾空白再算（与 `Chapter.contentHash` 同口径，履历的 `textHash`、同步的 `expectedTextHash` 用），
+ * 首行给的。正文有两个：**正文指纹**去掉首尾空白再算（与 `Chapter.contentHash` 同口径，履历的 `textHash`、同步的 `expectedTextHash` 用），
  * **文件指纹**按整份算（工作区乐观锁的口径，`edit` 的 `baseHash` 用）。只在文件末尾添了个空行时，前一个不变、后一个变。
+ * 细纲、角色卡、设定、叙事线与基础文档只有文件指纹，只读其中一节也给（`edit #小节` 核对的是整份）。
  */
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, checkArgs, int, objectSchema, str, strArray } from '../schema';
@@ -35,7 +36,8 @@ import { openAnnotationCount } from '../../views/annotations';
 import { isDocKind, isTargetError, loadTargetIndex, parseTarget, resolveForRead, sectionMatchOf, sectionsOf } from './locator';
 import type { ResolvedTarget, TargetError } from './locator';
 import { clip, given } from './naming';
-import { isCandidateTarget, readCandidateTarget } from './candidateTarget';
+import { type FoundCandidate, findCandidate, isCandidateTarget, readCandidatePage } from './candidateTarget';
+import { layoutPage, range, showLines, splitLines, startOf, takePage, toInt } from './readPage';
 
 export { READ_CHAR_LIMIT, READ_LINE_LIMIT };
 
@@ -52,7 +54,7 @@ export const readTool: ToolDef = {
     'target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，' +
     '可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；' +
     '基础文档还没建时不报错，回一句怎么建；' +
-    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带两个 16 位指纹：正文指纹（记 ledger 时填 textHash、sync 的 expectedTextHash）与文件指纹（edit 的 baseHash）。' +
+    '对象以外的文件传工程内相对路径。返回的首行写明读的是什么，带 16 位文件指纹（edit 的 baseHash）；正文另带正文指纹（记 ledger 时填 textHash、sync 的 expectedTextHash）。' +
     `一次最多 ${READ_LINE_LIMIT} 行或 ${READ_CHAR_LIMIT} 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；` +
     'offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。' +
     `要读几份就用 targets 一次给齐（与 target 二选一）：按顺序逐项返回，某一项出错不影响别的；合计最多 ${READ_BATCH_CHAR_LIMIT} 字符，` +
@@ -92,11 +94,8 @@ export const readTool: ToolDef = {
       const issue = readTool.check?.(args) ?? checkArgs(readTool.parameters, args);
       return issue ? { text: '', error: issue } : readMany(ctx, args.targets as string[], plain);
     }
-    if (isCandidateTarget(args.target)) {
-      return readCandidateTarget(ctx, args, { lines: READ_LINE_LIMIT, chars: READ_CHAR_LIMIT });
-    }
-    const r = await locate(ctx, args.target);
-    return isTargetError(r) ? { text: '', error: r.error } : readOne(ctx, r, { offset: toInt(args.offset), limit: toInt(args.limit), plain });
+    const found = await find(ctx, args.target);
+    return isTargetError(found) ? { text: '', error: found.error } : readFound(ctx, found, { offset: toInt(args.offset), limit: toInt(args.limit), plain });
   },
 };
 
@@ -109,6 +108,15 @@ const TARGET_MISSING =
 
 /** 一份读下来的结果。`next`：没读完时的下一行；`absent`：这份文档、这一节还没有，不算错。 */
 type OneRead = ToolResult & { next?: number; absent?: true };
+
+/** 要读的那一份：书里的文件，或候选稿的一版。 */
+type Found = ResolvedTarget | FoundCandidate;
+
+const find = (ctx: ToolContext, raw: unknown): Promise<Found | TargetError> =>
+  isCandidateTarget(raw) ? findCandidate(ctx, raw) : locate(ctx, raw);
+
+const readFound = (ctx: ToolContext, found: Found, opts: { offset?: number; limit?: number; plain: boolean }): Promise<OneRead> =>
+  'record' in found ? readCandidatePage(ctx, found, opts) : readOne(ctx, found, opts);
 
 /** 对象名 → 文件。认不出、找不到是一句报错。 */
 async function locate(ctx: ToolContext, raw: unknown): Promise<ResolvedTarget | TargetError> {
@@ -133,14 +141,14 @@ async function readMany(ctx: ToolContext, targets: readonly string[], plain: boo
   let chars = 0;
   let failed = 0;
   for (const [i, raw] of targets.entries()) {
-    const r = await locate(ctx, raw);
-    const key = isTargetError(r) ? '' : JSON.stringify([r.relPath, r.section, r.line]);
+    const r = await find(ctx, raw);
+    const key = isTargetError(r) ? '' : 'record' in r ? r.ref : JSON.stringify([r.relPath, r.section, r.line]);
     const same = seen.get(key);
     const one: OneRead = isTargetError(r)
       ? { text: '', error: r.error }
       : same !== undefined
         ? { text: `（内容见第 ${same} 项，不重复给）` }
-        : await readOne(ctx, r, { plain });
+        : await readFound(ctx, r, { plain });
     const block = `=== 第 ${i + 1}/${targets.length} 项 ${clip(raw, 80)} · ${stateOf(one, same)} ===\n${one.error ?? one.text}`;
     // 第一项总要给：单份自己有上限，只有一行就超长的文件才会比合计上限还大，那也得让它读得到。
     if (i > 0 && chars + block.length > READ_BATCH_CHAR_LIMIT) {
@@ -228,72 +236,38 @@ async function readOne(ctx: ToolContext, r: ResolvedTarget, opts: { offset?: num
     };
   }
   const { lo, hi } = win;
-  // 正文的首行带两个指纹（见文件头）：正文指纹说明读的、测的是哪一版，文件指纹给 edit 核对。
-  const fingerprint = r.kind === 'chapter' ? ` · 正文指纹 ${hash(full.trim())} · 文件指纹 ${fileHash}` : '';
-  const head = win.section ? `${name}#${win.section} · ${range(lo, hi)}` : `${name}${fingerprint}`;
+  // 首行的指纹（见文件头）：正文指纹说明读的、测的是哪一版，文件指纹给 edit 核对。对象以外的文件不给。
+  const fingerprint = [r.kind === 'chapter' ? `正文指纹 ${hash(full.trim())}` : '', r.kind === 'file' ? '' : `文件指纹 ${fileHash}`];
+  const head = [win.section ? `${name}#${win.section}` : name, win.section ? range(lo, hi) : '', ...fingerprint].filter(Boolean).join(' · ');
 
-  const want = Math.min(READ_LINE_LIMIT, Math.max(1, opts.limit ?? READ_LINE_LIMIT));
   const what = win.section ? `${r.canonical}#${win.section}` : r.canonical;
   const start = startOf(offsetArg ?? r.line, lo, hi, what, total);
   if (typeof start === 'string') {
     return { text: '', error: start };
   }
 
-  // 字符上限：逐行累加，超了就停在上一行——切在行中间会让最后一行看起来像是原文就那么短。
-  const kept: string[] = [];
-  let chars = 0;
-  for (let n = start; n <= hi && kept.length < want; n++) {
-    const line = lines[n - 1];
-    if (chars + line.length > READ_CHAR_LIMIT && kept.length > 0) {
-      break;
-    }
-    kept.push(line);
-    chars += line.length + 1;
-  }
-
-  const shown = opts.plain ? kept.join('\n') : kept.map((line, i) => `${start + i}\t${line}`).join('\n');
+  const kept = takePage(lines, start, hi, opts.limit);
+  const shown = showLines(kept, start, opts.plain);
   const lastRead = start - 1 + kept.length;
   const body = total === 0 ? '（空文件）' : shown || (kept.length > 0 ? '' : '（这一节是空的）');
-  const note =
-    lastRead < hi
-      ? win.section
-        ? `\n（第 ${lastRead + 1}–${hi} 行未读，这一节是第 ${lo}–${hi} 行。用 offset=${lastRead + 1} 接着读）`
-        : `\n（第 ${lastRead + 1}–${hi} 行未读，共 ${total} 行。用 offset=${lastRead + 1} 接着读）`
-      : '';
+  const tail: string[] = [];
+  if (lastRead < hi) {
+    const scope = win.section ? `这一节是第 ${lo}–${hi} 行` : `共 ${total} 行`;
+    tail.push(`（第 ${lastRead + 1}–${hi} 行未读，${scope}。用 offset=${lastRead + 1} 接着读）`);
+  }
 
   // 作者在这份上留了批注还没处理：提一句（只说数目，带标记的全文在 annotations open 里）。read 本身是文件原样，不插标记——
   // 插了的话照抄进 edit 的 old 就对不上。
   const open = await openAnnotationCount(ctx.project, r.relPath);
-  const annotated =
-    open > 0 ? `\n（作者在这份上留了 ${open} 条待处理的批注：annotations open target=${r.canonical} 看带标记的全文）` : '';
+  if (open > 0) {
+    tail.push(`（作者在这份上留了 ${open} 条待处理的批注：annotations open target=${r.canonical} 看带标记的全文）`);
+  }
 
   return {
-    // 不带行号时分不出哪里是说明、哪里开始是正文，前后各隔一个空行。
-    text: opts.plain
-      ? [[head, ...r.notes].join('\n'), body, `${note}${annotated}`.trim()].filter((x, i) => i < 2 || x).join('\n\n')
-      : `${[head, ...r.notes].join('\n')}\n${body}${note}${annotated}`,
+    text: layoutPage([head, ...r.notes].join('\n'), body, tail, opts.plain),
     display: { title: `read ${r.relPath}`, detail: `${kept.length} 行` },
     ...(lastRead < hi ? { next: lastRead + 1 } : {}),
   };
-}
-
-/**
- * 按行切，口径同 `Workspace.read`（`/\r?\n/`）。文件以换行结尾时最后那个空串不算一行：编辑器里看到的就是这么多行，
- * 前面各行的行号也不因此错位（空串只可能在最后）。
- */
-function splitLines(text: string): string[] {
-  if (text === '') {
-    return [];
-  }
-  const lines = text.split(/\r?\n/);
-  if (lines.length > 1 && lines[lines.length - 1] === '') {
-    lines.pop();
-  }
-  return lines;
-}
-
-function range(lo: number, hi: number): string {
-  return lo === hi ? `第 ${lo} 行` : `第 ${lo}–${hi} 行`;
 }
 
 /** 这一次能读的窗口（1 基、含两端）：整份 `[1, total]`；`#小节` 是标题行到节尾（去掉节尾的空行）；`#字段` 是 frontmatter 里那几行。 */
@@ -326,29 +300,6 @@ function windowOf(text: string, lines: readonly string[], r: ResolvedTarget): Wi
     hi--;
   }
   return { lo: span.start + 1, hi, section: r.section };
-}
-
-/**
- * 起读的行号。缺省是窗口起点；负数从窗口末尾倒数（`-10` 是最后 10 行，绝对值超了落到窗口起点，不报错）；
- * 正数是文件的真实行号：落在窗口前面抬到起点，落在后面报错并写明窗口的范围。0 当 1。
- */
-function startOf(offset: number | undefined, lo: number, hi: number, what: string, total: number): number | string {
-  if (offset === undefined || total === 0 || hi < lo) {
-    return lo;
-  }
-  if (offset < 0) {
-    return Math.max(lo, hi + offset + 1);
-  }
-  const n = Math.max(1, offset);
-  if (n > hi) {
-    return lo === 1 && hi === total ? `第 ${n} 行超出了：${what} 共 ${total} 行。` : `第 ${n} 行不在 ${what}（${range(lo, hi)}）里。`;
-  }
-  return Math.max(lo, n);
-}
-
-function toInt(value: unknown): number | undefined {
-  const n = typeof value === 'string' ? Number(value) : value;
-  return typeof n === 'number' && Number.isFinite(n) ? Math.trunc(n) : undefined;
 }
 
 /**

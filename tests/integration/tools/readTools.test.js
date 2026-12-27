@@ -282,11 +282,52 @@ describe('read', () => {
     assert.equal(r.text.split('\n')[0], `chapter:9（chapters/009-北行.md） · 正文指纹 ${ch9.contentHash} · 文件指纹 ${file.hash}`);
   });
 
-  test('元数据目录里的对象首行只有对象名；路径点名的对象也换成对象名', async () => {
+  test('元数据目录里的对象首行只有对象名与文件指纹；路径点名的对象也换成对象名', async () => {
     const byName = await run(toolOf('read'), { target: 'plot:12' });
-    assert.ok(byName.text.startsWith('plot:12\n'), byName.text.slice(0, 40));
+    const plot = await ctx.workspace.read('.novelwarden/summaries/012-入宗.md');
+    assert.equal(byName.text.split('\n')[0], `plot:12 · 文件指纹 ${plot.hash}`);
     const byPath = await run(toolOf('read'), { target: 'chapters/009-北行.md' });
     assert.match(byPath.text, /^chapter:9（chapters\/009-北行\.md） · 正文指纹 [0-9a-f]{16} · 文件指纹 [0-9a-f]{16}\n/, byPath.text.slice(0, 80));
+  });
+
+  test('首行的文件指纹原样填进 edit 的 baseHash 就对得上：细纲（整份与一节）、角色卡、设定、叙事线、基础文档；对象以外的文件不给', async () => {
+    const files = {
+      'character:沈秋': ['.novelwarden/characters/沈秋.md', '## 身份\n\n镖师。\n'],
+      'lore:渡口': ['.novelwarden/lore/渡口.md', '## 概要\n\n水边。\n'],
+      'thread:寻灯': ['.novelwarden/threads/寻灯.md', '## 作者意图\n\n找灯。\n'],
+      style: ['.novelwarden/style.md', '# 文风\n\n短句。\n'],
+    };
+    // 改细纲会补记一行梗概指纹：原样收回去，别的用例数着它的行号。
+    const PLOT30 = '.novelwarden/summaries/030-远行.md';
+    const kept = new Map([[PLOT30, t.read(PLOT30)]]);
+    for (const [rel, text] of Object.values(files)) {
+      kept.set(rel, t.has(rel) ? t.read(rel) : undefined);
+      t.write(rel, text);
+    }
+    project.invalidate();
+    try {
+      for (const [target, old, next] of [
+        ['character:沈秋', '镖师。', '女镖师。'],
+        ['lore:渡口', '水边。', '江边。'],
+        ['thread:寻灯', '找灯。', '寻灯。'],
+        ['style', '短句。', '多用短句。'],
+        ['plot:30#看点', '- 回头', '- 他回头'],
+      ]) {
+        const head = (await run(toolOf('read'), { target })).text.split('\n')[0];
+        assert.doesNotMatch(head, /正文指纹/);
+        const baseHash = / · 文件指纹 ([0-9a-f]{16})$/.exec(head)?.[1];
+        assert.ok(baseHash, head);
+        const r = await run(toolOf('edit'), { target, old, new: next, baseHash });
+        assert.equal(r.error, undefined, `${target}｜${r.error}`);
+        // 改过之后旧指纹就对不上了。
+        const again = await run(toolOf('edit'), { target, old: next, new: old, baseHash });
+        assert.match(again.error ?? '', /已经不是你读的那一版/, target);
+      }
+      assert.doesNotMatch((await run(toolOf('read'), { target: 'README.md' })).text.split('\n')[0], /指纹/);
+    } finally {
+      for (const [rel, text] of kept) text === undefined ? t.remove(rel) : t.write(rel, text);
+      project.invalidate();
+    }
   });
 
   test('短文件不加截断说明；结尾的换行不多算一行', async () => {
@@ -333,7 +374,9 @@ describe('read', () => {
     const r = await run(toolOf('read'), { target: 'plot:30#关键事件' });
     assert.equal(r.error, undefined, r.error);
     const [head, ...body] = r.text.split('\n');
-    assert.equal(head, 'plot:30#关键事件 · 第 13–20 行');
+    // 只读一节也给整份的文件指纹：edit #小节 的 baseHash 核对的是整份。
+    const file = await ctx.workspace.read('.novelwarden/summaries/030-远行.md');
+    assert.equal(head, `plot:30#关键事件 · 第 13–20 行 · 文件指纹 ${file.hash}`);
     assert.equal(body[0], '13\t## 关键事件');
     assert.ok(body.includes('18\t### 细处'), '### 子标题在节内');
     assert.ok(!r.text.includes('## 看点'), r.text);

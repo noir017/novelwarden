@@ -10,6 +10,7 @@
  * - **差异与保真**：改前改后行号、字数与专名（{@link diffTexts}），以及改完放回原来的 BOM 与换行（{@link keepShape}）。
  */
 import { isMarkdownPath } from './chapterFile';
+import { classifyHeading } from './importText';
 import { stripH1 } from './markdown';
 import { type SyncFreshness, measureEdit } from './syncFresh';
 import { diffHunks } from './textHunks';
@@ -375,6 +376,24 @@ export function applyVerdict(
     default:
       return { conflict: `第 ${base.no} 章在建这份候选稿之后改过，不覆盖` };
   }
+}
+
+/**
+ * 分享给盲审的正文：去掉 BOM，开头的章标题换成**空行**——行号不能变，审核意见要对得回原稿。标题带着章号、章名，
+ * 留着就不匿名了。认三种：`第 12 章 …`、`序章` 这类标题行（带不带 `#` 都算，与拆书认标题同一把尺子）；整行就是章名；
+ * `.md` 开头的 `# …`。只看正文开始之前的那几行，正文里提到第几章不动。
+ */
+export function anonymousText(base: Pick<CandidateBase, 'relPath' | 'title'>, raw: string): string {
+  const lines = toLf(raw).split('\n');
+  const markdown = isMarkdownPath(base.relPath);
+  const isHeading = (line: string): boolean => {
+    const bare = line.replace(/^\s*#{1,6}\s*/, '').trim();
+    return !!classifyHeading(line) || (base.title !== '' && bare === base.title) || (markdown && /^\s*#\s+\S/.test(line));
+  };
+  for (let i = 0; i < lines.length && (!lines[i].trim() || isHeading(lines[i])); i++) {
+    lines[i] = lines[i].trim() ? '' : lines[i];
+  }
+  return lines.join('\n');
 }
 
 /** 体检与数字数用的正文，与 `NovelProject.readChapterText` 同一个口径：`.md` 章开头的 `# 标题` 不算。 */

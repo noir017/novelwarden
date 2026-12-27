@@ -2,16 +2,16 @@
  * `candidate` —— 章节候选稿：从某一章另开一份稿，写手各改各的，审核员按固定版本读，核准之后按版本写回正式章节
  * （设计稿 docs/design/specs/2026-12-27-chapter-candidates-design.md；规则在 features/candidate.ts，存储在 workspace/candidates.ts）。
  *
- * 这里管稿件本身：建、列、比、写回、放弃。读一版用 `read`、改用 `edit` / `write`、体检用 `check`，target 都写
+ * 这里管稿件本身：建、列、比、匿名分享、写回、放弃。读一版用 `read`、改用 `edit` / `write`、体检用 `check`，target 都写
  * `candidate:编号@版本`（candidateTarget.ts）。
  *
  * 只有 `apply` 是写盘档（占生成位、进改动账、作者能撤销）；其余一律 `auto`：候选稿不是作者的文件，版本只追加，几个写手要能同时交。
  */
 import type { ToolContext, ToolDef } from '../types';
-import { str } from '../schema';
+import { bool, int, str } from '../schema';
 import { ArgError, defineActionTool } from './actions';
 import type { ActionResult } from './actions';
-import { text } from './naming';
+import { given, text } from './naming';
 import { isTargetError, parseTarget, resolveForRead } from './locator';
 import {
   anyRef,
@@ -21,6 +21,7 @@ import {
   describeAmount,
   describeCheckLine,
   describeHunks,
+  percent,
   isCandidateTarget,
   messageOf,
   pinnedRef,
@@ -39,6 +40,7 @@ import {
   formatCandidateRef,
   parseCandidateRef,
 } from '../../model/candidate';
+import { localIso } from '../../model/ledgerFile';
 import type { SyncFreshness } from '../../model/syncFresh';
 import {
   CandidateView,
@@ -50,6 +52,8 @@ import {
   createFromVersion,
   discardCandidate,
   listCandidateViews,
+  shareCandidate,
+  unshareCandidate,
 } from '../../features/candidate';
 import { WsError } from '../../workspace';
 
@@ -85,6 +89,7 @@ export const candidateTool: ToolDef = defineActionTool({
     '每改一次多一版，旧版本永远读得到；候选稿不影响正文、字数、同步状态与搜索。',
   usage:
     '读一版用 read、改用 edit、交整份正文用 write、体检用 check，target 都写 candidate:编号@版本；改只认当前版本，回执里给新版本。' +
+    '要匿名盲审用 share：把给回的 blind: 引用原样交给审的人，对方只用 read(target=引用) 取稿，看不到书名、章号与工程。' +
     '退回旧版、捡回放弃的稿：create 的 target 写 candidate:编号@版本，从那一版另开一份。',
 
   params: {
@@ -95,6 +100,10 @@ export const candidateTool: ToolDef = defineActionTool({
     title: str('create mode=new：新章标题（进文件名）；细纲已经有了就沿用细纲的文件名。'),
     volume: str('create mode=new：放进哪个分卷，规矩同 write 的 volume；缺省跟上一章。'),
     from: str('diff：与同一份稿的哪一版比，写 candidate:编号@版本 或版本号。不给就与创建时的原稿比。'),
+    showOriginal: bool('diff：盲写稿（rewrite）与原稿比时缺省只报字数与比例；true = 连改动片段与专名一起给，会带出原文，别转给写手。'),
+    ttlMinutes: int('share：几分钟后失效，缺省 120，最长 1440。'),
+    shareId: str('share：要提前撤销的分享编号（分享时回执里给的），与 revoke=true 一起给。'),
+    revoke: bool('share：true = 撤销 shareId 那一份分享，不再分享新的。'),
     status: str('list：只看进行中 open、已写回 applied 或已放弃 discarded 的。', [...CANDIDATE_STATUSES]),
     baseHash: str('apply：原章的文件指纹（create 的回执里有）；新章写 absent。'),
     expectedTextHash: str('apply：核准的那一版的正文指纹。'),
@@ -128,13 +137,22 @@ export const candidateTool: ToolDef = defineActionTool({
       label: '看这一版改了什么：行号、改动片段、字数与比例、涉及的专名',
       costly: false,
       gate: 'auto',
-      uses: ['target', 'from'],
+      uses: ['target', 'from', 'showOriginal'],
       requires: ['target'],
       check: (args) => {
         const from = fromVersion(args);
         return candidateRefIssue(args.target, false) ?? (typeof from === 'string' ? from : undefined);
       },
       run: (ctx, args) => guarded('比候选稿', () => runDiff(ctx, args)),
+    },
+    share: {
+      label: '把某一版分享成匿名只读的引用，给外部盲审取稿；带 shareId 与 revoke=true 是提前撤销',
+      costly: false,
+      gate: 'auto',
+      uses: ['target', 'ttlMinutes', 'shareId', 'revoke'],
+      requires: ['target'],
+      check: shareIssue,
+      run: (ctx, args) => guarded('分享候选稿', () => runShare(ctx, args)),
     },
     apply: {
       label: '把核准的那一版写回正式章节（改之前那一版会存下，作者可以撤销）',
@@ -150,7 +168,7 @@ export const candidateTool: ToolDef = defineActionTool({
       run: (ctx, args) => guarded('写回候选稿', () => runApply(ctx, args)),
     },
     discard: {
-      label: '标为放弃（各版本都留着，之后还能从某一版另开）',
+      label: '标为放弃（各版本都留着，之后还能从某一版另开；分出去的匿名引用一并撤销）',
       costly: false,
       gate: 'auto',
       uses: ['target'],
@@ -321,10 +339,49 @@ async function runDiff(ctx: ToolContext, args: Record<string, unknown>): Promise
   }
   const c = await compareCandidate(candidateEnv(ctx), anyRef(args.target), from);
   const against = c.from ? `第 ${c.from.n} 版` : c.index.mode === 'new' ? '空稿（新章没有原稿）' : '创建时的原稿';
+  const head = `# ${formatCandidateRef(c.index.id, c.version.n)} 对${against}（${chapterOf(c.index)}）`;
+  // 盲写稿与原稿比，片段和专名都来自原稿：写手自己也会调 diff，缺省不能把旧稿端给他。同一份稿的两版之间比没有原文，照常给。
+  if (c.index.mode === 'rewrite' && !c.from && args.showOriginal !== true) {
+    const ratio = c.diff.ratio !== undefined ? `（占改前的 ${percent(c.diff.ratio)}）` : '';
+    return `${head}\n改动：${c.diff.changed} 字${ratio}\n（盲写稿缺省不出原文与专名；统筹要看改动片段就带 showOriginal=true。）`;
+  }
   return [
-    `# ${formatCandidateRef(c.index.id, c.version.n)} 对${against}（${chapterOf(c.index)}）`,
+    head,
     `改动：${describeAmount(c.diff, c.namesUnread)}`,
     ...describeHunks(c.diff, HUNK_LIMIT),
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------- share
+
+function shareIssue(args: Record<string, unknown>): string | undefined {
+  const revoke = args.revoke === true;
+  if (revoke !== !!text(args.shareId)) {
+    return revoke ? '撤销哪一份要写 shareId（分享时回执里给的分享编号）。' : 'shareId 只在撤销时用，要同时给 revoke=true。';
+  }
+  if (revoke && given(args.ttlMinutes)) {
+    return '撤销不用给 ttlMinutes。';
+  }
+  // 撤销认的是分享编号，版本写不写都行。
+  return candidateRefIssue(args.target, !revoke);
+}
+
+async function runShare(ctx: ToolContext, args: Record<string, unknown>): Promise<string> {
+  const env = candidateEnv(ctx);
+  if (args.revoke === true) {
+    const { id } = anyRef(args.target);
+    const shareId = text(args.shareId);
+    if (!unshareCandidate(env, id, shareId)) {
+      throw new CandidateError(`${formatCandidateRef(id)} 没有 ${shareId} 这份分享，或者它已经失效了。`);
+    }
+    return `已撤销 ${formatCandidateRef(id)} 的分享 ${shareId}，那个引用再也取不到稿。`;
+  }
+  const r = await shareCandidate(env, pinnedRef(args.target), typeof args.ttlMinutes === 'number' ? args.ttlMinutes : undefined);
+  return [
+    `已分享 ${formatCandidateRef(r.index.id, r.version.n)}（正文指纹 ${r.version.textHash}），匿名只读：`,
+    r.ref,
+    `分享编号 ${r.shareId} · ${localIso(new Date(r.expiresAt))} 失效，服务重启也会失效。`,
+    '把上面那个引用原样交给盲审，对方用 read(target=引用) 取稿，行号与这一版一致；别把书名、章号和分享编号一起给。',
   ].join('\n');
 }
 
@@ -359,9 +416,10 @@ async function runApply(ctx: ToolContext, args: Record<string, unknown>): Promis
 }
 
 async function runDiscard(ctx: ToolContext, args: Record<string, unknown>): Promise<string> {
-  const { index, already } = await discardCandidate(candidateEnv(ctx), pinnedRef(args.target));
+  const { index, already, revoked } = await discardCandidate(candidateEnv(ctx), pinnedRef(args.target));
   const ref = formatCandidateRef(index.id, currentVersion(index).n);
+  const shares = revoked > 0 ? `连带撤销了 ${revoked} 份匿名分享。` : '';
   return already
-    ? `${ref} 之前就已经放弃了。`
-    : `已放弃 ${ref}（${chapterOf(index)}），正文没动，各版本还读得到。要捡回来用 candidate action=create target=${ref}。`;
+    ? `${ref} 之前就已经放弃了。${shares}`
+    : `已放弃 ${ref}（${chapterOf(index)}），正文没动，各版本还读得到。${shares}要捡回来用 candidate action=create target=${ref}。`;
 }

@@ -19,7 +19,7 @@ novelwarden mcp catalog
 
 ## `read`（只读）
 
-读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么，正文还带两个 16 位指纹：正文指纹（记 ledger 时填 textHash、sync 的 expectedTextHash）与文件指纹（edit 的 baseHash）。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。要读几份就用 targets 一次给齐（与 target 二选一）：按顺序逐项返回，某一项出错不影响别的；合计最多 40000 字符，装不下的不读、逐个列在末尾，再用 targets 接着读。只要文字、不要行号就带 plain=true。章节候选稿写 candidate:编号@版本，同一版本读到的永远是同一份。
+读一个对象或其中一节，带行号（文件里的真实行号，edit 照着用）。target 是对象名：config、premise、style、review（审核指南，只给审核用）、global、chapter:N（正文）、plot:N（细纲）、character:名、lore:名 或 lore:分类/名、thread:名，可带 #小节 只读那一节（如 plot:12#连续性事实、review#逻辑审核），也可带 #行号 从那一行读起（搜索命中的 chapter:12#48 原样可用）；基础文档还没建时不报错，回一句怎么建；对象以外的文件传工程内相对路径。返回的首行写明读的是什么，带 16 位文件指纹（edit 的 baseHash）；正文另带正文指纹（记 ledger 时填 textHash、sync 的 expectedTextHash）。一次最多 400 行或 20000 字符（取先到的），截断时说明还剩哪几行、用 offset 接着读；offset 是起始行号，负数从末尾倒数（-50 是最后 50 行）；limit 是最多读几行。要读几份就用 targets 一次给齐（与 target 二选一）：按顺序逐项返回，某一项出错不影响别的；合计最多 40000 字符，装不下的不读、逐个列在末尾，再用 targets 接着读。只要文字、不要行号就带 plain=true。章节候选稿写 candidate:编号@版本，同一版本读到的永远是同一份。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -115,7 +115,7 @@ novelwarden mcp write --target chapter:1 --content "<值>"
 
 ## `edit`（写盘）
 
-把一个对象里的一段文字换成另一段。target 写对象名（chapter:12、plot:12、character:林默、lore:势力/黑雾、thread:主线、config 等），带 #小节 时只在这一节里找（如 plot:12#状态变更）；改已存在的文件也可以给工程内相对路径。old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。同一个对象要改几处时用 edits 一次交齐（与 old / new / all 二选一）：每一项的 old 都在改之前的原文里找，各自唯一、互不重叠，不能接着前一项改完的字再改；有一项不对整批不落盘，报错写明是第几项。怕读完之后作者又改过，就把 read 给的文件指纹填进 baseHash，对不上不落盘。改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。拿不准现在写的是什么就先 read 一遍。章节候选稿写 candidate:编号@版本（必须是当前版本），改完回执里给新版本，正式章节不动。
+把一个对象里的一段文字换成另一段。target 写对象名（chapter:12、plot:12、character:林默、lore:势力/黑雾、thread:主线、config 等），带 #小节 时只在这一节里找（如 plot:12#状态变更）；改已存在的文件也可以给工程内相对路径。old 必须与现有内容**逐字相同**（含标点与空格），并且在范围里**唯一**——命中多处会报错并告诉你几处，这时把 old 写长一点（带上前后文）让它唯一，或者传 all=true 全部替换。同一个对象要改几处时用 edits 一次交齐（与 old / new / all 二选一）：每一项的 old 都在改之前的原文里找，各自唯一、互不重叠，不能接着前一项改完的字再改；有一项不对整批不落盘，报错写明是第几项。怕读完之后作者又改过，就把 read 给的文件指纹填进 baseHash，对不上不落盘。改一个名字、修一句话、调一个数字用它，比整份重写省得多。改到细纲、线文件的结构小节时，新写的行当场校验，格式认不出不落盘；程序记的账（sourceHash 这类字段）与细纲的「连续性事实」（只由 sync 照正文生成）改不了，改可写字段用 write 的 #字段。拿不准现在写的是什么就先 read 一遍。章节候选稿写 candidate:编号@版本（必须是当前版本），一次调用只生成一个新版本，回执里给出来，正式章节不动。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -124,7 +124,7 @@ novelwarden mcp write --target chapter:1 --content "<值>"
 | `new` | string | 否 | 替换成什么。留空表示删掉这段。 |
 | `all` | boolean | 否 | 命中多处时是否全部替换。缺省 false：不唯一就报错，不猜改哪一处。 |
 | `edits` | {old: string, new: string}[] | 否 | 一次改几处：[{"old":"原文","new":"改成"}, …]，与 old / new / all 二选一。每一项都在改之前的同一份原文里定位，一项不对整批不落盘。 |
-| `baseHash` | string | 否 | 你读到的那一版的文件指纹（read 正文 chapter:N 时首行给的 16 位「文件指纹」，不是正文指纹）。对不上就不落盘。可以不给。 |
+| `baseHash` | string | 否 | 你读到的那一版的文件指纹（read 首行给的 16 位「文件指纹」，不是正文指纹）。对不上就不落盘。可以不给。 |
 
 ```sh
 novelwarden mcp edit --target chapter:1 --old "<原文>" --new "<改成>"
@@ -198,16 +198,20 @@ novelwarden mcp ledger --action append
 
 ## `candidate`（写盘）
 
-章节候选稿：从某一章另开一份稿，几个写手可以同时各改各的，审核员按固定版本读，核准之后按版本写回正式章节。每改一次多一版，旧版本永远读得到；候选稿不影响正文、字数、同步状态与搜索。可用的 action：create=另开一份候选稿（不调模型，要 target）；list=列候选稿：版本、状态、原稿变没变、最近一次操作（不返回正文）（不调模型）；diff=看这一版改了什么：行号、改动片段、字数与比例、涉及的专名（不调模型，要 target）；apply=把核准的那一版写回正式章节（改之前那一版会存下，作者可以撤销）（不调模型，要 target / baseHash / expectedTextHash）；discard=标为放弃（各版本都留着，之后还能从某一版另开）（不调模型，要 target）。读一版用 read、改用 edit、交整份正文用 write、体检用 check，target 都写 candidate:编号@版本；改只认当前版本，回执里给新版本。退回旧版、捡回放弃的稿：create 的 target 写 candidate:编号@版本，从那一版另开一份。
+章节候选稿：从某一章另开一份稿，几个写手可以同时各改各的，审核员按固定版本读，核准之后按版本写回正式章节。每改一次多一版，旧版本永远读得到；候选稿不影响正文、字数、同步状态与搜索。可用的 action：create=另开一份候选稿（不调模型，要 target）；list=列候选稿：版本、状态、原稿变没变、最近一次操作（不返回正文）（不调模型）；diff=看这一版改了什么：行号、改动片段、字数与比例、涉及的专名（不调模型，要 target）；share=把某一版分享成匿名只读的引用，给外部盲审取稿；带 shareId 与 revoke=true 是提前撤销（不调模型，要 target）；apply=把核准的那一版写回正式章节（改之前那一版会存下，作者可以撤销）（不调模型，要 target / baseHash / expectedTextHash）；discard=标为放弃（各版本都留着，之后还能从某一版另开；分出去的匿名引用一并撤销）（不调模型，要 target）。读一版用 read、改用 edit、交整份正文用 write、体检用 check，target 都写 candidate:编号@版本；改只认当前版本，回执里给新版本。要匿名盲审用 share：把给回的 blind: 引用原样交给审的人，对方只用 read(target=引用) 取稿，看不到书名、章号与工程。退回旧版、捡回放弃的稿：create 的 target 写 candidate:编号@版本，从那一版另开一份。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `action` | `create` \| `list` \| `diff` \| `apply` \| `discard` | 是 | 要执行哪个动作。 |
+| `action` | `create` \| `list` \| `diff` \| `share` \| `apply` \| `discard` | 是 | 要执行哪个动作。 |
 | `target` | string | 否 | create：chapter:N（同号多份时给路径），或 candidate:编号@版本 从那一版另开。list：chapter:N 或 candidate:编号，只看这一章或这一份。其余动作：candidate:编号@版本。 |
 | `mode` | `copy` \| `rewrite` \| `new` | 否 | create：copy 从已有正文开始；rewrite 绑定原章、给写手空稿（盲写）；new 写还没有的一章。从候选稿另开时不用给。 |
 | `title` | string | 否 | create mode=new：新章标题（进文件名）；细纲已经有了就沿用细纲的文件名。 |
 | `volume` | string | 否 | create mode=new：放进哪个分卷，规矩同 write 的 volume；缺省跟上一章。 |
 | `from` | string | 否 | diff：与同一份稿的哪一版比，写 candidate:编号@版本 或版本号。不给就与创建时的原稿比。 |
+| `showOriginal` | boolean | 否 | diff：盲写稿（rewrite）与原稿比时缺省只报字数与比例；true = 连改动片段与专名一起给，会带出原文，别转给写手。 |
+| `ttlMinutes` | integer | 否 | share：几分钟后失效，缺省 120，最长 1440。 |
+| `shareId` | string | 否 | share：要提前撤销的分享编号（分享时回执里给的），与 revoke=true 一起给。 |
+| `revoke` | boolean | 否 | share：true = 撤销 shareId 那一份分享，不再分享新的。 |
 | `status` | `open` \| `applied` \| `discarded` | 否 | list：只看进行中 open、已写回 applied 或已放弃 discarded 的。 |
 | `baseHash` | string | 否 | apply：原章的文件指纹（create 的回执里有）；新章写 absent。 |
 | `expectedTextHash` | string | 否 | apply：核准的那一版的正文指纹。 |
