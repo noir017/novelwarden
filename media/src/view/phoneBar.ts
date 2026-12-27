@@ -11,7 +11,7 @@
  *   不显示，长任务、Git 同步、日志那几格的状态写在行右边；长任务点开是一块底部面板，每个任务一项「停止」。
  */
 import { el } from '../dom';
-import { bookName, commandQuickOpen } from '../globals';
+import { bookName, commandQuickOpen, commandStats, queryStats } from '../globals';
 import { icon as iconNode } from '../icons';
 import type { IconName } from '../icons';
 import type { OutMessage } from '../protocol';
@@ -176,6 +176,7 @@ function moreGroups(): { title: string; rows: MoreRow[] }[] {
         { icon: 'history', label: '版本', run: () => revealSidePage('versions') },
         { icon: 'flag', label: '存档点', run: () => openCheckpoints() },
         { icon: 'trash', label: '回收站', run: () => openTrash() },
+        ...(queryStats().available ? [{ icon: 'chart' as const, label: '写作统计', run: () => commandStats('openOverview') }] : []),
       ],
     },
     {

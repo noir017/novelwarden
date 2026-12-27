@@ -108,9 +108,10 @@ describe('chapterIndex：连上就推，哪个页签都推', () => {
   test('字段与工程树那一行一字不差', async () => {
     t.project.invalidate();
     const tree = await bundle.projectView.buildProjectTree(t.project);
-    const keys = ['no', 'label', 'title', 'relPath', 'plotPath', 'plotExists', 'chapterPath', 'wordCount', 'targetWords', 'stage'];
+    const keys = ['no', 'label', 'title', 'volume', 'relPath', 'plotPath', 'plotExists', 'chapterPath', 'wordCount', 'targetWords', 'stage'];
     const pick = (o) => Object.fromEntries(keys.map((k) => [k, o[k]]));
     assert.deepEqual(lastOf('chapterIndex').chapters.map(pick), tree.plots.map(pick));
+    assert.deepEqual(lastOf('chapterIndex').chapters.map((r) => r.volume), ['', '第一卷', '']);
   });
   test('有正文的章带草稿该在的位置（标题栏认得出开着的草稿是哪一章），与工程树一致；只排了细纲的不带', async () => {
     const rows = lastOf('chapterIndex').chapters;

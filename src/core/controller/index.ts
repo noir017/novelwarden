@@ -1064,7 +1064,14 @@ export class ChatController {
     for (const addon of this.addons) {
       await addon.enrichViewState?.(state);
     }
-    return { state, chapters: chapterIndexOf(pipelineRows, (rel) => this.project.draftRelPathFor(rel)) };
+    return {
+      state,
+      chapters: chapterIndexOf(pipelineRows, {
+        draftOf: (rel) => this.project.draftRelPathFor(rel),
+        chaptersRoot: this.project.relPath(this.project.chaptersDir),
+        plotsRoot: this.project.relPath(this.project.plotsDir),
+      }),
+    };
   }
 
   /**

@@ -10,16 +10,46 @@
 import { chapterLabel } from '../model/pipeline';
 import type { ChapterIndexEntry } from '../protocol';
 import type { PlotPipeline } from './pipeline';
+import { volumeOf } from './quickOpen';
+
+export interface ChapterIndexOptions {
+  /** 正文路径 → 草稿该在的位置（`Project.draftRelPathFor`，纯推导、不读盘）。 */
+  draftOf?: (chapterRelPath: string) => string | undefined;
+  /** 章节根目录（用于归属分卷，直接放在根下为空串）。 */
+  chaptersRoot?: string;
+  /** 细纲根目录（无正文时按细纲路径归属分卷）。 */
+  plotsRoot?: string;
+}
+
+function resolveOptions(
+  opts?: ChapterIndexOptions | ((chapterRelPath: string) => string | undefined)
+): ChapterIndexOptions {
+  return typeof opts === 'function' ? { draftOf: opts } : opts ?? {};
+}
 
 /**
  * 一章的那一行。`draftOf`：正文路径 → 草稿该在的位置（`Project.draftRelPathFor`，纯推导、不读盘）；不给就不带 `draftPath`。
  */
-export function chapterIndexEntryOf(p: PlotPipeline, draftOf?: (chapterRelPath: string) => string | undefined): ChapterIndexEntry {
+export function chapterIndexEntryOf(
+  p: PlotPipeline,
+  opts?: ChapterIndexOptions | ((chapterRelPath: string) => string | undefined)
+): ChapterIndexEntry {
+  const { draftOf, chaptersRoot, plotsRoot } = resolveOptions(opts);
   const chapterPath = p.chapter.relPath;
+  const volume = (
+    chapterPath
+      ? chaptersRoot
+        ? volumeOf(chapterPath, chaptersRoot)
+        : ''
+      : plotsRoot
+        ? volumeOf(p.plot.relPath, plotsRoot)
+        : ''
+  ).split('/')[0];
   const entry: ChapterIndexEntry = {
     no: p.no,
     label: chapterLabel(p.no, p.title),
     title: p.title,
+    volume,
     relPath: chapterPath || p.plot.relPath,
     plotPath: p.plot.relPath,
     plotExists: p.plot.exists,
@@ -36,6 +66,9 @@ export function chapterIndexEntryOf(p: PlotPipeline, draftOf?: (chapterRelPath: 
 }
 
 /** 全书的章节索引，按章号升序（流水线索引本来就是升序）。 */
-export function chapterIndexOf(rows: readonly PlotPipeline[], draftOf?: (chapterRelPath: string) => string | undefined): ChapterIndexEntry[] {
-  return rows.map((p) => chapterIndexEntryOf(p, draftOf));
+export function chapterIndexOf(
+  rows: readonly PlotPipeline[],
+  opts?: ChapterIndexOptions | ((chapterRelPath: string) => string | undefined)
+): ChapterIndexEntry[] {
+  return rows.map((p) => chapterIndexEntryOf(p, opts));
 }

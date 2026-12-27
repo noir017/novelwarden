@@ -344,7 +344,7 @@ export interface VolumeView {
  */
 export type ChapterIndexEntry = Pick<
   ProjectPlotNode,
-  'no' | 'label' | 'title' | 'relPath' | 'plotPath' | 'plotExists' | 'chapterPath' | 'wordCount' | 'targetWords' | 'stage'
+  'no' | 'label' | 'title' | 'volume' | 'relPath' | 'plotPath' | 'plotExists' | 'chapterPath' | 'wordCount' | 'targetWords' | 'stage'
 > & {
   /**
    * 这一章草稿**该在**的位置（只推导、不看在不在；还没有正文时缺席）：独立版标题栏认得出开着的草稿是哪一章

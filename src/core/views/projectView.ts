@@ -13,7 +13,6 @@ import { PLOT_SECTION_KEYS, parsePlotFileName } from '../model/plotFile';
 import { stateOf } from '../model/castState';
 import { buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo, nextWritableChapterNo } from './pipeline';
 import { chapterIndexEntryOf } from './chapterIndex';
-import { volumeOf } from './quickOpen';
 import { buildThreadsView, rhythmOf } from './threads';
 import { markOfJudged } from '../model/threadFile';
 import { RevealIndex, SliceDoc, bodyDoc, cardDoc, parseChanges, parseHiddenItems, revealIndexOf, revealedBefore } from '../model/slice';
@@ -131,9 +130,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     const draftPath = chapterPath ? (project.draftRelPathFor(chapterPath) ?? '') : '';
     return {
       // 章节条、上一章 / 下一章用的那几个字段与这里同一个函数算（views/chapterIndex.ts）。
-      ...chapterIndexEntryOf(p),
-      // 一卷是章节根下的一级目录：卷里再分的子目录（`第一卷/上`）算在这一卷里。
-      volume: (chapterPath ? volumeOf(chapterPath, chaptersRoot) : volumeOf(p.plot.relPath, plotsRoot)).split('/')[0],
+      ...chapterIndexEntryOf(p, { chaptersRoot, plotsRoot }),
       // 空章不算没定稿：那不是「定稿旧了」，是还没写。
       stale: p.chapter.words > 0 && p.summary.stale,
       ...(p.summary.minorChars !== undefined ? { minorChars: p.summary.minorChars } : {}),

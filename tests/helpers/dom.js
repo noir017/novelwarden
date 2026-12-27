@@ -732,7 +732,7 @@ function sampleTree() {
  * 内置编辑器的章节索引（`chapterIndex` 消息的 `chapters`）：工程树章节那一行里章节条与上一章 / 下一章要的
  * 那几个字段，与后端 `views/chapterIndex.ts` 同形。缺省取 {@link sampleTree} 的五章。
  */
-const CHAPTER_INDEX_KEYS = ['no', 'label', 'title', 'relPath', 'plotPath', 'plotExists', 'chapterPath', 'wordCount', 'targetWords', 'stage'];
+const CHAPTER_INDEX_KEYS = ['no', 'label', 'title', 'volume', 'relPath', 'plotPath', 'plotExists', 'chapterPath', 'wordCount', 'targetWords', 'stage'];
 function sampleChapterIndex(plots = sampleTree().plots) {
   return plots.map((p) => Object.fromEntries(CHAPTER_INDEX_KEYS.filter((k) => k in p).map((k) => [k, p[k]])));
 }

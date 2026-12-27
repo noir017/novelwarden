@@ -31,10 +31,17 @@ const {
   goalProgress,
   headingWords,
   isWritingActivity,
+  buildDailyTrend,
+  mergeDailyStore,
+  normalizeGoalInput,
   parseDaily,
+  parseDailyStore,
+  parseWritingGoals,
   serializeDaily,
+  serializeWritingGoals,
   signedWords,
   speedPerHour,
+  summarizeManuscript,
   wordDelta,
 } = loadModule('media/src/editor/writingStats.ts');
 const { countWords, groupDigits } = loadModule('media/src/editor/words.ts');
@@ -431,5 +438,134 @@ describe('今日码字：按本地日期、坏值回落、多窗口只加增量'
     assert.equal(Object.keys(out).length, DAILY_KEEP);
     assert.equal('2026-09-01' in out, false);
     assert.equal('2026-10-18' in out, true);
+  });
+});
+
+describe('DailyStore 与统计起点：最早日期不随滚动窗口丢失', () => {
+  test('旧格式无 since 时自动取最早记录日；写回后显式保留 since', () => {
+    const legacy = JSON.stringify({
+      v: 1,
+      days: {
+        '2026-10-15': { words: 200, ms: 60_000 },
+        '2026-10-18': { words: 500, ms: 120_000 },
+      },
+    });
+    const store = parseDailyStore(legacy);
+    assert.equal(store.since, '2026-10-15');
+    const next = mergeDailyStore(store, { '2026-10-19': { words: 100, ms: 30_000 } });
+    assert.equal(next.since, '2026-10-15');
+    const roundTrip = parseDailyStore(serializeDaily(next.days, next.since));
+    assert.equal(roundTrip.since, '2026-10-15');
+    assert.equal(roundTrip.days['2026-10-19'].words, 100);
+  });
+
+  test('超过 30 天滚掉旧日期后，since 仍保留最早起点', () => {
+    let store = { days: {}, since: undefined };
+    for (let d = 1; d <= DAILY_KEEP; d++) {
+      const k = `2026-09-${String(d).padStart(2, '0')}`;
+      store = mergeDailyStore(store, { [k]: { words: 10, ms: 1000 } });
+    }
+    const next = mergeDailyStore(store, { '2026-10-18': { words: 50, ms: 5000 } });
+    assert.equal(Object.keys(next.days).length, DAILY_KEEP);
+    assert.equal('2026-09-01' in next.days, false);
+    assert.equal(next.since, '2026-09-01');
+  });
+});
+
+describe('自选写作目标：读写与校验', () => {
+  test('空值与坏值回落为空目标，正整数保留', () => {
+    assert.deepEqual(parseWritingGoals(null), {});
+    assert.deepEqual(parseWritingGoals('{坏JSON'), {});
+    assert.deepEqual(parseWritingGoals(JSON.stringify({ v: 1, dailyWords: -5, bookWords: 0 })), {});
+    assert.deepEqual(
+      parseWritingGoals(serializeWritingGoals({ dailyWords: 2000, bookWords: 100000 })),
+      { dailyWords: 2000, bookWords: 100000 },
+    );
+  });
+
+  test('normalizeGoalInput 区分留空（清除）与非法输入', () => {
+    assert.deepEqual(normalizeGoalInput(''), {});
+    assert.deepEqual(normalizeGoalInput('  2,000 '), { value: 2000 });
+    assert.ok(normalizeGoalInput('0').error);
+    assert.ok(normalizeGoalInput('-100').error);
+    assert.ok(normalizeGoalInput('abc').error);
+  });
+});
+
+describe('summarizeManuscript：全书、分卷、未分卷与空章口径', () => {
+  test('按分卷归组，未分卷单独成组，空章与仅细纲准确区分', () => {
+    const summary = summarizeManuscript([
+      { no: 1, label: '第 1 章 · 雨夜', title: '雨夜', volume: '第一卷', chapterPath: 'chapters/第一卷/001-雨夜.md', plotPath: '.novelwarden/summaries/第一卷/001-雨夜.md', plotExists: true, wordCount: 1200 },
+      { no: 2, label: '第 2 章 · 留白', title: '留白', volume: '第一卷', chapterPath: 'chapters/第一卷/002-留白.md', plotPath: '.novelwarden/summaries/第一卷/002-留白.md', plotExists: true, wordCount: 0 },
+      { no: 3, label: '第 3 章 · 待写', title: '待写', volume: '第一卷', chapterPath: '', plotPath: '.novelwarden/summaries/第一卷/003-待写.md', plotExists: true, wordCount: 0 },
+      { no: 4, label: '第 4 章 · 番外', title: '番外', volume: '', chapterPath: 'chapters/004-番外.txt', plotPath: '.novelwarden/summaries/004-番外.md', plotExists: false, wordCount: 350 },
+      { no: 5, label: '第 5 章 · 空番外', title: '空番外', volume: '', chapterPath: 'chapters/005-空番外.txt', plotPath: '.novelwarden/summaries/005-空番外.md', plotExists: false, wordCount: 0 },
+    ]);
+    assert.equal(summary.totalWords, 1550);
+    assert.equal(summary.chapterCount, 5);
+    assert.equal(summary.writtenCount, 2);
+    assert.equal(summary.emptyChapterCount, 2);
+    assert.equal(summary.plotOnlyCount, 1);
+    assert.equal(summary.zeroWordCount, 3);
+    assert.equal(summary.volumes.length, 2);
+    assert.equal(summary.volumes[0].label, '第一卷');
+    assert.equal(summary.volumes[0].unvolumed, false);
+    assert.equal(summary.volumes[0].words, 1200);
+    assert.equal(summary.volumes[0].emptyChapterCount, 1);
+    assert.equal(summary.volumes[0].plotOnlyCount, 1);
+    assert.equal(summary.volumes[1].label, '未分卷');
+    assert.equal(summary.volumes[1].unvolumed, true);
+    assert.equal(summary.volumes[1].words, 350);
+    assert.equal(summary.volumes[1].emptyChapterCount, 1);
+    assert.equal(summary.volumes[0].chapters.find((c) => c.no === 2).kind, 'empty');
+    assert.equal(summary.volumes[0].chapters.find((c) => c.no === 3).kind, 'plotOnly');
+  });
+});
+
+describe('buildDailyTrend：缺记录不补算、达标仅在设目标时计算', () => {
+  const now = new Date(2026, 9, 18, 15, 0).getTime(); // 2026-10-18
+
+  test('缺记录日期标 recorded=false，绝不补算', () => {
+    const trend = buildDailyTrend(
+      {
+        since: '2026-10-15',
+        days: {
+          '2026-10-16': { words: 800, ms: 1_800_000 },
+          '2026-10-18': { words: 1500, ms: 3_600_000 },
+        },
+      },
+      now,
+      7,
+    );
+    assert.equal(trend.since, '2026-10-15');
+    assert.equal(trend.days.length, 7);
+    assert.equal(trend.days[0].date, '2026-10-12');
+    assert.equal(trend.days[6].date, '2026-10-18');
+    assert.equal(trend.recordedDays, 2);
+    assert.equal(trend.missingDays, 5);
+    assert.equal(trend.totalWords, 2300);
+    assert.equal(trend.days.find((d) => d.date === '2026-10-17').recorded, false);
+    assert.equal(trend.days.find((d) => d.date === '2026-10-17').words, undefined);
+    assert.equal(trend.metGoalDays, 0);
+    assert.equal(trend.days.every((d) => d.metGoal === false), true);
+  });
+
+  test('设置每日目标后计算达标天数', () => {
+    const trend = buildDailyTrend(
+      {
+        since: '2026-10-16',
+        days: {
+          '2026-10-16': { words: 800, ms: 600_000 },
+          '2026-10-18': { words: 1500, ms: 1_200_000 },
+        },
+      },
+      now,
+      7,
+      1000,
+    );
+    assert.equal(trend.metGoalDays, 1);
+    assert.equal(trend.days.find((d) => d.date === '2026-10-16').metGoal, false);
+    assert.equal(trend.days.find((d) => d.date === '2026-10-18').metGoal, true);
+    assert.equal(trend.days.find((d) => d.date === '2026-10-17').metGoal, false);
   });
 });

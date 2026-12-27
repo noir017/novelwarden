@@ -31,15 +31,18 @@
  */
 import { el, setHidden } from '../dom';
 import { toast } from '../globals';
+import type { InMessage } from '../protocol';
 import { onEditorChange } from './api';
 import type { EditSource } from './api';
 import { chapterAt, onChapterIndex } from './chapterIndex';
 import type { EditHistory, TextChange } from './history';
 import type { OpenFile } from './paneElements';
 import { PREFS_KEY, storedPrefs } from './paragraphState';
-import { flushDaily, installDaily, onDailyChange, recordDaily, todayTally } from './statsDaily';
+import { flushDaily, installDaily, onDailyChange, readWritingGoals, recordDaily, todayTally } from './statsDaily';
+import { installStatsOverview, openStatsOverview, refreshStatsOverview } from './statsOverview';
 import { closeStatsPanel, refreshStatsPanel, toggleStatsPanel } from './statsPanel';
 import type { StatsPanelData } from './statsPanel';
+import { allOpenFiles } from './store';
 import type { Pane } from './store';
 import {
   StepLedger,
@@ -139,6 +142,7 @@ function scheduleRecount(file: OpenFile, cache: WordCache): void {
       recount(file);
       refreshCells();
       refreshStatsPanel();
+      refreshStatsOverview();
     }
   }, wait);
 }
@@ -258,6 +262,7 @@ function restart(quiet = false): void {
   ledgers = new WeakMap();
   refreshCells();
   refreshStatsPanel();
+  refreshStatsOverview();
   if (!quiet) {
     toast('本次码字从现在起重新算。');
   }
@@ -368,12 +373,13 @@ function refreshCells(): void {
 // ---------------------------------------------------------------- 面板
 
 function togglePanel(root: HTMLElement, pane: Pane): void {
-  toggleStatsPanel(root, () => panelData(pane), () => restart());
+  toggleStatsPanel(root, () => panelData(pane), () => restart(), () => openStatsOverview());
 }
 
 function panelData(pane: Pane): StatsPanelData {
   const file = pane.activeFile();
   const today = todayTally(Date.now());
+  const dailyGoal = goalProgress(today.words, readWritingGoals().dailyWords);
   let info: StatsPanelData['file'];
   if (file) {
     const words = fileWords(file);
@@ -393,15 +399,30 @@ function panelData(pane: Pane): StatsPanelData {
   return {
     file: info,
     session: { startedAt: session.startedAt, words: session.words, ms: session.ms, files: session.breakdown() },
-    today,
+    today: { ...today, goal: dailyGoal },
   };
+}
+
+/** 编辑区里已打开某份文件的实时字数（与状态栏口径一致）。 */
+function openFileWords(path: string): { words: number; dirty: boolean } | undefined {
+  for (const file of allOpenFiles()) {
+    if (file.path === path) {
+      return { words: fileWords(file), dirty: file.draft !== file.text };
+    }
+  }
+  return undefined;
 }
 
 // ---------------------------------------------------------------- 装配
 
 /** 装一次（`index.ts`）。 */
-export function installWritingStats(): void {
+export function installWritingStats(post: (msg: InMessage) => void = () => {}): void {
   installDaily();
+  installStatsOverview(post, {
+    openFileWords,
+    session: () => ({ startedAt: session.startedAt, words: session.words, ms: session.ms }),
+    restartSession: () => restart(),
+  });
 
   onEditorChange((ev) => {
     if (ev.type !== 'edit') {
@@ -410,16 +431,19 @@ export function installWritingStats(): void {
     onEdit(ev.file, ev.source, ev.change);
     refreshCells();
     refreshStatsPanel();
+    refreshStatsOverview();
   });
 
   onChapterIndex(() => {
     refreshCells();
     refreshStatsPanel();
+    refreshStatsOverview();
   });
   // 别的窗口记了今日码字。
   onDailyChange(() => {
     refreshCells();
     refreshStatsPanel();
+    refreshStatsOverview();
   });
 
   window.addEventListener('nf-files-moved', (e) => {
@@ -455,6 +479,9 @@ export function installWritingStats(): void {
         break;
       case 'restart':
         restart();
+        break;
+      case 'openOverview':
+        openStatsOverview();
         break;
     }
   });

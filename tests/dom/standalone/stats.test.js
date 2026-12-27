@@ -588,7 +588,7 @@ describe('今日码字：按工程、按本地日期，跨刷新、跨窗口', {
     first.type('林昭推开门');
     first.flushDaily();
     saved = first.ui.window.localStorage.getItem(DAILY_KEY);
-    assert.deepEqual(JSON.parse(saved), { v: 1, days: { [today]: { words: 5, ms: 0 } } });
+    assert.deepEqual(JSON.parse(saved), { v: 1, since: today, days: { [today]: { words: 5, ms: 0 } } });
   });
 
   test('刷新之后今日码字还在，本次从 0 起', () => {
@@ -639,7 +639,7 @@ describe('今日码字：按工程、按本地日期，跨刷新、跨窗口', {
     assert.equal(h.today(), '0');
     h.type('林昭推');
     h.flushDaily();
-    assert.deepEqual(h.daily(), { v: 1, days: { [today]: { words: 3, ms: 0 } } });
+    assert.deepEqual(h.daily(), { v: 1, since: today, days: { [today]: { words: 3, ms: 0 } } });
   });
 
   test('换了工程：没写进去的按原来那个工程记，本次从头算', () => {
