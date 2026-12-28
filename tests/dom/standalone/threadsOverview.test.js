@@ -822,13 +822,22 @@ describe('叙事线总览 · 刷新恢复', { skip: JSDOM_SKIP }, () => {
     first.ui.clickEl([...first.doc.querySelectorAll('#edTabs .ed-tab')].find((t) => t.dataset.path === 'a.md'));
     first.open();
     first.respond();
-    const saved = first.window.localStorage.getItem(STORE_KEY);
+    first.window.dispatchEvent(new first.window.Event('pagehide'));
+    const key = Object.keys(first.window.localStorage).find((k) => k.startsWith(`${STORE_KEY}:w:`));
+    const saved = first.window.localStorage.getItem(key);
     const data = JSON.parse(saved);
     assert.deepEqual(data.panes.main.specials, ['threads-overview']);
     assert.equal(data.panes.main.special, 'threads-overview');
     assert.equal(data.panes.main.active, 'a.md', '记的是切过去之前的那一份');
 
-    const second = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: SHIMS, storage: { [STORE_KEY]: saved } });
+    const winId = first.window.sessionStorage.getItem('novelforge.editor.window');
+    const second = mount({
+      body: 'standalone',
+      scripts: ['view.js', 'editor.js'],
+      shims: SHIMS,
+      storage: { [key]: saved },
+      session: { 'novelforge.editor.window': winId },
+    });
     const tab = () => second.doc.querySelector('#edTabs .ed-tab-special');
     const shown = () => !second.doc.querySelector('.tov').classList.contains('hidden');
     assert.ok(tab()?.classList.contains('active'), '总览先开、正显示着');
@@ -847,10 +856,19 @@ describe('叙事线总览 · 刷新恢复', { skip: JSDOM_SKIP }, () => {
     first.open();
     first.respond();
     first.openFile('a.md');
-    const saved = first.window.localStorage.getItem(STORE_KEY);
+    first.window.dispatchEvent(new first.window.Event('pagehide'));
+    const key = Object.keys(first.window.localStorage).find((k) => k.startsWith(`${STORE_KEY}:w:`));
+    const saved = first.window.localStorage.getItem(key);
     assert.equal(JSON.parse(saved).panes.main.special, undefined);
 
-    const second = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], shims: SHIMS, storage: { [STORE_KEY]: saved } });
+    const winId = first.window.sessionStorage.getItem('novelforge.editor.window');
+    const second = mount({
+      body: 'standalone',
+      scripts: ['view.js', 'editor.js'],
+      shims: SHIMS,
+      storage: { [key]: saved },
+      session: { 'novelforge.editor.window': winId },
+    });
     second.post({ type: 'editorOpen', file: file('a.md', 'a') });
     const tabs = [...second.doc.querySelectorAll('#edTabs .ed-tab')];
     assert.deepEqual(tabs.map((t) => t.dataset.special ?? t.dataset.path), ['threads-overview', 'a.md']);

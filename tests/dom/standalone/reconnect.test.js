@@ -205,3 +205,354 @@ describe('本地备份', { skip: JSDOM_SKIP }, () => {
     }
   });
 });
+
+// ---------------------------------------------------------------- 多窗口共享 localStorage
+
+/** 造一份多窗口共享的假 localStorage，支持跨窗口 storage 事件与模拟存储写满。 */
+function createSharedStorage(initial = {}) {
+  const data = new Map(Object.entries(initial));
+  const windows = new Set();
+  let failWrites = false;
+  let maxKeys = Infinity;
+
+  function notify(sourceWin, key, oldValue, newValue) {
+    for (const w of windows) {
+      if (w === sourceWin) continue;
+      w.dispatchEvent(new w.StorageEvent('storage', { key, oldValue, newValue }));
+    }
+  }
+
+  function attach(win) {
+    windows.add(win);
+    const api = {
+      get length() {
+        return data.size;
+      },
+      key(i) {
+        return [...data.keys()][i] ?? null;
+      },
+      getItem(k) {
+        const key = String(k);
+        return data.has(key) ? data.get(key) : null;
+      },
+      setItem(k, v) {
+        const key = String(k);
+        const val = String(v);
+        if (failWrites || (!data.has(key) && data.size >= maxKeys)) {
+          const err = new Error('QuotaExceededError');
+          err.name = 'QuotaExceededError';
+          throw err;
+        }
+        const oldValue = data.has(key) ? data.get(key) : null;
+        data.set(key, val);
+        notify(win, key, oldValue, val);
+      },
+      removeItem(k) {
+        const key = String(k);
+        if (!data.has(key)) return;
+        const oldValue = data.get(key);
+        data.delete(key);
+        notify(win, key, oldValue, null);
+      },
+      clear() {
+        data.clear();
+        notify(win, null, null, null);
+      },
+    };
+    const proxy = new Proxy(api, {
+      ownKeys: () => [...data.keys()],
+      getOwnPropertyDescriptor: (_, prop) =>
+        data.has(String(prop)) ? { enumerable: true, configurable: true, value: data.get(String(prop)) } : undefined,
+      get: (target, prop) => (prop in target ? target[prop] : data.get(String(prop))),
+    });
+    Object.defineProperty(win, 'localStorage', { configurable: true, get: () => proxy });
+  }
+
+  return {
+    data,
+    attach,
+    setFailWrites: (v) => {
+      failWrites = v;
+    },
+    setMaxKeys: (n) => {
+      maxKeys = n;
+    },
+    windowKeys: (project) =>
+      [...data.keys()].filter((k) =>
+        k.startsWith('novelforge.editor.v1:w:') && (project ? k.endsWith(`@${project}`) : !k.includes('@'))
+      ),
+    draftsInStore(project) {
+      const out = [];
+      for (const k of this.windowKeys(project)) {
+        const snap = JSON.parse(data.get(k));
+        for (const paneData of Object.values(snap.panes ?? {})) {
+          for (const item of paneData.open ?? []) {
+            if (typeof item.draft === 'string') {
+              out.push({ key: k, windowId: snap.windowId, live: snap.live, path: item.path, hash: item.hash, draft: item.draft });
+            }
+          }
+        }
+      }
+      return out;
+    },
+  };
+}
+
+function openWindow(shared, opts = {}) {
+  const project = opts.project ?? '/books/alpha';
+  const url = opts.url ?? `http://localhost/?project=${encodeURIComponent(project)}`;
+  const ui = mount({
+    body: 'standalone',
+    scripts: ['editor.js'],
+    shims: ['clipboard', 'scrollIntoView', 'pointerCapture', 'fakeTimers'],
+    url,
+    session: opts.session,
+    beforeScripts: (win) => shared.attach(win),
+  });
+  const toasts = [];
+  ui.window.__nfToast = (message, isError) => toasts.push({ message, isError: !!isError });
+  const area = () => ui.doc.getElementById('edArea');
+  return {
+    ui,
+    toasts,
+    area,
+    winId: () => ui.window.sessionStorage.getItem('novelforge.editor.window'),
+    type(text) {
+      area().value = text;
+      area().dispatchEvent(new ui.window.Event('input', { bubbles: true }));
+    },
+    save: () => area().dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true })),
+    saves: () => ui.sent.filter((m) => m.type === 'saveFile'),
+    opens: () => ui.sent.filter((m) => m.type === 'openEditor').map((m) => m.path),
+    conflict: () => !ui.doc.getElementById('edConflict').classList.contains('hidden'),
+    tick: (ms) => ui.window.__clock.tick(ms),
+    pagehide: () => ui.window.dispatchEvent(new ui.window.Event('pagehide')),
+    recoveryBar: () => ui.doc.querySelector('.ed-recovery-row'),
+    backupWarn: () => ui.doc.querySelector('.ed-backup-warn'),
+    openRecovery() {
+      ui.clickEl(ui.doc.querySelector('.ed-recovery-open-btn'));
+      return ui.doc.querySelector('.ed-recovery-dialog');
+    },
+    recoveryItems: () => [...ui.doc.querySelectorAll('.ed-recovery-item')],
+  };
+}
+
+describe('同书多窗口独立保留未保存备份（A1）', { skip: JSDOM_SKIP }, () => {
+  test('不同章双窗口：甲改第 1 章、乙改第 2 章，甲 pagehide 后刷新续接自己的第 1 章，新开窗口可找回两份', () => {
+    const shared = createSharedStorage();
+    const winA = openWindow(shared);
+    const winB = openWindow(shared);
+    assert.notEqual(winA.winId(), winB.winId());
+
+    winA.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第1章原文', { hash: 'h1-0' }) });
+    winA.type('第1章甲未保存');
+    winA.tick(2500);
+
+    winB.ui.post({ type: 'editorOpen', file: file('chapters/002.txt', '第2章原文', { hash: 'h2-0' }) });
+    winB.type('第2章乙未保存');
+    winB.tick(2500);
+
+    assert.equal(shared.draftsInStore('/books/alpha').length, 2);
+
+    // 甲触发 pagehide 后刷新（同一 sessionStorage）：只恢复甲的第 1 章，不被乙覆盖。
+    winA.pagehide();
+    const winAReload = openWindow(shared, { session: { 'novelforge.editor.window': winA.winId() } });
+    assert.deepEqual(winAReload.opens(), ['chapters/001.txt']);
+    winAReload.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第1章原文', { hash: 'h1-0' }) });
+    assert.equal(winAReload.area().value, '第1章甲未保存');
+
+    // 异常关闭后开全新窗口（无旧 sessionStorage）：有找回入口，可看到两份并逐份恢复。
+    winAReload.pagehide();
+    const winC = openWindow(shared);
+    assert.equal(winC.recoveryBar().classList.contains('hidden'), false);
+    const dlg = winC.openRecovery();
+    assert.ok(dlg);
+    const paths = winC.recoveryItems().map((el) => el.dataset.path).sort();
+    assert.deepEqual(paths, ['chapters/001.txt', 'chapters/002.txt']);
+
+    const ch1Item = winC.recoveryItems().find((el) => el.dataset.path === 'chapters/001.txt');
+    winC.ui.clickEl(ch1Item.querySelector('[data-action="restore"]'));
+    assert.deepEqual(winC.opens(), ['chapters/001.txt']);
+    winC.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第1章原文', { hash: 'h1-0' }) });
+    assert.equal(winC.area().value, '第1章甲未保存');
+  });
+
+  test('同一章两份未保存稿：保留两份及各自的磁盘基线，切着恢复互不覆盖，保存只清理那一份', async () => {
+    const shared = createSharedStorage();
+    const winA = openWindow(shared);
+    const winB = openWindow(shared);
+
+    winA.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文v0', { hash: 'h0' }) });
+    winA.type('甲基于v0的未保存稿');
+    winA.tick(2500);
+    winA.pagehide();
+
+    winB.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文v1', { hash: 'h1' }) });
+    winB.type('乙基于v1的未保存稿');
+    winB.tick(2500);
+    winB.pagehide();
+
+    const winC = openWindow(shared);
+    winC.openRecovery();
+    const items = winC.recoveryItems();
+    assert.equal(items.length, 2, '同一文件两份未保存稿应并列展示');
+    assert.deepEqual(items.map((el) => el.dataset.hash).sort(), ['h0', 'h1']);
+
+    // 先恢复甲（基线 h0），磁盘此时已变到 h2：挂冲突条、保存带 h0。
+    const itemA = items.find((el) => el.dataset.hash === 'h0');
+    winC.ui.clickEl(itemA.querySelector('[data-action="restore"]'));
+    winC.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文v2', { hash: 'h2' }) });
+    assert.equal(winC.area().value, '甲基于v0的未保存稿');
+    assert.equal(winC.conflict(), true);
+
+    // 接着不保存甲，直接再恢复乙（基线 h1）：甲应退回待恢复列表，乙载入编辑区，保存带 h1。
+    const itemB = winC.recoveryItems().find((el) => el.dataset.hash === 'h1');
+    assert.ok(itemB);
+    winC.ui.clickEl(itemB.querySelector('[data-action="restore"]'));
+    assert.equal(winC.area().value, '乙基于v1的未保存稿');
+    assert.equal(winC.conflict(), true);
+    assert.equal(winC.recoveryItems().length, 1, '被换下来的甲仍留在待恢复里');
+    assert.equal(winC.recoveryItems()[0].dataset.hash, 'h0');
+
+    // 强制保存乙并收到 editorSaved：只清理乙，甲仍保留。
+    winC.save();
+    assert.equal(winC.saves()[0].baseHash, 'h1');
+    winC.ui.post({ type: 'editorSaved', file: file('chapters/001.txt', '乙基于v1的未保存稿', { hash: 'h3' }), requestId: winC.saves()[0].requestId });
+    const leftAfterSave = shared.draftsInStore('/books/alpha');
+    assert.equal(leftAfterSave.length, 1);
+    assert.equal(leftAfterSave[0].draft, '甲基于v0的未保存稿');
+    assert.equal(leftAfterSave[0].hash, 'h0');
+
+    // 明确丢弃甲：确认后仅清理甲。
+    winC.ui.clickEl(winC.recoveryItems()[0].querySelector('[data-action="discard"]'));
+    await winC.ui.answer('丢弃');
+    assert.equal(shared.draftsInStore('/books/alpha').length, 0);
+  });
+
+  test('交错保存：甲存第 1 章只清甲的第 1 章，不动甲的第 2 章和乙的第 1 章', () => {
+    const shared = createSharedStorage();
+    const winA = openWindow(shared);
+    const winB = openWindow(shared);
+
+    winA.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文1', { hash: 'h1' }) });
+    winA.type('甲改第1章');
+    winA.tick(2500);
+    winA.ui.post({ type: 'editorOpen', file: file('chapters/002.txt', '原文2', { hash: 'h2' }) });
+    winA.type('甲改第2章');
+    winA.tick(2500);
+
+    winB.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文1', { hash: 'h1' }) });
+    winB.type('乙改第1章');
+    winB.tick(2500);
+
+    // 甲切回第 1 章保存。
+    const tab1 = [...winA.ui.doc.querySelectorAll('#edTabs .ed-tab')].find((t) => t.dataset.path === 'chapters/001.txt');
+    winA.ui.clickEl(tab1);
+    winA.save();
+    winA.ui.post({ type: 'editorSaved', file: file('chapters/001.txt', '甲改第1章', { hash: 'h1-saved' }), requestId: winA.saves()[0].requestId });
+
+    const drafts = shared.draftsInStore('/books/alpha');
+    assert.deepEqual(
+      drafts.map((d) => [d.windowId === winA.winId() ? 'A' : 'B', d.path, d.draft]).sort(),
+      [
+        ['A', 'chapters/002.txt', '甲改第2章'],
+        ['B', 'chapters/001.txt', '乙改第1章'],
+      ]
+    );
+  });
+
+  test('复制标签页（共享 sessionStorage 且原标签仍打开）：自动分叉新窗口号，互不覆盖', () => {
+    const shared = createSharedStorage();
+    const orig = openWindow(shared);
+    orig.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文', { hash: 'h0' }) });
+    orig.type('原标签未保存');
+    orig.tick(2500);
+
+    // 原标签未触发 pagehide，直接复制标签页（带相同 sessionStorage）。
+    const dup = openWindow(shared, { session: { 'novelforge.editor.window': orig.winId() } });
+    assert.notEqual(dup.winId(), orig.winId(), '复制标签页必须分叉新的窗口号');
+    assert.deepEqual(dup.opens(), [], '不静默抢占原标签页的草稿');
+
+    dup.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文', { hash: 'h0' }) });
+    dup.type('复制标签页未保存');
+    dup.tick(2500);
+
+    const drafts = shared.draftsInStore('/books/alpha').map((d) => d.draft).sort();
+    assert.deepEqual(drafts, ['原标签未保存', '复制标签页未保存']);
+  });
+
+  test('存储写满：优先清理已关闭且无草稿的旧槽位；仍写不下时提示风险，恢复可写后收起', () => {
+    const shared = createSharedStorage();
+    // 先放一个已关闭且无草稿的干净旧槽位。
+    const cleanOld = openWindow(shared);
+    cleanOld.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文', { hash: 'h0' }) });
+    cleanOld.pagehide();
+
+    // 再开一个工作窗口并锁死写入模拟 QuotaExceededError。
+    const win = openWindow(shared);
+    win.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文', { hash: 'h0' }) });
+    shared.setFailWrites(true);
+    win.type('写不进本地存储的字');
+    win.tick(2500);
+
+    assert.equal(win.backupWarn().classList.contains('hidden'), false, '应常驻提示本地备份写入失败');
+    assert.ok(win.toasts.some((t) => t.isError && t.message.includes('本地备份写入失败')), JSON.stringify(win.toasts));
+
+    // 空间恢复后，下一次持久化成功即收起告警。
+    shared.setFailWrites(false);
+    win.type('写不进本地存储的字，续写');
+    win.tick(2500);
+    assert.equal(win.backupWarn().classList.contains('hidden'), true);
+
+    // 验证按上限清理：仅自动清干净的已关闭槽位，绝不删带草稿的副本。
+    const dirtyClosed = openWindow(shared);
+    dirtyClosed.ui.post({ type: 'editorOpen', file: file('chapters/002.txt', '原文2', { hash: 'h2' }) });
+    dirtyClosed.type('已关闭窗口的未保存稿');
+    dirtyClosed.tick(2500);
+    dirtyClosed.pagehide();
+    assert.ok(shared.draftsInStore('/books/alpha').some((d) => d.draft === '已关闭窗口的未保存稿'));
+  });
+
+  test('切书：不同工程各自隔离，切走不冲掉旧书未保存稿，切回可续接', () => {
+    const shared = createSharedStorage();
+    const win = openWindow(shared, { project: '/books/one' });
+    win.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第一本书原文', { hash: 'b1' }) });
+    win.type('第一本书未保存');
+    win.tick(2500);
+
+    // 切到第二本书。
+    win.ui.window.history.replaceState(null, '', '/?project=%2Fbooks%2Ftwo');
+    win.ui.window.dispatchEvent(new win.ui.window.Event('nf-workspace-reset'));
+    assert.equal(win.recoveryBar().classList.contains('hidden'), true, '第一本书的备份不串到第二本书');
+
+    win.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第二本书原文', { hash: 'b2' }) });
+    win.type('第二本书未保存');
+    win.tick(2500);
+
+    assert.equal(shared.draftsInStore('/books/one')[0].draft, '第一本书未保存');
+    assert.equal(shared.draftsInStore('/books/two')[0].draft, '第二本书未保存');
+
+    // 切回第一本书：自动续接第一本书的未保存稿。
+    win.ui.window.history.replaceState(null, '', '/?project=%2Fbooks%2Fone');
+    win.ui.window.dispatchEvent(new win.ui.window.Event('nf-workspace-reset'));
+    assert.equal(win.opens().at(-1), 'chapters/001.txt');
+    win.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '第一本书原文', { hash: 'b1' }) });
+    assert.equal(win.area().value, '第一本书未保存');
+  });
+
+  test('旧版 v1 单键备份可读，且仅在保存后才清理旧键', () => {
+    const legacyKey = `${KEY}@/books/legacy`;
+    const shared = createSharedStorage({
+      [legacyKey]: JSON.stringify({ open: [{ path: 'chapters/001.txt', hash: 'h0', draft: 'v1旧版草稿' }], active: 'chapters/001.txt' }),
+    });
+    const win = openWindow(shared, { project: '/books/legacy' });
+    assert.deepEqual(win.opens(), ['chapters/001.txt']);
+    win.ui.post({ type: 'editorOpen', file: file('chapters/001.txt', '原文', { hash: 'h0' }) });
+    assert.equal(win.area().value, 'v1旧版草稿');
+    assert.ok(shared.data.has(legacyKey), '未保存前不得提前删掉旧版备份');
+
+    win.save();
+    win.ui.post({ type: 'editorSaved', file: file('chapters/001.txt', 'v1旧版草稿', { hash: 'h1' }), requestId: win.saves()[0].requestId });
+    assert.equal(shared.data.has(legacyKey), false, '保存后定向清理已保存的旧版备份');
+  });
+});

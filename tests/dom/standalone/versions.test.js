@@ -509,7 +509,8 @@ describe('对比标签不进刷新恢复', { skip: JSDOM_SKIP }, () => {
     h.ui.post({ type: 'versions', path: PATH, entries: [{ id: 'a.txt', time: Date.now() - MIN, words: 2, bytes: 6 }] });
     h.ui.clickEl(h.row('a.txt'));
     assert.ok(h.diffTab());
-    const saved = h.ui.window.localStorage.getItem('novelforge.editor.v1');
+    const key = Object.keys(h.ui.window.localStorage).find((k) => k.startsWith('novelforge.editor.v1:w:'));
+    const saved = h.ui.window.localStorage.getItem(key);
     assert.ok(saved && !saved.includes('version-diff'), saved);
     assert.equal(JSON.parse(saved).panes.main.active, PATH);
   });

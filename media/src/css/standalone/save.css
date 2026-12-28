@@ -95,3 +95,92 @@
   border-color: var(--vscode-inputValidation-warningBorder, #b89500);
   color: var(--vscode-editorWarning-foreground);
 }
+
+/* ---- 跨窗口未保存草稿找回条与本地备份写入失败告警（editor/recovery.ts） ---- */
+
+.ed-recovery-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  font-size: 12px;
+}
+
+.ed-recovery-row,
+.ed-backup-warn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ed-recovery-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ed-backup-warn {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.ed-recovery-overlay {
+  z-index: 26;
+  align-items: flex-start;
+  padding-top: 10vh;
+}
+
+.ed-recovery-dialog {
+  max-width: 560px;
+  width: min(92vw, 560px);
+}
+
+.ed-recovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.ed-recovery-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-radius: 6px;
+}
+
+.ed-recovery-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ed-recovery-path {
+  font-weight: 600;
+  word-break: break-all;
+}
+
+.ed-recovery-meta {
+  font-size: 11px;
+}
+
+.ed-recovery-preview {
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-recovery-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}

@@ -18,7 +18,8 @@ import type { MenuItem } from '../globals';
 import { tabNames } from './tabLabels';
 import type { TabName } from './tabLabels';
 import type { PaneId } from './paneElements';
-import { activePane, allOpenFiles, panes, recentClosed, reopenClosed, specialTabOf } from './store';
+import { openRecoveryDialog } from './recovery';
+import { activePane, allOpenFiles, listRecoverableDrafts, panes, recentClosed, reopenClosed, specialTabOf } from './store';
 
 /** 两块编辑区在界面上的叫法。 */
 export const PANE_LABEL: Record<PaneId, string> = { main: '左侧', draft: '右侧' };
@@ -129,6 +130,10 @@ function openFilesMenu(): MenuItem[] {
     for (const entry of closed) {
       items.push({ label: `　 ${entry.title} · ${PANE_LABEL[entry.pane]}`, run: () => reopenClosed(entry) });
     }
+  }
+  const recoverable = listRecoverableDrafts();
+  if (recoverable.length > 0) {
+    items.push({ sep: true }, { label: `恢复未保存草稿（${recoverable.length}）…`, run: () => openRecoveryDialog() });
   }
   return items;
 }

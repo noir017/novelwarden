@@ -107,6 +107,14 @@ export interface Conflict {
   hash: string;
 }
 
+/** 一份从其他窗口或旧版备份恢复出来的草稿来源，仅在该份被保存或明确丢弃时定向清理。 */
+export interface RecoverySource {
+  storageKey: string;
+  path: string;
+  hash: string;
+  draft: string;
+}
+
 /**
  * 从另一块编辑区（或刷新前的 localStorage）带过来的未保存内容。
  *
@@ -136,6 +144,8 @@ export interface CarriedDraft {
   view?: FileView;
   /** 等哪一块编辑区收它（`pendingDrafts` 里的：备份时记回那一块，文件没了时也开在那一块）。 */
   pane?: PaneId;
+  /** 从其他窗口或旧版备份恢复出来的来源标记（保存或明确丢弃时定向清理）。 */
+  recoverySource?: RecoverySource;
 }
 
 /** 从页面上固定的 id 收集主区的节点引用。 */

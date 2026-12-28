@@ -6,11 +6,11 @@
  * 要认下自己是 activePane；而「有哪几块」这件事又得等 pane 造出来才知道。
  * 把状态放这儿，方向就只剩 index → pane → store 一条。
  */
-import { announceEditorActive, projectStorageKey } from '../globals';
+import { announceEditorActive, projectStorageKey, toast } from '../globals';
 import type { MenuItem } from '../globals';
 import type { EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
 import type { TextSelection } from './history';
-import type { CarriedDraft, FileView, OpenFile, PaneId } from './paneElements';
+import type { CarriedDraft, FileView, OpenFile, PaneId, RecoverySource } from './paneElements';
 import { syncStatusDock } from './paneElements';
 
 /** `Pane.applyEdit` 的选项。 */
@@ -133,6 +133,11 @@ export interface Pane {
    * 不动。冲突时「对比合并」采纳之后用（`editor/replace.ts`）：作者看过了磁盘上的那一份，之后照常保存。
    */
   rebase(path: string, text: string, hash: string): void;
+  /**
+   * 把一份从恢复弹窗挑出来的未保存草稿放进已打开的标签里（带着它自己的磁盘基线 `baseHash`）。
+   * 若 `baseHash` 与当前磁盘版本不符则挂冲突条并暂停自动保存，绝不静默覆盖磁盘。文件未打开时返回 false。
+   */
+  restoreDraft(path: string, draft: string, baseHash?: string): boolean;
   /** 这一块开着的特殊标签（不对应文件，见 {@link SpecialTab}），按打开的先后。 */
   readonly specials: readonly string[];
   /**
@@ -205,7 +210,493 @@ export function paneWithSpecial(id: string): Pane | undefined {
   return Object.values(panes).find((p) => p.specials.includes(id));
 }
 
-const STORE_KEY = 'novelforge.editor.v1';
+const LEGACY_STORE_KEY = 'novelforge.editor.v1';
+const WINDOW_STORE_PREFIX = 'novelforge.editor.v1:w:';
+const WINDOW_SESSION_KEY = 'novelforge.editor.window';
+
+/** 每次页面加载唯一的内存实例号，绝不写进 sessionStorage；复制标签页时会与原标签页不同。 */
+const instanceId = freshId();
+/** 当前窗口的槽位号（存在 sessionStorage，刷新可续接，复制标签页发现冲突时立即分叉）。 */
+let windowId: string | null = null;
+/** 当前工程下本窗口正在使用的 localStorage 键，换工程前据此把旧工程的槽位标成 live: false。 */
+let currentOwnStorageKey: string | null = null;
+/** 本页已触发 pagehide（正在卸载或进 bfcache）：期间收到 storage 事件不反过来分叉回写。 */
+let pageUnloaded = false;
+
+/** 当前窗口里已恢复但尚未保存/丢弃的外部来源：path -> RecoverySource。 */
+const recoverySources = new Map<string, RecoverySource>();
+/** 最近一次本地备份写入是否失败（存储满、隐私模式等）。 */
+let backupWriteFailed = false;
+let backupWriteWarned = false;
+const recoveryListeners = new Set<() => void>();
+
+/** 一条可从恢复入口找回的未保存草稿（来自其他窗口、已关闭窗口或旧版备份）。 */
+export interface RecoveryEntry {
+  storageKey: string;
+  windowId: string;
+  live: boolean;
+  path: string;
+  pane: PaneId;
+  hash: string;
+  draft: string;
+  updatedAt: number;
+}
+
+interface WindowSnapshot {
+  v: 3;
+  windowId: string;
+  instanceId: string;
+  live: boolean;
+  updatedAt: number;
+  panes: Record<string, PaneSnapshot>;
+  activePane?: PaneId;
+}
+
+function freshId(): string {
+  return `${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+}
+
+function isOpaqueOrigin(): boolean {
+  try {
+    return typeof location !== 'undefined' && location.origin === 'null';
+  } catch {
+    return true;
+  }
+}
+
+function readSessionWindowId(): string | null {
+  try {
+    const raw = sessionStorage.getItem(WINDOW_SESSION_KEY);
+    return raw && /^[a-z0-9-]+$/i.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionWindowId(id: string): void {
+  try {
+    sessionStorage.setItem(WINDOW_SESSION_KEY, id);
+  } catch {
+    /* sessionStorage 不可写时退化为内存号 */
+  }
+}
+
+function windowStorageKey(id: string): string {
+  return projectStorageKey(`${WINDOW_STORE_PREFIX}${id}`);
+}
+
+function ensureWindowId(): string {
+  if (!windowId) {
+    windowId = readSessionWindowId() ?? freshId();
+    writeSessionWindowId(windowId);
+  }
+  return windowId;
+}
+
+function forkWindowId(): string {
+  let next = freshId();
+  while (next === windowId) {
+    next = freshId();
+  }
+  windowId = next;
+  writeSessionWindowId(next);
+  currentOwnStorageKey = windowStorageKey(next);
+  return next;
+}
+
+function isCurrentProjectWindowKey(key: string): boolean {
+  if (!key.startsWith(WINDOW_STORE_PREFIX)) {
+    return false;
+  }
+  const suffix = projectStorageKey('');
+  if (suffix) {
+    return key.endsWith(suffix) && !key.slice(WINDOW_STORE_PREFIX.length, key.length - suffix.length).includes('@');
+  }
+  return !key.includes('@');
+}
+
+function listProjectWindowKeys(): string[] {
+  if (isOpaqueOrigin()) {
+    return [];
+  }
+  const keys: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && isCurrentProjectWindowKey(key)) {
+        keys.push(key);
+      }
+    }
+  } catch {
+    /* localStorage 不可读 */
+  }
+  return keys;
+}
+
+type StoredPane = { open?: unknown; active?: unknown; specials?: unknown; special?: unknown };
+
+function parseStoredPanes(raw: unknown): Record<string, StoredPane> | null {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+  const obj = raw as { open?: unknown; active?: unknown; panes?: unknown };
+  if (Array.isArray(obj.open)) {
+    return { main: { open: obj.open, active: obj.active } };
+  }
+  if (obj.panes && typeof obj.panes === 'object') {
+    return obj.panes as Record<string, StoredPane>;
+  }
+  return null;
+}
+
+function parseWindowSnapshot(raw: string | null): WindowSnapshot | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const obj = JSON.parse(raw) as Partial<WindowSnapshot> | null;
+    if (!obj || typeof obj !== 'object' || !obj.panes || typeof obj.panes !== 'object') {
+      return null;
+    }
+    return {
+      v: 3,
+      windowId: typeof obj.windowId === 'string' ? obj.windowId : '',
+      instanceId: typeof obj.instanceId === 'string' ? obj.instanceId : '',
+      live: obj.live === true,
+      updatedAt: typeof obj.updatedAt === 'number' ? obj.updatedAt : 0,
+      panes: obj.panes as Record<string, PaneSnapshot>,
+      activePane: obj.activePane,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function panesHaveDrafts(paneMap: Record<string, StoredPane> | null): boolean {
+  if (!paneMap) {
+    return false;
+  }
+  for (const data of Object.values(paneMap)) {
+    if (Array.isArray(data?.open)) {
+      for (const item of data.open as { draft?: unknown }[]) {
+        if (typeof item?.draft === 'string') {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** 清理已关闭且没有任何未保存草稿的窗口快照，绝不删带草稿的副本。 */
+function pruneCleanClosedSlots(exceptKey?: string): boolean {
+  let freed = false;
+  try {
+    const candidates: { key: string; updatedAt: number }[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (!key || key === exceptKey || !key.startsWith(WINDOW_STORE_PREFIX)) {
+        continue;
+      }
+      const snap = parseWindowSnapshot(localStorage.getItem(key));
+      if (!snap || (!snap.live && !panesHaveDrafts(snap.panes))) {
+        candidates.push({ key, updatedAt: snap?.updatedAt ?? 0 });
+      }
+    }
+    candidates.sort((a, b) => a.updatedAt - b.updatedAt);
+    for (const c of candidates) {
+      localStorage.removeItem(c.key);
+      freed = true;
+    }
+  } catch {
+    /* 清理失败不影响后续告警 */
+  }
+  return freed;
+}
+
+function setStorageWithGuard(key: string, value: string, hasDirty: boolean): boolean {
+  if (isOpaqueOrigin()) {
+    return true;
+  }
+  try {
+    localStorage.setItem(key, value);
+    if (backupWriteFailed) {
+      backupWriteFailed = false;
+      backupWriteWarned = false;
+      notifyRecoveryChange();
+    }
+    return true;
+  } catch {
+    // 存储写满时先试着清掉已关闭且无草稿的干净快照，再重试一次；绝不动带草稿的副本。
+    if (pruneCleanClosedSlots(key)) {
+      try {
+        localStorage.setItem(key, value);
+        if (backupWriteFailed) {
+          backupWriteFailed = false;
+          backupWriteWarned = false;
+          notifyRecoveryChange();
+        }
+        return true;
+      } catch {
+        /* 仍写不下，走风险提示 */
+      }
+    }
+    if (hasDirty) {
+      const changed = !backupWriteFailed;
+      backupWriteFailed = true;
+      if (!backupWriteWarned) {
+        backupWriteWarned = true;
+        toast('浏览器本地备份写入失败（存储空间可能已满或处于隐私模式），未保存的修改在刷新或关闭后可能丢失，请尽快保存。', true);
+      }
+      if (changed) {
+        notifyRecoveryChange();
+      }
+    }
+    return false;
+  }
+}
+
+export function isBackupWriteFailed(): boolean {
+  return backupWriteFailed;
+}
+
+export function onRecoveryChange(fn: () => void): () => void {
+  recoveryListeners.add(fn);
+  return () => recoveryListeners.delete(fn);
+}
+
+function notifyRecoveryChange(): void {
+  for (const fn of recoveryListeners) {
+    fn();
+  }
+}
+
+/** 登记一份已从外部/旧版备份恢复到本窗口的来源，等保存或明确丢弃时再定向清理。 */
+export function recordRecoverySource(path: string, source: RecoverySource): void {
+  recoverySources.set(path, source);
+  notifyRecoveryChange();
+}
+
+/** 查看某路径是否绑定了外部恢复来源。 */
+export function getRecoverySource(path: string): RecoverySource | undefined {
+  return recoverySources.get(path);
+}
+
+/** 把当前窗口里即将被替换掉的未保存稿另存为独立待恢复副本，保留它的内容和磁盘基线。 */
+export function preserveDisplacedDraft(paneId: PaneId, path: string, hash: string, draft: string): boolean {
+  const existingSource = recoverySources.get(path);
+  if (existingSource && existingSource.draft === draft && existingSource.hash === hash) {
+    // 外部槽位里原样还留着这一份，解除绑定即可让它重新回到待恢复列表。
+    recoverySources.delete(path);
+    notifyRecoveryChange();
+    return true;
+  }
+  const preservedId = freshId();
+  const key = windowStorageKey(preservedId);
+  const payload: WindowSnapshot = {
+    v: 3,
+    windowId: preservedId,
+    instanceId: '',
+    live: false,
+    updatedAt: Date.now(),
+    panes: {
+      [paneId]: {
+        open: [{ path, hash, draft }],
+        active: path,
+      },
+    },
+    activePane: paneId,
+  };
+  const ok = setStorageWithGuard(key, JSON.stringify(payload), true);
+  if (ok) {
+    recoverySources.delete(path);
+    notifyRecoveryChange();
+  }
+  return ok;
+}
+
+/**
+ * 从指定存储键里定向移除某一份未保存草稿（仅当内容与基线仍匹配时），不动同键里的其他文件，
+ * 也不动其他窗口的副本。已关闭窗口或旧版键若已无任何剩余草稿，一并清理该空壳键。
+ */
+export function removeDraftFromStorage(source: RecoverySource): void {
+  if (isOpaqueOrigin()) {
+    return;
+  }
+  try {
+    const raw = localStorage.getItem(source.storageKey);
+    if (!raw) {
+      return;
+    }
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') {
+      return;
+    }
+    const isLegacy = source.storageKey === projectStorageKey(LEGACY_STORE_KEY);
+    const paneMap = parseStoredPanes(parsed);
+    if (!paneMap) {
+      return;
+    }
+    let changed = false;
+    for (const paneData of Object.values(paneMap)) {
+      if (!Array.isArray(paneData?.open)) {
+        continue;
+      }
+      const list = paneData.open as { path?: unknown; hash?: unknown; draft?: unknown }[];
+      for (const item of list) {
+        if (
+          item &&
+          item.path === source.path &&
+          typeof item.draft === 'string' &&
+          item.draft === source.draft &&
+          (typeof item.hash === 'string' ? item.hash : '') === source.hash
+        ) {
+          delete item.draft;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) {
+      return;
+    }
+    const stillHasDrafts = panesHaveDrafts(paneMap);
+    const live = !isLegacy && parsed.live === true;
+    if (!stillHasDrafts && !live) {
+      localStorage.removeItem(source.storageKey);
+    } else {
+      localStorage.setItem(source.storageKey, JSON.stringify(parsed));
+    }
+    notifyRecoveryChange();
+  } catch {
+    /* 读不到或写不下时留着，不抛崩 */
+  }
+}
+
+/** 某文件已保存或明确丢弃：若它来自外部/旧版恢复副本，只清理那一份来源。 */
+export function clearRecoveredSource(path: string): void {
+  const source = recoverySources.get(path);
+  if (!source) {
+    return;
+  }
+  recoverySources.delete(path);
+  removeDraftFromStorage(source);
+  notifyRecoveryChange();
+}
+
+function isCurrentlyAttachedSource(entry: RecoveryEntry): boolean {
+  const active = recoverySources.get(entry.path);
+  if (
+    active &&
+    active.storageKey === entry.storageKey &&
+    active.draft === entry.draft &&
+    active.hash === entry.hash
+  ) {
+    return true;
+  }
+  const pending = pendingDrafts.get(entry.path)?.recoverySource;
+  if (
+    pending &&
+    pending.storageKey === entry.storageKey &&
+    pending.draft === entry.draft &&
+    pending.hash === entry.hash
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/** 列出当前工程里来自其他窗口、已关闭窗口或旧版备份的所有未保存草稿（同文件多份各自保留，不去重）。 */
+export function listRecoverableDrafts(): RecoveryEntry[] {
+  if (isOpaqueOrigin() || document.body.classList.contains('no-workspace')) {
+    return [];
+  }
+  const ownKey = currentOwnStorageKey ?? (windowId ? windowStorageKey(windowId) : null);
+  const legacyKey = projectStorageKey(LEGACY_STORE_KEY);
+  const keys = [...listProjectWindowKeys().filter((k) => k !== ownKey)];
+  try {
+    if (localStorage.getItem(legacyKey) !== null) {
+      keys.push(legacyKey);
+    }
+  } catch {
+    return [];
+  }
+
+  const entries: RecoveryEntry[] = [];
+  for (const key of keys) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) {
+        continue;
+      }
+      const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+      const paneMap = parseStoredPanes(parsed);
+      if (!paneMap) {
+        continue;
+      }
+      const isLegacy = key === legacyKey;
+      const srcWindowId = isLegacy
+        ? 'legacy'
+        : typeof parsed?.windowId === 'string' && parsed.windowId
+          ? parsed.windowId
+          : key.slice(WINDOW_STORE_PREFIX.length).split('@')[0];
+      const live = !isLegacy && parsed?.live === true;
+      const updatedAt = typeof parsed?.updatedAt === 'number' ? parsed.updatedAt : 0;
+      for (const paneId of ['main', 'draft'] as const) {
+        const paneData = paneMap[paneId];
+        if (!Array.isArray(paneData?.open)) {
+          continue;
+        }
+        for (const item of paneData.open as { path?: unknown; hash?: unknown; draft?: unknown }[]) {
+          if (!item || typeof item.path !== 'string' || typeof item.draft !== 'string') {
+            continue;
+          }
+          const entry: RecoveryEntry = {
+            storageKey: key,
+            windowId: srcWindowId,
+            live,
+            path: item.path,
+            pane: paneId,
+            hash: typeof item.hash === 'string' ? item.hash : '',
+            draft: item.draft,
+            updatedAt,
+          };
+          if (!isCurrentlyAttachedSource(entry)) {
+            entries.push(entry);
+          }
+        }
+      }
+    } catch {
+      /* 坏掉的条目跳过（第 1 条容错优先） */
+    }
+  }
+  entries.sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path));
+  return entries;
+}
+
+/** 跨窗口 storage 事件：同键被别的活窗口写入时立刻分叉，同时刷新待恢复提示。 */
+let storageListenerBound = false;
+function ensureStorageListener(): void {
+  if (storageListenerBound) {
+    return;
+  }
+  storageListenerBound = true;
+  window.addEventListener('storage', (e) => {
+    if (!e.key) {
+      notifyRecoveryChange();
+      return;
+    }
+    if (!pageUnloaded && currentOwnStorageKey && e.key === currentOwnStorageKey && e.newValue) {
+      const incoming = parseWindowSnapshot(e.newValue);
+      if (incoming?.instanceId && incoming.instanceId !== instanceId && incoming.live) {
+        forkWindowId();
+        persist();
+      }
+    }
+    if (isCurrentProjectWindowKey(e.key) || e.key === projectStorageKey(LEGACY_STORE_KEY)) {
+      notifyRecoveryChange();
+    }
+  });
+}
 
 /** path -> 待恢复的未保存内容，等对应的 editorOpen 到达时消费。 */
 export const pendingDrafts = new Map<string, CarriedDraft>();
@@ -411,16 +902,37 @@ let splitAnnounced = false;
  */
 export function persist(): void {
   cancelScheduledPersist();
-  try {
-    const data = {
-      v: 2,
-      panes: withPending(Object.fromEntries(Object.entries(panes).map(([id, pane]) => [id, pane.snapshot()]))),
-      activePane: activePane?.id,
-    };
-    localStorage.setItem(projectStorageKey(STORE_KEY), JSON.stringify(data));
-  } catch {
-    /* 隐私模式下 localStorage 可能不可写，丢了也不影响主流程 */
+  if (document.body.classList.contains('no-workspace')) {
+    return;
   }
+  ensureStorageListener();
+  let id = ensureWindowId();
+  let key = windowStorageKey(id);
+  // 运行期防撞：若该键已被另一个活窗口占领（例如复制标签页竞争），立刻分叉新槽位，绝不覆盖对方。
+  if (!isOpaqueOrigin()) {
+    try {
+      const existing = parseWindowSnapshot(localStorage.getItem(key));
+      if (existing?.instanceId && existing.instanceId !== instanceId && existing.live) {
+        id = forkWindowId();
+        key = windowStorageKey(id);
+      }
+    } catch {
+      /* 读不到交由写入阶段统一处理 */
+    }
+  }
+  const paneData = withPending(Object.fromEntries(Object.entries(panes).map(([pid, pane]) => [pid, pane.snapshot()])));
+  const data: WindowSnapshot = {
+    v: 3,
+    windowId: id,
+    instanceId,
+    live: true,
+    updatedAt: Date.now(),
+    panes: paneData,
+    activePane: activePane?.id,
+  };
+  currentOwnStorageKey = key;
+  setStorageWithGuard(key, JSON.stringify(data), panesHaveDrafts(paneData));
+  notifyRecoveryChange();
 }
 
 /**
@@ -471,6 +983,65 @@ export function flushPersist(): void {
   }
 }
 
+/** 页面离开（pagehide）：先把攒着的写下去，再把当前窗口槽位标为非活跃，刷新回来时可续接。 */
+export function markWindowUnloaded(): void {
+  flushPersist();
+  pageUnloaded = true;
+  if (!currentOwnStorageKey || isOpaqueOrigin()) {
+    return;
+  }
+  try {
+    const snap = parseWindowSnapshot(localStorage.getItem(currentOwnStorageKey));
+    if (snap && snap.instanceId === instanceId) {
+      snap.live = false;
+      snap.updatedAt = Date.now();
+      setStorageWithGuard(currentOwnStorageKey, JSON.stringify(snap), panesHaveDrafts(snap.panes));
+    }
+  } catch {
+    /* 离页阶段写不进不抛错 */
+  }
+}
+
+/** bfcache 恢复（pageshow）：重新认领当前槽位。 */
+export function markWindowLive(): void {
+  pageUnloaded = false;
+  if (!currentOwnStorageKey || isOpaqueOrigin()) {
+    return;
+  }
+  try {
+    const snap = parseWindowSnapshot(localStorage.getItem(currentOwnStorageKey));
+    if (snap && snap.instanceId === instanceId && !snap.live) {
+      snap.live = true;
+      snap.updatedAt = Date.now();
+      setStorageWithGuard(currentOwnStorageKey, JSON.stringify(snap), panesHaveDrafts(snap.panes));
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 换工程 / 关工程前：取消旧定时器、把旧工程槽位标成非活跃（绝不覆盖其草稿），清掉内存恢复态。 */
+export function leaveWorkspaceStorage(): void {
+  cancelScheduledPersist();
+  if (currentOwnStorageKey && !isOpaqueOrigin()) {
+    try {
+      const snap = parseWindowSnapshot(localStorage.getItem(currentOwnStorageKey));
+      if (snap && snap.instanceId === instanceId) {
+        snap.live = false;
+        snap.updatedAt = Date.now();
+        localStorage.setItem(currentOwnStorageKey, JSON.stringify(snap));
+      }
+    } catch {
+      /* 忽略 */
+    }
+  }
+  currentOwnStorageKey = null;
+  recoverySources.clear();
+  backupWriteFailed = false;
+  backupWriteWarned = false;
+  notifyRecoveryChange();
+}
+
 /** 换工程时：攒着的那一次不写了——它记的是上一个工程的标签页，写下去会落到新工程的键上。 */
 export function cancelScheduledPersist(): void {
   clearTimeout(persistTimer);
@@ -487,26 +1058,75 @@ export function cancelScheduledPersist(): void {
  * （index.ts 收 `editorError`）。
  */
 export function restore(): void {
+  ensureStorageListener();
   if (document.body.classList.contains('no-workspace')) {
+    currentOwnStorageKey = null;
+    notifyRecoveryChange();
     return;
   }
-  let saved: unknown;
-  try {
-    saved = JSON.parse(localStorage.getItem(projectStorageKey(STORE_KEY)) || 'null');
-  } catch {
+  if (isOpaqueOrigin()) {
     return;
   }
-  if (!saved || typeof saved !== 'object') {
-    return;
-  }
-  const raw = saved as { open?: unknown; active?: unknown; panes?: unknown };
-  type StoredPane = { open?: unknown; active?: unknown; specials?: unknown; special?: unknown };
+  const candidate = readSessionWindowId();
+  let stored: Record<string, StoredPane> | null = null;
+  let sourceKeyForDrafts: string | null = null;
 
-  // v1 只有一块编辑区，形状是 { open, active }——老用户的标签页不该在
-  // 升级后凭空消失，按主区读进来。
-  const stored: Record<string, StoredPane> = Array.isArray(raw.open)
-    ? { main: { open: raw.open, active: raw.active } }
-    : ((raw.panes as Record<string, StoredPane>) ?? {});
+  if (candidate) {
+    const candidateKey = windowStorageKey(candidate);
+    let existing: WindowSnapshot | null = null;
+    try {
+      existing = parseWindowSnapshot(localStorage.getItem(candidateKey));
+    } catch {
+      existing = null;
+    }
+    if (existing) {
+      if (existing.live && existing.instanceId && existing.instanceId !== instanceId) {
+        // 复制标签页（或前一个实例异常崩溃未触发 pagehide）：立刻分叉新槽位，绝不覆盖原槽位；
+        // 原槽位里的未保存草稿留在 localStorage，由恢复入口提供找回。
+        forkWindowId();
+        notifyRecoveryChange();
+        return;
+      }
+      // 同一标签页正常刷新续接：重新认领该槽位并恢复。
+      windowId = candidate;
+      currentOwnStorageKey = candidateKey;
+      existing.live = true;
+      existing.instanceId = instanceId;
+      existing.updatedAt = Date.now();
+      setStorageWithGuard(candidateKey, JSON.stringify(existing), panesHaveDrafts(existing.panes));
+      stored = existing.panes as Record<string, StoredPane>;
+    } else {
+      windowId = candidate;
+      currentOwnStorageKey = candidateKey;
+    }
+  } else {
+    windowId = freshId();
+    writeSessionWindowId(windowId);
+    currentOwnStorageKey = windowStorageKey(windowId);
+  }
+
+  // 没有本窗口快照时，兼容旧版单键备份（novelforge.editor.v1）：
+  // 若该工程尚无其他窗口快照，直接接管恢复；带着未保存草稿的保留旧键来源，等保存或明确丢弃后再定向清理。
+  if (!stored) {
+    const otherKeys = listProjectWindowKeys().filter((k) => k !== currentOwnStorageKey);
+    if (otherKeys.length === 0) {
+      const legacyKey = projectStorageKey(LEGACY_STORE_KEY);
+      try {
+        const legacyRaw = JSON.parse(localStorage.getItem(legacyKey) || 'null');
+        stored = parseStoredPanes(legacyRaw);
+        if (stored) {
+          sourceKeyForDrafts = legacyKey;
+        }
+      } catch {
+        stored = null;
+      }
+    }
+  }
+
+  if (!stored) {
+    notifyRecoveryChange();
+    return;
+  }
 
   for (const paneId of ['main', 'draft'] as const) {
     const data = stored[paneId];
@@ -536,27 +1156,41 @@ export function restore(): void {
       if (!item || typeof item.path !== 'string') {
         continue;
       }
+      const hash = typeof item.hash === 'string' ? item.hash : undefined;
+      const draft = typeof item.draft === 'string' ? item.draft : undefined;
       // 临时标签记着（⚑）：刷新前斜体的那一个，刷新后还是它。在预览里的也照旧在预览里（⚑）。
       // 两个标记都只记在前端，不随打开请求发出去。
       pendingDrafts.set(item.path, {
-        hash: typeof item.hash === 'string' ? item.hash : undefined,
-        draft: typeof item.draft === 'string' ? item.draft : undefined,
+        hash,
+        draft,
         preview: item.preview === true,
         markdownPreview: item.markdownPreview === true,
         pane: paneId,
+        ...(sourceKeyForDrafts && draft !== undefined
+          ? { recoverySource: { storageKey: sourceKeyForDrafts, path: item.path, hash: hash ?? '', draft } }
+          : {}),
       });
       post({ type: 'openEditor', path: item.path, pane: paneId });
     }
   }
+  notifyRecoveryChange();
 }
 
 /**
- * 文件改名/搬家后，把 localStorage 里的旧路径条目改写成新路径，草稿不丢。
+ * 文件改名/搬家后，把本窗口 localStorage 里的旧路径条目改写成新路径，草稿不丢（不动其他窗口）。
  * 读不下/写不进都无所谓，最坏退化为丢一次刷新恢复。
  */
 export function rekeyStorage(from: string, to: string): void {
+  const src = recoverySources.get(from);
+  if (src) {
+    recoverySources.delete(from);
+    recoverySources.set(to, src);
+  }
+  if (!currentOwnStorageKey || isOpaqueOrigin()) {
+    return;
+  }
   try {
-    const data = JSON.parse(localStorage.getItem(projectStorageKey(STORE_KEY)) || 'null');
+    const data = JSON.parse(localStorage.getItem(currentOwnStorageKey) || 'null');
     if (!data?.panes) {
       return;
     }
@@ -572,7 +1206,7 @@ export function rekeyStorage(from: string, to: string): void {
         paneData.active = to;
       }
     }
-    localStorage.setItem(projectStorageKey(STORE_KEY), JSON.stringify(data));
+    localStorage.setItem(currentOwnStorageKey, JSON.stringify(data));
   } catch {
     /* 同上 */
   }
