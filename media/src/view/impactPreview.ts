@@ -229,7 +229,9 @@ function buildHitGroup(
   const weakCount = group.items.length - strongCount;
   const headText =
     group.items.length > 0
-      ? `${title} · ${total} 章（直接关联 ${strongCount} · 弱关联 ${weakCount}）`
+      ? group.dropped > 0
+        ? `${title} · 共 ${total} 章（已展示 ${group.items.length} 章：直接关联 ${strongCount} · 弱关联 ${weakCount}）`
+        : `${title} · ${total} 章（直接关联 ${strongCount} · 弱关联 ${weakCount}）`
       : `${title} · 0 章`;
   box.appendChild(mk('div', 'bp-group-head', headText));
 

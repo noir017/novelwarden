@@ -147,6 +147,14 @@ describe('查看改动影响 · 工程页弹窗', { skip: JSDOM_SKIP }, () => {
     assert.ok($('.ip-written .bp-group-head').textContent.includes('已写正文'));
     assert.ok($('.ip-planned .bp-group-head').textContent.includes('计划细纲'));
     assert.ok($('.ip-archives .bp-group-head').textContent.includes('相关档案'));
+    assert.equal(
+      $('.ip-written .bp-group-head').textContent,
+      '已写正文（只读核对） · 共 3 章（已展示 2 章：直接关联 1 · 弱关联 1）'
+    );
+    assert.equal(
+      $('.ip-planned .bp-group-head').textContent,
+      '计划细纲（可先调整） · 共 3 章（已展示 1 章：直接关联 1 · 弱关联 0）'
+    );
 
     const writtenItems = $$('.ip-written .ip-item');
     assert.equal(writtenItems.length, 2);
@@ -215,5 +223,25 @@ describe('查看改动影响 · 工程页弹窗', { skip: JSDOM_SKIP }, () => {
     assert.ok(!isOpen());
     ui.post({ type: 'impactPreview', requestId: req.requestId, target: req.target, report: REPORT });
     assert.equal($('#providerModalBody .ip-panel'), null);
+  });
+
+  test('未截断时组头直接展示总数与直接/弱关联数，无「已展示」前缀', () => {
+    ui.pick(ui.rightClick(rowWith('入镇')), '查看改动影响');
+    req = ui.last('requestImpactPreview');
+    const fullReport = {
+      ...REPORT,
+      written: { ...REPORT.written, dropped: 0 },
+      planned: { ...REPORT.planned, dropped: 0 },
+    };
+    ui.post({ type: 'impactPreview', requestId: req.requestId, target: req.target, report: fullReport });
+    assert.equal(
+      $('.ip-written .bp-group-head').textContent,
+      '已写正文（只读核对） · 2 章（直接关联 1 · 弱关联 1）'
+    );
+    assert.equal(
+      $('.ip-planned .bp-group-head').textContent,
+      '计划细纲（可先调整） · 1 章（直接关联 1 · 弱关联 0）'
+    );
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   });
 });

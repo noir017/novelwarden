@@ -492,6 +492,12 @@ describe('批注：状态筛选、解决/重开与原文改动定位（GH-12）'
           label: '第 3 章 · 夜访',
           items: [
             { ...ITEM, hit: { para: 2, state: 'exact' } },
+          ],
+        },
+        {
+          path: 'chapters/004-归途.txt',
+          label: '第 4 章 · 归途',
+          items: [
             { ...resolvedItem, hit: { state: 'lost' } },
           ],
         },
@@ -499,10 +505,25 @@ describe('批注：状态筛选、解决/重开与原文改动定位（GH-12）'
     });
     await flush();
     assert.equal(panel.querySelectorAll('.ann-item').length, 2, '全书沿用当前「全部」筛选');
+    assert.equal(panel.querySelector('.ann-panel-where').textContent, '全书 2 份文件 · 待处理 1 · 已解决 1');
     const openFilter = [...panel.querySelectorAll('.ann-filter')].find((b) => b.textContent.startsWith('待处理'));
     h.ui.clickEl(openFilter);
     await flush();
     assert.equal(panel.querySelectorAll('.ann-item').length, 1, '全书切「待处理」只剩 1 条');
+    assert.equal(
+      panel.querySelector('.ann-panel-where').textContent,
+      '全书 2 份文件 · 待处理 1 · 已解决 1',
+      '切「待处理」筛选时全书顶部汇总文件数与总数口径保持一致'
+    );
+    const bookResolvedFilter = [...panel.querySelectorAll('.ann-filter')].find((b) => b.textContent.startsWith('已解决'));
+    h.ui.clickEl(bookResolvedFilter);
+    await flush();
+    assert.equal(panel.querySelectorAll('.ann-item').length, 1, '全书切「已解决」只剩 1 条');
+    assert.equal(
+      panel.querySelector('.ann-panel-where').textContent,
+      '全书 2 份文件 · 待处理 1 · 已解决 1',
+      '切「已解决」筛选时全书顶部汇总文件数与总数口径保持一致'
+    );
 
     // 全部已解决时：工具栏不再标红，交给 Agent 按钮禁用
     h.ui.post({ type: 'annotations', path: CH, sig: 's-all-resolved', items: [{ ...ITEM, status: 'resolved' }, resolvedItem] });

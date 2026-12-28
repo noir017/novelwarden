@@ -18,6 +18,7 @@ import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { readConfig } from '../config';
+import { describeError, scoped } from '../runtime/logger';
 import {
   CHARACTER_SECTION_KEYS,
   Chapter,
@@ -78,6 +79,8 @@ import { normalizeGender } from './gender';
 import { SENSITIVE_FILE_NAME } from './sensitiveWords';
 import { REVIEW_FILE_NAME, reviewState } from './reviewFile';
 import { LEDGER_DIR_NAME, LEDGER_EXT } from './ledgerFile';
+
+const log = scoped('工程');
 
 /**
  * 元数据目录名。新工程只建这一个。
@@ -855,23 +858,30 @@ export class NovelProject {
       if (!parsed) {
         continue; // 容错优先：accept 与 parse 用同一套规则，理论上到不了这里
       }
-      const chapter = await this.chapterFiles.read(abs, (raw) => {
-        const body = raw.trim();
-        // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
-        // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
-        const markdown = isMarkdownExt(parsed.ext);
-        const title = parsed.stem.trim() || `第 ${parsed.order} 章`;
-        const relPath = this.relPath(abs);
-        bodies.set(relPath, body);
-        return {
-          order: parsed.order,
-          title,
-          relPath,
-          wordCount: countWords(markdown ? stripH1(body) : body),
-          // 哈希的永远是整份正文（含标题行）——定稿对不对得上靠它，口径不能变。
-          contentHash: hash(body),
-        };
-      });
+      let chapter: Chapter | undefined;
+      try {
+        chapter = await this.chapterFiles.read(abs, (raw) => {
+          const body = raw.trim();
+          // 章名只认文件名（名字只存一处）。`.md` 正文开头的 `# 标题` 是正文里的一行字（算进指纹、不当章名），
+          // 只在数字数、喂上下文时剥掉（`readChapterText`）；.txt 正文里一行「# 分隔」原样是正文。
+          const markdown = isMarkdownExt(parsed.ext);
+          const title = parsed.stem.trim() || `第 ${parsed.order} 章`;
+          const relPath = this.relPath(abs);
+          bodies.set(relPath, body);
+          return {
+            order: parsed.order,
+            title,
+            relPath,
+            wordCount: countWords(markdown ? stripH1(body) : body),
+            // 哈希的永远是整份正文（含标题行）——定稿对不对得上靠它，口径不能变。
+            contentHash: hash(body),
+          };
+        });
+      } catch (err) {
+        // 第 1 条容错优先：个别章节文件不可读（如 EACCES）时跳过并记日志，不拖垮整次扫描或进程。
+        log.warn(`跳过不可读章节：${this.relPath(abs)}`, describeError(err));
+        continue;
+      }
       if (!chapter) {
         continue; // 列完到读它之间被删了（作者删文件、Git 切分支）：当没有，不连累整次扫描
       }

@@ -30,6 +30,7 @@ describe('章节文件规则（磁盘）', () => {
   let chapterFile;
   let projectView;
   let fileEditing;
+  let logger;
   let project;
   let dir;
   let rel;
@@ -48,9 +49,10 @@ describe('章节文件规则（磁盘）', () => {
       fileOps: './src/core/files/fileOps.ts',
       fileEditing: './src/core/files/fileEditing.ts',
       attachments: './src/core/files/attachments.ts',
+      logger: './src/core/runtime/logger.ts',
     });
     wsMod = bundle.ws;
-    ({ chapterFile, projectView, fileEditing } = bundle);
+    ({ chapterFile, projectView, fileEditing, logger } = bundle);
     // 原脚本的 host 字面量里没有 reviewReplace，显式抹掉，别走进 diff 审阅分支。
     bundle.host.initHost(makeFakeHost({ overrides: { reviewReplace: undefined } }).host);
 
@@ -248,6 +250,48 @@ describe('章节文件规则（磁盘）', () => {
         chapters.some((c) => c.relPath.endsWith('.txt')),
         JSON.stringify(chapters.map((c) => c.relPath))
       );
+    });
+
+    test('遇到不可读章节文件时容错跳过并记告警日志，不拖垮扫描', async () => {
+      const badRel = 'chapters/099-无权限.txt';
+      write(badRel, '不应导致整次扫描抛错。\n');
+      const badAbs = rel(badRel);
+      const warnings = [];
+      const sub = logger.addLogSink((entry) => {
+        if (entry.level === 'warn') warnings.push(entry);
+      });
+      const canChmodBlock = process.platform !== 'win32' && (!process.getuid || process.getuid() !== 0);
+      const origRead = project.chapterFiles.read.bind(project.chapterFiles);
+      try {
+        if (canChmodBlock) {
+          fs.chmodSync(badAbs, 0o000);
+        } else {
+          project.chapterFiles.read = async (abs, parse) => {
+            if (abs === badAbs) {
+              const err = new Error(`EACCES: permission denied, open '${abs}'`);
+              err.code = 'EACCES';
+              throw err;
+            }
+            return origRead(abs, parse);
+          };
+        }
+        project.invalidate();
+        const list = await project.listChapters();
+        assert.ok(list.length >= 4, '其余可读章节应正常列出');
+        assert.equal(list.some((c) => c.relPath === badRel), false, '不可读章节应被跳过');
+        assert.ok(
+          warnings.some((w) => w.message.includes('跳过不可读章节') && w.message.includes(badRel)),
+          `应记录告警日志：${JSON.stringify(warnings)}`
+        );
+      } finally {
+        sub.dispose();
+        project.chapterFiles.read = origRead;
+        try {
+          fs.chmodSync(badAbs, 0o644);
+        } catch {}
+        remove(badRel);
+        project.invalidate();
+      }
     });
   });
 });

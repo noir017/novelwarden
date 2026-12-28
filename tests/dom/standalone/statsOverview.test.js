@@ -11,6 +11,8 @@
  */
 const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { mount, JSDOM_SKIP, file, sampleTree } = require('../../helpers/dom');
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard'];
@@ -257,5 +259,47 @@ describe('GH-13 写作统计总览（稿件篇幅 · 每日趋势 · 自选目�
     assert.ok(projBtn, '工程页章节头应有「统计」按钮');
     projBtn.click();
     assert.ok(view() && !view().classList.contains('hidden'));
+  });
+
+  test('统计范围选中按钮（常态与悬停态）选择器优先级高于 chip-btn:hover，且三套主题对比度达标', () => {
+    const cssDir = path.resolve(__dirname, '../../../media/src/css/standalone');
+    const statsCss = fs.readFileSync(path.join(cssDir, 'stats.css'), 'utf8');
+    const themeCss = fs.readFileSync(path.join(cssDir, 'theme.css'), 'utf8');
+
+    const activeRule = statsCss.match(/button\.chip-btn\.ed-sv-range-btn\.active\s*\{([^}]*)\}/);
+    const hoverRule = statsCss.match(/button\.chip-btn\.ed-sv-range-btn\.active:hover:not\(:disabled\)\s*\{([^}]*)\}/);
+    assert.ok(activeRule, 'stats.css 应定义 button.chip-btn.ed-sv-range-btn.active');
+    assert.ok(hoverRule, 'stats.css 应定义 button.chip-btn.ed-sv-range-btn.active:hover:not(:disabled)');
+    assert.match(activeRule[1], /background:\s*var\(--vscode-button-background/);
+    assert.match(activeRule[1], /color:\s*var\(--vscode-button-foreground/);
+    assert.match(hoverRule[1], /background:\s*var\(--vscode-button-hoverBackground/);
+    assert.match(hoverRule[1], /color:\s*var\(--vscode-button-foreground/);
+
+    const luminance = (hex) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => {
+      const [l1, l2] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+      return (l1 + 0.05) / (l2 + 0.05);
+    };
+
+    for (const theme of ['dark', 'light', 'sepia']) {
+      const block = themeCss.match(new RegExp(`:root\\[data-theme='${theme}'\\]\\s*\\{([^}]*)\\}`));
+      assert.ok(block, `缺少 ${theme} 主题块`);
+      const pick = (name) => {
+        const m = block[1].match(new RegExp(`--vscode-${name}:\\s*(#[0-9a-fA-F]{6})`));
+        assert.ok(m, `${theme} 缺少 --vscode-${name}`);
+        return m[1];
+      };
+      const bg = pick('button-background');
+      const hoverBg = pick('button-hoverBackground');
+      const fg = pick('button-foreground');
+      assert.ok(contrast(fg, bg) >= 4.5, `${theme} 常态对比度不足: ${fg} on ${bg}`);
+      assert.ok(contrast(fg, hoverBg) >= 4.5, `${theme} 悬停态对比度不足: ${fg} on ${hoverBg}`);
+    }
   });
 });

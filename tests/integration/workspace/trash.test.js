@@ -11,6 +11,8 @@
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
@@ -96,6 +98,41 @@ describe('workspace/trash · 列表、预览与恢复范围分析', () => {
       pvWithThread.unrecoverable.some((s) => s.includes('不会自动恢复独立存于 .novelwarden/threads/')),
       pvWithThread.unrecoverable.join('｜')
     );
+  });
+
+  test('旧工程目录（.novelforge / .novel）细纲预览动态显示实际叙事线目录路径', async () => {
+    for (const legacyDir of ['.novelforge', '.novel']) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), `trash-legacy-${legacyDir.slice(1)}-`));
+      dirs.push(dir);
+      fs.mkdirSync(path.join(dir, legacyDir, 'summaries'), { recursive: true });
+      fs.mkdirSync(path.join(dir, legacyDir, 'threads'), { recursive: true });
+      fs.writeFileSync(path.join(dir, legacyDir, 'project.json'), JSON.stringify({ title: '旧工程', version: 1 }), 'utf8');
+      fs.writeFileSync(
+        path.join(dir, legacyDir, 'threads', '夺牌线.md'),
+        '---\nkind: 主线\n---\n\n## 意图\n\n争夺青玉佩。\n',
+        'utf8'
+      );
+      const plotRel = `${legacyDir}/summaries/001-旧章.md`;
+      fs.writeFileSync(
+        path.join(dir, plotRel),
+        '---\nno: 1\n---\n\n## 梗概\n\n旧工程细纲。\n\n## 叙事线\n- 夺牌线 · 推进：夜探\n',
+        'utf8'
+      );
+      const project = new bundle.project.NovelProject(dir);
+      const ws = new bundle.ws.Workspace(project);
+      await ws.deletePlot(plotRel);
+
+      const pv = await bundle.trash.previewTrashFile(project, `${legacyDir}/.trash/${plotRel}`);
+      assert.ok(
+        pv.unrecoverable.some((s) => s.includes(`不会自动恢复独立存于 ${legacyDir}/threads/`)),
+        `${legacyDir}: ${pv.unrecoverable.join('｜')}`
+      );
+      assert.equal(
+        pv.unrecoverable.some((s) => s.includes('.novelwarden/threads/')),
+        false,
+        `${legacyDir} 不应硬编码 .novelwarden/threads/`
+      );
+    }
   });
 
   test('二进制文件不可预览并给说明；目标已存在或未保存修改标记阻断', async () => {
