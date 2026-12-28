@@ -18,7 +18,8 @@
  *    `write #字段` 的规矩校验。角色卡、设定、线文件里新写了「第 N 章」只提示不拦（设计稿 6.4）。
  * 4. 一次 `ws.write`（`review: false`：edit 本来就是「在这份内容上改几个字」，与自己 diff 一遍没有意义；带 `baseHash`，
  *    读完到写之前作者改过就报冲突），越界、回收站、保护路径、大小上限照样在网关里拦；记账（细纲的 `upstreamHash`）
- *    照样在 handler 里记。
+ *    照样在 handler 里记。不推进角色卡、设定条目与全文大纲的水位（`updatedThrough` / `globalSummaryThrough`，设计稿 6.5）：
+ *    局部改字不代表已整理中间各章，少记只会让增量更新多看几章，多记会漏章，所以宁可少记。
  *
  * ## 一次改几处（`edits`）
  *
@@ -43,7 +44,7 @@ import { hash } from '../../model/fs';
 import { applyEditsAtOnce } from '../../model/textEdits';
 import { clearFailures } from '../../runtime/errorLog';
 import { describeError, scoped } from '../../runtime/logger';
-import { asString, exactSectionMatch, hasContent, inspectFrontmatter, sectionSpan, setFrontmatterField } from '../../model/markdown';
+import { asString, exactSectionMatch, hasContent, inspectFrontmatter, sectionSpan } from '../../model/markdown';
 import {
   EDITOR_FIELDS,
   MACHINE_FIELDS,
@@ -77,7 +78,6 @@ import {
   readDisk,
   restoreEol,
   targetName,
-  watermark,
   type DiskText,
 } from './write';
 import { candidateIntent, candidateRefIssue, editCandidateTarget, isCandidateTarget } from './candidateTarget';
@@ -265,7 +265,7 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRe
       return refuse(`${describe(err, r)}${missing ? outsideHint(items[0].old) : ''}`);
     }
   }
-  let after = `${lf.slice(0, from)}${edited}${lf.slice(to)}`;
+  const after = `${lf.slice(0, from)}${edited}${lf.slice(to)}`;
 
   const recognized: string[] = [];
   const changed: string[] = [];
@@ -276,11 +276,6 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRe
     }
   }
 
-  const notes: string[] = [];
-  const water = objectKind ? await watermark(ctx.project, objectKind, after) : undefined;
-  if (water?.field) {
-    after = setFrontmatterField(after, water.field, water.through);
-  }
   const plotSynced = r.kind === 'plot' && asString(inspectFrontmatter(lf).frontmatter.sourceHash) !== '';
 
   try {
@@ -293,12 +288,6 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRe
     if (failureKey) {
       await clearFailures(ctx.project, 'plot', failureKey, WRITE_OP);
     }
-    if (water) {
-      if (water.kind === 'global') {
-        await ctx.workspace.raiseGlobalSummaryThrough(water.through);
-      }
-      notes.push(water.note);
-    }
     const lines = [`已替换 ${replaced} 处：${targetName(r)}`, ...recognized];
     if (plotSynced && r.no !== undefined) {
       for (const s of changed.filter((x) => FACT_SECTIONS.includes(x))) {
@@ -308,7 +297,7 @@ async function editResolved(ctx: ToolContext, r: ResolvedTarget, request: EditRe
         }
       }
     }
-    lines.push(...r.notes, ...notes);
+    lines.push(...r.notes);
     const hint = objectKind ? chapterRefHint(objectKind, items.map((x) => x.new).join('\n'), r.section) : undefined;
     if (hint) {
       lines.push(hint);

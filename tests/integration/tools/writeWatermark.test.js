@@ -9,7 +9,7 @@
  * | 原来记得更大：不降 | 工程页整合到哪是它自己的账 |
  * | 全文大纲记进 manifest 的 globalSummaryThrough，frontmatter 的 through 跟着 | impact 按 manifest 算全文大纲覆盖到第几章 |
  * | agent 写 global 之后 catalog 总览与 impact 显示同一个新水位 | 两处都读 manifest，写完不该一处新一处旧 |
- * | edit 改卡同样记 | 「写」不分整份还是一段 |
+ * | edit 改角色卡、设定条目、全文大纲不推进水位（原值不变，无该字段时不新增），回执不提水位 | 局部改字不等于整理了中间章节，少记只会让增量更新多看几章，多记会漏章 |
  * | agent 写的设定正文算作者的（bodyHash 对不上），工程页整合不覆盖 | 设计稿 6.6 |
  */
 const { describe, test, before, after } = require('node:test');
@@ -112,12 +112,28 @@ describe('第 1、2 章同步过，第 3 章是空文件', () => {
     assert.equal(bundle.loreMaterial.loreOwnedByMachine(entry), false);
   });
 
-  test('edit 改卡同样记（原来是 1 的升到 2）', async () => {
+  test('edit 改角色卡不推进水位（原有 1 保持 1，无字段不新增），回执不提水位', async () => {
     t.write('.novelwarden/characters/周叔.md', '---\nname: 周叔\nupdatedThrough: 1\n---\n\n# 周叔\n\n## 身份\n\n船夫。\n');
+    t.write('.novelwarden/characters/陈伯.md', '---\nname: 陈伯\n---\n\n# 陈伯\n\n## 身份\n\n茶摊老板。\n');
     project.invalidate();
-    const r = await ok('edit', { target: 'character:周叔', old: '船夫。', new: '老船夫。' });
-    assert.equal(fm('.novelwarden/characters/周叔.md').updatedThrough, '2');
-    assert.ok(r.text.includes('水位记到第 2 章'), r.text);
+    const r1 = await ok('edit', { target: 'character:周叔', old: '船夫。', new: '老船夫。' });
+    assert.equal(fm('.novelwarden/characters/周叔.md').updatedThrough, '1');
+    assert.ok(!r1.text.includes('水位'), r1.text);
+    const r2 = await ok('edit', { target: 'character:陈伯', old: '茶摊老板。', new: '老茶摊老板。' });
+    assert.equal(fm('.novelwarden/characters/陈伯.md').updatedThrough, undefined);
+    assert.ok(!r2.text.includes('水位'), r2.text);
+  });
+
+  test('edit 改设定条目不推进水位（原有 1 保持 1，无字段不新增），回执不提水位', async () => {
+    t.write('.novelwarden/lore/青崖镇.md', '---\ntitle: 青崖镇\nupdatedThrough: 1\n---\n\n# 青崖镇\n\n## 概要\n\n江边小镇。\n');
+    t.write('.novelwarden/lore/断桥.md', '---\ntitle: 断桥\n---\n\n# 断桥\n\n## 概要\n\n镇外石桥。\n');
+    project.invalidate();
+    const r1 = await ok('edit', { target: 'lore:青崖镇', old: '江边小镇。', new: '江边老镇。' });
+    assert.equal(fm('.novelwarden/lore/青崖镇.md').updatedThrough, '1');
+    assert.ok(!r1.text.includes('水位'), r1.text);
+    const r2 = await ok('edit', { target: 'lore:断桥', old: '镇外石桥。', new: '镇外残桥。' });
+    assert.equal(fm('.novelwarden/lore/断桥.md').updatedThrough, undefined);
+    assert.ok(!r2.text.includes('水位'), r2.text);
   });
 
   // 先钉住「写之前两处都没有水位」，下面那条才证明新水位是这次写进去的。
@@ -133,6 +149,24 @@ describe('第 1、2 章同步过，第 3 章是空文件', () => {
   test('写 global 之前：catalog 与 impact 都没有全文大纲水位', async () => {
     assert.equal((await project.readManifest()).globalSummaryThrough ?? 0, 0);
     assert.deepEqual(await globalSeen(), { catalog: undefined, impact: undefined });
+  });
+
+  test('edit 改全文大纲不推进水位（无字段不新增，原有 1 保持 1），回执不提水位', async () => {
+    const rel = project.relPath(project.globalSummaryPath);
+    t.write(rel, '# 全文大纲\n\n## 主线进展\n\n林默初入青崖镇。\n');
+    project.invalidate();
+    const r1 = await ok('edit', { target: 'global', old: '林默初入青崖镇。', new: '林默夜入青崖镇。' });
+    assert.equal((await project.readManifest()).globalSummaryThrough ?? 0, 0);
+    assert.equal(fm(rel).through, undefined);
+    assert.ok(!r1.text.includes('水位'), r1.text);
+
+    await ws.raiseGlobalSummaryThrough(1);
+    t.write(rel, '---\nthrough: 1\n---\n\n# 全文大纲\n\n## 主线进展\n\n林默夜入青崖镇。\n');
+    project.invalidate();
+    const r2 = await ok('edit', { target: 'global', old: '林默夜入青崖镇。', new: '林默雨夜入青崖镇。' });
+    assert.equal((await project.readManifest()).globalSummaryThrough, 1);
+    assert.equal(fm(rel).through, '1');
+    assert.ok(!r2.text.includes('水位'), r2.text);
   });
 
   test('全文大纲：manifest 的 globalSummaryThrough 与 frontmatter 的 through 都记 2', async () => {
