@@ -102,6 +102,12 @@ import {
   reviewOverwrite,
 } from './guard';
 import { HandlerCtx, handlerFor } from './handlers';
+import {
+  hashTrashFile,
+  isTrashInternalFile,
+  recordTrashedPath,
+  removeTrashMetaEntry,
+} from './trash';
 import { renderFinalizedPlot } from './handlers/plot';
 import { copyOnDisk, renameOnDisk, unlinkOnDisk, writeOnDisk } from './disk';
 import { moveHistory, snapshotBeforeWrite, snapshotNow } from './history';
@@ -513,6 +519,7 @@ export class Workspace {
     const normalized = normalizeRel(rel)!;
     const dest = await trashPathFor(this.project, normalized);
     await renameOnDisk(this.project, abs, dest);
+    await recordTrashedPath(this.project, normalized, dest);
     this.project.invalidate();
 
     log.info(`已移到回收站：${normalized}`, `落点 ${this.project.relPath(dest)}`);
@@ -522,14 +529,19 @@ export class Workspace {
   /**
    * 从回收站恢复单份文件到原路径：只经网关写盘（第 7 条），**绝不覆盖已有目标**（第 3 条）。
    *
-   * 1. 校验来源必须在 `.trash/` 内、存在且为普通文件（非符号链接）。
-   * 2. 校验落点经 `guardCreate`（工程根内、非内部/回收站/历史目录、目标不存在）。
-   * 3. 先经 `copyOnDisk(..., COPYFILE_EXCL)` 字节原样落盘（内核级防竞态覆盖）：若此步失败，回收站原件完好保留可重试。
-   * 4. 落盘成功后再经 `unlinkOnDisk` 移出回收站原件；若移出偶发失败则记录警告而不破坏已恢复文件。
+   * 1. 校验来源必须在 `.trash/` 内、存在且为普通文件（非符号链接、非回收站自身元数据）。
+   * 2. 若调用方传入 `expectedContentHash`，落盘前复核原件字节指纹，防止预览与执行之间副本被替换。
+   * 3. 校验落点经 `guardCreate`（工程根内、非内部/回收站/历史目录、目标不存在）。
+   * 4. 先经 `copyOnDisk(..., COPYFILE_EXCL)` 字节原样落盘（内核级防竞态覆盖）：若此步失败，回收站原件完好保留可重试。
+   * 5. 落盘成功后再经 `unlinkOnDisk` 移出回收站原件并清理对应元数据；若移出偶发失败则保留原件与元数据并记录警告。
    */
-  async restoreFromTrash(trashRel: string, targetRel: string): Promise<WriteResult> {
+  async restoreFromTrash(
+    trashRel: string,
+    targetRel: string,
+    opts?: { expectedContentHash?: string }
+  ): Promise<WriteResult> {
     const fromRel = normalizeRel(trashRel);
-    if (fromRel === undefined || !isInTrash(this.project, fromRel)) {
+    if (fromRel === undefined || !isInTrash(this.project, fromRel) || isTrashInternalFile(fromRel)) {
       throw new WsError('inTrash', `来源不在回收站内：${trashRel}`);
     }
     const fromAbs = resolveInRoot(this.project.root, fromRel);
@@ -541,6 +553,12 @@ export class Workspace {
     }
     if (stat.isSymbolicLink() || !stat.isFile()) {
       throw new WsError('notFile', `不是可恢复的普通文件：${fromRel}`);
+    }
+    if (opts?.expectedContentHash) {
+      const actualHash = await hashTrashFile(fromAbs);
+      if (actualHash !== opts.expectedContentHash) {
+        throw new WsError('conflict', '回收站副本内容已变化，请重新预览后再恢复。');
+      }
     }
 
     const toRel = normalizeRel(targetRel);
@@ -557,10 +575,15 @@ export class Workspace {
       }
       throw err;
     }
+    let unlinked = false;
     try {
       await unlinkOnDisk(this.project, fromAbs);
+      unlinked = true;
     } catch (err) {
       log.warn(`已恢复到 ${toRel}，但清理回收站副本失败（原件保留）`, describeError(err));
+    }
+    if (unlinked) {
+      await removeTrashMetaEntry(this.project, fromRel);
     }
     this.project.invalidate();
     log.info(`已从回收站恢复：${toRel}`, `来源 ${fromRel}`);
@@ -838,8 +861,10 @@ export class Workspace {
     if (!plot) {
       return false;
     }
-    const dest = await trashPathFor(this.project, plotRelPath);
-    await renameOnDisk(this.project, this.project.pathOf(plotRelPath), dest);
+    const normalized = normalizeRel(plotRelPath) ?? plotRelPath;
+    const dest = await trashPathFor(this.project, normalized);
+    await renameOnDisk(this.project, this.project.pathOf(normalized), dest);
+    await recordTrashedPath(this.project, normalized, dest);
     this.project.invalidate();
     return true;
   }
@@ -1072,9 +1097,11 @@ export class Workspace {
 
     let trashed: string | undefined;
     if (current) {
-      const dest = await trashPathFor(this.project, current.relPath);
+      const normalizedPlot = normalizeRel(current.relPath) ?? current.relPath;
+      const dest = await trashPathFor(this.project, normalizedPlot);
       await fs.mkdir(path.dirname(dest), { recursive: true });
-      await copyOnDisk(this.project, this.project.pathOf(current.relPath), dest);
+      await copyOnDisk(this.project, this.project.pathOf(normalizedPlot), dest);
+      await recordTrashedPath(this.project, normalizedPlot, dest);
       trashed = this.project.relPath(dest);
     }
     // 回收站那一份照旧（永不裁剪，定稿完成提示里说的就是它）；历史版本里再存一版，编辑器的「历史」面板里

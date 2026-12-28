@@ -85,6 +85,7 @@ describe('view/trash · 回收站弹窗查找、预览与恢复', { skip: JSDOM_
       trashRel: pvReq.trashRel,
       preview: {
         ...ENTRIES[0],
+        contentHash: 'hash-003',
         previewable: true,
         content: '## 梗概\n\n夜探客栈。\n',
         targetExists: false,
@@ -122,6 +123,8 @@ describe('view/trash · 回收站弹窗查找、预览与恢复', { skip: JSDOM_
     const rsReq = sent.find((m) => m.type === 'restoreTrash');
     assert.ok(rsReq);
     assert.equal(rsReq.trashRel, ENTRIES[0].trashRel);
+    assert.equal(rsReq.targetPath, ENTRIES[0].originalPath);
+    assert.equal(rsReq.contentHash, 'hash-003');
 
     // 模拟目标存在阻断场景：按钮应禁用且显示告警
     doc.querySelector('.trash-clear').click();
@@ -137,6 +140,7 @@ describe('view/trash · 回收站弹窗查找、预览与恢复', { skip: JSDOM_
       trashRel: pvConflictReq.trashRel,
       preview: {
         ...ENTRIES[1],
+        contentHash: 'hash-001',
         previewable: true,
         content: '旧版正文。',
         targetExists: true,
@@ -149,5 +153,54 @@ describe('view/trash · 回收站弹窗查找、预览与恢复', { skip: JSDOM_
     const blockedBtn = doc.querySelector('.trash-actions button');
     assert.equal(blockedBtn.disabled, true);
     assert.ok(doc.querySelector('.trash-banner.is-warn').textContent.includes('已存在'));
+
+    // 模拟旧条目歧义：展示核对去向按钮，点击候选路径重新发 previewTrash(targetPath)
+    const ambEntry = {
+      trashRel: '.novelwarden/.trash/chapters/002-旧稿-2.txt',
+      originalPath: 'chapters/002-旧稿-2.txt',
+      deletedAt: NOW - 60 * 1000,
+      size: 200,
+      kind: 'chapter',
+      targetExists: false,
+      ambiguous: true,
+    };
+    post({ type: 'trashList', entries: [...ENTRIES, ambEntry] });
+    const ambRow = [...doc.querySelectorAll('.trash-row')].find((r) =>
+      r.dataset.trashRel === ambEntry.trashRel
+    );
+    assert.ok(ambRow.textContent.includes('去向待核对'));
+    sent.length = 0;
+    ambRow.click();
+    const pvAmbReq = sent.find((m) => m.type === 'previewTrash');
+    post({
+      type: 'trashPreview',
+      requestId: pvAmbReq.requestId,
+      trashRel: pvAmbReq.trashRel,
+      preview: {
+        ...ambEntry,
+        contentHash: 'hash-amb',
+        ambiguity: {
+          reason: '该旧回收站条目缺少原路径记录，请先核对并选择恢复去向。',
+          candidates: ['chapters/002-旧稿-2.txt', 'chapters/002-旧稿.txt'],
+        },
+        targetConfirmed: false,
+        previewable: true,
+        content: '旧稿内容。',
+        targetExists: false,
+        targetDirty: false,
+        blockedReason: '该旧回收站条目缺少原路径记录，请先核对并选择恢复去向。',
+        recoverable: ['文件本身：恢复到 chapters/002-旧稿-2.txt'],
+        unrecoverable: ['不会自动恢复对应的细纲。'],
+      },
+    });
+    assert.equal(doc.querySelector('.trash-actions button').disabled, true);
+    assert.ok(doc.querySelector('.trash-actions button').textContent.includes('请先核对恢复去向'));
+    sent.length = 0;
+    const chooseBtn = doc.querySelector('.trash-candidate-btn[data-candidate-path="chapters/002-旧稿.txt"]');
+    assert.ok(chooseBtn);
+    chooseBtn.click();
+    const pvChooseReq = sent.find((m) => m.type === 'previewTrash');
+    assert.ok(pvChooseReq);
+    assert.equal(pvChooseReq.targetPath, 'chapters/002-旧稿.txt');
   });
 });

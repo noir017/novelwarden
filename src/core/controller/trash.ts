@@ -38,16 +38,18 @@ export async function pushTrashPreview(
   c: ChatController,
   trashRel: string,
   requestId: string,
-  dirty?: string[]
+  dirty?: string[],
+  targetPath?: string
 ): Promise<void> {
   const reqId = typeof requestId === 'string' ? requestId : '';
   const rel = typeof trashRel === 'string' ? trashRel : '';
+  const chosen = typeof targetPath === 'string' && targetPath.trim() ? targetPath : undefined;
   if (!rel) {
     c.post({ type: 'trashPreview', requestId: reqId, trashRel: rel, error: '未指定要预览的回收站文件。' });
     return;
   }
   try {
-    const preview = await previewTrashFile(c.project, rel, sanitizeDirty(dirty));
+    const preview = await previewTrashFile(c.project, rel, sanitizeDirty(dirty), chosen);
     c.post({ type: 'trashPreview', requestId: reqId, trashRel: preview.trashRel, preview });
   } catch (err) {
     c.post({ type: 'trashPreview', requestId: reqId, trashRel: rel, error: describeError(err) });
@@ -57,17 +59,21 @@ export async function pushTrashPreview(
 /**
  * 确认后恢复回收站文件：
  * 1. 有任务或生成正在运行时拒绝；
- * 2. 复核目标路径、是否存在同名文件或编辑器未保存修改（有任一阻断即停止，不覆盖）；
+ * 2. 复核目标路径、副本内容指纹、旧条目歧义、是否存在同名文件或编辑器未保存修改（有任一阻断即停止，不覆盖）；
  * 3. 经 `Workspace.restoreFromTrash` 恢复；成功刷新工程状态与列表，失败保留原件可重试。
  */
 export async function restoreTrashFor(
   c: ChatController,
   trashRel: string,
   requestId: string,
-  dirty?: string[]
+  dirty?: string[],
+  targetPath?: string,
+  contentHash?: string
 ): Promise<void> {
   const reqId = typeof requestId === 'string' ? requestId : '';
   const rel = typeof trashRel === 'string' ? trashRel : '';
+  const chosen = typeof targetPath === 'string' && targetPath.trim() ? targetPath : undefined;
+  const expectedHash = typeof contentHash === 'string' && contentHash.trim() ? contentHash.trim() : undefined;
   const fail = async (targetPath: string, error: string, keptInTrash = true) => {
     c.toast(error, 'error');
     c.post({
@@ -89,9 +95,18 @@ export async function restoreTrashFor(
 
   let preview;
   try {
-    preview = await previewTrashFile(c.project, rel, sanitizeDirty(dirty));
+    preview = await previewTrashFile(c.project, rel, sanitizeDirty(dirty), chosen);
   } catch (err) {
     await fail('', describeError(err), false);
+    return;
+  }
+
+  if (expectedHash && preview.contentHash !== expectedHash) {
+    await fail(
+      preview.originalPath,
+      '回收站副本内容已变化，已停止恢复以免误恢复其他版本；请重新预览后再试。（原件仍保留在回收站）',
+      true
+    );
     return;
   }
 
@@ -101,7 +116,9 @@ export async function restoreTrashFor(
   }
 
   try {
-    await new Workspace(c.project).restoreFromTrash(preview.trashRel, preview.originalPath);
+    await new Workspace(c.project).restoreFromTrash(preview.trashRel, preview.originalPath, {
+      expectedContentHash: expectedHash ?? preview.contentHash,
+    });
   } catch (err) {
     const why = `恢复失败，原件仍保留在回收站可重试：${describeError(err)}`;
     log.warn(`恢复回收站文件失败：${preview.trashRel} → ${preview.originalPath}`, describeError(err));

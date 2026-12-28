@@ -25,6 +25,7 @@ before(async () => {
     ws: './src/core/workspace/index.ts',
     controller: './src/core/controller/index.ts',
     db: './src/core/runtime/db.ts',
+    exportBook: './src/core/features/exportBook.ts',
   });
   const settings = makeSettings({ contextWindow: 100000 });
   bundle.host.initHost(makeFakeHost({ name: 'standalone', settings: () => settings }).host);
@@ -107,6 +108,136 @@ describe('controller/trash · 列表、预览与恢复闭环', () => {
     } finally {
       nonCtrl.dispose();
       cleanup(emptyDir, bundle?.db);
+    }
+  });
+
+  test('正反顺序恢复两份同名副本、目标忽然被占用、内容变化与旧条目歧义核对闭环', async () => {
+    const iso = await makeTempProject(bundle.project, { prefix: 'ctrl-trash-a4', title: '回收站原路径回归' });
+    const isoWs = new bundle.ws.Workspace(iso.project);
+    const isoCtrl = new bundle.controller.ChatController(iso.project);
+    let msgs = [];
+    isoCtrl.attach({ kind: 'sidebar', post: (m) => msgs.push(m), reveal() {} });
+    try {
+    const ch = 'chapters/001-初遇.txt';
+    const firstTrash = `.novelwarden/.trash/${ch}`;
+    const secondTrash = '.novelwarden/.trash/chapters/001-初遇-2.txt';
+
+    // 1) 正序：先后两次删除，先恢复不带序号副本，剩余 -2 仍指向原路径且被阻断，导出只有 1 章
+    iso.write(ch, '第一版。\n');
+    await isoWs.remove(ch);
+    iso.write(ch, '第二版。\n');
+    await isoWs.remove(ch);
+
+    msgs = [];
+    await isoCtrl.handle({ type: 'previewTrash', trashRel: firstTrash, requestId: 'pv-f1', dirty: [] });
+    const pvF1 = msgs.find((m) => m.type === 'trashPreview' && m.requestId === 'pv-f1').preview;
+    assert.equal(pvF1.originalPath, ch);
+    assert.ok(pvF1.contentHash);
+
+    msgs = [];
+    await isoCtrl.handle({
+      type: 'restoreTrash',
+      trashRel: firstTrash,
+      requestId: 'rs-f1',
+      dirty: [],
+      targetPath: pvF1.originalPath,
+      contentHash: pvF1.contentHash,
+    });
+    assert.equal(msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-f1').result.ok, true);
+
+    msgs = [];
+    await isoCtrl.handle({ type: 'restoreTrash', trashRel: secondTrash, requestId: 'rs-f2', dirty: [] });
+    const rsF2 = msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-f2').result;
+    assert.equal(rsF2.ok, false);
+    assert.equal(rsF2.keptInTrash, true);
+    assert.equal(rsF2.targetPath, ch);
+    assert.equal(iso.read(ch), '第一版。\n');
+    assert.equal(iso.has('chapters/001-初遇-2.txt'), false);
+    assert.equal(iso.has(secondTrash), true);
+    assert.equal((await bundle.exportBook.previewExportBook(iso.project)).exportedCount, 1);
+
+    // 2) 反序：移走现稿，先恢复 -2 副本；再把现稿删成不带序号副本前验证内容
+    fs.unlinkSync(iso.rel(ch));
+    msgs = [];
+    await isoCtrl.handle({ type: 'previewTrash', trashRel: secondTrash, requestId: 'pv-r2', dirty: [] });
+    const pvR2 = msgs.find((m) => m.type === 'trashPreview' && m.requestId === 'pv-r2').preview;
+    assert.equal(pvR2.originalPath, ch);
+
+    // 模拟预览后目标忽然被占用：停止恢复且不覆盖，保留副本
+    iso.write(ch, '刚新建的现稿。\n');
+    msgs = [];
+    await isoCtrl.handle({
+      type: 'restoreTrash',
+      trashRel: secondTrash,
+      requestId: 'rs-r2-occupied',
+      dirty: [],
+      targetPath: pvR2.originalPath,
+      contentHash: pvR2.contentHash,
+    });
+    const rsOcc = msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-r2-occupied').result;
+    assert.equal(rsOcc.ok, false);
+    assert.equal(rsOcc.keptInTrash, true);
+    assert.equal(iso.read(ch), '刚新建的现稿。\n');
+    assert.equal(iso.has(secondTrash), true);
+
+    // 模拟预览后回收站副本内容被替换：因指纹不匹配停止恢复
+    fs.unlinkSync(iso.rel(ch));
+    iso.write(secondTrash, '中途被替换的内容。\n');
+    msgs = [];
+    await isoCtrl.handle({
+      type: 'restoreTrash',
+      trashRel: secondTrash,
+      requestId: 'rs-r2-changed',
+      dirty: [],
+      targetPath: pvR2.originalPath,
+      contentHash: pvR2.contentHash,
+    });
+    const rsChanged = msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-r2-changed').result;
+    assert.equal(rsChanged.ok, false);
+    assert.equal(rsChanged.keptInTrash, true);
+    assert.ok(rsChanged.error.includes('已变化'));
+    assert.equal(iso.has(ch), false);
+    assert.equal(iso.has(secondTrash), true);
+
+    // 3) 旧条目有歧义：未显式选定去向时拒绝恢复，选定候选去向后才允许恢复
+    const legacyTrash = '.novelwarden/.trash/chapters/002-旧稿-2.txt';
+    iso.write(legacyTrash, '旧版遗留正文。\n');
+    msgs = [];
+    await isoCtrl.handle({ type: 'restoreTrash', trashRel: legacyTrash, requestId: 'rs-amb-deny', dirty: [] });
+    const rsAmbDeny = msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-amb-deny').result;
+    assert.equal(rsAmbDeny.ok, false);
+    assert.equal(rsAmbDeny.keptInTrash, true);
+    assert.equal(iso.has('chapters/002-旧稿-2.txt'), false);
+    assert.equal(iso.has('chapters/002-旧稿.txt'), false);
+
+    msgs = [];
+    await isoCtrl.handle({
+      type: 'previewTrash',
+      trashRel: legacyTrash,
+      requestId: 'pv-amb-choose',
+      dirty: [],
+      targetPath: 'chapters/002-旧稿-2.txt',
+    });
+    const pvAmb = msgs.find((m) => m.type === 'trashPreview' && m.requestId === 'pv-amb-choose').preview;
+    assert.equal(pvAmb.targetConfirmed, true);
+    assert.equal(pvAmb.blockedReason, undefined);
+
+    msgs = [];
+    await isoCtrl.handle({
+      type: 'restoreTrash',
+      trashRel: legacyTrash,
+      requestId: 'rs-amb-ok',
+      dirty: [],
+      targetPath: pvAmb.originalPath,
+      contentHash: pvAmb.contentHash,
+    });
+    const rsAmbOk = msgs.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-amb-ok').result;
+    assert.equal(rsAmbOk.ok, true);
+    assert.equal(rsAmbOk.targetPath, 'chapters/002-旧稿-2.txt');
+    assert.equal(iso.read('chapters/002-旧稿-2.txt'), '旧版遗留正文。\n');
+    } finally {
+      isoCtrl.dispose();
+      cleanup(iso.dir, bundle?.db);
     }
   });
 });

@@ -253,9 +253,18 @@ export type InMessage =
   /** 回收站弹窗：列出 `.trash/` 中可找回的文件（只读，不提供永久删除）。 */
   | { type: 'listTrash' }
   /** 回收站弹窗：预览某条文件的可读文本及恢复范围/冲突检查（只读，带编辑器未保存路径列表）。 */
-  | { type: 'previewTrash'; trashRel: string; requestId: string; dirty?: string[] }
+  | { type: 'previewTrash'; trashRel: string; requestId: string; dirty?: string[]; targetPath?: string }
   /** 回收站弹窗：确认后经工程写盘网关恢复到原路径（目标存在或未保存时停止，不覆盖）。 */
-  | { type: 'restoreTrash'; trashRel: string; requestId: string; dirty?: string[] }
+  | {
+      type: 'restoreTrash';
+      trashRel: string;
+      requestId: string;
+      dirty?: string[];
+      /** 预览时核对过的目标路径（旧条目有歧义时必须显式选定，非歧义条目用于防目标漂移）。 */
+      targetPath?: string;
+      /** 预览时核对过的回收站副本内容指纹（sha256），防止预览与执行之间内容被替换。 */
+      contentHash?: string;
+    }
   /** 导出 TXT 弹窗：按全书、单卷或起止章号预览导出范围、统计与覆盖状态（只读、零调用）。 */
   | { type: 'previewExportBook'; requestId: string; scope?: ExportBookScope; dirty?: string[] }
   /** 导出 TXT 弹窗：按预览范围导出纯文本（目标存在且未确认覆盖时不写盘）。 */

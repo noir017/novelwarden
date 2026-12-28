@@ -24,6 +24,16 @@ export interface TrashEntryView {
   targetExists: boolean;
   /** 若由同名删除序号生成（如 `-2`），标出序号以便作者辨认。 */
   duplicateIndex?: number;
+  /** 旧条目缺少原路径记录且含重名样式后缀，恢复前需由作者核对去向。 */
+  ambiguous?: boolean;
+}
+
+/** 旧回收站条目存在原路径歧义时的说明与候选去向。 */
+export interface TrashOriginalPathAmbiguity {
+  /** 说明为何无法自动确定原路径。 */
+  reason: string;
+  /** 可供作者核对选择的候选恢复路径（规范化相对路径，去重）。 */
+  candidates: string[];
 }
 
 /** 选中一条回收站文件后的预览与恢复前检查结果。 */
@@ -34,6 +44,12 @@ export interface TrashPreviewView {
   size: number;
   kind: ArtifactKind;
   duplicateIndex?: number;
+  /** 回收站副本原字节的 sha256 指纹，用于绑定预览与恢复执行，防止期间内容被替换。 */
+  contentHash: string;
+  /** 旧条目存在原路径歧义时的说明与候选去向。 */
+  ambiguity?: TrashOriginalPathAmbiguity;
+  /** 当存在歧义时，当前预览是否已按作者显式选定的候选去向完成复核。 */
+  targetConfirmed?: boolean;
   /** 是否可展示为可读文本（二进制或超过大小上限时为 false）。 */
   previewable: boolean;
   /** 可读文本内容（超长时按上限截断并在 `truncated` 标明）。 */

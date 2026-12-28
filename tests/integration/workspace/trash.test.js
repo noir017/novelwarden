@@ -27,6 +27,7 @@ before(() => {
     project: './src/core/model/project.ts',
     ws: './src/core/workspace/index.ts',
     trash: './src/core/workspace/trash.ts',
+    exportBook: './src/core/features/exportBook.ts',
   });
   bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
 });
@@ -194,5 +195,215 @@ describe('Workspace.restoreFromTrash · 经网关恢复且失败保留原件', (
       (e) => e.code === 'outOfRoot'
     );
     assert.equal(t.has('.novelwarden/.trash/chapters/001-删过.txt'), true);
+  });
+
+  test('正反顺序恢复两份同名章节副本：原路径始终稳定，不覆盖、不丢副本且导出不多一章', async () => {
+    // 正序：先恢复不带序号的副本，剩余 -2 副本仍指向原路径并被目标占用阻断
+    {
+      const { t, ws } = await fresh('trash-dup-forward');
+      const ch = 'chapters/001-初遇.txt';
+      t.write(ch, '第一版正文。\n');
+      await ws.remove(ch);
+      t.write(ch, '第二版正文。\n');
+      await ws.remove(ch);
+
+      const firstTrash = `.novelwarden/.trash/${ch}`;
+      const secondTrash = '.novelwarden/.trash/chapters/001-初遇-2.txt';
+      const pv1 = await bundle.trash.previewTrashFile(t.project, firstTrash);
+      assert.equal(pv1.originalPath, ch);
+      assert.equal(pv1.ambiguity, undefined);
+      await ws.restoreFromTrash(firstTrash, pv1.originalPath, { expectedContentHash: pv1.contentHash });
+
+      const entries = await bundle.trash.listTrashFiles(t.project);
+      assert.equal(entries.length, 1);
+      assert.equal(entries[0].trashRel, secondTrash);
+      assert.equal(entries[0].originalPath, ch);
+      assert.equal(entries[0].duplicateIndex, 2);
+      assert.equal(entries[0].targetExists, true);
+      assert.equal(entries[0].ambiguous, undefined);
+
+      const pv2 = await bundle.trash.previewTrashFile(t.project, secondTrash);
+      assert.equal(pv2.originalPath, ch);
+      assert.equal(pv2.targetExists, true);
+      assert.ok(pv2.blockedReason.includes('已存在'));
+
+      await assert.rejects(
+        () => ws.restoreFromTrash(secondTrash, pv2.originalPath, { expectedContentHash: pv2.contentHash }),
+        (e) => e && e.code === 'exists'
+      );
+      assert.equal(t.read(ch), '第一版正文。\n');
+      assert.equal(t.has('chapters/001-初遇-2.txt'), false);
+      assert.equal(t.has(secondTrash), true);
+
+      const exp = await bundle.exportBook.previewExportBook(t.project);
+      assert.equal(exp.exportedCount, 1);
+    }
+
+    // 反序：先恢复 -2 副本，剩余不带序号副本同样被目标占用阻断
+    {
+      const { t, ws } = await fresh('trash-dup-reverse');
+      const ch = 'chapters/001-初遇.txt';
+      t.write(ch, '第一版正文。\n');
+      await ws.remove(ch);
+      t.write(ch, '第二版正文。\n');
+      await ws.remove(ch);
+
+      const firstTrash = `.novelwarden/.trash/${ch}`;
+      const secondTrash = '.novelwarden/.trash/chapters/001-初遇-2.txt';
+      const pv2 = await bundle.trash.previewTrashFile(t.project, secondTrash);
+      assert.equal(pv2.originalPath, ch);
+      assert.equal(pv2.duplicateIndex, 2);
+      await ws.restoreFromTrash(secondTrash, pv2.originalPath, { expectedContentHash: pv2.contentHash });
+
+      assert.equal(t.read(ch), '第二版正文。\n');
+      assert.equal(t.has('chapters/001-初遇-2.txt'), false);
+
+      const pv1 = await bundle.trash.previewTrashFile(t.project, firstTrash);
+      assert.equal(pv1.originalPath, ch);
+      assert.equal(pv1.targetExists, true);
+      assert.ok(pv1.blockedReason.includes('已存在'));
+
+      await assert.rejects(
+        () => ws.restoreFromTrash(firstTrash, pv1.originalPath, { expectedContentHash: pv1.contentHash }),
+        (e) => e && e.code === 'exists'
+      );
+      assert.equal(t.read(ch), '第二版正文。\n');
+      assert.equal(t.has(firstTrash), true);
+
+      const exp = await bundle.exportBook.previewExportBook(t.project);
+      assert.equal(exp.exportedCount, 1);
+    }
+  });
+
+  test('原名本来就带 -2 的文件不会被误判为重名副本，二次删除后仍稳定指向原路径', async () => {
+    const { t, ws } = await fresh('trash-literal-dash2');
+    const baseCh = 'chapters/001-番外.txt';
+    const dash2Ch = 'chapters/001-番外-2.txt';
+    t.write(baseCh, '番外一。\n');
+    t.write(dash2Ch, '番外二第一版。\n');
+    await ws.remove(baseCh);
+    await ws.remove(dash2Ch);
+    // 再次创建并删除原名带 -2 的文件，落点应为 -2-2
+    t.write(dash2Ch, '番外二第二版。\n');
+    await ws.remove(dash2Ch);
+
+    const entries = await bundle.trash.listTrashFiles(t.project);
+    const eDash2 = entries.find((e) => e.trashRel === `.novelwarden/.trash/${dash2Ch}`);
+    const eDash2Dup = entries.find((e) => e.trashRel === '.novelwarden/.trash/chapters/001-番外-2-2.txt');
+    assert.ok(eDash2 && eDash2Dup);
+    assert.equal(eDash2.originalPath, dash2Ch);
+    assert.equal(eDash2.duplicateIndex, undefined);
+    assert.equal(eDash2.ambiguous, undefined);
+    assert.equal(eDash2Dup.originalPath, dash2Ch);
+    assert.equal(eDash2Dup.duplicateIndex, 2);
+    assert.equal(eDash2Dup.ambiguous, undefined);
+
+    await ws.restoreFromTrash(eDash2.trashRel, eDash2.originalPath);
+    assert.equal(t.read(dash2Ch), '番外二第一版。\n');
+
+    const pvDup = await bundle.trash.previewTrashFile(t.project, eDash2Dup.trashRel);
+    assert.equal(pvDup.originalPath, dash2Ch);
+    assert.equal(pvDup.targetExists, true);
+    assert.ok(pvDup.blockedReason.includes('已存在'));
+  });
+
+  test('细纲两份副本（deletePlot 两次）恢复第一份后，第二份仍指向原细纲路径并阻断覆盖', async () => {
+    const { t, ws } = await fresh('trash-plot-dup');
+    const plotRel = '.novelwarden/summaries/001-初遇.md';
+    t.write(plotRel, '---\nno: 1\n---\n\n## 梗概\n\n细纲第一版。\n');
+    await ws.deletePlot(plotRel);
+    t.write(plotRel, '---\nno: 1\n---\n\n## 梗概\n\n细纲第二版。\n');
+    await ws.deletePlot(plotRel);
+
+    const firstTrash = `.novelwarden/.trash/${plotRel}`;
+    const secondTrash = '.novelwarden/.trash/.novelwarden/summaries/001-初遇-2.md';
+    await ws.restoreFromTrash(firstTrash, plotRel);
+
+    const pv2 = await bundle.trash.previewTrashFile(t.project, secondTrash);
+    assert.equal(pv2.originalPath, plotRel);
+    assert.equal(pv2.duplicateIndex, 2);
+    assert.equal(pv2.targetExists, true);
+    assert.ok(pv2.blockedReason.includes('已存在'));
+  });
+
+  test('旧条目无元数据且含 -2 后缀时标记歧义说明原因，不盲目去后缀；旧工程目录两次删除仍稳定记录', async () => {
+    // 1) 无元数据的旧条目：含 -2 后缀时标记歧义，不能一律去掉数字后缀
+    const { t, ws } = await fresh('trash-legacy-ambiguity');
+    const legacyRel = '.novelwarden/.trash/chapters/001-初遇-2.txt';
+    t.write(legacyRel, '旧版回收站里留下的副本。\n');
+    t.write('chapters/001-初遇.txt', '现有第 1 章正文。\n');
+
+    const entries = await bundle.trash.listTrashFiles(t.project);
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].originalPath, 'chapters/001-初遇-2.txt');
+    assert.equal(entries[0].ambiguous, true);
+
+    const pvDefault = await bundle.trash.previewTrashFile(t.project, legacyRel);
+    assert.ok(pvDefault.ambiguity);
+    assert.deepEqual(pvDefault.ambiguity.candidates, ['chapters/001-初遇-2.txt', 'chapters/001-初遇.txt']);
+    assert.equal(pvDefault.targetConfirmed, false);
+    assert.equal(pvDefault.blockedReason, pvDefault.ambiguity.reason);
+
+    // 作者核对并选择恢复到已存在的原路径：仍因目标存在而阻断
+    const pvOrig = await bundle.trash.previewTrashFile(t.project, legacyRel, [], 'chapters/001-初遇.txt');
+    assert.equal(pvOrig.targetConfirmed, true);
+    assert.equal(pvOrig.targetExists, true);
+    assert.ok(pvOrig.blockedReason.includes('已存在'));
+
+    // 作者核对确认原名本来就带 -2：允许恢复到该路径
+    const pvLiteral = await bundle.trash.previewTrashFile(t.project, legacyRel, [], 'chapters/001-初遇-2.txt');
+    assert.equal(pvLiteral.targetConfirmed, true);
+    assert.equal(pvLiteral.blockedReason, undefined);
+
+    // 元数据文件本身不得出现在列表或被恢复
+    t.write('.novelwarden/.trash/.trash-meta.json', '{not valid json');
+    const afterCorrupt = await bundle.trash.listTrashFiles(t.project);
+    assert.equal(afterCorrupt.some((e) => e.trashRel.endsWith('.trash-meta.json')), false);
+    await assert.rejects(
+      () => ws.restoreFromTrash('.novelwarden/.trash/.trash-meta.json', 'notes/meta.json'),
+      (e) => e && e.code === 'inTrash'
+    );
+
+    // 2) 旧工程目录（.novelforge / .novel）两次删除后先恢复第一份，第二份仍指向原路径
+    for (const legacyDir of ['.novelforge', '.novel']) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), `trash-legacy-dup-${legacyDir.slice(1)}-`));
+      dirs.push(dir);
+      fs.mkdirSync(path.join(dir, legacyDir), { recursive: true });
+      fs.mkdirSync(path.join(dir, 'chapters'), { recursive: true });
+      fs.writeFileSync(path.join(dir, legacyDir, 'project.json'), JSON.stringify({ title: '旧工程', version: 1 }), 'utf8');
+      const project = new bundle.project.NovelProject(dir);
+      const legacyWs = new bundle.ws.Workspace(project);
+      const ch = 'chapters/001-开篇.txt';
+      fs.writeFileSync(path.join(dir, ch), '旧工程第一版。\n', 'utf8');
+      await legacyWs.remove(ch);
+      fs.writeFileSync(path.join(dir, ch), '旧工程第二版。\n', 'utf8');
+      await legacyWs.remove(ch);
+
+      await legacyWs.restoreFromTrash(`${legacyDir}/.trash/${ch}`, ch);
+      const pvSecond = await bundle.trash.previewTrashFile(project, `${legacyDir}/.trash/chapters/001-开篇-2.txt`);
+      assert.equal(pvSecond.originalPath, ch);
+      assert.equal(pvSecond.duplicateIndex, 2);
+      assert.equal(pvSecond.targetExists, true);
+      assert.equal(pvSecond.ambiguity, undefined);
+    }
+  });
+
+  test('预览与执行绑定内容指纹：副本在恢复前被替换时拒绝落盘并保留原件', async () => {
+    const { t, ws } = await fresh('trash-hash-bind');
+    const ch = 'chapters/006-风雪.txt';
+    t.write(ch, '预览时看到的旧稿。\n');
+    await ws.remove(ch);
+    const trashRel = `.novelwarden/.trash/${ch}`;
+    const pv = await bundle.trash.previewTrashFile(t.project, trashRel);
+    assert.ok(pv.contentHash);
+
+    // 模拟恢复前回收站内文件被替换成另一份内容
+    t.write(trashRel, '中途被换掉的内容。\n');
+    await assert.rejects(
+      () => ws.restoreFromTrash(trashRel, pv.originalPath, { expectedContentHash: pv.contentHash }),
+      (e) => e && e.code === 'conflict'
+    );
+    assert.equal(t.has(ch), false);
+    assert.equal(t.has(trashRel), true);
   });
 });

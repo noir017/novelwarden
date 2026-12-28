@@ -24,7 +24,7 @@
 | [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库、临时文件、会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）默认挡在 Git 外面。 |
 | [gitLock.ts](gitLock.ts) | 自动同步的 git 被强杀留下的 `index.lock`：确认是自己留下、没人在用才清。 |
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
-| [trash.ts](trash.ts) | 回收站只读查询、文本预览与恢复范围/冲突分析（零写盘，细纲区分文件本身与关联叙事线计划）。 |
+| [trash.ts](trash.ts) | 回收站原路径元数据（`.trash-meta.json`）、只读查询、文本预览、内容指纹与恢复范围/歧义/冲突分析（细纲区分文件本身与关联叙事线计划）。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md`）按原文直接写，无记账。 |
@@ -81,7 +81,7 @@
 | `dropNameCopies` | 删掉一份对象文件里与文件名一致的名字副本（旧版本另记的 `name` / `title` / `no` 与标题行），原样写回不跑 handler；细纲跟着新正文改名之前调。 |
 | `finalizePlot` | 定稿反向更新正文镜像细纲（无则新建），备份旧版进 `.trash/` 与历史并刷指纹。 |
 | `restoreBytes` | 存档点按原字节退回，过守卫与乐观锁、跳过节流存历史、不跑 handler。 |
-| `restoreFromTrash` | 从回收站按原字节恢复到原路径，经 `guardCreate` 与 `COPYFILE_EXCL` 禁止覆盖，失败保留原件可重试。 |
+| `restoreFromTrash` | 从回收站按原字节恢复到原路径，复核内容指纹并经 `guardCreate` 与 `COPYFILE_EXCL` 禁止覆盖，失败保留原件可重试。 |
 | `restoreMove` | 撤销外部 agent 的一次改名：搬回原路径（带乐观锁、历史版本与批注跟着回去），不带伴生——伴生在改动账上各有一条。 |
 | `createChapter` / `createChapterAt` / `createChapters` / `ensureDraft` | 新建章节（默认 `.txt`，不写标题行：章名就是文件名）与空草稿镜像。 |
 | `writeExport` | 导出全文到 `导出/<书名>.txt`，豁免 2 MB 上限、不存历史不审阅，仍拦越界与禁写区。 |
