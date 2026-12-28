@@ -19,6 +19,7 @@ import type { ChapterLedgerDetail, LedgerOverview } from './chapterLedger';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
 import type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
+import type { ExportBookPreview, ExportBookRunResult } from './exportBook';
 import type {
   EditorOpenIntent,
   EditorPane,
@@ -362,7 +363,11 @@ export type OutMessage =
       roots?: boolean;
     }
   /** 工程级 Git 自动同步的当前状态。 */
-  | { type: 'gitSync'; status: GitSyncStatus };
+  | { type: 'gitSync'; status: GitSyncStatus }
+  /** 回 `previewExportBook`：导出 TXT 范围预览结果。 */
+  | { type: 'exportBookPreview'; requestId: string; preview?: ExportBookPreview; error?: string }
+  /** 回 `runExportBook`：导出 TXT 执行结果（或需覆盖确认提示）。 */
+  | { type: 'exportBookDone'; requestId: string; result: ExportBookRunResult };
 
 export interface WorkspaceItem {
   id: string;

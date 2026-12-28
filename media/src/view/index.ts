@@ -60,6 +60,7 @@ import { installBriefPreview, renderBriefPreview } from './briefPreview';
 import { installSlicePreview, renderSlicePreview } from './slicePreview';
 import { installImpactPreview, renderImpactPreview } from './impactPreview';
 import { installTrash, renderTrashList, renderTrashPreview, renderTrashRestored } from './trash';
+import { installExportBook, renderExportBookDone, renderExportBookPreview } from './exportBook';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
 import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
@@ -83,6 +84,7 @@ installBriefPreview();
 installSlicePreview();
 installImpactPreview();
 installTrash();
+installExportBook();
 installLogs();
 installSettings();
 installGitSync();
@@ -326,6 +328,14 @@ onAnyMessage((rawMsg) => {
       break;
     case 'trashRestored':
       renderTrashRestored(msg);
+      break;
+
+    // 导出 TXT 预览与执行弹窗（view/exportBook.ts）。
+    case 'exportBookPreview':
+      renderExportBookPreview(msg);
+      break;
+    case 'exportBookDone':
+      renderExportBookDone(msg);
       break;
 
     case 'workspaces':

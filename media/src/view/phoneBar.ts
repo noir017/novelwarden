@@ -18,6 +18,7 @@ import type { OutMessage } from '../protocol';
 import { onMessage } from '../vscodeApi';
 import { openCheckpoints } from './checkpoints';
 import { openTrash } from './trash';
+import { openExportBook } from './exportBook';
 import { setPanelOpen } from './layout';
 import type { MenuEntry } from './menubar';
 import { LIBRARY_TABS, revealSidePage, showLibrary } from './mobileNav';
@@ -176,6 +177,7 @@ function moreGroups(): { title: string; rows: MoreRow[] }[] {
         { icon: 'history', label: '版本', run: () => revealSidePage('versions') },
         { icon: 'flag', label: '存档点', run: () => openCheckpoints() },
         { icon: 'trash', label: '回收站', run: () => openTrash() },
+        { icon: 'doc', label: '导出 TXT', run: () => openExportBook({ kind: 'all' }) },
         ...(queryStats().available ? [{ icon: 'chart' as const, label: '写作统计', run: () => commandStats('openOverview') }] : []),
       ],
     },

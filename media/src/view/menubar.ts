@@ -17,6 +17,7 @@ import type { DropOptions, PaletteCommand } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
 import { openTrash } from './trash';
+import { openExportBook } from './exportBook';
 import { commandPaletteMenuEntry, quickOpenMenuEntry } from './quickOpenMenu';
 import { bookFindMenuEntry } from './bookFindMenu';
 import { annotationsMenuEntries } from './annotationsMenu';
@@ -283,6 +284,15 @@ function trashEntry(): MenuEntry {
   };
 }
 
+function exportBookEntry(): MenuEntry {
+  return {
+    label: '导出 TXT…',
+    disabled: !hasWorkspace(),
+    detail: '按全书、单卷或起止章号预览并导出纯文本',
+    run: () => openExportBook({ kind: 'all' }),
+  };
+}
+
 function saveAsEntry(): MenuEntry {
   return { label: '另存为…', action: 'saveAs', disabled: !queryEditor().hasFile };
 }
@@ -382,6 +392,7 @@ function entriesOf(key: string): MenuEntry[] {
       versionsMenuEntry(),
       checkpointsEntry(),
       trashEntry(),
+      exportBookEntry(),
       { label: '全部保存', action: 'saveAll', disabled: !ed.dirtyAny },
       { label: '自动保存', checked: ed.autoSave, run: () => commandEditor('toggleAutoSave') },
       { label: 'sep' },

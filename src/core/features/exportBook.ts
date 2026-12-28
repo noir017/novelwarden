@@ -1,15 +1,16 @@
 /**
- * 导出全文（2026-10-24）：把全部章节按章号拼成一份纯文本，写到工程根下的 `导出/<书名>.txt`。**零调用。**
+ * 导出 TXT（支持全书、单卷或起止章号先预览后导出；零调用）。
  *
- * 作者定的三条：
- * - **写进工程目录**，不弹另存为、不走浏览器下载——三个形态一个样；重复导出直接覆盖（`Workspace.writeExport`）。
- * - **章标题写成「第一章 楔子」**（汉字章号，网文 txt 最常见的写法）；没起名的章只写「第一章」。
- *   标题本身已经是「第…章」开头的（导入的原稿常这样起名）照原样，不再套一层。
+ * - **写进工程目录 `导出/`**，不弹另存为、不走浏览器下载——全书落点仍为 `导出/<书名>.txt`，
+ *   单卷与章号范围导出采用明确区分的文件名（`导出/<书名>-<卷名>.txt`、`导出/<书名>-第A-B章.txt` 等）。
+ * - **预览与导出共用同一套组装逻辑**（`prepareExportBook`）：确保预览中的首尾章、章数、总字数、
+ *   跳过空章与实际写入的 TXT 严格一致。
+ * - **章标题写成「第一章 楔子」**（汉字章号）；没起名的章只写「第一章」；标题已带「第…章」的照原样。
  * - 分了卷的书，进一卷之前单起一行卷名（卷 = 章节根下的一级目录，更深的子目录只是收纳、不出行）。
- *
- * 开头一行书名（`《书名》`，manifest 里的作品名，没有就用目录名），有作者名再起一行。正文照磁盘上的原样（markdown
- * 正文去掉 `# 标题` 行），没有正文的章不放进去、在提示里说一句。读的是磁盘：编辑器里没保存的改动不在里面。
+ * - 读的是磁盘：编辑器里没保存的改动不在里面，预览阶段据前端传来的 `dirty` 列表明确提示。
+ * - 经唯一写盘网关 `Workspace.writeExport` 落盘（第 7 条）；交互式导出目标同名覆盖前需经作者确认（第 3 条）。
  */
+import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getHost } from '../host';
 import { countWords, sanitizeFileName } from '../model/fs';
@@ -17,8 +18,16 @@ import { isFallbackChapterTitle } from '../model/pipeline';
 import { NovelProject } from '../model/project';
 import { cnNumber } from '../model/timelineFile';
 import { Chapter } from '../model/types';
+import type {
+  ExportBookPreview,
+  ExportBookRunResult,
+  ExportBookScope,
+  ExportChapterRef,
+  ExportVolumeOption,
+} from '../protocol/exportBook';
 import { scoped } from '../runtime/logger';
 import { Workspace } from '../workspace';
+import { normalizeRel } from '../workspace/kind';
 import { formatWordCount } from './bookText';
 
 const log = scoped('导出');
@@ -37,7 +46,7 @@ export function exportHeading(chapter: Pick<Chapter, 'order' | 'title'>): string
 }
 
 /** 这一章所在的卷（章节根下的一级目录名）；直接放在章节根下的是 `''`。 */
-function volumeOf(project: NovelProject, chapter: Chapter): string {
+export function volumeOfChapter(project: NovelProject, chapter: Chapter): string {
   const under = path.relative(project.chaptersDir, project.pathOf(chapter.relPath)).replace(/\\/g, '/');
   const parts = under.split('/');
   return parts.length > 1 && parts[0] !== '..' ? parts[0] : '';
@@ -49,6 +58,325 @@ function bookTitleOf(project: NovelProject, manifestTitle: string): string {
   return title && title !== '未命名' ? title : path.basename(project.root) || '未命名';
 }
 
+/** 清洗外部传入的导出范围；缺席或无法识别时退回全书。 */
+export function sanitizeExportScope(raw: unknown): ExportBookScope {
+  if (!raw || typeof raw !== 'object') {
+    return { kind: 'all' };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind === 'volume') {
+    return { kind: 'volume', volume: typeof obj.volume === 'string' ? obj.volume : '' };
+  }
+  if (obj.kind === 'range') {
+    const from = typeof obj.from === 'number' && Number.isFinite(obj.from) ? obj.from : undefined;
+    const to = typeof obj.to === 'number' && Number.isFinite(obj.to) ? obj.to : undefined;
+    return { kind: 'range', ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) };
+  }
+  return { kind: 'all' };
+}
+
+/** 按范围生成目标文件名：全书保持 `<书名>.txt`，单卷与起止章号带后缀明确区分。 */
+export function exportFileName(bookTitle: string, scope: ExportBookScope): string {
+  if (scope.kind === 'all') {
+    return `${sanitizeFileName(bookTitle)}.txt`;
+  }
+  if (scope.kind === 'volume') {
+    const label = scope.volume.trim() || '未分卷';
+    return `${sanitizeFileName(`${bookTitle}-${label}`)}.txt`;
+  }
+  const { from, to } = scope;
+  const fromOk = from !== undefined && Number.isInteger(from) && from > 0;
+  const toOk = to !== undefined && Number.isInteger(to) && to > 0;
+  let suffix = '按章范围';
+  if (fromOk && toOk) {
+    suffix = from === to ? `第${from}章` : `第${from}-${to}章`;
+  } else if (fromOk) {
+    suffix = `第${from}章起`;
+  } else if (toOk) {
+    suffix = `至第${to}章`;
+  }
+  return `${sanitizeFileName(`${bookTitle}-${suffix}`)}.txt`;
+}
+
+/** 生成工作区相对路径 `导出/<文件名>`。 */
+export function exportTargetRel(project: NovelProject, bookTitle: string, scope: ExportBookScope): string {
+  return `${project.relPath(project.exportDir)}/${exportFileName(bookTitle, scope)}`;
+}
+
+function scopeDescription(scope: ExportBookScope): string {
+  if (scope.kind === 'all') {
+    return '全文';
+  }
+  if (scope.kind === 'volume') {
+    return `分卷「${scope.volume.trim() || '未分卷'}」`;
+  }
+  const { from, to } = scope;
+  if (from !== undefined && to !== undefined) {
+    return from === to ? `第 ${from} 章` : `第 ${from}–${to} 章`;
+  }
+  if (from !== undefined) {
+    return `第 ${from} 章起`;
+  }
+  if (to !== undefined) {
+    return `至第 ${to} 章`;
+  }
+  return '所选范围';
+}
+
+async function fileExists(absPath: string): Promise<boolean> {
+  try {
+    await fs.stat(absPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 按与工程页一致的规则列出可选分卷（按卷内最小章号排序，空卷殿后；完全未分卷时返回空数组）。 */
+function collectVolumeOptions(
+  project: NovelProject,
+  chapters: readonly Chapter[],
+  volumeNames: readonly string[]
+): ExportVolumeOption[] {
+  const stats = new Map<string, { chapters: number; from: number; to: number }>();
+  for (const ch of chapters) {
+    const v = volumeOfChapter(project, ch);
+    const cur = stats.get(v);
+    if (cur) {
+      cur.chapters += 1;
+      cur.from = Math.min(cur.from, ch.order);
+      cur.to = Math.max(cur.to, ch.order);
+    } else {
+      stats.set(v, { chapters: 1, from: ch.order, to: ch.order });
+    }
+  }
+  const filled = [...stats.keys()].sort((a, b) => stats.get(a)!.from - stats.get(b)!.from);
+  const empty = volumeNames.filter((n) => !stats.has(n));
+  if (empty.length === 0 && filled.every((n) => n === '')) {
+    return [];
+  }
+  return [...filled, ...empty].map((name) => {
+    const s = stats.get(name);
+    return {
+      name,
+      label: name || '未分卷',
+      chapters: s?.chapters ?? 0,
+      ...(s ? { from: s.from, to: s.to } : {}),
+    };
+  });
+}
+
+interface PreparedExport {
+  preview: ExportBookPreview;
+  content?: string;
+}
+
+/** 预览与写盘共用的唯一组装入口：范围筛选、统计、空章/未保存识别与正文拼接全部在此完成。 */
+async function prepareExportBook(
+  project: NovelProject,
+  rawScope: ExportBookScope = { kind: 'all' },
+  dirtyPaths: readonly string[] = []
+): Promise<PreparedExport> {
+  const scope = sanitizeExportScope(rawScope);
+  project.invalidate();
+  const [chapters, volumeNames, manifest] = await Promise.all([
+    project.listChapters(),
+    project.listVolumes(),
+    project.readManifest(),
+  ]);
+  const bookTitle = bookTitleOf(project, manifest.title);
+  const volumes = collectVolumeOptions(project, chapters, volumeNames);
+  const chapterBounds =
+    chapters.length > 0
+      ? { min: chapters[0].order, max: chapters[chapters.length - 1].order, total: chapters.length }
+      : undefined;
+  const targetRel = exportTargetRel(project, bookTitle, scope);
+  const targetExists = await fileExists(project.pathOf(targetRel));
+
+  const dirtySet = new Set(
+    dirtyPaths
+      .map((p) => (typeof p === 'string' ? normalizeRel(p) : undefined))
+      .filter((p): p is string => !!p)
+  );
+
+  let emptyReason: string | undefined;
+  let matched: Chapter[] = [];
+
+  if (chapters.length === 0) {
+    emptyReason = '还没有章节，没有可导出的。';
+  } else if (scope.kind === 'all') {
+    matched = chapters;
+  } else if (scope.kind === 'volume') {
+    if (volumes.length === 0) {
+      emptyReason = '当前工程还没有分卷，请改用全书或起止章号导出。';
+    } else {
+      matched = chapters.filter((ch) => volumeOfChapter(project, ch) === scope.volume);
+      if (matched.length === 0) {
+        emptyReason = `所选卷「${scope.volume.trim() || '未分卷'}」还没有章节，没有可导出的。`;
+      }
+    }
+  } else {
+    const { from, to } = scope;
+    if (from !== undefined && (!Number.isInteger(from) || from <= 0)) {
+      emptyReason = '起始章号必须是正整数。';
+    } else if (to !== undefined && (!Number.isInteger(to) || to <= 0)) {
+      emptyReason = '结束章号必须是正整数。';
+    } else if (from === undefined && to === undefined) {
+      emptyReason = '请填写起始章号或结束章号。';
+    } else if (from !== undefined && to !== undefined && from > to) {
+      emptyReason = `起始章号（第 ${from} 章）不能大于结束章号（第 ${to} 章）。`;
+    } else {
+      matched = chapters.filter(
+        (ch) => (from === undefined || ch.order >= from) && (to === undefined || ch.order <= to)
+      );
+      if (matched.length === 0) {
+        emptyReason = `${scopeDescription(scope)}内没有章节，没有可导出的。`;
+      }
+    }
+  }
+
+  const blocks: string[] = [`《${bookTitle}》`];
+  if (manifest.author.trim()) {
+    blocks[0] += `\n作者：${manifest.author.trim()}`;
+  }
+
+  let currentVolume = '';
+  let exportedCount = 0;
+  let totalWords = 0;
+  let firstChapter: ExportChapterRef | undefined;
+  let lastChapter: ExportChapterRef | undefined;
+  const skippedEmpty: ExportChapterRef[] = [];
+  const unsavedInScope: ExportChapterRef[] = [];
+  const matchedNormPaths = new Set<string>();
+
+  for (const chapter of matched) {
+    const volume = volumeOfChapter(project, chapter);
+    const ref: ExportChapterRef = {
+      order: chapter.order,
+      title: chapter.title,
+      heading: exportHeading(chapter),
+      relPath: chapter.relPath,
+      volume,
+    };
+    const norm = normalizeRel(chapter.relPath);
+    if (norm) {
+      matchedNormPaths.add(norm);
+      if (dirtySet.has(norm)) {
+        unsavedInScope.push(ref);
+      }
+    }
+    const body = (await project.readChapterText(chapter)).replace(/\r\n?/g, '\n').trim();
+    if (!body) {
+      skippedEmpty.push(ref);
+      continue;
+    }
+    if (volume && volume !== currentVolume) {
+      blocks.push(volume);
+    }
+    currentVolume = volume;
+    blocks.push(`${ref.heading}\n\n${body}`);
+    if (!firstChapter) {
+      firstChapter = ref;
+    }
+    lastChapter = ref;
+    exportedCount += 1;
+    totalWords += countWords(body);
+  }
+
+  let unsavedOutsideCount = 0;
+  for (const p of dirtySet) {
+    if (!matchedNormPaths.has(p)) {
+      unsavedOutsideCount += 1;
+    }
+  }
+
+  if (!emptyReason && exportedCount === 0) {
+    emptyReason =
+      scope.kind === 'all'
+        ? `${matched.length} 章都还没有正文，没有可导出的。`
+        : `${scopeDescription(scope)}内的 ${matched.length} 章都还没有正文，没有可导出的。`;
+  }
+
+  const preview: ExportBookPreview = {
+    bookTitle,
+    scope,
+    volumes,
+    ...(chapterBounds ? { chapterBounds } : {}),
+    targetRel,
+    targetExists,
+    matchedCount: matched.length,
+    exportedCount,
+    totalWords,
+    ...(firstChapter ? { firstChapter } : {}),
+    ...(lastChapter ? { lastChapter } : {}),
+    skippedEmpty,
+    unsavedInScope,
+    unsavedOutsideCount,
+    ...(emptyReason ? { emptyReason } : {}),
+  };
+
+  const content = emptyReason || exportedCount === 0 ? undefined : `${blocks.join('\n\n')}\n`;
+  return { preview, content };
+}
+
+/** 只读预览导出范围、统计与覆盖/未保存状态（零调用、不写盘）。 */
+export async function previewExportBook(
+  project: NovelProject,
+  scope: ExportBookScope = { kind: 'all' },
+  dirtyPaths: readonly string[] = []
+): Promise<ExportBookPreview> {
+  const { preview } = await prepareExportBook(project, scope, dirtyPaths);
+  return preview;
+}
+
+export interface ExecuteExportOptions {
+  scope?: ExportBookScope;
+  /** 目标文件已存在时是否已获作者覆盖确认；默认 false（遇同名文件不写盘并返回 `needsConfirm: true`）。 */
+  allowOverwrite?: boolean;
+  dirty?: readonly string[];
+}
+
+/** 弹窗确认后执行的导出入口：严格校验空范围与同名覆盖，经 `Workspace.writeExport` 写盘。 */
+export async function executeExportBook(
+  project: NovelProject,
+  opts: ExecuteExportOptions = {}
+): Promise<ExportBookRunResult> {
+  const scope = sanitizeExportScope(opts.scope);
+  const { preview, content } = await prepareExportBook(project, scope, opts.dirty);
+  if (preview.emptyReason || !content) {
+    return {
+      ok: false,
+      rel: preview.targetRel,
+      error: preview.emptyReason ?? '没有可导出的正文。',
+    };
+  }
+  if (preview.targetExists && !opts.allowOverwrite) {
+    return {
+      ok: false,
+      needsConfirm: true,
+      rel: preview.targetRel,
+      chapters: preview.exportedCount,
+      skipped: preview.skippedEmpty.length,
+      words: preview.totalWords,
+      error: `目标文件「${preview.targetRel}」已存在，请确认覆盖后再导出。`,
+    };
+  }
+
+  const rel = await new Workspace(project).writeExport(preview.targetRel, content);
+  const skipped = preview.skippedEmpty.length;
+  log.info(
+    `导出${scopeDescription(scope)} ${preview.exportedCount} 章`,
+    `${rel}｜${formatWordCount(preview.totalWords)}${skipped > 0 ? `｜跳过 ${skipped} 章空章` : ''}`
+  );
+  return {
+    ok: true,
+    rel,
+    chapters: preview.exportedCount,
+    skipped,
+    words: preview.totalWords,
+  };
+}
+
 export interface ExportResult {
   /** 写到哪了（工作区相对路径）。 */
   rel: string;
@@ -58,53 +386,50 @@ export interface ExportResult {
   skipped: number;
 }
 
-/** 工程页章节组右键「导出全文（txt）」。没有章节、全是空章时只提示，不写文件。 */
-export async function exportBookText(project: NovelProject): Promise<ExportResult | undefined> {
-  project.invalidate();
-  const chapters = await project.listChapters();
-  if (chapters.length === 0) {
-    getHost().toast('还没有章节，没有可导出的。', 'error');
+export interface ExportBookOptions {
+  scope?: ExportBookScope;
+  /** 同名文件已存在时是否先经 `Host.confirm` 确认覆盖（默认 false，保持原 `exportBookText(project)` 兼容）。 */
+  confirmOverwrite?: boolean;
+  dirty?: readonly string[];
+}
+
+/**
+ * 兼容原「导出全文（txt）」入口（`exportBookText(project)` 不带参数时行为与输出格式完全不变）。
+ * 支持传入 `scope` 与 `confirmOverwrite`（同名覆盖前经宿主弹窗确认，取消不写盘）。
+ */
+export async function exportBookText(
+  project: NovelProject,
+  opts: ExportBookOptions = {}
+): Promise<ExportResult | undefined> {
+  const scope = sanitizeExportScope(opts.scope);
+  const { preview, content } = await prepareExportBook(project, scope, opts.dirty);
+  if (preview.emptyReason || !content) {
+    getHost().toast(preview.emptyReason ?? '没有可导出的正文。', 'error');
     return undefined;
   }
 
-  const manifest = await project.readManifest();
-  const title = bookTitleOf(project, manifest.title);
-  const blocks: string[] = [`《${title}》`];
-  if (manifest.author.trim()) {
-    blocks[0] += `\n作者：${manifest.author.trim()}`;
+  if (opts.confirmOverwrite && preview.targetExists) {
+    const picked = await getHost().confirm(
+      `目标文件「${preview.targetRel}」已存在，是否覆盖？`,
+      ['覆盖导出'],
+      {
+        modal: true,
+        detail: `将写入 ${preview.exportedCount} 章（${formatWordCount(preview.totalWords)}），取消不会改动原文件。`,
+      }
+    );
+    if (picked !== '覆盖导出') {
+      return undefined;
+    }
   }
 
-  let volume = '';
-  let exported = 0;
-  let skipped = 0;
-  let words = 0;
-  for (const chapter of chapters) {
-    const body = (await project.readChapterText(chapter)).replace(/\r\n?/g, '\n').trim();
-    if (!body) {
-      skipped++;
-      continue;
-    }
-    const v = volumeOf(project, chapter);
-    if (v && v !== volume) {
-      blocks.push(v);
-    }
-    volume = v;
-    blocks.push(`${exportHeading(chapter)}\n\n${body}`);
-    exported++;
-    words += countWords(body);
-  }
-  if (exported === 0) {
-    getHost().toast(`${chapters.length} 章都还没有正文，没有可导出的。`, 'error');
-    return undefined;
-  }
-
-  const rel = await new Workspace(project).writeExport(
-    `${project.relPath(project.exportDir)}/${sanitizeFileName(title)}.txt`,
-    `${blocks.join('\n\n')}\n`
-  );
-  log.info(`导出全文 ${exported} 章`, `${rel}｜${formatWordCount(words)}${skipped > 0 ? `｜跳过 ${skipped} 章空章` : ''}`);
+  const rel = await new Workspace(project).writeExport(preview.targetRel, content);
+  const exported = preview.exportedCount;
+  const skipped = preview.skippedEmpty.length;
+  const words = preview.totalWords;
+  const label = scopeDescription(scope);
+  log.info(`导出${label} ${exported} 章`, `${rel}｜${formatWordCount(words)}${skipped > 0 ? `｜跳过 ${skipped} 章空章` : ''}`);
   getHost().toast(
-    `已导出全文：${rel}（${exported} 章，${formatWordCount(words)}）${skipped > 0 ? `；${skipped} 章没有正文，没放进去` : ''}`
+    `已导出${label}：${rel}（${exported} 章，${formatWordCount(words)}）${skipped > 0 ? `；${skipped} 章没有正文，没放进去` : ''}`
   );
   return { rel, chapters: exported, skipped };
 }

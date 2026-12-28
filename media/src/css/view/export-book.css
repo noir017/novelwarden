@@ -1,0 +1,262 @@
+/*
+ * 导出 TXT 预览弹窗（view/exportBook.ts）。借 providerModal 遮罩，宽度挂在 :has() 上。
+ */
+
+.modal:has(> .modal-body > .eb-panel) {
+  max-width: 640px;
+  width: min(640px, 94vw);
+}
+
+.eb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.eb-lead,
+.eb-note,
+.eb-empty,
+.eb-confirm-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.eb-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.eb-mode-btn {
+  flex: 1 1 92px;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.eb-mode-btn:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+
+.eb-mode-btn.is-active {
+  border-color: var(--vscode-focusBorder, #007acc);
+  background: var(--vscode-list-activeSelectionBackground, rgba(0, 122, 204, 0.16));
+  font-weight: 600;
+}
+
+.eb-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eb-label {
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.eb-select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.eb-range-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.eb-range-field {
+  flex: 1 1 110px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.eb-num {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.eb-range-dash {
+  padding-bottom: 7px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.eb-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: var(--radius);
+}
+
+.eb-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.eb-target-label {
+  color: var(--vscode-descriptionForeground, #888);
+  flex: 0 0 auto;
+}
+
+.eb-target-path {
+  flex: 1 1 180px;
+  min-width: 0;
+  word-break: break-all;
+  font-size: 12px;
+}
+
+.eb-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.eb-badge.is-warn {
+  background: rgba(210, 140, 20, 0.16);
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  border: 1px solid rgba(210, 140, 20, 0.35);
+}
+
+.eb-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.eb-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  background: var(--vscode-editor-inactiveSelectionBackground, rgba(128, 128, 128, 0.08));
+}
+
+.eb-stat-span {
+  grid-column: 1 / -1;
+}
+
+.eb-stat-label {
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground, #888);
+}
+
+.eb-stat-value {
+  font-size: 13px;
+  font-weight: 600;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.eb-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.2));
+  font-size: 12px;
+}
+
+.eb-detail-title {
+  font-weight: 600;
+}
+
+.eb-detail-list {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 110px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.eb-banner {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.eb-banner.is-warn {
+  background: rgba(210, 140, 20, 0.14);
+  border: 1px solid rgba(210, 140, 20, 0.4);
+}
+
+.eb-banner.is-ok {
+  background: rgba(60, 160, 90, 0.14);
+  border: 1px solid rgba(60, 160, 90, 0.4);
+}
+
+.eb-confirm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius);
+  background: rgba(210, 140, 20, 0.14);
+  border: 1px solid rgba(210, 140, 20, 0.45);
+}
+
+.eb-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.eb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.eb-spacer {
+  flex: 1 1 auto;
+}
+
+@media (max-width: 520px) {
+  .eb-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .eb-range-dash {
+    padding-bottom: 0;
+  }
+
+  .eb-actions {
+    justify-content: flex-end;
+  }
+
+  .eb-spacer {
+    display: none;
+  }
+}

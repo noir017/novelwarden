@@ -147,4 +147,180 @@ describe('导出全文', () => {
       assert.ok(text.includes('第十二章 长章'));
     });
   });
+
+  describe('GH-11 · 按全书/单卷/起止章号预览、分段导出、同名覆盖确认与空范围拦截', () => {
+    let t2;
+    let proj2;
+
+    before(async () => {
+      t2 = await makeTempProject(bundle.project, { prefix: 'export-book-gh11', title: '雾港夜行' });
+      proj2 = t2.project;
+      t2.write('chapters/001-雨夜.md', '# 雨夜\n\n码头灯火微明。\n');
+      t2.write('chapters/002.txt', '汽笛声响起。\r\n\r\n他登上甲板。\r\n');
+      t2.write('chapters/第一卷/003-入港.txt', '雾气笼罩长堤。\n');
+      t2.write('chapters/第一卷/004-空章.txt', '   \n');
+      t2.write('chapters/第一卷/深处/005-第五章-旧信.txt', '信封上盖着旧邮戳。\n');
+      t2.write('chapters/第二卷/006-暗潮.txt', '钟楼敲了三下。\n');
+      t2.write('chapters/第二卷/007-未写.txt', '');
+      t2.write('chapters/空卷/.gitkeep', '');
+      proj2.invalidate();
+    });
+
+    after(() => cleanup(t2.dir));
+
+    test('全书预览准确给出首尾章、导出章数、总字数、跳过空章列表与未保存提示', async () => {
+      const pv = await bundle.exportBook.previewExportBook(
+        proj2,
+        { kind: 'all' },
+        ['chapters/第一卷/003-入港.txt', 'characters/林深.md']
+      );
+      assert.equal(pv.targetRel, '导出/雾港夜行.txt');
+      assert.equal(pv.targetExists, false);
+      assert.equal(pv.matchedCount, 7);
+      assert.equal(pv.exportedCount, 5);
+      assert.equal(pv.firstChapter.heading, '第一章 雨夜');
+      assert.equal(pv.lastChapter.heading, '第六章 暗潮');
+      assert.deepEqual(
+        pv.skippedEmpty.map((c) => c.heading),
+        ['第四章 空章', '第七章 未写']
+      );
+      assert.deepEqual(
+        pv.unsavedInScope.map((c) => c.heading),
+        ['第三章 入港']
+      );
+      assert.equal(pv.unsavedOutsideCount, 1);
+      assert.equal(pv.emptyReason, undefined);
+      assert.ok(pv.totalWords > 0);
+      assert.deepEqual(
+        pv.volumes.map((v) => v.label),
+        ['未分卷', '第一卷', '第二卷', '空卷']
+      );
+    });
+
+    test('单卷预览与导出严格一致，保留卷名行与原排版且不混入其他卷', async () => {
+      const scope = { kind: 'volume', volume: '第一卷' };
+      const pv = await bundle.exportBook.previewExportBook(proj2, scope);
+      assert.equal(pv.targetRel, '导出/雾港夜行-第一卷.txt');
+      assert.equal(pv.exportedCount, 2);
+      assert.equal(pv.firstChapter.heading, '第三章 入港');
+      assert.equal(pv.lastChapter.heading, '第五章-旧信');
+      assert.deepEqual(
+        pv.skippedEmpty.map((c) => c.heading),
+        ['第四章 空章']
+      );
+
+      const res = await bundle.exportBook.executeExportBook(proj2, { scope });
+      assert.equal(res.ok, true);
+      assert.equal(res.rel, '导出/雾港夜行-第一卷.txt');
+      assert.equal(res.chapters, 2);
+      assert.equal(res.skipped, 1);
+
+      const txt = t2.read('导出/雾港夜行-第一卷.txt');
+      assert.equal(
+        txt,
+        [
+          '《雾港夜行》\n作者：测试',
+          '第一卷',
+          '第三章 入港\n\n雾气笼罩长堤。',
+          '第五章-旧信\n\n信封上盖着旧邮戳。',
+        ].join('\n\n') + '\n'
+      );
+      assert.ok(!txt.includes('第一章 雨夜'));
+      assert.ok(!txt.includes('第六章 暗潮'));
+      assert.ok(!txt.includes('第四章 空章'));
+    });
+
+    test('起止章号跨卷导出保留卷名行与章标题，文件名明确区分', async () => {
+      const scope = { kind: 'range', from: 2, to: 6 };
+      const pv = await bundle.exportBook.previewExportBook(proj2, scope);
+      assert.equal(pv.targetRel, '导出/雾港夜行-第2-6章.txt');
+      assert.equal(pv.exportedCount, 4);
+      assert.equal(pv.firstChapter.heading, '第二章');
+      assert.equal(pv.lastChapter.heading, '第六章 暗潮');
+      assert.deepEqual(
+        pv.skippedEmpty.map((c) => c.heading),
+        ['第四章 空章']
+      );
+
+      const res = await bundle.exportBook.executeExportBook(proj2, { scope });
+      assert.equal(res.ok, true);
+      assert.equal(res.rel, '导出/雾港夜行-第2-6章.txt');
+
+      const txt = t2.read('导出/雾港夜行-第2-6章.txt');
+      assert.equal(
+        txt,
+        [
+          '《雾港夜行》\n作者：测试',
+          '第二章\n\n汽笛声响起。\n\n他登上甲板。',
+          '第一卷',
+          '第三章 入港\n\n雾气笼罩长堤。',
+          '第五章-旧信\n\n信封上盖着旧邮戳。',
+          '第二卷',
+          '第六章 暗潮\n\n钟楼敲了三下。',
+        ].join('\n\n') + '\n'
+      );
+      assert.ok(!txt.includes('第一章 雨夜'));
+    });
+
+    test('同名文件覆盖前拦截并要求确认：取消不改原文件，确认后写入新内容', async () => {
+      const scope = { kind: 'volume', volume: '第一卷' };
+      t2.write('导出/雾港夜行-第一卷.txt', '旧版手工备份内容，取消时不得覆盖。\n');
+
+      const pv = await bundle.exportBook.previewExportBook(proj2, scope);
+      assert.equal(pv.targetExists, true);
+
+      // 未带 allowOverwrite 时拒绝写盘并返回 needsConfirm
+      const blocked = await bundle.exportBook.executeExportBook(proj2, { scope, allowOverwrite: false });
+      assert.equal(blocked.ok, false);
+      assert.equal(blocked.needsConfirm, true);
+      assert.equal(t2.read('导出/雾港夜行-第一卷.txt'), '旧版手工备份内容，取消时不得覆盖。\n');
+
+      // exportBookText(confirmOverwrite: true) 取消时不改原文件
+      h.expect({ confirms: [undefined] });
+      const cancelled = await bundle.exportBook.exportBookText(proj2, { scope, confirmOverwrite: true });
+      assert.equal(cancelled, undefined);
+      assert.equal(t2.read('导出/雾港夜行-第一卷.txt'), '旧版手工备份内容，取消时不得覆盖。\n');
+
+      // 带 allowOverwrite: true 时覆盖成功
+      const written = await bundle.exportBook.executeExportBook(proj2, { scope, allowOverwrite: true });
+      assert.equal(written.ok, true);
+      assert.ok(t2.read('导出/雾港夜行-第一卷.txt').includes('第三章 入港'));
+    });
+
+    test('空范围、反向区间、全空章范围均拦截提示且不写盘', async () => {
+      // 1. 反向区间
+      const reversed = { kind: 'range', from: 6, to: 2 };
+      const pvRev = await bundle.exportBook.previewExportBook(proj2, reversed);
+      assert.ok(pvRev.emptyReason.includes('不能大于'));
+      const runRev = await bundle.exportBook.executeExportBook(proj2, { scope: reversed });
+      assert.equal(runRev.ok, false);
+      assert.equal(t2.has('导出/雾港夜行-第6-2章.txt'), false);
+
+      // 2. 范围内无章
+      const outOfBounds = { kind: 'range', from: 20, to: 30 };
+      const pvOut = await bundle.exportBook.previewExportBook(proj2, outOfBounds);
+      assert.ok(pvOut.emptyReason.includes('没有章节'));
+      const runOut = await bundle.exportBook.executeExportBook(proj2, { scope: outOfBounds });
+      assert.equal(runOut.ok, false);
+      assert.equal(t2.has('导出/雾港夜行-第20-30章.txt'), false);
+
+      // 3. 范围内全是空章
+      const onlyEmpty = { kind: 'range', from: 7, to: 7 };
+      const pvEmpty = await bundle.exportBook.previewExportBook(proj2, onlyEmpty);
+      assert.equal(pvEmpty.exportedCount, 0);
+      assert.equal(pvEmpty.skippedEmpty.length, 1);
+      assert.ok(pvEmpty.emptyReason.includes('还没有正文'));
+      const runEmpty = await bundle.exportBook.executeExportBook(proj2, { scope: onlyEmpty });
+      assert.equal(runEmpty.ok, false);
+      assert.equal(t2.has('导出/雾港夜行-第7章.txt'), false);
+
+      // 4. 空卷
+      const emptyVol = { kind: 'volume', volume: '空卷' };
+      const pvVol = await bundle.exportBook.previewExportBook(proj2, emptyVol);
+      assert.ok(pvVol.emptyReason.includes('还没有章节'));
+      const runVol = await bundle.exportBook.executeExportBook(proj2, { scope: emptyVol });
+      assert.equal(runVol.ok, false);
+      assert.equal(t2.has('导出/雾港夜行-空卷.txt'), false);
+    });
+  });
 });
