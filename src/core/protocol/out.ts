@@ -20,6 +20,7 @@ import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
 import type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
 import type { ExportBookPreview, ExportBookRunResult } from './exportBook';
+import type { CandidateReviewDetail, CandidateReviewErrorCode, CandidateReviewIndex } from './candidateReview';
 import type {
   EditorOpenIntent,
   EditorPane,
@@ -367,7 +368,25 @@ export type OutMessage =
   /** 回 `previewExportBook`：导出 TXT 范围预览结果。 */
   | { type: 'exportBookPreview'; requestId: string; preview?: ExportBookPreview; error?: string }
   /** 回 `runExportBook`：导出 TXT 执行结果（或需覆盖确认提示）。 */
-  | { type: 'exportBookDone'; requestId: string; result: ExportBookRunResult };
+  | { type: 'exportBookDone'; requestId: string; result: ExportBookRunResult }
+  /**
+   * 独立候选稿索引（回 `requestCandidateIndex`，也可在首次连接/重连/变更后主动推送）。
+   * `seq` 为工程内单调递增序号；不含正文、原稿、版本列表或匿名分享引用。
+   */
+  | { type: 'candidateIndex'; requestId?: string; seq: number; index?: CandidateReviewIndex; error?: string }
+  /**
+   * 固定版本候选稿详情（回 `requestCandidateDetail`）。仅回给请求窗口（`REQUESTER_ONLY`）；
+   * 失败时区分 `errorCode` 并带可展示说明，单稿异常不阻断其他稿。
+   */
+  | {
+      type: 'candidateDetail';
+      requestId: string;
+      id: string;
+      version: number;
+      detail?: CandidateReviewDetail;
+      error?: string;
+      errorCode?: CandidateReviewErrorCode;
+    };
 
 export interface WorkspaceItem {
   id: string;

@@ -276,6 +276,10 @@ export type InMessage =
       guard?: ExportBookGuard;
       dirty?: string[];
     }
+  /** 作者审阅候选稿：请求当前工程的轻量候选稿索引（只读、零调用），回 `candidateIndex`。 */
+  | { type: 'requestCandidateIndex'; requestId?: string }
+  /** 作者审阅候选稿：按合法稿号与正整数版号读取固定版本全文与摘要（只读、只回请求窗口），回 `candidateDetail`。 */
+  | { type: 'requestCandidateDetail'; requestId: string; id: string; version: number }
   /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。
