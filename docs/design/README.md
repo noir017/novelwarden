@@ -8,14 +8,15 @@
 - 旧工程手工迁移指南（一类信息一个写入处）：[docs/migration/single-source.md](../migration/single-source.md)
 - 旧工程迁移指南（名字就是文件名）：[docs/migration/name-from-filename.md](../migration/name-from-filename.md)
 
-## 待确认的设计稿（`specs/`）
+## 迭代计划（`specs/`）
 
-- [WebUI 章节履历浏览](specs/2026-12-27-chapter-ledger-design.md) 给出单章履历、全书筛选与正文版本核对的交互方案。
+- [稿件安全与作者审稿](specs/2026-12-28-manuscript-safety-plan.md) 列出四批任务的复现步骤、交付范围与验收条件。
 
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
+| [2026-12-27-chapter-ledger-design.md](specs/2026-12-27-chapter-ledger-design.md) | WebUI 章节履历浏览 | 单章履历、全书筛选与正文版本核对（[已实现并验收](specs/2026-12-27-gh-6-verification.md)） |
 | [2026-12-27-candidate-review-design.md](specs/2026-12-27-candidate-review-design.md) | 作者审阅章节候选稿 | 章节列表与编辑区入口、手机连续阅读、版本对比、采纳与放弃、跨端刷新（方案已确认，待实现） |
 | [2026-12-27-brief-continuity-review-design.md](specs/2026-12-27-brief-continuity-review-design.md) | 写前上下文与审核改进 | 手动同步时交带正文原句的连续性事实，简报提示事实缺口、在旧事实后面接上后来的变化、核对原句，写手与审核员独立查证前文（产品部分已落地，旧章回填待定） |
 | [2026-12-27-chapter-candidates-design.md](specs/2026-12-27-chapter-candidates-design.md) | 章节候选稿与代理审改 | 跨会话传稿、匿名盲审、局部修改、版本核验与正式写回；允许多个写手同时交稿（已落地） |
