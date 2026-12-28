@@ -761,7 +761,7 @@ export class ChatController {
         await pushExportBookPreview(this, msg.requestId, msg.scope, msg.dirty);
         return;
       case 'runExportBook':
-        await runExportBookFor(this, msg.requestId, msg.scope, msg.overwrite, msg.dirty);
+        await runExportBookFor(this, msg.requestId, msg.scope, msg.overwrite, msg.dirty, msg.guard);
         return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);

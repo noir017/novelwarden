@@ -211,7 +211,7 @@ export async function projectAction(
       await importManuscript(c.project, batch.hostPath ? { hostPath: batch.hostPath } : {});
       break;
     case 'exportBook':
-      await exportBookText(c.project);
+      await exportBookText(c.project, { confirmOverwrite: true });
       break;
     case 'tidyNames':
       await tidyNameCopies(c.project);

@@ -6,9 +6,14 @@
  * - 目标文件已存在且未带 `overwrite: true` 时返回 `needsConfirm: true` 且不写盘（第 3 条）。
  */
 import type { ChatController } from './index';
-import { executeExportBook, previewExportBook, sanitizeExportScope } from '../features/exportBook';
+import {
+  executeExportBook,
+  previewExportBook,
+  sanitizeExportGuard,
+  sanitizeExportScope,
+} from '../features/exportBook';
 import { formatWordCount } from '../features/bookText';
-import type { ExportBookScope } from '../protocol/exportBook';
+import type { ExportBookGuard, ExportBookScope } from '../protocol/exportBook';
 import { describeError, scoped } from '../runtime/logger';
 
 const log = scoped('导出');
@@ -40,7 +45,8 @@ export async function runExportBookFor(
   requestId: string,
   scope: ExportBookScope,
   overwrite?: boolean,
-  dirty?: string[]
+  dirty?: string[],
+  guard?: ExportBookGuard
 ): Promise<void> {
   const reqId = typeof requestId === 'string' ? requestId : '';
   const cleanScope = sanitizeExportScope(scope);
@@ -48,6 +54,7 @@ export async function runExportBookFor(
     const result = await executeExportBook(c.project, {
       scope: cleanScope,
       allowOverwrite: overwrite === true,
+      guard: sanitizeExportGuard(guard),
       dirty: sanitizeDirty(dirty),
     });
     if (result.ok && result.rel) {

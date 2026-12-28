@@ -118,6 +118,7 @@ export type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from '../..
 
 /** 导出 TXT 预览与执行（`core/protocol/exportBook.ts`）。 */
 export type {
+  ExportBookGuard,
   ExportBookPreview,
   ExportBookRunResult,
   ExportBookScope,

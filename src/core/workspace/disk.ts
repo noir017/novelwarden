@@ -53,8 +53,8 @@ export async function writeOnDisk(
           await writeFileAtomic(abs, data, beforeSwap ? { beforeSwap } : {});
         }
       } catch (err) {
-        // 核没过、或目录半路上没了：一个字节都没写进去。
-        if (refused || isMissingFile(err)) {
+        // 核没过、独占创建撞到已有文件、或目录半路上没了：一个字节都没写进去。
+        if (refused || isMissingFile(err) || (err as NodeJS.ErrnoException)?.code === 'EEXIST') {
           withdraw();
         }
         throw err;

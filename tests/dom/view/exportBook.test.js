@@ -33,6 +33,15 @@ const ALL_PREVIEW = {
   chapterBounds: { min: 1, max: 3, total: 3 },
   targetRel: '导出/雾港夜行.txt',
   targetExists: true,
+  targetHash: 'target-hash-a',
+  contentHash: 'content-hash-a',
+  guard: {
+    scope: { kind: 'all' },
+    targetRel: '导出/雾港夜行.txt',
+    targetExists: true,
+    targetHash: 'target-hash-a',
+    contentHash: 'content-hash-a',
+  },
   matchedCount: 3,
   exportedCount: 2,
   totalWords: 3200,
@@ -97,6 +106,7 @@ describe('view/exportBook · 导出 TXT 预览、范围切换与同名覆盖确�
     assert.ok(runReq);
     assert.equal(runReq.overwrite, true);
     assert.equal(runReq.scope.kind, 'all');
+    assert.deepEqual(runReq.guard, ALL_PREVIEW.guard);
 
     post({
       type: 'exportBookDone',
@@ -147,5 +157,158 @@ describe('view/exportBook · 导出 TXT 预览、范围切换与同名覆盖确�
     });
     assert.ok(doc.querySelector('.eb-empty-reason').textContent.includes('没有章节'));
     assert.equal(doc.querySelector('.eb-export-btn').disabled, true);
+  });
+
+  test('A3 · 预览后目标路径或内容变化时刷新最新预览并要求重新确认，取消不写盘，重确认携带新 guard', () => {
+    const { doc, post, sent } = ui;
+    // 切回全书，打开《甲》的预览
+    sent.length = 0;
+    doc.querySelector('.eb-mode-btn[data-scope-kind="all"]').click();
+    const pvReq = sent.find((m) => m.type === 'previewExportBook');
+    assert.ok(pvReq);
+
+    const previewA = {
+      ...ALL_PREVIEW,
+      bookTitle: '甲',
+      targetRel: '导出/甲.txt',
+      targetExists: true,
+      targetHash: 'hash-target-a',
+      contentHash: 'hash-content-a',
+      exportedCount: 1,
+      guard: {
+        scope: { kind: 'all' },
+        targetRel: '导出/甲.txt',
+        targetExists: true,
+        targetHash: 'hash-target-a',
+        contentHash: 'hash-content-a',
+      },
+    };
+    post({ type: 'exportBookPreview', requestId: pvReq.requestId, preview: previewA });
+
+    // 点导出并确认覆盖《甲》
+    sent.length = 0;
+    doc.querySelector('.eb-export-btn').click();
+    doc.querySelector('.eb-confirm-ok').click();
+    const run1 = sent.find((m) => m.type === 'runExportBook');
+    assert.ok(run1);
+    assert.deepEqual(run1.guard, previewA.guard);
+
+    // 后端发现书名改为《乙》且多了一章：返回 stale + needsConfirm + 最新预览
+    const previewB = {
+      ...ALL_PREVIEW,
+      bookTitle: '乙',
+      targetRel: '导出/乙.txt',
+      targetExists: true,
+      targetHash: 'hash-target-b',
+      contentHash: 'hash-content-b',
+      exportedCount: 2,
+      guard: {
+        scope: { kind: 'all' },
+        targetRel: '导出/乙.txt',
+        targetExists: true,
+        targetHash: 'hash-target-b',
+        contentHash: 'hash-content-b',
+      },
+    };
+    post({
+      type: 'exportBookDone',
+      requestId: run1.requestId,
+      result: {
+        ok: false,
+        needsConfirm: true,
+        stale: true,
+        rel: '导出/乙.txt',
+        chapters: 2,
+        skipped: 1,
+        words: 3200,
+        preview: previewB,
+        error: '目标路径已从「导出/甲.txt」变为「导出/乙.txt」，已保留原有文件，请核对最新预览后重新确认。',
+      },
+    });
+
+    // 界面已切到最新预览《乙》，并继续展示带变更说明的覆盖确认框
+    const bodyText = doc.getElementById('providerModalBody').textContent;
+    assert.ok(bodyText.includes('导出/乙.txt'));
+    assert.ok(bodyText.includes('2 章'));
+    const dialog = doc.querySelector('.eb-confirm-card[role="alertdialog"]');
+    assert.ok(dialog);
+    assert.ok(dialog.textContent.includes('目标路径已从「导出/甲.txt」变为「导出/乙.txt」'));
+
+    // 点取消：关闭确认框且不发写盘请求
+    sent.length = 0;
+    doc.querySelector('.eb-confirm-cancel').click();
+    assert.equal(doc.querySelector('.eb-confirm-card'), null);
+    assert.equal(sent.some((m) => m.type === 'runExportBook'), false);
+
+    // 重新点导出并确认覆盖：发送的是最新《乙》的 guard
+    doc.querySelector('.eb-export-btn').click();
+    doc.querySelector('.eb-confirm-ok').click();
+    const run2 = sent.find((m) => m.type === 'runExportBook');
+    assert.ok(run2);
+    assert.equal(run2.overwrite, true);
+    assert.deepEqual(run2.guard, previewB.guard);
+
+    post({
+      type: 'exportBookDone',
+      requestId: run2.requestId,
+      result: { ok: true, rel: '导出/乙.txt', chapters: 2, skipped: 1, words: 3200 },
+    });
+    assert.ok(doc.querySelector('.eb-result .eb-banner.is-ok').textContent.includes('导出/乙.txt'));
+
+    // 并发创建场景：预览时 targetExists=false，点导出直接发 overwrite=false + guard，后端返回并发创建需确认
+    const pvAfter = sent.find((m) => m.type === 'previewExportBook');
+    assert.ok(pvAfter);
+    const previewFresh = {
+      ...previewB,
+      targetRel: '导出/新书.txt',
+      targetExists: false,
+      targetHash: undefined,
+      guard: {
+        scope: { kind: 'all' },
+        targetRel: '导出/新书.txt',
+        targetExists: false,
+        contentHash: 'hash-content-new',
+      },
+    };
+    post({ type: 'exportBookPreview', requestId: pvAfter.requestId, preview: previewFresh });
+
+    sent.length = 0;
+    doc.querySelector('.eb-export-btn').click();
+    const runCreate = sent.find((m) => m.type === 'runExportBook');
+    assert.ok(runCreate);
+    assert.equal(runCreate.overwrite, false);
+    assert.deepEqual(runCreate.guard, previewFresh.guard);
+
+    const previewRaced = {
+      ...previewFresh,
+      targetExists: true,
+      targetHash: 'hash-concurrent',
+      guard: {
+        scope: { kind: 'all' },
+        targetRel: '导出/新书.txt',
+        targetExists: true,
+        targetHash: 'hash-concurrent',
+        contentHash: 'hash-content-new',
+      },
+    };
+    post({
+      type: 'exportBookDone',
+      requestId: runCreate.requestId,
+      result: {
+        ok: false,
+        needsConfirm: true,
+        stale: true,
+        rel: '导出/新书.txt',
+        preview: previewRaced,
+        error: '目标文件「导出/新书.txt」已被并发创建，已保留现有文件，请核对最新预览后重新确认。',
+      },
+    });
+    assert.ok(doc.querySelector('.eb-confirm-card[role="alertdialog"]').textContent.includes('并发创建'));
+    sent.length = 0;
+    doc.querySelector('.eb-confirm-ok').click();
+    const runConfirmRace = sent.find((m) => m.type === 'runExportBook');
+    assert.ok(runConfirmRace);
+    assert.equal(runConfirmRace.overwrite, true);
+    assert.deepEqual(runConfirmRace.guard, previewRaced.guard);
   });
 });
