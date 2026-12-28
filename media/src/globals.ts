@@ -517,8 +517,8 @@ export interface StatsStatus {
   today: boolean;
 }
 
-/** 三个开关，外加「重新开始计时」（本次码字从现在起重新算）。 */
-export type StatsCommandName = 'toggleGoal' | 'toggleSession' | 'toggleToday' | 'restart';
+/** 三个开关，外加「写作统计总览…」与「重新开始计时」（本次码字从现在起重新算）。 */
+export type StatsCommandName = 'toggleGoal' | 'toggleSession' | 'toggleToday' | 'restart' | 'openOverview';
 
 export function queryStats(): StatsStatus {
   const status: StatsStatus = { available: false, goal: true, session: false, today: false };

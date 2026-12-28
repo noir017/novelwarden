@@ -265,6 +265,13 @@ export interface DayTally {
 /** 本地日期 → 那一天的数。键是 `YYYY-MM-DD`（本地时区，过了午夜就是新的一天）。 */
 export type DailyRecord = Record<string, DayTally>;
 
+/** 浏览器中保存的每日实际码字数据（含记录起点）。 */
+export interface DailyStore {
+  days: DailyRecord;
+  /** 本浏览器开始记录该工程码字数据的本地日期（`YYYY-MM-DD`）；尚未记录时 undefined。 */
+  since?: string;
+}
+
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 这一刻是本地的哪一天。 */
@@ -273,23 +280,34 @@ export function dayKey(at: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function earliestDay(candidates: (string | undefined)[]): string | undefined {
+  let min: string | undefined;
+  for (const c of candidates) {
+    if (c && DAY_RE.test(c) && (min === undefined || c < min)) {
+      min = c;
+    }
+  }
+  return min;
+}
+
 /**
- * 读 localStorage 里那一份。**坏值一律回落**：不是 JSON、形状不对、某一天的数不是有限数，就当那一天（或整份）
- * 没有——这只是码字习惯数据，读不懂就从零记，不报错、不崩。
+ * 读 localStorage 里的完整每日数据（含记录起点 `since`）。兼容只有 `days` 的旧数据（按最早记录日推导 `since`），
+ * 坏值一律回落。
  */
-export function parseDaily(raw: string | null | undefined): DailyRecord {
+export function parseDailyStore(raw: string | null | undefined): DailyStore {
   let data: unknown;
   try {
     data = JSON.parse(raw || 'null');
   } catch {
-    return {};
+    return { days: {} };
   }
-  const days = data && typeof data === 'object' ? (data as { days?: unknown }).days : undefined;
-  if (!days || typeof days !== 'object' || Array.isArray(days)) {
-    return {};
+  const obj = data && typeof data === 'object' && !Array.isArray(data) ? (data as { days?: unknown; since?: unknown }) : undefined;
+  const daysRaw = obj?.days;
+  if (!daysRaw || typeof daysRaw !== 'object' || Array.isArray(daysRaw)) {
+    return { days: {} };
   }
-  const out: DailyRecord = {};
-  for (const [key, value] of Object.entries(days as Record<string, unknown>)) {
+  const days: DailyRecord = {};
+  for (const [key, value] of Object.entries(daysRaw as Record<string, unknown>)) {
     const v = value as { words?: unknown; ms?: unknown } | null;
     if (
       DAY_RE.test(key) &&
@@ -301,14 +319,25 @@ export function parseDaily(raw: string | null | undefined): DailyRecord {
       Number.isFinite(v.ms) &&
       v.ms >= 0
     ) {
-      out[key] = { words: Math.round(v.words), ms: Math.round(v.ms) };
+      days[key] = { words: Math.round(v.words), ms: Math.round(v.ms) };
     }
   }
-  return out;
+  const rawSince = typeof obj?.since === 'string' && DAY_RE.test(obj.since) ? obj.since : undefined;
+  const since = earliestDay([rawSince, ...Object.keys(days)]);
+  return since ? { days, since } : { days };
 }
 
-export function serializeDaily(record: DailyRecord): string {
-  return JSON.stringify({ v: 1, days: record });
+/**
+ * 读 localStorage 里那一份。**坏值一律回落**：不是 JSON、形状不对、某一天的数不是有限数，就当那一天（或整份）
+ * 没有——这只是码字习惯数据，读不懂就从零记，不报错、不崩。
+ */
+export function parseDaily(raw: string | null | undefined): DailyRecord {
+  return parseDailyStore(raw).days;
+}
+
+export function serializeDaily(record: DailyRecord, since?: string): string {
+  const validSince = since && DAY_RE.test(since) ? since : undefined;
+  return JSON.stringify(validSince ? { v: 1, since: validSince, days: record } : { v: 1, days: record });
 }
 
 /**
@@ -331,6 +360,13 @@ export function addDaily(stored: DailyRecord, increment: DailyRecord, keep = DAI
   return out;
 }
 
+/** 合并增量并单调保留最早记录起点 `since`（旧记录滚出 {@link DAILY_KEEP} 窗口后起点仍保留）。 */
+export function mergeDailyStore(stored: DailyStore, increment: DailyRecord, keep = DAILY_KEEP): DailyStore {
+  const days = addDaily(stored.days, increment, keep);
+  const since = earliestDay([stored.since, ...Object.keys(stored.days), ...Object.keys(increment)]);
+  return since ? { days, since } : { days };
+}
+
 /** 往一份增量里记一笔（就地改）。 */
 export function bumpDaily(record: DailyRecord, at: number, words: number, ms: number): void {
   if (words === 0 && ms === 0) {
@@ -339,4 +375,323 @@ export function bumpDaily(record: DailyRecord, at: number, words: number, ms: nu
   const key = dayKey(at);
   const cur = record[key] ?? { words: 0, ms: 0 };
   record[key] = { words: cur.words + words, ms: cur.ms + ms };
+}
+
+// ---------------------------------------------------------------- 自选写作目标
+
+/** 作者自选的写作目标（均可选；未设时不显示进度，只显示已有数据）。 */
+export interface WritingGoals {
+  /** 每日实际码字目标（字）。 */
+  dailyWords?: number;
+  /** 全书稿件篇幅目标（字）。 */
+  bookWords?: number;
+}
+
+function positiveInt(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined;
+}
+
+/** 读 localStorage 里的自选目标。坏值一律回落为未设。 */
+export function parseWritingGoals(raw: string | null | undefined): WritingGoals {
+  let data: unknown;
+  try {
+    data = JSON.parse(raw || 'null');
+  } catch {
+    return {};
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return {};
+  }
+  const obj = data as { dailyWords?: unknown; bookWords?: unknown };
+  const dailyWords = positiveInt(obj.dailyWords);
+  const bookWords = positiveInt(obj.bookWords);
+  return {
+    ...(dailyWords !== undefined ? { dailyWords } : {}),
+    ...(bookWords !== undefined ? { bookWords } : {}),
+  };
+}
+
+export function serializeWritingGoals(goals: WritingGoals): string {
+  const out: { v: 1; dailyWords?: number; bookWords?: number } = { v: 1 };
+  if (goals.dailyWords && goals.dailyWords >= 1) {
+    out.dailyWords = Math.floor(goals.dailyWords);
+  }
+  if (goals.bookWords && goals.bookWords >= 1) {
+    out.bookWords = Math.floor(goals.bookWords);
+  }
+  return JSON.stringify(out);
+}
+
+/** 校验表单里的目标输入：留空表示清除；只接受正整数。 */
+export function normalizeGoalInput(raw: string): { value?: number; error?: string } {
+  const trimmed = raw.trim().replace(/,/g, '');
+  if (!trimmed) {
+    return {};
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return { error: '请输入正整数，或留空表示不设目标。' };
+  }
+  const n = Number(trimmed);
+  if (!Number.isSafeInteger(n) || n < 1) {
+    return { error: '请输入大于 0 的整数，或留空表示不设目标。' };
+  }
+  return { value: n };
+}
+
+// ---------------------------------------------------------------- 全书 / 分卷 / 章节篇幅汇总
+
+/** 单章篇幅输入（来自 `chapterIndex`，开在编辑区里的章节用编辑器实时字数覆盖）。 */
+export interface ManuscriptChapterInput {
+  no: number;
+  label: string;
+  title: string;
+  volume?: string;
+  chapterPath: string;
+  plotPath: string;
+  plotExists: boolean;
+  wordCount: number;
+  targetWords?: number;
+  /** 是否取自编辑器中尚未保存的实时草稿。 */
+  liveEdited?: boolean;
+}
+
+/** 单章篇幅状态：已写正文、空章（有正文文件但 0 字）、仅细纲（尚无正文文件）。 */
+export type ChapterLengthKind = 'written' | 'empty' | 'plotOnly';
+
+export interface ChapterStatsRow {
+  no: number;
+  label: string;
+  title: string;
+  volume: string;
+  chapterPath: string;
+  openPath: string;
+  wordCount: number;
+  kind: ChapterLengthKind;
+  goal?: GoalProgress;
+  liveEdited: boolean;
+}
+
+export interface VolumeStats {
+  /** 卷名；未分卷为空串。 */
+  key: string;
+  /** 界面展示名（未分卷固定为「未分卷」）。 */
+  label: string;
+  unvolumed: boolean;
+  from: number;
+  to: number;
+  chapterCount: number;
+  writtenCount: number;
+  emptyChapterCount: number;
+  plotOnlyCount: number;
+  words: number;
+  share: number;
+  avgWrittenWords?: number;
+  chapters: ChapterStatsRow[];
+}
+
+export interface ManuscriptSummary {
+  totalWords: number;
+  chapterCount: number;
+  writtenCount: number;
+  /** 有正文文件但字数为 0 的空章数（如空文件或仅含 `# 标题` 的 Markdown 章节）。 */
+  emptyChapterCount: number;
+  /** 尚无正文文件、仅有细纲的章数。 */
+  plotOnlyCount: number;
+  /** 全部 0 字章数（空章 + 仅细纲）。 */
+  zeroWordCount: number;
+  avgWrittenWords?: number;
+  namedVolumeCount: number;
+  hasUnvolumed: boolean;
+  volumes: VolumeStats[];
+}
+
+/**
+ * 汇总全书、分卷与章节篇幅（纯函数，沿用编辑器 / core 同口径字数）：
+ * - 未分卷章节（`volume` 为空）一律单独归入「未分卷」组；
+ * - 空章（有正文文件但 0 字）与仅细纲（无正文文件）分别准确统计；
+ * - 各卷按卷内最小章号升序排列，卷内章节按章号升序排列。
+ */
+export function summarizeManuscript(entries: readonly ManuscriptChapterInput[]): ManuscriptSummary {
+  const grouped = new Map<string, ChapterStatsRow[]>();
+  let totalWords = 0;
+  let writtenCount = 0;
+  let emptyChapterCount = 0;
+  let plotOnlyCount = 0;
+
+  const sorted = [...entries].sort((a, b) => a.no - b.no);
+  for (const e of sorted) {
+    const words = Math.max(0, Math.round(e.wordCount || 0));
+    const hasChapter = !!e.chapterPath;
+    const kind: ChapterLengthKind = words > 0 ? 'written' : hasChapter ? 'empty' : 'plotOnly';
+    totalWords += words;
+    if (kind === 'written') {
+      writtenCount += 1;
+    } else if (kind === 'empty') {
+      emptyChapterCount += 1;
+    } else {
+      plotOnlyCount += 1;
+    }
+    const vol = (e.volume ?? '').trim();
+    const row: ChapterStatsRow = {
+      no: e.no,
+      label: e.label,
+      title: e.title,
+      volume: vol,
+      chapterPath: e.chapterPath,
+      openPath: e.chapterPath || (e.plotExists ? e.plotPath : ''),
+      wordCount: words,
+      kind,
+      goal: hasChapter ? goalProgress(words, e.targetWords) : undefined,
+      liveEdited: !!e.liveEdited,
+    };
+    let list = grouped.get(vol);
+    if (!list) {
+      list = [];
+      grouped.set(vol, list);
+    }
+    list.push(row);
+  }
+
+  const volumes: VolumeStats[] = [...grouped.entries()]
+    .map(([key, chapters]) => {
+      const words = chapters.reduce((sum, c) => sum + c.wordCount, 0);
+      const volWritten = chapters.filter((c) => c.kind === 'written').length;
+      const volEmpty = chapters.filter((c) => c.kind === 'empty').length;
+      const volPlotOnly = chapters.filter((c) => c.kind === 'plotOnly').length;
+      return {
+        key,
+        label: key || '未分卷',
+        unvolumed: key === '',
+        from: chapters[0].no,
+        to: chapters[chapters.length - 1].no,
+        chapterCount: chapters.length,
+        writtenCount: volWritten,
+        emptyChapterCount: volEmpty,
+        plotOnlyCount: volPlotOnly,
+        words,
+        share: totalWords > 0 ? words / totalWords : 0,
+        avgWrittenWords: volWritten > 0 ? Math.round(words / volWritten) : undefined,
+        chapters,
+      };
+    })
+    .sort((a, b) => a.from - b.from || a.label.localeCompare(b.label, 'zh-CN'));
+
+  const namedVolumeCount = volumes.filter((v) => !v.unvolumed).length;
+  const hasUnvolumed = volumes.some((v) => v.unvolumed);
+  return {
+    totalWords,
+    chapterCount: sorted.length,
+    writtenCount,
+    emptyChapterCount,
+    plotOnlyCount,
+    zeroWordCount: emptyChapterCount + plotOnlyCount,
+    avgWrittenWords: writtenCount > 0 ? Math.round(totalWords / writtenCount) : undefined,
+    namedVolumeCount,
+    hasUnvolumed,
+    volumes,
+  };
+}
+
+// ---------------------------------------------------------------- 每日实际码字趋势
+
+export interface DailyTrendDay {
+  /** 本地日期 `YYYY-MM-DD`。 */
+  date: string;
+  /** 简短日期标签 `MM-DD`。 */
+  shortLabel: string;
+  isToday: boolean;
+  /** 这一天是否有实际码字记录；false 表示缺记录（绝不按稿件修改时间补算）。 */
+  recorded: boolean;
+  words?: number;
+  ms?: number;
+  speed?: number;
+  metGoal: boolean;
+}
+
+export interface DailyTrend {
+  rangeDays: number;
+  since?: string;
+  days: DailyTrendDay[];
+  totalWords: number;
+  totalMs: number;
+  recordedDays: number;
+  missingDays: number;
+  avgRecordedWords?: number;
+  metGoalDays: number;
+  maxAbsWords: number;
+}
+
+/**
+ * 构造最近 `rangeDays` 天的每日实际码字趋势（含今天，按本地日期从早到晚排列）。
+ * 只读取实际码字记录 `store.days`，缺记录日期标记为 `recorded: false`，绝不按文件修改时间补算。
+ */
+export function buildDailyTrend(
+  store: DailyStore,
+  now: number,
+  rangeDays: number,
+  dailyGoal?: number
+): DailyTrend {
+  const count = Math.max(1, Math.min(DAILY_KEEP, Math.floor(rangeDays)));
+  const todayDate = new Date(now);
+  const y = todayDate.getFullYear();
+  const m = todayDate.getMonth();
+  const d = todayDate.getDate();
+  const todayKey = dayKey(now);
+  const validGoal = dailyGoal && dailyGoal > 0 ? Math.floor(dailyGoal) : undefined;
+
+  const days: DailyTrendDay[] = [];
+  let totalWords = 0;
+  let totalMs = 0;
+  let recordedDays = 0;
+  let metGoalDays = 0;
+  let maxAbsWords = validGoal ?? 0;
+
+  for (let i = count - 1; i >= 0; i--) {
+    const cur = new Date(y, m, d - i);
+    const date = dayKey(cur.getTime());
+    const shortLabel = date.slice(5);
+    const hasRecord = Object.prototype.hasOwnProperty.call(store.days, date);
+    const entry = hasRecord ? store.days[date] : undefined;
+    if (entry) {
+      recordedDays += 1;
+      totalWords += entry.words;
+      totalMs += entry.ms;
+      maxAbsWords = Math.max(maxAbsWords, Math.abs(entry.words));
+      const metGoal = validGoal !== undefined && entry.words >= validGoal;
+      if (metGoal) {
+        metGoalDays += 1;
+      }
+      days.push({
+        date,
+        shortLabel,
+        isToday: date === todayKey,
+        recorded: true,
+        words: entry.words,
+        ms: entry.ms,
+        speed: speedPerHour(entry.words, entry.ms),
+        metGoal,
+      });
+    } else {
+      days.push({
+        date,
+        shortLabel,
+        isToday: date === todayKey,
+        recorded: false,
+        metGoal: false,
+      });
+    }
+  }
+
+  return {
+    rangeDays: count,
+    since: store.since,
+    days,
+    totalWords,
+    totalMs,
+    recordedDays,
+    missingDays: count - recordedDays,
+    avgRecordedWords: recordedDays > 0 ? Math.round(totalWords / recordedDays) : undefined,
+    metGoalDays,
+    maxAbsWords,
+  };
 }

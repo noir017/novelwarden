@@ -110,7 +110,7 @@ function start(stage: HTMLElement): void {
   // 标题栏「视图」菜单的编辑器那一半（单击打开为临时标签）。
   installViewPrefs();
   // 码字统计：状态栏字数那一格（选中、距目标、本次 / 今日码字）与它的面板、「视图 → 统计」。
-  installWritingStats();
+  installWritingStats(post);
   // 查找替换（Ctrl+F / Ctrl+H / F3、「编辑」菜单的查找 / 替换）。
   installFind();
   // 写作体检：正文里的 check 图层、状态栏「体检」那一格与它的面板、「视图 → 体检」、「编辑敏感词表…」。

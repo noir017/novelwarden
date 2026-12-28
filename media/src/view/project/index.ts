@@ -5,7 +5,7 @@
  * 拿最近那份快照重画，不必往后端要一次数据。「设定」组的筛选也一样（loreFilter.ts）。
  */
 import { el as mk, setHidden, syncChildren } from '../../dom';
-import { commandChapterLedger, queryChapterLedger } from '../../globals';
+import { commandChapterLedger, commandStats, queryChapterLedger, queryStats } from '../../globals';
 import type { ProjectTree } from '../../protocol';
 import { linkBtn } from '../buttons';
 import { formatWords } from '../format';
@@ -83,16 +83,26 @@ export function renderProject(tree: ProjectTree): void {
 /** 章节那一页与里面的章节组：建一次一直用，推来新树只对一遍行（{@link refreshGroup}）。别的几页每次重建。 */
 let chaptersPage: { panel: HTMLElement; group: HTMLElement; syncFilter: (tree: ProjectTree) => void } | undefined;
 
-/** 「正文」分组标题旁常显的「履历」按钮：按内置编辑器能力显示，点击打开全书履历总览。 */
+/** 「正文」分组标题旁常显的「统计」与「履历」按钮：按内置编辑器能力显示。 */
 function chaptersHead(): HTMLElement | undefined {
-  if (!queryChapterLedger()) {
+  const hasLedger = queryChapterLedger();
+  const hasStats = queryStats().available;
+  if (!hasLedger && !hasStats) {
     return undefined;
   }
   const box = mk('span', 'chapters-head');
-  const btn = linkBtn('履历', () => commandChapterLedger());
-  btn.classList.add('chapters-ledger-btn');
-  btn.title = '查看全书章节履历（只读，不写盘、不调模型）';
-  box.appendChild(btn);
+  if (hasStats) {
+    const statsBtn = linkBtn('统计', () => commandStats('openOverview'));
+    statsBtn.classList.add('chapters-stats-btn');
+    statsBtn.title = '查看全书、分卷与章节篇幅及每日实际码字趋势';
+    box.appendChild(statsBtn);
+  }
+  if (hasLedger) {
+    const btn = linkBtn('履历', () => commandChapterLedger());
+    btn.classList.add('chapters-ledger-btn');
+    btn.title = '查看全书章节履历（只读，不写盘、不调模型）';
+    box.appendChild(btn);
+  }
   return box;
 }
 

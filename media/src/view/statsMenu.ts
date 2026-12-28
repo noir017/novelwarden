@@ -37,6 +37,12 @@ export function statsMenuEntries(): MenuEntry[] {
       ],
     },
     {
+      label: '写作统计总览…',
+      disabled: !status.available,
+      detail: '分开查看全书、分卷与章节稿件篇幅、每日实际码字趋势与自选写作目标。',
+      run: () => commandStats('openOverview'),
+    },
+    {
       label: '重新开始计时',
       disabled: !status.available,
       detail: '「本次码字」的字数与时长从现在起重新算；今日码字不受影响。',

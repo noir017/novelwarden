@@ -29,7 +29,7 @@ export interface StatsPanelData {
     headingExcluded: boolean;
   };
   session: { startedAt: number; words: number; ms: number; files: FileTally[] };
-  today: { words: number; ms: number; persisted: boolean };
+  today: { words: number; ms: number; persisted: boolean; goal?: GoalProgress };
 }
 
 interface Open {
@@ -37,6 +37,7 @@ interface Open {
   anchor: HTMLElement;
   data: () => StatsPanelData;
   onRestart: () => void;
+  onOpenOverview?: () => void;
 }
 
 let open: Open | undefined;
@@ -47,7 +48,12 @@ export function statsPanelAnchor(): HTMLElement | undefined {
 }
 
 /** 点那一格：开着（且是这一格开的）就收起，否则开 / 换成这一格的。 */
-export function toggleStatsPanel(anchor: HTMLElement, data: () => StatsPanelData, onRestart: () => void): void {
+export function toggleStatsPanel(
+  anchor: HTMLElement,
+  data: () => StatsPanelData,
+  onRestart: () => void,
+  onOpenOverview?: () => void
+): void {
   if (open?.anchor === anchor) {
     closeStatsPanel();
     return;
@@ -57,7 +63,7 @@ export function toggleStatsPanel(anchor: HTMLElement, data: () => StatsPanelData
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', '码字统计');
   document.body.appendChild(panel);
-  open = { panel, anchor, data, onRestart };
+  open = { panel, anchor, data, onRestart, onOpenOverview };
   anchor.setAttribute('aria-expanded', 'true');
   render();
   document.addEventListener('mousedown', onOutside, true);
@@ -109,6 +115,20 @@ function render(): void {
   restart.title = '「本次码字」的字数与时长从现在起重新算；今日码字不受影响。';
   restart.addEventListener('click', () => open?.onRestart());
 
+  const actions = el('div', 'ed-stats-foot-actions');
+  if (open.onOpenOverview) {
+    const overview = el('button', 'chip-btn ed-stats-overview-btn', '篇幅与趋势…');
+    overview.type = 'button';
+    overview.title = '查看全书、分卷与章节篇幅、每日实际码字趋势与自选写作目标';
+    overview.addEventListener('click', () => {
+      const fn = open?.onOpenOverview;
+      closeStatsPanel();
+      fn?.();
+    });
+    actions.appendChild(overview);
+  }
+  actions.appendChild(restart);
+
   const foot = el('div', 'ed-stats-foot');
   foot.append(
     el(
@@ -117,7 +137,7 @@ function render(): void {
       `只算亲手打的字（输入法上屏算，退格删掉的倒扣）；粘贴、一键排版、替换、合并、恢复历史版本、磁盘同步不算，` +
         `撤销 / 重做跟着那一步走。停笔超过 ${IDLE_MS / 60_000} 分钟的那段不计时。`
     ),
-    restart
+    actions
   );
 
   open.panel.replaceChildren(fileSection(d), sessionSection(d), todaySection(d), filesSection(d), foot);
@@ -180,7 +200,16 @@ function sessionSection(d: StatsPanelData): HTMLElement {
 function todaySection(d: StatsPanelData): HTMLElement {
   const t = d.today;
   const sec = section('ed-stats-today', '今日码字', t.persisted ? '这个工程，刷新、几个窗口都累计' : undefined);
-  sec.appendChild(el('div', 'ed-stats-big', `${groupDigits(t.words)} 字`));
+  sec.appendChild(el('div', 'ed-stats-big', t.goal ? `${t.goal.count}，${t.goal.rest}` : `${groupDigits(t.words)} 字`));
+  if (t.goal) {
+    const bar = el('div', 'ed-stats-bar');
+    bar.classList.toggle('enough', t.goal.enough);
+    bar.classList.toggle('over', t.goal.over);
+    const fill = el('div', 'ed-stats-fill');
+    fill.style.width = `${Math.min(100, Math.round(t.goal.ratio * 100))}%`;
+    bar.appendChild(fill);
+    sec.appendChild(bar);
+  }
   sec.appendChild(el('div', 'ed-stats-line', `写了 ${formatDuration(t.ms)} · ${speedText(t.words, t.ms)}`));
   if (!t.persisted) {
     sec.appendChild(el('div', 'ed-stats-note', '这个浏览器记不下来（或者还没打开工程），只算这一页。'));

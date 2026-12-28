@@ -45,6 +45,7 @@ export const ICON_PATHS = {
   flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
   diff: '<path d="M8 4v10M3 9h10M14 18h7"/>',
+  chart: '<path d="M5 19v-6M12 19V5M19 19v-9"/>',
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

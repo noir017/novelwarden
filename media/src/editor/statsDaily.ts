@@ -20,17 +20,28 @@
  * 「今天」每次重画时现算。
  */
 import { projectStorageKey, windowProject } from '../globals';
-import { addDaily, bumpDaily, dayKey, parseDaily, serializeDaily } from './writingStats';
-import type { DailyRecord, DayTally } from './writingStats';
+import {
+  bumpDaily,
+  dayKey,
+  mergeDailyStore,
+  parseDailyStore,
+  parseWritingGoals,
+  serializeDaily,
+  serializeWritingGoals,
+} from './writingStats';
+import type { DailyRecord, DailyStore, DayTally, WritingGoals } from './writingStats';
 
 const BASE_KEY = 'novelforge.editor.stats.daily';
+const GOALS_BASE_KEY = 'novelforge.editor.stats.goals';
 /** 码字时至多隔多久写一次 localStorage（别的窗口至多晚这么久看到）。 */
 export const FLUSH_MS = 2_000;
 
 /** 工程键（没有工程标识时是 null，只在内存里算）→ 还没写进 localStorage 的增量。 */
 const pending = new Map<string | null, DailyRecord>();
 /** 工程键 → 上次读到 / 写下的那一份。 */
-const stored = new Map<string, DailyRecord>();
+const stored = new Map<string, DailyStore>();
+/** 目标键（null 表示仅内存）→ 自选写作目标缓存。 */
+const goalsCache = new Map<string | null, WritingGoals>();
 /** localStorage 读或写抛过：之后只在内存里算。 */
 let broken = false;
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -39,6 +50,17 @@ const listeners = new Set<() => void>();
 /** 这个窗口的工程在 localStorage 里的键。网址上没有工程标识时 null。 */
 function currentKey(): string | null {
   return windowProject() ? projectStorageKey(BASE_KEY) : null;
+}
+
+/** 这个窗口的工程在 localStorage 里的目标键。网址上没有工程标识时 null。 */
+function currentGoalsKey(): string | null {
+  return windowProject() ? projectStorageKey(GOALS_BASE_KEY) : null;
+}
+
+function notifyListeners(): void {
+  for (const fn of [...listeners]) {
+    fn();
+  }
 }
 
 /** 记一笔（`at` 那一刻的本地日期）。 */
@@ -62,13 +84,75 @@ export function recordDaily(at: number, words: number, ms: number): void {
 export function todayTally(now: number): DayTally & { persisted: boolean } {
   const key = currentKey();
   const day = dayKey(now);
-  const base = key !== null ? storedOf(key)[day] : undefined;
+  const base = key !== null ? storedOf(key).days[day] : undefined;
   const mine = pending.get(key)?.[day];
   return {
     words: (base?.words ?? 0) + (mine?.words ?? 0),
     ms: (base?.ms ?? 0) + (mine?.ms ?? 0),
     persisted: key !== null && !broken,
   };
+}
+
+/**
+ * 当前工程在本浏览器的完整每日码字快照（已落盘 + 当前窗口待写增量，不重复计数，含记录起点 `since`）。
+ */
+export function dailySnapshot(): DailyStore & { persisted: boolean } {
+  const key = currentKey();
+  const base: DailyStore = key !== null ? storedOf(key) : { days: {} };
+  const mine = pending.get(key);
+  const merged = mine ? mergeDailyStore(base, mine) : base;
+  return {
+    ...merged,
+    persisted: key !== null && !broken,
+  };
+}
+
+/** 读取当前工程的自选写作目标（未设时返回空对象）。 */
+export function readWritingGoals(): WritingGoals & { persisted: boolean } {
+  const key = currentGoalsKey();
+  if (key === null) {
+    return { ...(goalsCache.get(null) ?? {}), persisted: false };
+  }
+  let goals = goalsCache.get(key);
+  if (!goals) {
+    try {
+      goals = parseWritingGoals(localStorage.getItem(key));
+    } catch {
+      broken = true;
+      goals = {};
+    }
+    goalsCache.set(key, goals);
+  }
+  return { ...goals, persisted: !broken };
+}
+
+/** 保存或清除当前工程的自选写作目标。 */
+export function saveWritingGoals(goals: WritingGoals): boolean {
+  const clean: WritingGoals = {
+    ...(goals.dailyWords && goals.dailyWords >= 1 ? { dailyWords: Math.floor(goals.dailyWords) } : {}),
+    ...(goals.bookWords && goals.bookWords >= 1 ? { bookWords: Math.floor(goals.bookWords) } : {}),
+  };
+  const key = currentGoalsKey();
+  const empty = clean.dailyWords === undefined && clean.bookWords === undefined;
+  let persisted = false;
+  if (key !== null && !broken) {
+    try {
+      if (empty) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, serializeWritingGoals(clean));
+      }
+      goalsCache.set(key, clean);
+      persisted = true;
+    } catch {
+      broken = true;
+      goalsCache.set(key, clean);
+    }
+  } else {
+    goalsCache.set(key, clean);
+  }
+  notifyListeners();
+  return persisted;
 }
 
 /** 把待写的写进 localStorage：现读、加上、写回。抛了就记下「记不了」，待写的留在内存里照样算进显示。 */
@@ -83,8 +167,8 @@ export function flushDaily(): void {
       continue;
     }
     try {
-      const next = addDaily(parseDaily(localStorage.getItem(key)), inc);
-      localStorage.setItem(key, serializeDaily(next));
+      const next = mergeDailyStore(parseDailyStore(localStorage.getItem(key)), inc);
+      localStorage.setItem(key, serializeDaily(next.days, next.since));
       stored.set(key, next);
       pending.delete(key);
     } catch {
@@ -98,19 +182,21 @@ export function flushDaily(): void {
 function forget(key: string | null): void {
   if (key === null) {
     stored.clear();
+    goalsCache.clear();
   } else {
     stored.delete(key);
+    goalsCache.delete(key);
   }
 }
 
-function storedOf(key: string): DailyRecord {
+function storedOf(key: string): DailyStore {
   let record = stored.get(key);
   if (!record) {
     try {
-      record = parseDaily(localStorage.getItem(key));
+      record = parseDailyStore(localStorage.getItem(key));
     } catch {
       broken = true;
-      record = {};
+      record = { days: {} };
     }
     stored.set(key, record);
   }
@@ -126,13 +212,11 @@ export function onDailyChange(fn: () => void): () => void {
 /** 装一次（`stats.ts`）：别的窗口写了就重读重画；页面藏起来、关掉时立刻写。 */
 export function installDaily(): void {
   window.addEventListener('storage', (e) => {
-    if (e.key !== null && !e.key.startsWith(BASE_KEY)) {
+    if (e.key !== null && !e.key.startsWith(BASE_KEY) && !e.key.startsWith(GOALS_BASE_KEY)) {
       return;
     }
     forget(e.key);
-    for (const fn of [...listeners]) {
-      fn();
-    }
+    notifyListeners();
   });
   window.addEventListener('pagehide', flushDaily);
   window.addEventListener('beforeunload', flushDaily);
