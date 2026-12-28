@@ -22,8 +22,9 @@
  *
  * - 认出了什么（「认出 3 条状态变更：林默、阿青、周叔」）；改了已同步那一章细纲的事实小节，按节说重新同步时这一节的命运；
  *   写了已同步那一章的正文，说原来的同步过期了。
- * - 角色卡、设定条目、全文大纲的水位（`updatedThrough` / `globalSummaryThrough`）记到**写入时从第 1 章起连续同步到的
+ * - 角色卡、设定条目、全文大纲的水位（`updatedThrough` / `globalSummaryThrough`）仅在 `write` 时记到**写入时从第 1 章起连续同步到的
  *   最后一章**（设计稿 6.5，与工程页整合的起点同一个口径），只升不降；全文大纲写的是分段（`## 第 a–b 章`）时不超过段写到的那一章。
+ *   `edit` 局部改字不推进水位：少记只会让增量更新多看几章，多记会漏章，所以宁可少记。
  * - 角色卡、设定、线文件里写了「第 N 章」：只提示，不拦（设计稿 6.4）。
  * - 新建、整份覆盖一章正文之后，当场跑 `generation/chapterCheck.ts` 的五项硬伤（停在半句、禁用词、敏感词、提前登场、
  *   重演上一章结尾，与 `check` 单章同一份）。**全过一个字都不加**；有命中在结果末尾附一行「体检提示：…」——只提示、不拦、
@@ -418,7 +419,7 @@ export async function loadWriteFacts(
 
 // ---------------------------------------------------------------- 水位
 
-export interface Watermark {
+interface Watermark {
   kind: ObjectKind;
   through: number;
   /** 写进这份文件 frontmatter 的哪个字段（全文大纲的水位另记在工程 manifest 里）。 */
@@ -429,8 +430,9 @@ export interface Watermark {
 /**
  * 角色卡、设定条目、全文大纲的水位：**写入时从第 1 章起连续同步到的最后一章**（设计稿 6.5；`integrationWatermark`，
  * 与工程页整合的起点同一个口径——记得比它大，那几章以后同步了也不再被整合）。只升不降。不用改是 undefined。
+ * 只由 `write` 调用；`edit` 局部改字不推进水位（少记只会让增量更新多看几章，多记会漏章，所以宁可少记）。
  */
-export async function watermark(project: NovelProject, kind: ObjectKind, planned: string): Promise<Watermark | undefined> {
+async function watermark(project: NovelProject, kind: ObjectKind, planned: string): Promise<Watermark | undefined> {
   if (kind !== 'character' && kind !== 'lore' && kind !== 'global') {
     return undefined;
   }
