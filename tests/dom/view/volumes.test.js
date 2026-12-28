@@ -141,7 +141,7 @@ describe('卷的右键', { skip: JSDOM_SKIP }, () => {
   });
 
   test('折叠、新建、重命名、删除，没有移动', () => {
-    assert.deepEqual(items, ['折叠', '在此卷新建章节文件', '新建卷…', '重命名', '删除（移到回收站）']);
+    assert.deepEqual(items, ['折叠', '在此卷新建章节文件', '新建卷…', '导出本卷（txt）…', '重命名', '删除（移到回收站）']);
   });
 
   test('「在此卷新建章节文件」带这一卷的目录', () => {
@@ -194,7 +194,7 @@ describe('未分卷', { skip: JSDOM_SKIP }, () => {
 
   test('右键新建落在章节根，不给重命名与删除', () => {
     const menu = ui.rightClick(volumeRow(ui, 'chapters'));
-    assert.deepEqual(ui.itemsOf(menu), ['折叠', '新建章节文件（不放进卷里）', '新建卷…']);
+    assert.deepEqual(ui.itemsOf(menu), ['折叠', '新建章节文件（不放进卷里）', '新建卷…', '导出本卷（txt）…']);
     ui.pick(menu, '新建章节文件（不放进卷里）');
     const msg = ui.last('projectAction');
     assert.equal(msg.action, 'newChapter', JSON.stringify(msg));

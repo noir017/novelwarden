@@ -35,6 +35,7 @@ import {
 } from './rows';
 import { openCheckpoints } from '../checkpoints';
 import { openTrash } from '../trash';
+import { openExportBook } from '../exportBook';
 import { installCurrentChapter, revealCurrentChapter } from './current';
 import { chaptersEmptyRow, charactersEmptyRow, loreEmptyRow } from './nextSteps';
 import { hideDetailTip, installDetailTip } from './detailTip';
@@ -83,13 +84,10 @@ export function renderProject(tree: ProjectTree): void {
 /** 章节那一页与里面的章节组：建一次一直用，推来新树只对一遍行（{@link refreshGroup}）。别的几页每次重建。 */
 let chaptersPage: { panel: HTMLElement; group: HTMLElement; syncFilter: (tree: ProjectTree) => void } | undefined;
 
-/** 「正文」分组标题旁常显的「统计」与「履历」按钮：按内置编辑器能力显示。 */
+/** 「正文」分组标题旁常显的「统计」「履历」与「导出」按钮。 */
 function chaptersHead(): HTMLElement | undefined {
   const hasLedger = queryChapterLedger();
   const hasStats = queryStats().available;
-  if (!hasLedger && !hasStats) {
-    return undefined;
-  }
   const box = mk('span', 'chapters-head');
   if (hasStats) {
     const statsBtn = linkBtn('统计', () => commandStats('openOverview'));
@@ -103,6 +101,10 @@ function chaptersHead(): HTMLElement | undefined {
     btn.title = '查看全书章节履历（只读，不写盘、不调模型）';
     box.appendChild(btn);
   }
+  const exportBtn = linkBtn('导出', () => openExportBook({ kind: 'all' }));
+  exportBtn.classList.add('chapters-export-btn');
+  exportBtn.title = '按全书、单卷或起止章号预览并导出 TXT（零调用）';
+  box.appendChild(exportBtn);
   return box;
 }
 
@@ -133,8 +135,8 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
       { label: '新建卷…', run: () => projectAction('newFolder', undefined, lastTree!.chaptersRoot) },
       // 整本 txt 放进工程之后切成章（零调用；后端弹框挑文件、报切分结果）。
       { label: '导入原稿（选一本 txt）…', run: () => projectAction('importManuscript') },
-      // 零调用：全部章节拼成一份 txt，写到工程根下的「导出/<书名>.txt」，已有就覆盖（2026-10-24）。
-      { label: '导出全文（txt）', run: () => projectAction('exportBook') },
+      // 零调用：默认以全书范围打开导出预览弹窗，可切换单卷或起止章号并确认覆盖后写到「导出/」。
+      { label: '导出全文（txt）', run: () => openExportBook({ kind: 'all' }) },
       // 零调用：名字只认文件名，删掉旧版本在卡、设定、细纲、叙事线里另记的、与文件名一致的那份名字（先确认、先存存档点）。
       { label: '整理名字副本', run: () => projectAction('tidyNames') },
       // 零调用：外部 agent 另开的候选稿越攒越多，写回了的、放弃了的（或全部）搬进回收站（后端弹框问清哪些）。

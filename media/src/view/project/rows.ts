@@ -33,6 +33,7 @@ import { linkBtn } from '../buttons';
 import { openBriefPreview } from '../briefPreview';
 import { openSlicePreview } from '../slicePreview';
 import { openImpactPreview } from '../impactPreview';
+import { openExportBook } from '../exportBook';
 import { formatWords } from '../format';
 import { onContextMenu } from '../menu';
 import { openPath, vscode } from '../store';
@@ -471,6 +472,7 @@ function buildVolumeRow(v: VolumeView, chaptersRoot: string, forced = false, mat
       run: () => projectAction('newChapter', undefined, v.relPath),
     },
     { label: '新建卷…', run: () => projectAction('newFolder', undefined, chaptersRoot) },
+    { label: '导出本卷（txt）…', run: () => openExportBook({ kind: 'volume', volume: v.name }) },
     // 卷就是一个目录：改名时细纲、草稿跟着走（网关的 carryPlot / carryDraft）；删除只把正文挪进回收站，
     // 细纲留着、退回那几章的计划（与删一章同一个规矩）。没有「移动到…」——卷不进卷。
     ...(v.name

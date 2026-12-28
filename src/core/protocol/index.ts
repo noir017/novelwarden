@@ -153,6 +153,13 @@ export type {
 } from './checkpoints';
 
 export type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
+export type {
+  ExportBookPreview,
+  ExportBookRunResult,
+  ExportBookScope,
+  ExportChapterRef,
+  ExportVolumeOption,
+} from './exportBook';
 
 export type { LogEntry, LogLevel } from '../runtime/logger';
 export type { TaskSnapshot } from '../runtime/progress';
