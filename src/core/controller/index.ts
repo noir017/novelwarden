@@ -101,6 +101,7 @@ import {
 } from './checkpoints';
 import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
 import { pushExportBookPreview, runExportBookFor } from './exportBook';
+import { pushCandidateDetail, pushCandidateIndex } from './candidateReview';
 import { editSensitiveWords, pushCheckTerms } from './check';
 import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
@@ -232,6 +233,8 @@ export class ChatController {
    * @internal controller/ 同包用；壳不要读。
    */
   pipelineSig: string | undefined;
+  /** 独立候选稿索引（`candidateIndex`）的工程内单调递增序号。 */
+  private candidateIndexSeq = 0;
 
   constructor(project: NovelProject) {
     this.project = project;
@@ -456,6 +459,7 @@ export class ChatController {
     // 新连上的前端手上什么都没有：章节索引与体检词表不论变没变都推一份。
     this.pushChapterIndex(snap.chapters, true, to);
     await pushCheckTerms(this, { force: true, to });
+    await pushCandidateIndex(this, { to });
     this.post({ type: 'tab', tab: this.tab }, to);
     this.post({ type: 'session', session: serializeSession(this.current) }, to);
     this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) }, to);
@@ -762,6 +766,12 @@ export class ChatController {
         return;
       case 'runExportBook':
         await runExportBookFor(this, msg.requestId, msg.scope, msg.overwrite, msg.dirty, msg.guard);
+        return;
+      case 'requestCandidateIndex':
+        await pushCandidateIndex(this, { requestId: msg.requestId });
+        return;
+      case 'requestCandidateDetail':
+        await pushCandidateDetail(this, msg.requestId, msg.id, msg.version);
         return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);
@@ -1152,6 +1162,12 @@ export class ChatController {
   /** 这一页此刻看得见没有（{@link showingTabs}）。@internal controller/ 同包用；壳不要读。 */
   isShowing(tab: Tab): boolean {
     return this.showingTabs().includes(tab);
+  }
+
+  /** 分配下一条 `candidateIndex` 的工程内递增序号。@internal controller/ 同包用；壳不要读。 */
+  nextCandidateIndexSeq(): number {
+    this.candidateIndexSeq += 1;
+    return this.candidateIndexSeq;
   }
 
   /**

@@ -163,6 +163,16 @@ export type {
   ExportChapterRef,
   ExportVolumeOption,
 } from './exportBook';
+export type {
+  CandidateBinding,
+  CandidateDamagedEntry,
+  CandidateIndexEntry,
+  CandidateReviewDetail,
+  CandidateReviewErrorCode,
+  CandidateReviewIndex,
+  CandidateUnmatchedReason,
+  CandidateVersionSummary,
+} from './candidateReview';
 
 export type { LogEntry, LogLevel } from '../runtime/logger';
 export type { TaskSnapshot } from '../runtime/progress';

@@ -20,6 +20,7 @@ const bundle = loadBundle({
   secrets: './src/core/llm/registry.ts',
   stores: './src/core/stores.ts',
   workspace: './src/core/workspace/index.ts',
+  candidatesWs: './src/core/workspace/candidates.ts',
 });
 
 const { readWindowState, writeWindowState, rememberOpen, rememberClosed } = loadModule(
@@ -754,6 +755,43 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
     await w.send({ type: 'saveFile', path: 'dir.txt', text: '新', requestId: 'e-1' });
     assert.equal(w.last('editorError')?.requestId, 'e-1');
     fs.rmSync(path.join(projA, 'dir.txt'), { recursive: true });
+  });
+
+  test('候选稿详情仅回请求窗口，另一窗口互收不到（含错误回执）', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-hub-cand-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.novelwarden'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.novelwarden', 'project.json'), JSON.stringify({ version: 1, title: '双窗测试' }), 'utf8');
+      fs.mkdirSync(path.join(dir, 'chapters'), { recursive: true });
+      const pc = await openWindow(dir);
+      const phone = await openWindow(dir);
+      const rt = pc.conn.runtime;
+      const created = await bundle.candidatesWs.createCandidate(rt.project, {
+        mode: 'new',
+        base: { no: 1, title: '初见', relPath: 'chapters/001-初见.txt', fileHash: 'absent' },
+        text: '双窗口隔离测试候选正文。',
+        at: '2026-12-28T11:00:00+08:00',
+        by: '写手',
+      });
+
+      pc.clear();
+      phone.clear();
+      await pc.send({ type: 'requestCandidateDetail', requestId: 'd-pc', id: created.id, version: 1 });
+      assert.equal(pc.ofType('candidateDetail').length, 1);
+      assert.equal(pc.last('candidateDetail').requestId, 'd-pc');
+      assert.equal(pc.last('candidateDetail').detail?.text, '双窗口隔离测试候选正文。');
+      assert.equal(phone.ofType('candidateDetail').length, 0, '另一个窗口不该收到 pc 请求的候选稿详情');
+
+      pc.clear();
+      phone.clear();
+      await phone.send({ type: 'requestCandidateDetail', requestId: 'd-phone-err', id: created.id, version: 99 });
+      assert.equal(phone.ofType('candidateDetail').length, 1);
+      assert.equal(phone.last('candidateDetail').errorCode, 'notFound');
+      assert.equal(pc.ofType('candidateDetail').length, 0, '另一个窗口不该收到 phone 的候选稿错误回执');
+    } finally {
+      await hub.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
