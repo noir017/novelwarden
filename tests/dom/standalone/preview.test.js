@@ -227,14 +227,17 @@ describe('预览：切换时两边滚到同一处', { skip: JSDOM_SKIP }, () => 
 
 describe('预览：刷新恢复时记着（⚑）', { skip: JSDOM_SKIP }, () => {
   const URL = `http://localhost/?project=${encodeURIComponent('/书/青云剑录')}`;
-  const KEY = `novelforge.editor.v1@${'/书/青云剑录'}`;
+  const PREFIX = 'novelforge.editor.v1:w:';
+  const SUFFIX = `@${'/书/青云剑录'}`;
 
   test('在预览里的那一份记进快照；刷新后那一份打开时照旧在预览里，别的在编辑', () => {
     const h = harness({ url: URL });
     h.open(A);
     h.open(B);
     h.ui.clickEl(h.btn());
-    const saved = JSON.parse(h.ui.window.localStorage.getItem(KEY));
+    h.ui.window.dispatchEvent(new h.ui.window.Event('pagehide'));
+    const key = Object.keys(h.ui.window.localStorage).find((k) => k.startsWith(PREFIX) && k.endsWith(SUFFIX));
+    const saved = JSON.parse(h.ui.window.localStorage.getItem(key));
     const open = saved.panes.main.open;
     assert.deepEqual(
       open.map((f) => [f.path, f.markdownPreview === true]),
@@ -244,7 +247,8 @@ describe('预览：刷新恢复时记着（⚑）', { skip: JSDOM_SKIP }, () => 
       ]
     );
 
-    const again = harness({ url: URL, storage: { [KEY]: JSON.stringify(saved) } });
+    const winId = h.ui.window.sessionStorage.getItem('novelforge.editor.window');
+    const again = harness({ url: URL, storage: { [key]: JSON.stringify(saved) }, session: { 'novelforge.editor.window': winId } });
     assert.deepEqual(
       again.ui.sent.filter((m) => m.type === 'openEditor').map((m) => [m.path, 'markdownPreview' in m]),
       [

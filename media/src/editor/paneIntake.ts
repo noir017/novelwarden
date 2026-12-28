@@ -11,7 +11,17 @@ import { freshView } from './paneElements';
 import type { CarriedDraft, OpenFile } from './paneElements';
 import { previewTabsEnabled } from './paragraphState';
 import { blockAutoSave, releaseSave } from './saving';
-import { announceActive, forgetClosed, pendingActive, pendingDrafts, persist, refreshOtherTabs, takeView } from './store';
+import {
+  announceActive,
+  clearRecoveredSource,
+  forgetClosed,
+  pendingActive,
+  pendingDrafts,
+  persist,
+  recordRecoverySource,
+  refreshOtherTabs,
+  takeView,
+} from './store';
 import type { Pane } from './store';
 
 /** 不知道草稿是照哪一版写的（旧版本存下的备份没记）：给一个对不上任何内容的基线。空串不行，那是「强制保存」。 */
@@ -69,6 +79,9 @@ export function createIntake(host: IntakeHost): Pane['upsertFile'] {
         // 「还原」也记一步撤销：作者可以退回刚才没保存的那份。
         host.replaceAll(existing, incoming.text);
         conflicts.delete(incoming.path);
+        if (reload) {
+          clearRecoveredSource(incoming.path);
+        }
       } else if (incoming.hash !== existing.hash) {
         conflicts.set(incoming.path, { text: incoming.text, hash: incoming.hash, reopen: true });
         diskSeen.set(incoming.path, incoming.hash);
@@ -96,6 +109,15 @@ export function createIntake(host: IntakeHost): Pane['upsertFile'] {
       // 从另一块搬来的（带着草稿或撤销历史）优先；否则看刷新前存下的草稿。
       const restore = carried && (carried.draft !== undefined || carried.history) ? carried : pending;
       const file = newFile(incoming, restore);
+      if (restore?.recoverySource) {
+        if (file.draft === file.text) {
+          // 磁盘上正好已经和恢复草稿一致，直接清理该来源。
+          recordRecoverySource(file.path, restore.recoverySource);
+          clearRecoveredSource(file.path);
+        } else {
+          recordRecoverySource(file.path, restore.recoverySource);
+        }
+      }
       if (restore?.local) {
         // 页面里直接搬过来的：冲突条与见过的磁盘新版照旧挂着（基线没换，它们还作数）。
         if (restore.conflict) {

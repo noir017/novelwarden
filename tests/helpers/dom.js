@@ -339,6 +339,7 @@ function mount({
   storage,
   session,
   systemOpen = true,
+  beforeScripts,
 } = {}) {
   if (!hasJsdom) throw new Error('未安装 jsdom');
 
@@ -366,6 +367,7 @@ function mount({
   });
 
   for (const name of shims) SHIMS[name](window);
+  if (beforeScripts) beforeScripts(window);
   for (const name of scripts) window.eval(readArtifact(name));
 
   const doc = window.document;

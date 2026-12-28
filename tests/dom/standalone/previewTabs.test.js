@@ -210,11 +210,20 @@ describe('临时标签：刷新恢复（⚑ 记着）', { skip: JSDOM_SKIP }, ()
     const first = mount({ body: 'standalone', scripts: ['editor.js'], shims: SHIMS, storage: {} });
     openNormal(first, 'a.md');
     openPreview(first, 'b.md');
-    const saved = first.window.localStorage.getItem('novelforge.editor.v1');
+    first.window.dispatchEvent(new first.window.Event('pagehide'));
+    const key = Object.keys(first.window.localStorage).find((k) => k.startsWith('novelforge.editor.v1:w:'));
+    const saved = first.window.localStorage.getItem(key);
     const data = JSON.parse(saved);
     assert.deepEqual(data.panes.main.open.map((o) => [o.path, !!o.preview]), [['a.md', false], ['b.md', true]]);
 
-    const second = mount({ body: 'standalone', scripts: ['editor.js'], shims: SHIMS, storage: { 'novelforge.editor.v1': saved } });
+    const winId = first.window.sessionStorage.getItem('novelforge.editor.window');
+    const second = mount({
+      body: 'standalone',
+      scripts: ['editor.js'],
+      shims: SHIMS,
+      storage: { [key]: saved },
+      session: { 'novelforge.editor.window': winId },
+    });
     const reopen = second.sent.filter((m) => m.type === 'openEditor');
     assert.deepEqual(reopen.map((m) => m.path), ['a.md', 'b.md']);
     // 打开请求上不带标记（只记在前端，不随广播出去）。

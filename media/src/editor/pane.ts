@@ -75,6 +75,7 @@ import {
   activePane,
   allOpenFiles,
   announceActive,
+  clearRecoveredSource,
   noteClosed,
   paneWithSpecial,
   persist,
@@ -198,6 +199,7 @@ export function createPane(
     knownDiskHash,
     refresh,
     rebase,
+    restoreDraft,
     specials,
     activeSpecial: () => shownSpecial,
     openSpecial,
@@ -697,6 +699,7 @@ export function createPane(
         // 作者亲手关的才进「最近关闭」（右键「重新打开刚关闭的」、「▾」列表底下）。
         const name = names.get(path);
         noteClosed({ path, pane: pane.id, title: name ? tabText(name) : path });
+        clearRecoveredSource(path);
         dropFile(path);
         dropped = true;
       }
@@ -1315,6 +1318,7 @@ export function createPane(
     conflicts.delete(file.path);
     renderAll();
     persist();
+    clearRecoveredSource(file.path);
     // 存成了不弹 toast：状态栏写「已保存 14:32」。保存期间又敲了字的仍是脏的，状态栏照实写「未保存」；
     // 在路上时又要存过的，settleSave 接着再存一次。
     settleSave(file.path, 'saved');
@@ -1483,6 +1487,39 @@ export function createPane(
     persist();
   }
 
+  function restoreDraft(path: string, draft: string, baseHash?: string): boolean {
+    const file = files.get(path);
+    if (!file) {
+      return false;
+    }
+    const disk = conflicts.get(path);
+    const diskText = disk ? disk.text : file.text;
+    const diskHash = disk ? disk.hash : file.hash;
+    file.text = diskText;
+    file.preview = false;
+    replaceAll(file, draft);
+    if (baseHash !== diskHash && viewText(draft) !== viewText(diskText)) {
+      file.hash = baseHash || 'unknown';
+      conflicts.set(path, { text: diskText, hash: diskHash, reopen: true });
+      diskSeen.set(path, diskHash);
+      blockAutoSave(path, file.hash);
+      toast(`「${file.name}」的恢复副本基于旧版本，请对照磁盘版本决定怎么保存。`, true);
+    } else {
+      file.hash = diskHash;
+      conflicts.delete(path);
+      diskSeen.delete(path);
+      unblockAutoSave(path);
+    }
+    leaveSpecial();
+    pane.activePath = path;
+    setActivePane(pane);
+    renderAll();
+    announceActive();
+    persist();
+    refreshOtherTabs(pane);
+    return true;
+  }
+
   // 按钮上写的键按平台（Mac 上 ⌘S），从快捷键表取；页面模板里那一句只是没跑脚本时的样子。
   el.saveBtn.title = `保存（${shortcutLabel('save')}）`;
   el.saveBtn.addEventListener('click', () => save(false));
@@ -1569,6 +1606,7 @@ export function createPane(
     conflicts.delete(file.path);
     renderAll();
     persist();
+    clearRecoveredSource(file.path);
     toast('已载入磁盘上的版本。');
   });
 

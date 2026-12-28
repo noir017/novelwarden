@@ -134,6 +134,8 @@ declare global {
     'nf-paragraph-command': CustomEvent<{ name: ParagraphCommandName }>;
     'nf-versions-query': CustomEvent<VersionsStatus>;
     'nf-versions-command': CustomEvent<{ name: 'open' }>;
+    'nf-recovery-query': CustomEvent<RecoveryStatus>;
+    'nf-recovery-command': CustomEvent<{ name: 'open' }>;
     'nf-quickopen-query': CustomEvent<QuickOpenStatus>;
     'nf-quickopen-command': CustomEvent<{ name: QuickOpenCommandName }>;
     'nf-bookfind-query': CustomEvent<BookFindStatus>;
@@ -315,6 +317,26 @@ export function queryVersions(): VersionsStatus {
 /** 看当前那块编辑区那份文件的历史版本：切到侧栏「版本」页。 */
 export function commandVersions(name: 'open'): void {
   window.dispatchEvent(new CustomEvent('nf-versions-command', { detail: { name } }));
+}
+
+// ---------------------------------------------------------------- 「文件」菜单「恢复未保存草稿…」
+
+/** 标题栏「文件 → 恢复未保存草稿…」问编辑器的状态（`editor/recovery.ts` 回答）：当前工程有多少份来自其他或已关闭窗口的未保存备份。 */
+export interface RecoveryStatus {
+  available: boolean;
+  count: number;
+}
+
+/** 问编辑器当前工程有没有待找回的未保存草稿。editor.js 没装时为不可用。 */
+export function queryRecovery(): RecoveryStatus {
+  const status: RecoveryStatus = { available: false, count: 0 };
+  window.dispatchEvent(new CustomEvent('nf-recovery-query', { detail: status }));
+  return status;
+}
+
+/** 打开编辑器的「恢复未保存草稿」列表弹窗。 */
+export function commandRecovery(name: 'open'): void {
+  window.dispatchEvent(new CustomEvent('nf-recovery-command', { detail: { name } }));
 }
 
 /** 存档点弹窗里「对比」一份：那个存档点里的这一份 ↔ 现在，在编辑区的对比标签里看（`editor/versions.ts` 接）。 */

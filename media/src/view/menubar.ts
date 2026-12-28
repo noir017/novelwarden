@@ -12,7 +12,7 @@
 import { el as mk } from '../dom';
 import { flattenMenu } from '../editor/commandPaletteCore';
 import { matchesShortcut, shortcutLabel } from '../editor/shortcuts';
-import { commandEditor, queryEditor } from '../globals';
+import { commandEditor, commandRecovery, queryEditor, queryRecovery } from '../globals';
 import type { DropOptions, PaletteCommand } from '../globals';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
@@ -377,6 +377,7 @@ function entriesOf(key: string): MenuEntry[] {
     ];
   }
   if (key === 'file') {
+    const rec = queryRecovery();
     return [
       { label: '新建文件', action: 'newFile', disabled: !ws, kbd: shortcutLabel('newFile') },
       { label: '新建一本书…', action: 'newProject' },
@@ -395,6 +396,13 @@ function entriesOf(key: string): MenuEntry[] {
       exportBookEntry(),
       { label: '全部保存', action: 'saveAll', disabled: !ed.dirtyAny },
       { label: '自动保存', checked: ed.autoSave, run: () => commandEditor('toggleAutoSave') },
+      {
+        label: '恢复未保存草稿…',
+        note: rec.count > 0 ? `${rec.count} 份` : undefined,
+        disabled: !ws || !rec.available || rec.count === 0,
+        detail: rec.count > 0 ? undefined : '当前没有待恢复的未保存草稿',
+        run: () => commandRecovery('open'),
+      },
       { label: 'sep' },
       { label: '关闭编辑器', action: 'closeEditor', disabled: !ed.hasFile },
       { label: '关闭文件夹', action: 'closeFolder', disabled: !ws },

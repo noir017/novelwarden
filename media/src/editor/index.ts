@@ -36,6 +36,7 @@ import { installNameMarks } from './nameMarks';
 import { installNames } from './names';
 import { installParagraphTools } from './paragraph';
 import { installQuickOpen } from './quickOpen';
+import { installRecovery } from './recovery';
 import { installEditorReplace } from './replace';
 import { installSaveSafety } from './safety';
 import { installSelectionBar } from './selectionBar';
@@ -62,13 +63,16 @@ import {
   allOpenFiles,
   announceActive,
   bindStore,
-  cancelScheduledPersist,
   flushPersist,
   clearClosed,
+  leaveWorkspaceStorage,
+  markWindowLive,
+  markWindowUnloaded,
   paneOwning,
   panes,
   pendingActive,
   pendingDrafts,
+  recordRecoverySource,
   registerPane,
   rekeyStorage,
   restore,
@@ -238,7 +242,7 @@ function start(stage: HTMLElement): void {
   window.addEventListener('nf-workspace-reset', () => {
     // 不写 localStorage：标签页按工程分开记（projectStorageKey），上一个工程的那份留着下次回来用，
     // 而此刻网址已经换成了新工程，这里写下去会把新工程那份冲成空的。
-    cancelScheduledPersist();
+    leaveWorkspaceStorage();
     pendingDrafts.clear();
     pendingActive.clear();
     clearClosed();
@@ -318,7 +322,8 @@ function start(stage: HTMLElement): void {
       }
     }
   });
-  window.addEventListener('pagehide', flushPersist);
+  window.addEventListener('pagehide', markWindowUnloaded);
+  window.addEventListener('pageshow', markWindowLive);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       flushPersist();
@@ -386,6 +391,9 @@ function start(stage: HTMLElement): void {
           const target = kept.pane === 'draft' && !singleEditor() ? ensureDraftPane() : panes.main!;
           const name = msg.path.slice(msg.path.lastIndexOf('/') + 1);
           target.upsertFile({ path: msg.path, name, text: '', hash: kept.hash || 'unknown', bytes: 0 }, { ...kept, moved: true, local: true, gone: true });
+          if (kept.recoverySource) {
+            recordRecoverySource(msg.path, kept.recoverySource);
+          }
           syncDraftVisibility();
           toast(`「${name}」在磁盘上已经没有了，你没保存的修改还在标签里。`, true);
         }
@@ -419,5 +427,6 @@ function start(stage: HTMLElement): void {
   initTheme(shell);
   initResizers(shell);
   syncDraftVisibility();
+  installRecovery();
   restore();
 }
