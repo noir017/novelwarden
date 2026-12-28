@@ -20,6 +20,7 @@ import { projectStorageKey, toast } from '../globals';
 import type { MenuItem } from '../globals';
 import {
   clipQuoteText,
+  isAnnotationResolved,
   makeAnchor,
   modeSpec,
 } from '../protocol';
@@ -284,7 +285,7 @@ function draw(pane: Pane): void {
     const r = live.ranges.get(item.id);
     if (r && r.end > r.start) {
       const isCurrent = current?.path === file.path && current.id === item.id;
-      ranges.push({ start: r.start, end: r.end, cls: annotationClass(item.mode, isCurrent) });
+      ranges.push({ start: r.start, end: r.end, cls: annotationClass(item.mode, isCurrent, isAnnotationResolved(item)) });
     }
   }
   setHighlights(pane, ANNOTATIONS_LAYER, ranges);
@@ -651,6 +652,23 @@ export function closeAnnotation(path: string, item: Annotation): void {
   });
 }
 
+/** 标为已解决：保留编号、引文与说明，不再算待处理。 */
+export function resolveAnnotation(path: string, item: Annotation): void {
+  void sendAnnotationOp(path, { kind: 'resolve', id: item.id }).then((r) => {
+    if (r.ok) {
+      toast(`批注 ${item.id} 已标为已解决。`);
+    }
+  });
+}
+
+/** 重新打开：恢复为待处理。 */
+export function reopenAnnotation(path: string, item: Annotation): void {
+  void sendAnnotationOp(path, { kind: 'reopen', id: item.id }).then((r) => {
+    if (r.ok) {
+      toast(`批注 ${item.id} 已重新打开。`);
+    }
+  });
+}
 /**
  * 清空这一份的全部批注（作者一般一次交一章给 agent、agent 一次改完）：先问一句，旧版在历史版本里，编号不重置。
  * 「全书」那一页不给：一下清全书太容易误伤。
@@ -727,7 +745,11 @@ interface TipAction {
 
 /** 手指点出来的卡片底下那一排：与右键这段字的几项一样。 */
 function tipActions(path: string, item: Annotation): TipAction[] {
+  const resolved = isAnnotationResolved(item);
   return [
+    resolved
+      ? { label: '重新打开', run: () => reopenAnnotation(path, item) }
+      : { label: '已解决', run: () => resolveAnnotation(path, item) },
     { label: '修改', run: () => void editAnnotationNote(path, item) },
     { label: '删掉', run: () => closeAnnotation(path, item) },
     { label: '面板', run: () => openPanel?.(path, item.id) },
@@ -737,13 +759,15 @@ function tipActions(path: string, item: Annotation): TipAction[] {
 /** 卡片。`actions` 给了就是手指点出来的：底下一排按钮（按下不夺焦点）；没给是鼠标悬停的，底下一行说右键能做什么。 */
 function buildTip(item: Annotation, actions?: TipAction[]): HTMLElement {
   const m = modeSpec(item.mode);
-  const box = el('div', `ann-tip ann-tip-${item.mode}${actions ? ' ann-touch' : ''}`);
+  const resolved = isAnnotationResolved(item);
+  const box = el('div', `ann-tip ann-tip-${item.mode}${resolved ? ' ann-tip-resolved' : ''}${actions ? ' ann-touch' : ''}`);
   box.setAttribute('role', 'tooltip');
   const head = el('div', 'ann-tip-head');
-  head.append(
-    el('span', `ann-badge ann-badge-${item.mode}`, m.label),
-    el('span', 'ann-id', item.id)
-  );
+  head.append(el('span', `ann-badge ann-badge-${item.mode}`, m.label));
+  if (resolved) {
+    head.append(el('span', 'ann-status ann-status-resolved', '已解决'));
+  }
+  head.append(el('span', 'ann-id', item.id));
   box.appendChild(head);
   box.appendChild(item.note ? el('div', 'ann-tip-note', item.note) : el('div', 'ann-tip-note ann-empty', m.brief));
   if (actions) {
@@ -762,7 +786,7 @@ function buildTip(item: Annotation, actions?: TipAction[]): HTMLElement {
     }
     box.appendChild(row);
   } else {
-    box.appendChild(el('div', 'ann-tip-foot', '右键这段字：改、删掉、在批注面板里看'));
+    box.appendChild(el('div', 'ann-tip-foot', `右键这段字：${resolved ? '重新打开' : '标为已解决'}、改、删掉、在批注面板里看`));
   }
   return box;
 }
@@ -930,7 +954,11 @@ function menuItems(pane: Pane, at: { x: number; y: number }): MenuItem[] {
   if (hit) {
     const { item } = hit;
     const label = `${modeSpec(item.mode).label}批注 ${item.id}`;
+    const resolved = isAnnotationResolved(item);
     out.push(
+      resolved
+        ? { label: `重新打开${label}`, run: () => reopenAnnotation(file.path, item) }
+        : { label: `标为已解决（${item.id}）`, run: () => resolveAnnotation(file.path, item) },
       { label: `改${label}…`, run: () => void editAnnotationNote(file.path, item) },
       { label: `删掉${label}`, run: () => closeAnnotation(file.path, item) },
       { label: '在批注面板里看', run: () => openPanel?.(file.path, item.id) }

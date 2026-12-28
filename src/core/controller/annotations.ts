@@ -18,6 +18,8 @@ import {
   closeAnnotation,
   editAnnotation,
   reanchorAnnotation,
+  reopenAnnotation,
+  resolveAnnotation,
 } from '../features/annotations';
 import { normalizeRel } from '../workspace/kind';
 
@@ -82,6 +84,14 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
         log.info(`${target} 的 ${n} 条批注清空了`);
         break;
       }
+      case 'resolve':
+        await resolveAnnotation(c.workspace, c.project, target, op.id);
+        log.info(`${target} 的批注 ${op.id} 已标为已解决`);
+        break;
+      case 'reopen':
+        await reopenAnnotation(c.workspace, c.project, target, op.id);
+        log.info(`${target} 的批注 ${op.id} 已重新打开`);
+        break;
       case 'reanchor':
         await reanchorAnnotation(c.workspace, c.project, target, op.id, { quote: op.quote, start: op.start, end: op.end });
         log.info(`${target} 的批注 ${op.id} 重新圈定`);

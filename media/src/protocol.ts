@@ -228,17 +228,24 @@ export {
   ANNOTATION_MODES,
   ANNOTATION_NOTE_MAX,
   ANNOTATION_SCOPE_RULE,
+  annotationStatus,
   clipQuoteText,
+  isAnnotationOpen,
+  isAnnotationResolved,
   locateAnnotation,
   makeAnchor,
   modeSpec,
   paragraphAt,
+  statusLabel,
 } from '../../src/core/model/annotation';
 export type {
+  AnchorState,
   Annotation,
   AnnotationAnchor,
   AnnotationMode,
   AnnotationModeSpec,
+  AnnotationStatus,
+  AnnotationStatusFilter,
 } from '../../src/core/model/annotation';
 
 /**

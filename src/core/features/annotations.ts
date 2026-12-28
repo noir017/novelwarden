@@ -18,7 +18,10 @@ import {
   addAnnotation,
   findAnnotation,
   hasPosition,
+  isAnnotationOpen,
   locateAnnotation,
+  markAnnotationOpen,
+  markAnnotationResolved,
   modeSpec,
   parseAnnotationDoc,
   removeAnnotation,
@@ -155,6 +158,76 @@ export async function clearAnnotations(ws: Workspace, project: NovelProject, tar
     doc.items = [];
     return { changed: n > 0, value: n };
   }, { snapshot: true });
+}
+
+/**
+ * 标为已解决：保留编号、引文与说明，不再算待处理（与 {@link closeAnnotation} 删除区分）。
+ * 已是已解决时不重复写盘，直接返回该条。
+ */
+export async function resolveAnnotation(
+  ws: Workspace,
+  project: NovelProject,
+  targetRel: string,
+  id: string,
+  now = new Date()
+): Promise<{ item: Annotation; changed: boolean }> {
+  return mutate(
+    ws,
+    project,
+    targetRel,
+    (doc) => {
+      const item = mustFind(doc, id, targetRel);
+      const changed = markAnnotationResolved(item, now);
+      return { changed, value: { item: { ...item }, changed } };
+    },
+    { snapshot: true }
+  );
+}
+
+/** 把一份文件的全部待处理批注标为已解决（保留记录）。返回本次新解决的条数（0 不写盘）。 */
+export async function resolveAllAnnotations(
+  ws: Workspace,
+  project: NovelProject,
+  targetRel: string,
+  now = new Date()
+): Promise<number> {
+  return mutate(
+    ws,
+    project,
+    targetRel,
+    (doc) => {
+      let count = 0;
+      for (const item of doc.items) {
+        if (isAnnotationOpen(item) && markAnnotationResolved(item, now)) {
+          count++;
+        }
+      }
+      return { changed: count > 0, value: count };
+    },
+    { snapshot: true }
+  );
+}
+
+/**
+ * 重新打开：把已解决的批注恢复为待处理，保留编号、引文与说明。已是待处理时不重复写盘。
+ */
+export async function reopenAnnotation(
+  ws: Workspace,
+  project: NovelProject,
+  targetRel: string,
+  id: string
+): Promise<{ item: Annotation; changed: boolean }> {
+  return mutate(
+    ws,
+    project,
+    targetRel,
+    (doc) => {
+      const item = mustFind(doc, id, targetRel);
+      const changed = markAnnotationOpen(item);
+      return { changed, value: { item: { ...item }, changed } };
+    },
+    { snapshot: true }
+  );
 }
 
 /** 作者「重新圈定」一条：圈住编辑区里选中的那段（原文改得认不出了、圈错了地方）。 */

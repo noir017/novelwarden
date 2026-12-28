@@ -206,7 +206,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     mouse();
     const p = at(spot.block, spot.col + 2);
     const menu = h.ui.rightClick(h.area(), p.clientX, p.clientY);
-    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 5), ['改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…', '清空本文件批注（1 条）…']);
+    assert.deepEqual(h.ui.itemsOf(menu).slice(0, 6), ['标为已解决（a1）', '改修改批注 a1…', '删掉修改批注 a1', '在批注面板里看', '加批注…', '清空本文件批注（1 条）…']);
     h.ui.closeMenu();
   });
 
@@ -227,7 +227,7 @@ describe('批注：认出鼠标 / 手指底下那一条', { skip: JSDOM_SKIP }, 
     h.ui.doc.body.classList.remove('kb-open');
     assert.ok(touchTip(), '手指点批过的字没弹卡片');
     assert.match(touchTip().querySelector('.ann-tip-note').textContent, /太套路/);
-    assert.deepEqual(labels(), ['修改', '删掉', '面板']);
+    assert.deepEqual(labels(), ['已解决', '修改', '删掉', '面板']);
   });
 
   test('正文滚动不收（跟着挪）；打字收', () => {
@@ -365,7 +365,7 @@ describe('批注：面板与交给 Agent', { skip: JSDOM_SKIP }, () => {
     assert.ok(panel, '面板没开');
     assert.ok(h.ui.doc.getElementById('wbSide').classList.contains('an-open'));
     const item = panel.querySelector('.ann-item');
-    assert.match(item.querySelector('.ann-item-head').textContent, /修改第 2 段a1/);
+    assert.match(item.querySelector('.ann-item-head').textContent, /修改待处理第 2 段a1/);
     assert.equal(item.querySelector('.ann-note').textContent, '太套路，换成一个动作。');
   });
 
@@ -425,5 +425,94 @@ describe('批注：面板与交给 Agent', { skip: JSDOM_SKIP }, () => {
     const status = { available: false, canAdd: false };
     h.ui.window.dispatchEvent(new h.ui.window.CustomEvent('nf-annotations-query', { detail: status }));
     assert.deepEqual({ available: status.available, canAdd: status.canAdd }, { available: true, canAdd: true });
+  });
+});
+
+describe('批注：状态筛选、解决/重开与原文改动定位（GH-12）', { skip: JSDOM_SKIP }, () => {
+  test('本文件与全书按待处理/已解决/全部筛选；标为已解决与重新打开；交给 Agent 只带待处理；原文改动保 quote 并标位置状态', async () => {
+    const h = harness();
+    h.open();
+    const resolvedItem = {
+      id: 'a2',
+      mode: 'delete',
+      status: 'resolved',
+      quote: '早就不存在的原文。',
+      start: 0,
+      end: 9,
+      time: '2026-11-30 14:40',
+      resolvedTime: '2026-12-27 09:00',
+      note: '当时删掉了这一句。',
+    };
+    h.serve([ITEM, resolvedItem], 's-gh12');
+    await flush();
+
+    // 工具栏徽标只计待处理（1 条）
+    const tb = h.ui.doc.querySelector('#wbEditor .ann-toolbar-btn');
+    assert.equal(tb.textContent, '批注 1');
+    h.ui.clickEl(tb);
+    await flush();
+
+    const panel = h.ui.doc.querySelector('.ann-panel:not(.hidden)');
+    assert.equal(panel.querySelectorAll('.ann-item').length, 1, '默认只显示待处理');
+    assert.equal(panel.querySelector('.ann-id').textContent, 'a1');
+
+    // 点「已解决」发 resolve
+    const resolveBtn = [...panel.querySelectorAll('.ann-item-actions button')].find((b) => b.textContent === '已解决');
+    h.ui.clickEl(resolveBtn);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.ops().at(-1).op)), { kind: 'resolve', id: 'a1' });
+
+    // 切「已解决」筛选，看到 a2，保留原始 quote 并显示「原文已改动」，按钮为「重新打开」
+    const resolvedFilter = [...panel.querySelectorAll('.ann-filter')].find((b) => b.textContent.startsWith('已解决'));
+    h.ui.clickEl(resolvedFilter);
+    await flush();
+    assert.equal(panel.querySelectorAll('.ann-item').length, 1);
+    assert.equal(panel.querySelector('.ann-id').textContent, 'a2');
+    assert.equal(panel.querySelector('.ann-quote').textContent, '早就不存在的原文。');
+    assert.match(panel.querySelector('.ann-where').textContent, /原文已改动/);
+    const reopenBtn = [...panel.querySelectorAll('.ann-item-actions button')].find((b) => b.textContent === '重新打开');
+    h.ui.clickEl(reopenBtn);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.ops().at(-1).op)), { kind: 'reopen', id: 'a2' });
+
+    // 切「全部」筛选看到 2 条
+    const allFilter = [...panel.querySelectorAll('.ann-filter')].find((b) => b.textContent.startsWith('全部'));
+    h.ui.clickEl(allFilter);
+    await flush();
+    assert.equal(panel.querySelectorAll('.ann-item').length, 2);
+
+    // 切「全书」同样支持状态筛选
+    const allTab = [...panel.querySelectorAll('.ann-view')].find((b) => b.textContent === '全书');
+    h.ui.clickEl(allTab);
+    const ovReq = [...h.ui.sent].reverse().find((m) => m.type === 'requestAnnotationsOverview');
+    h.ui.post({
+      type: 'annotationsOverview',
+      requestId: ovReq.requestId,
+      files: [
+        {
+          path: CH,
+          label: '第 3 章 · 夜访',
+          items: [
+            { ...ITEM, hit: { para: 2, state: 'exact' } },
+            { ...resolvedItem, hit: { state: 'lost' } },
+          ],
+        },
+      ],
+    });
+    await flush();
+    assert.equal(panel.querySelectorAll('.ann-item').length, 2, '全书沿用当前「全部」筛选');
+    const openFilter = [...panel.querySelectorAll('.ann-filter')].find((b) => b.textContent.startsWith('待处理'));
+    h.ui.clickEl(openFilter);
+    await flush();
+    assert.equal(panel.querySelectorAll('.ann-item').length, 1, '全书切「待处理」只剩 1 条');
+
+    // 全部已解决时：工具栏不再标红，交给 Agent 按钮禁用
+    h.ui.post({ type: 'annotations', path: CH, sig: 's-all-resolved', items: [{ ...ITEM, status: 'resolved' }, resolvedItem] });
+    await flush();
+    assert.equal(tb.textContent, '批注');
+    assert.equal(tb.classList.contains('has-open'), false);
+    const fileTab = [...panel.querySelectorAll('.ann-view')].find((b) => b.textContent === '本文件');
+    h.ui.clickEl(fileTab);
+    await flush();
+    const agentBtn = [...panel.querySelectorAll('.ann-panel button, button')].find((b) => b.textContent === '交给 Agent');
+    assert.equal(agentBtn.disabled, true);
   });
 });

@@ -482,3 +482,62 @@ describe('去掉照抄进来的标记（stripAnnotationMarkers）', () => {
     assert.equal(A.hasAnnotationMarker('有</a12>'), true);
   });
 });
+
+describe('批注：状态（待处理 / 已解决，GH-12）', () => {
+  test('旧批注默认待处理；标为已解决与重新打开往返保留 id / quote / note', () => {
+    const doc = sample();
+    assert.equal(A.annotationStatus(doc.items[0]), 'open');
+    assert.equal(A.isAnnotationOpen(doc.items[0]), true);
+
+    const resolvedAt = new Date(2026, 11, 27, 10, 15);
+    const first = doc.items[0];
+    assert.equal(A.markAnnotationResolved(first, resolvedAt), true);
+    assert.equal(A.markAnnotationResolved(first, resolvedAt), false, '已是已解决再调幂等');
+    assert.equal(first.status, 'resolved');
+    assert.equal(first.resolvedTime, '2026-12-27 10:15');
+    assert.equal(A.isAnnotationResolved(first), true);
+
+    const md = A.renderAnnotationDoc('x.txt', doc);
+    assert.match(md, /^## a1 · 修改 · 已解决$/m);
+    assert.match(md, /^- 解决时间：2026-12-27 10:15$/m);
+    assert.match(md, /^## a2 · 增加$/m);
+
+    const back = A.parseAnnotationDoc(md);
+    assert.equal(back.items[0].id, 'a1');
+    assert.equal(back.items[0].quote, first.quote);
+    assert.equal(back.items[0].note, first.note);
+    assert.equal(back.items[0].status, 'resolved');
+    assert.equal(back.items[0].resolvedTime, '2026-12-27 10:15');
+    assert.equal(A.annotationStatus(back.items[1]), 'open');
+
+    const reopened = back.items[0];
+    assert.equal(A.markAnnotationOpen(reopened), true);
+    assert.equal(A.markAnnotationOpen(reopened), false, '已是待处理再调幂等');
+    assert.equal(reopened.status, undefined);
+    assert.equal(reopened.resolvedTime, undefined);
+    assert.equal(reopened.quote, first.quote);
+    assert.equal(reopened.note, first.note);
+    const md2 = A.renderAnnotationDoc('x.txt', back);
+    assert.match(md2, /^## a1 · 修改$/m);
+    assert.doesNotMatch(md2, /已解决|解决时间/);
+  });
+
+  test('原文改动时保留原始 quote；已解决批注不被 renderAnnotatedView 交给 Agent', () => {
+    const before = '甲。他缓缓抬起头。乙。';
+    const after = '甲。他把茶碗往桌上一磕。乙。';
+    const doc = A.parseAnnotationDoc('');
+    const s = before.indexOf('他缓缓抬起头。');
+    A.addAnnotation(doc, { mode: 'modify', quote: '他缓缓抬起头。', start: s, end: s + 7, note: '改动作' }, NOW);
+    A.addAnnotation(doc, { mode: 'delete', quote: '乙。', start: before.indexOf('乙。'), end: before.length }, NOW);
+    A.markAnnotationResolved(doc.items[0], NOW);
+
+    A.followTextChange(doc.items, before, after);
+    assert.equal(doc.items[0].quote, '他缓缓抬起头。', '已解决批注的原始 quote 保持不变');
+    assert.equal(A.locateAnnotation(after, doc.items[0]), undefined);
+
+    const view = A.renderAnnotatedView(after, doc.items, { path: 'x.txt' });
+    assert.doesNotMatch(view.text, /<a1>|\[a1\]/);
+    assert.match(view.text, /<a2>乙。<\/a2>/);
+    assert.equal(view.lost, 0);
+  });
+});

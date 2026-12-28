@@ -45,10 +45,11 @@
  * （`workspace/annotationFiles.ts`）。所以 agent 改过的那段，作者验收时高亮的就是改后的字；绕过网关改的（外部编辑器、
  * git pull）位置会对不上，那时按原文找离旧位置最近的一处，再找不到才算「原文已改动」。
  *
- * ## 没有状态：在文件里就是还没处理
+ * ## 状态：待处理（`open`，默认）与已解决（`resolved`）
  *
- * agent 照着改完就把这一条删掉（`annotations done`），作者不想要了也直接删。删之前强制存一版历史版本，agent 那一步
- * 在 Agent 页上连正文一起撤销得了。「原文已改动」不是状态，是定位的结果，每次现算。
+ * 旧批注文件没有状态字段，一律默认待处理（`open`）。标为已解决（`resolved`）时标题末尾记 `· 已解决`（并可附 `- 解决时间：`），
+ * 保留编号、引文与说明，不再算待处理、默认不传给 agent、不计入全书待处理汇总；重开恢复为待处理。删除（`annotations done` / 界面「删掉」）
+ * 仍直接从文件移掉并强制存一版历史版本，与解决明确区分。「原文已改动」不是状态，是定位的结果，每次现算。
  *
  * ## 给 agent 看的样子
  *
@@ -135,6 +136,46 @@ function isLegacyDiscuss(t: string): boolean {
   return t === LEGACY_DISCUSS_LABEL || t.toLowerCase() === 'discuss';
 }
 
+// ---------------------------------------------------------------- 状态
+
+/** 批注的处理状态：缺省或 `open` 为待处理，`resolved` 为已解决。 */
+export type AnnotationStatus = 'open' | 'resolved';
+
+/** 界面与工具按状态筛选的口径。 */
+export type AnnotationStatusFilter = 'all' | AnnotationStatus;
+
+export function annotationStatus(item: Pick<Annotation, 'status'>): AnnotationStatus {
+  return item.status === 'resolved' ? 'resolved' : 'open';
+}
+
+export function isAnnotationOpen(item: Pick<Annotation, 'status'>): boolean {
+  return annotationStatus(item) === 'open';
+}
+
+export function isAnnotationResolved(item: Pick<Annotation, 'status'>): boolean {
+  return annotationStatus(item) === 'resolved';
+}
+
+/** 标题或元数据里的状态（认不出的旧写法如「等你看」「已处理」返回 undefined，按默认待处理）。 */
+export function parseAnnotationStatus(raw: string | undefined): AnnotationStatus | undefined {
+  const t = (raw ?? '').trim();
+  if (!t) {
+    return undefined;
+  }
+  const lower = t.toLowerCase();
+  if (lower === 'resolved' || t === '已解决') {
+    return 'resolved';
+  }
+  if (lower === 'open' || lower === 'pending' || t === '待处理' || t === '未解决') {
+    return 'open';
+  }
+  return undefined;
+}
+
+export function statusLabel(status: AnnotationStatus): string {
+  return status === 'resolved' ? '已解决' : '待处理';
+}
+
 // ---------------------------------------------------------------- 数据
 
 /** 一段字在一份文件里的位置（`end` 不含）。 */
@@ -151,6 +192,8 @@ export interface AnnotationAnchor extends TextRange {
 export interface Annotation {
   id: string;
   mode: AnnotationMode;
+  /** 处理状态：缺省为待处理（`open`），标为已解决时记 `'resolved'`。 */
+  status?: AnnotationStatus;
   /** 此刻圈住的那段字。空串：批的字被删光了，只剩一个点（`start === end`）。 */
   quote: string;
   /** 位置。手写的、旧格式的没有。 */
@@ -161,6 +204,8 @@ export interface Annotation {
   after?: string;
   /** 加批注的那一刻（本地时间 `YYYY-MM-DD HH:mm`）。 */
   time: string;
+  /** 标为已解决的本地时间（`YYYY-MM-DD HH:mm`），重开时清除。 */
+  resolvedTime?: string;
   note: string;
 }
 
@@ -186,7 +231,7 @@ export function hasPosition(item: Partial<TextRange>): item is TextRange {
 
 const SEP_RE = /\s*[·・|｜]\s*/u;
 const ID_RE = /^a(\d+)$/i;
-const META_RE = /^-\s*(前文|后文|时间|位置)\s*[：:]\s?(.*)$/u;
+const META_RE = /^-\s*(前文|后文|时间|位置|状态|解决时间)\s*[：:]\s?(.*)$/u;
 const POS_RE = /^(\d+)(?:\s*[-–—~～]\s*(\d+))?$/u;
 
 /** 解析一份批注文件。**绝不抛**：认不出的当说明收着，没有编号的按顺序补。 */
@@ -290,6 +335,22 @@ function applyMeta(item: Annotation, key: string, raw: string): void {
     item.time = raw.trim();
     return;
   }
+  if (key === '状态') {
+    const status = parseAnnotationStatus(raw);
+    if (status === 'resolved') {
+      item.status = 'resolved';
+    } else if (status === 'open') {
+      delete item.status;
+    }
+    return;
+  }
+  if (key === '解决时间') {
+    const t = raw.trim();
+    if (t) {
+      item.resolvedTime = t;
+    }
+    return;
+  }
   if (key === '位置') {
     // 认不出（手改坏了）就当没有位置，按原文找。
     const m = POS_RE.exec(raw.trim());
@@ -321,7 +382,7 @@ interface Cursor {
   replyWho?: string;
 }
 
-/** 标题行：编号、模式。旧写法里的状态（待处理 / 等你看）与认不出的字一样不认。 */
+/** 标题行：编号、模式、可选状态（`已解决` / `resolved`；旧写法如 `等你看` / `已处理` 不认，默认待处理）。 */
 function headOf(raw: string): { item: Annotation; discuss: boolean } {
   const item: Annotation = {
     id: '',
@@ -331,6 +392,7 @@ function headOf(raw: string): { item: Annotation; discuss: boolean } {
     note: '',
   };
   let modeSeen = false;
+  let statusSeen = false;
   let discuss = false;
   for (const token of raw.trim().split(SEP_RE)) {
     if (!token) {
@@ -345,6 +407,14 @@ function headOf(raw: string): { item: Annotation; discuss: boolean } {
       item.mode = mode;
       discuss = isLegacyDiscuss(token.trim());
       modeSeen = true;
+      continue;
+    }
+    const status = parseAnnotationStatus(token);
+    if (status && !statusSeen) {
+      if (status === 'resolved') {
+        item.status = 'resolved';
+      }
+      statusSeen = true;
     }
   }
   return { item, discuss };
@@ -383,7 +453,8 @@ function trimBlankLines(lines: string[]): string[] {
 export function renderAnnotationDoc(target: string, doc: AnnotationDoc): string {
   const out: string[] = ['---', `nextId: ${doc.nextId}`, '---', '', `# 批注：${target}`];
   for (const item of doc.items) {
-    out.push('', `## ${item.id} · ${modeSpec(item.mode).label}`);
+    const resolved = isAnnotationResolved(item);
+    out.push('', `## ${item.id} · ${modeSpec(item.mode).label}${resolved ? ' · 已解决' : ''}`);
     if (item.quote) {
       for (const l of item.quote.split('\n')) {
         out.push(l ? `> ${l}` : '>');
@@ -403,6 +474,9 @@ export function renderAnnotationDoc(target: string, doc: AnnotationDoc): string 
     if (item.time) {
       out.push(`- 时间：${item.time}`);
     }
+    if (resolved && item.resolvedTime) {
+      out.push(`- 解决时间：${item.resolvedTime}`);
+    }
     if (item.note.trim()) {
       out.push('', ...escapeBody(item.note));
     }
@@ -415,8 +489,8 @@ function oneLine(text: string): string {
 }
 
 /** 说明里这几种行开头的字会被认成结构（下一条、原文、位置等），写盘时前面加 `\\`，读回来去掉。 */
-const STRUCTURAL_RE = /^(\s*#|>|\s*-\s*(前文|后文|时间|位置)\s*[：:]|\\)/u;
-const ESCAPED_RE = /^\\(\s*#|>|\s*-\s*(前文|后文|时间|位置)\s*[：:]|\\)/u;
+const STRUCTURAL_RE = /^(\s*#|>|\s*-\s*(前文|后文|时间|位置|状态|解决时间)\s*[：:]|\\)/u;
+const ESCAPED_RE = /^\\(\s*#|>|\s*-\s*(前文|后文|时间|位置|状态|解决时间)\s*[：:]|\\)/u;
 
 function escapeBody(text: string): string[] {
   return text
@@ -478,6 +552,25 @@ export function removeAnnotation(doc: AnnotationDoc, id: string): boolean {
   return doc.items.length !== before;
 }
 
+/** 标为已解决：保留编号、引文与说明，记录解决时间。已是已解决时返回 false。 */
+export function markAnnotationResolved(item: Annotation, now: Date): boolean {
+  if (isAnnotationResolved(item)) {
+    return false;
+  }
+  item.status = 'resolved';
+  item.resolvedTime = stampOf(now);
+  return true;
+}
+
+/** 重新打开：恢复为待处理，清除解决时间。已是待处理时返回 false。 */
+export function markAnnotationOpen(item: Annotation): boolean {
+  if (isAnnotationOpen(item)) {
+    return false;
+  }
+  delete item.status;
+  delete item.resolvedTime;
+  return true;
+}
 function clip(text: string, max: number): string {
   return text.length > max ? text.slice(0, max) : text;
 }
@@ -739,6 +832,10 @@ export function followTextChange(items: Annotation[], oldText: string, newText: 
     if (!next) {
       continue;
     }
+    if (isAnnotationResolved(item) && next.quote !== item.quote) {
+      // 已解决批注在原文变化时保留原引文，供回看与定位提示，不用改后的字覆盖历史引文。
+      continue;
+    }
     const legacy = item.before !== undefined || item.after !== undefined;
     if (legacy || next.start !== item.start || next.end !== item.end || next.quote !== item.quote) {
       setAnchor(item, next);
@@ -847,7 +944,7 @@ export interface AnnotatedView {
  */
 export function renderAnnotatedView(text: string | undefined, items: readonly Annotation[], opts: AnnotatedViewOptions): AnnotatedView {
   const body = (text ?? '').replace(/\r\n?/g, '\n');
-  const open = items;
+  const open = items.filter(isAnnotationOpen);
   const style = markerStyleFor(body);
   const located = open.map((item) => ({ item, hit: text === undefined ? undefined : locateAnnotation(body, item) }));
   const placed = located.filter((l): l is { item: Annotation; hit: AnchorHit } => !!l.hit);
