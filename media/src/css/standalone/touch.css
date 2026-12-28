@@ -238,6 +238,26 @@
     font-size: 0.85em;
   }
 
+  /* 需核对汇总（GH-9）：窄屏缩小左缩进、放大点击区 */
+  .review-chips {
+    padding-left: 4px;
+  }
+
+  .review-chip {
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 0.84em;
+  }
+
+  .review-list {
+    padding-left: 2px;
+  }
+
+  .review-item {
+    min-height: 36px;
+    align-items: center;
+  }
+
   /* 拖拽调宽的分隔条（宽屏 + 触屏，比如平板横屏）：点击区加宽到 16px（左右各借 8px，占的宽度仍是 0） */
   .wb-resizer {
     flex-basis: 16px;

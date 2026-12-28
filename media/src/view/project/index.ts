@@ -48,6 +48,7 @@ import {
   restoreChapterFilterFocus,
 } from './chapterFilter';
 import { hideFailureTip, installFailureTip } from './errorTip';
+import { buildReviewSummary } from './reviewSummary';
 import {
   buildLoreFilter,
   captureLoreFilterFocus,
@@ -186,6 +187,11 @@ function buildProjectPage(tree: ProjectTree): void {
 
   if (tree.staleCount > 0) {
     book.push(buildSummaryBanner(tree));
+  }
+
+  const review = buildReviewSummary(tree, rerenderProject);
+  if (review) {
+    book.push(review);
   }
 
   // 已经有正文（导入的原稿、老工程）：照正文整理，不从一句话重新编。两次确认，次数在框里。

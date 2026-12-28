@@ -14,6 +14,8 @@ import { stateOf } from '../model/castState';
 import { buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo, nextWritableChapterNo } from './pipeline';
 import { chapterIndexEntryOf } from './chapterIndex';
 import { buildThreadsView, rhythmOf } from './threads';
+import { summarizePendingAnnotations } from './annotations';
+import { describeEditorFile } from './editorLabel';
 import { markOfJudged } from '../model/threadFile';
 import { RevealIndex, SliceDoc, bodyDoc, cardDoc, parseChanges, parseHiddenItems, revealIndexOf, revealedBefore } from '../model/slice';
 import { judgedThreadChapters } from '../model/plotThreads';
@@ -25,6 +27,7 @@ import {
   LoreSummary,
   LoreThinEntry,
   LoreUnfiledEntry,
+  PendingAnnotationsView,
   PlotPipelineView,
   PlotSummaryView,
   ProjectDirNode,
@@ -85,6 +88,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
       loreThin: [],
       loreUnrecorded: 0,
       castConflicts: [],
+      pendingAnnotations: { total: 0, files: [] },
       failures: {},
       chaptersRoot,
       charactersRoot,
@@ -101,7 +105,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     };
   }
 
-  const [characters, lore, characterDirs, loreDirs, draftPaths, pipelineIndex, threadBook, volumeNames] = await Promise.all([
+  const [characters, lore, characterDirs, loreDirs, draftPaths, pipelineIndex, threadBook, volumeNames, pendingAnn] = await Promise.all([
     project.listCharacters(),
     project.listLore(),
     project.listFolders(project.charactersDir),
@@ -114,6 +118,8 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     project.readThreads(),
     // 分卷：章节根下的一级目录，空卷也要（刚建、还没放章的那一卷在页签上看得见）。
     project.listVolumes(),
+    // 待处理批注汇总（复用 GH-12，只读现算，仅统计 open 待处理项）。
+    summarizePendingAnnotations(project),
   ]);
   const { rows, chapters, plots, manifest } = pipelineIndex;
   const settings = await project.settingFilled({
@@ -255,6 +261,19 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
   // 未解决的失败记录，一次查询拿全部（按 relPath 索引，各区共用一张表）。
   // 库不可用时是空对象——工程页照常渲染，只是没有感叹号。
   const failures = await listActiveFailures(project);
+  const pendingAnnotations: PendingAnnotationsView = {
+    total: pendingAnn.total,
+    files: pendingAnn.files.map((f) => {
+      let label = f.target;
+      try {
+        const described = describeEditorFile(project, f.target);
+        label = described.tag ? `${described.tag} · ${described.title}` : described.title;
+      } catch {
+        label = f.target;
+      }
+      return { target: f.target, label, open: f.open };
+    }),
+  };
   // 「新章落这里」与真正的落点同一个函数：接在最后一章之后的那一章落进哪个子目录。
   const after = rows.reduce((max, r) => Math.max(max, r.no), 0) + 1;
   const landing = (await project.subdirForNewChapter(after)).split('/')[0];
@@ -278,6 +297,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     loreThin,
     loreUnrecorded: loreIndex.unrecorded.length,
     castConflicts,
+    pendingAnnotations,
     failures,
     chaptersRoot,
     charactersRoot,

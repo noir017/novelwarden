@@ -176,4 +176,47 @@ describe('批注：消息', () => {
     assert.equal(lastOf('annotationOpDone').ok, true);
     assert.deepEqual(lastOf('annotations').items, []);
   });
+
+  test('GH-9 联动：批注增删/已解决/重开实时推送 ProjectTree.pendingAnnotations 且仅计待处理项', async () => {
+    await controller.handle({ type: 'switchTab', tab: 'project' });
+    posted = [];
+    await controller.handle({
+      type: 'annotationOp',
+      requestId: 'gh9-add',
+      path: CH,
+      op: { kind: 'add', mode: 'edit', note: '补细节', quote: '门开了。', start: 2, end: 6 },
+    });
+    const addedId = lastOf('annotationOpDone').id;
+    assert.ok(addedId);
+    const treeAfterAdd = lastOf('project')?.tree;
+    assert.ok(treeAfterAdd, '新增批注应即时推送工程树');
+    assert.equal(treeAfterAdd.pendingAnnotations.total, 1);
+    assert.equal(treeAfterAdd.pendingAnnotations.files[0].target, CH);
+    assert.equal(treeAfterAdd.pendingAnnotations.files[0].open, 1);
+
+    posted = [];
+    await controller.handle({
+      type: 'annotationOp',
+      requestId: 'gh9-resolve',
+      path: CH,
+      op: { kind: 'resolve', id: addedId },
+    });
+    const treeAfterResolve = lastOf('project')?.tree;
+    assert.ok(treeAfterResolve, '标记已解决应即时推送工程树');
+    assert.equal(treeAfterResolve.pendingAnnotations.total, 0);
+    assert.deepEqual(treeAfterResolve.pendingAnnotations.files, []);
+
+    posted = [];
+    await controller.handle({
+      type: 'annotationOp',
+      requestId: 'gh9-reopen',
+      path: CH,
+      op: { kind: 'reopen', id: addedId },
+    });
+    const treeAfterReopen = lastOf('project')?.tree;
+    assert.ok(treeAfterReopen, '重新打开应即时推送工程树');
+    assert.equal(treeAfterReopen.pendingAnnotations.total, 1);
+
+    await controller.handle({ type: 'annotationOp', requestId: 'gh9-clear', path: CH, op: { kind: 'clear' } });
+  });
 });

@@ -47,6 +47,8 @@ export type {
   EditorOpenIntent,
   EditorPane,
   FailureView,
+  PendingAnnotationFileView,
+  PendingAnnotationsView,
   FileAction,
   FileOpResult,
   FsEntry,

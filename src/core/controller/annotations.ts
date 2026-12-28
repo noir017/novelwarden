@@ -65,6 +65,7 @@ function labelOf(c: ChatController, rel: string): string {
 /** 加、改、删、重新圈定一条。出错回一句给前端（它 toast），不抛。 */
 export async function annotationOp(c: ChatController, requestId: string, path: string, op: AnnotationOp): Promise<void> {
   const target = normalizeRel(path) ?? path;
+  let ok = false;
   try {
     let id: string | undefined;
     switch (op.kind) {
@@ -98,10 +99,14 @@ export async function annotationOp(c: ChatController, requestId: string, path: s
         break;
     }
     c.post({ type: 'annotationOpDone', requestId, path: target, ok: true, ...(id ? { id } : {}) });
+    ok = true;
   } catch (err) {
     const error = describeError(err);
     log.warn(`批注没改成：${target}`, error);
     c.post({ type: 'annotationOpDone', requestId, path: target, ok: false, error });
   }
   await sendAnnotations(c, target);
+  if (ok) {
+    await c.pushState({ dedupe: true });
+  }
 }

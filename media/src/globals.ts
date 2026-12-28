@@ -161,7 +161,7 @@ declare global {
     'nf-ledger-command': CustomEvent<ChapterLedgerCommand>;
     'nf-dirty-query': CustomEvent<{ paths: string[] }>;
     'nf-annotations-query': CustomEvent<AnnotationsStatus>;
-    'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName }>;
+    'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName; path?: string }>;
     'nf-agent-prefill': CustomEvent<{ text: string; handled: boolean }>;
     /** 正文区有没有自己的选字浮条（`editor/selectionBar.ts` 发，Android 壳据此藏系统的选字条）。 */
     'nf-selection-ui': CustomEvent<{ own: boolean }>;
@@ -408,7 +408,7 @@ export interface AnnotationsStatus {
   reason?: string;
 }
 
-export type AnnotationsCommandName = 'add' | 'panel';
+export type AnnotationsCommandName = 'add' | 'panel' | 'openForFile';
 
 export function queryAnnotations(): AnnotationsStatus {
   const status: AnnotationsStatus = { available: false, canAdd: false, reason: '没有内置编辑器' };
@@ -416,8 +416,8 @@ export function queryAnnotations(): AnnotationsStatus {
   return status;
 }
 
-export function commandAnnotations(name: AnnotationsCommandName): void {
-  window.dispatchEvent(new CustomEvent('nf-annotations-command', { detail: { name } }));
+export function commandAnnotations(name: AnnotationsCommandName, path?: string): void {
+  window.dispatchEvent(new CustomEvent('nf-annotations-command', { detail: { name, ...(path ? { path } : {}) } }));
 }
 
 // ---------------------------------------------------------------- 「编辑」菜单「全书查找替换…」

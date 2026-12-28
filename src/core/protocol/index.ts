@@ -56,6 +56,8 @@ export type {
   PlotPipelineView,
   PlotSummaryView,
   FailureView,
+  PendingAnnotationFileView,
+  PendingAnnotationsView,
   ProjectPlotNode,
   ProjectDirNode,
   ProjectFile,
