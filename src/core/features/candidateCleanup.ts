@@ -11,7 +11,7 @@ import type { NovelProject } from '../model/project';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
 import { Workspace } from '../workspace';
-import { CandidateView, listCandidateViews, removeCandidate } from './candidate';
+import { CandidateView, listCandidateViews, readCandidateView, removeCandidate, viewCandidate } from './candidate';
 
 const log = scoped('候选稿');
 
@@ -19,6 +19,8 @@ const log = scoped('候选稿');
 const LIST_LIMIT = 10;
 
 const isFinished = (v: CandidateView): boolean => v.status === 'applied' || v.status === 'discarded';
+const isUnchanged = (seen: CandidateView, now: CandidateView): boolean =>
+  now.status === seen.status && JSON.stringify(now.record) === JSON.stringify(seen.record);
 
 /** 返回清掉了几份（取消、没得清是 0）。 */
 export async function cleanCandidates(project: NovelProject): Promise<number> {
@@ -48,25 +50,39 @@ export async function cleanCandidates(project: NovelProject): Promise<number> {
   if (pick !== some && pick !== all) {
     return 0;
   }
-  const chosen = new Set((pick === all ? views : finished).map((v) => v.record.id));
+  // 保留弹窗时看到的每一份记录与状态，只逐份复核并搬移未变的那一批；弹窗后新增或已变的一律跳过。
+  const selected = pick === all ? views : finished;
   let done = 0;
+  let skipped = 0;
   let failed = 0;
-  for (const view of await listCandidateViews(env)) {
-    if (!chosen.has(view.record.id) || (pick === some && !isFinished(view))) {
-      continue;
-    }
+  for (const seen of selected) {
     try {
-      done += (await removeCandidate(project, view.record)) ? 1 : 0;
+      const now = await readCandidateView(env, seen.record.id);
+      if (!now || !isUnchanged(seen, now)) {
+        skipped++;
+        continue;
+      }
+      const seenIndex = seen.record.damaged === undefined ? seen.record.index : undefined;
+      const statusUnchanged = seenIndex
+        ? async () => {
+            env.project.invalidate();
+            return (await viewCandidate(env, seenIndex)).status === seen.status;
+          }
+        : undefined;
+      if (await removeCandidate(project, seen.record, statusUnchanged)) {
+        done++;
+      } else {
+        skipped++;
+      }
     } catch (err) {
       failed++;
-      log.warn(`没能清理 ${formatCandidateRef(view.record.id)}`, describeError(err));
+      log.warn(`没能清理 ${formatCandidateRef(seen.record.id)}`, describeError(err));
     }
   }
-  const kept = chosen.size - done - failed;
-  log.info('清理候选稿', `搬进回收站 ${done} 份｜刚又动过没清 ${kept} 份｜失败 ${failed} 份`);
+  log.info('清理候选稿', `搬进回收站 ${done} 份｜刚又动过没清 ${skipped} 份｜失败 ${failed} 份`);
   host.toast(
     `已清理 ${done} 份候选稿，在回收站里。` +
-      (kept > 0 ? `${kept} 份刚才又有改动，没清。` : '') +
+      (skipped > 0 ? `${skipped} 份刚才又有改动，没清。` : '') +
       (failed > 0 ? `${failed} 份没搬动，原因在日志里。` : ''),
     failed > 0 ? 'error' : 'info'
   );

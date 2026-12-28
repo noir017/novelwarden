@@ -72,6 +72,7 @@ before(() => {
     tools: './src/core/tools/novel/index.ts',
     cleanup: './src/core/features/candidateCleanup.ts',
     feature: './src/core/features/candidate.ts',
+    wsCandidates: './src/core/workspace/candidates.ts',
     blind: './src/core/runtime/blindShares.ts',
     db: './src/core/runtime/db.ts',
   });
@@ -172,5 +173,130 @@ describe('清理候选稿', () => {
     await call('edit', { target: v.ref, old: '脚步', new: '步子' });
     assert.equal(await b.feature.removeCandidate(project, view.record), false);
     assert.deepEqual(live(), [idOf(v.ref)]);
+  });
+
+  test('弹框开着时追加新版（全部清理）：跳过已变与新增稿，保留其分享，未变稿正常清理并撤销分享', async () => {
+    const changed = await open();
+    const keptShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: changed }))[0];
+    const unchanged = await open();
+    const goneShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: unchanged }))[0];
+    let v2Ref;
+    let late;
+    press(ALL, async () => {
+      v2Ref = refOf(await call('edit', { target: changed, old: '走了过去', new: '大步走过去' }));
+      late = await open();
+    });
+    assert.equal(await clean(), 1);
+    assert.deepEqual(live(), [idOf(changed), idOf(late)].sort());
+    assert.match(await call('read', { target: v2Ref }), /大步走过去/);
+    assert.equal(b.blind.blindRead('read', { target: keptShare }).isError, false);
+    assert.ok(fs.existsSync(path.join(trashed(unchanged), 'v1.txt')));
+    assert.equal(b.blind.blindRead('read', { target: goneShare }).isError, true);
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+  });
+
+  test('弹框开着时给已写回稿追加新版（只清已完成）：跳过已变稿，保留其分享', async () => {
+    const app = await applied();
+    const keptShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: app }))[0];
+    const disc = await discarded();
+    let v3Ref;
+    press(FINISHED, async () => {
+      v3Ref = refOf(await call('edit', { target: app, old: '脚步', new: '步子' }));
+    });
+    assert.equal(await clean(), 1);
+    assert.deepEqual(live(), [idOf(app)]);
+    assert.match(await call('read', { target: v3Ref }), /步子/);
+    assert.equal(b.blind.blindRead('read', { target: keptShare }).isError, false);
+    assert.ok(fs.existsSync(path.join(trashed(disc), 'v1.txt')));
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+  });
+
+  test('弹框开着时放弃稿件：全部清理与只清已完成都会跳过已变稿', async () => {
+    const opened = await open();
+    const unchangedOpen = await open();
+    const goneShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: unchangedOpen }))[0];
+    press(ALL, async () => {
+      await call('candidate', { action: 'discard', target: opened });
+    });
+    assert.equal(await clean(), 1);
+    assert.deepEqual(live(), [idOf(opened)]);
+    assert.equal(b.blind.blindRead('read', { target: goneShare }).isError, true);
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+
+    const app = await applied();
+    press(FINISHED, async () => {
+      await call('candidate', { action: 'discard', target: app });
+    });
+    assert.equal(await clean(), 1);
+    assert.deepEqual(live(), [idOf(app)]);
+    assert.ok(fs.existsSync(path.join(trashed(opened), 'v1.txt')));
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+  });
+
+  test('弹框开着时撤销写回（全部清理）：跳过状态变化的稿并保留其分享', async () => {
+    const app = await applied();
+    const keptShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: app }))[0];
+    const unchanged = await open();
+    const goneShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: unchanged }))[0];
+    press(ALL, async () => {
+      t.write(CH1, TEXT);
+      project.invalidate();
+    });
+    assert.equal(await clean(), 1);
+    assert.deepEqual(live(), [idOf(app)]);
+    assert.equal(b.blind.blindRead('read', { target: keptShare }).isError, false);
+    assert.ok(fs.existsSync(path.join(trashed(unchanged), 'v1.txt')));
+    assert.equal(b.blind.blindRead('read', { target: goneShare }).isError, true);
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+  });
+
+  test('复核后到搬移前又交了新版：并发检查拦截搬移并保留分享', async () => {
+    const racing = await open();
+    const keptShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: racing }))[0];
+    const unchanged = await open();
+    const goneShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: unchanged }))[0];
+    let pending;
+    press(ALL, async () => {
+      let release;
+      const gate = new Promise((r) => {
+        release = r;
+      });
+      pending = b.wsCandidates.updateCandidate(project, idOf(racing), async (s) => {
+        await gate;
+        await s.append(TEXT.replace('走了过去', '跑了过去'), { op: 'edit', at: '2026-12-28T00:00:00Z' });
+      });
+      setTimeout(() => release(), 30);
+    });
+    assert.equal(await clean(), 1);
+    await pending;
+    assert.deepEqual(live(), [idOf(racing)]);
+    assert.match(await call('read', { target: `candidate:${idOf(racing)}@2` }), /跑了过去/);
+    assert.equal(b.blind.blindRead('read', { target: keptShare }).isError, false);
+    assert.ok(fs.existsSync(path.join(trashed(unchanged), 'v1.txt')));
+    assert.equal(b.blind.blindRead('read', { target: goneShare }).isError, true);
+    assert.match(h.toasts.at(-1), /已清理 1 份候选稿.*1 份刚才又有改动，没清/);
+  });
+
+  test('复核后到搬移前写回被撤销：并发检查拦截搬移并保留分享', async () => {
+    const app = await applied();
+    const keptShare = /blind:\S+/.exec(await call('candidate', { action: 'share', target: app }))[0];
+    let pending;
+    press(FINISHED, async () => {
+      let release;
+      const gate = new Promise((r) => {
+        release = r;
+      });
+      pending = b.wsCandidates.updateCandidate(project, idOf(app), async () => {
+        await gate;
+        t.write(CH1, TEXT);
+        project.invalidate();
+      });
+      setTimeout(() => release(), 30);
+    });
+    assert.equal(await clean(), 0);
+    await pending;
+    assert.deepEqual(live(), [idOf(app)]);
+    assert.equal(b.blind.blindRead('read', { target: keptShare }).isError, false);
+    assert.match(h.toasts.at(-1), /已清理 0 份候选稿.*1 份刚才又有改动，没清/);
   });
 });
