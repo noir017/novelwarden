@@ -752,10 +752,10 @@ export class ChatController {
         await pushTrashList(this);
         return;
       case 'previewTrash':
-        await pushTrashPreview(this, msg.trashRel, msg.requestId, msg.dirty);
+        await pushTrashPreview(this, msg.trashRel, msg.requestId, msg.dirty, msg.targetPath);
         return;
       case 'restoreTrash':
-        await restoreTrashFor(this, msg.trashRel, msg.requestId, msg.dirty);
+        await restoreTrashFor(this, msg.trashRel, msg.requestId, msg.dirty, msg.targetPath, msg.contentHash);
         return;
       case 'previewExportBook':
         await pushExportBookPreview(this, msg.requestId, msg.scope, msg.dirty);

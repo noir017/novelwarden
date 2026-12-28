@@ -358,6 +358,25 @@ function filterEntries(entries: TrashEntryView[], query: string, timeWindow: Tim
   return filtered;
 }
 
+function requestPreview(trashRel: string, targetPath?: string): void {
+  if (!panel) {
+    return;
+  }
+  panel.preview = null;
+  panel.previewError = undefined;
+  panel.armed = false;
+  const reqId = nextReqId('trash-preview');
+  panel.previewReqId = reqId;
+  renderDetail();
+  vscode.postMessage({
+    type: 'previewTrash',
+    trashRel,
+    requestId: reqId,
+    dirty: queryDirtyPaths(),
+    ...(targetPath ? { targetPath } : {}),
+  });
+}
+
 function selectEntry(entry: TrashEntryView): void {
   if (!panel) {
     return;
@@ -438,6 +457,9 @@ function renderListAndSummary(): void {
     if (entry.duplicateIndex !== undefined) {
       head.appendChild(mk('span', 'trash-badge trash-badge-dup', `重名 #${entry.duplicateIndex}`));
     }
+    if (entry.ambiguous) {
+      head.appendChild(mk('span', 'trash-badge trash-badge-conflict', '去向待核对'));
+    }
 
     const meta = mk('div', 'trash-row-meta');
     meta.append(
@@ -503,6 +525,27 @@ function renderDetail(): void {
   );
   p.detailBody.appendChild(metaBox);
 
+  if (pv.ambiguity) {
+    const ambBox = mk('div', 'trash-section trash-ambiguity');
+    ambBox.appendChild(mk('div', 'trash-section-title', '旧条目去向核对'));
+    ambBox.appendChild(mk('p', 'hint trash-ambiguity-reason', pv.ambiguity.reason));
+    const choices = mk('div', 'trash-ambiguity-choices');
+    for (const candidate of pv.ambiguity.candidates) {
+      const chosen = Boolean(pv.targetConfirmed && pv.originalPath === candidate);
+      const btn = secondaryBtn(chosen ? `已选：${candidate}` : `恢复到 ${candidate}`, () => {
+        requestPreview(pv.trashRel, candidate);
+      });
+      btn.classList.add('small', 'trash-candidate-btn');
+      if (chosen) {
+        btn.classList.add('is-chosen');
+      }
+      btn.dataset.candidatePath = candidate;
+      choices.appendChild(btn);
+    }
+    ambBox.appendChild(choices);
+    p.detailBody.appendChild(ambBox);
+  }
+
   const previewSection = mk('div', 'trash-section');
   previewSection.appendChild(mk('div', 'trash-section-title', '内容预览'));
   if (pv.previewable) {
@@ -531,7 +574,9 @@ function renderDetail(): void {
 
   const actions = mk('div', 'trash-actions');
   if (pv.blockedReason) {
-    const disabledBtn = primaryBtn('无法恢复（已阻止覆盖）', () => {});
+    const blockedLabel =
+      pv.ambiguity && !pv.targetConfirmed ? '请先核对恢复去向' : '无法恢复（已阻止覆盖）';
+    const disabledBtn = primaryBtn(blockedLabel, () => {});
     disabledBtn.disabled = true;
     actions.appendChild(disabledBtn);
   } else if (p.restoring) {
@@ -563,6 +608,8 @@ function renderDetail(): void {
         trashRel: panel.preview.trashRel,
         requestId: reqId,
         dirty: queryDirtyPaths(),
+        targetPath: panel.preview.originalPath,
+        contentHash: panel.preview.contentHash,
       });
     });
     confirmBtn.classList.add('is-armed');

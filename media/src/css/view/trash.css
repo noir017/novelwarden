@@ -270,6 +270,28 @@
   color: #fff;
 }
 
+.trash-ambiguity {
+  padding: 8px;
+  border: 1px solid rgba(215, 130, 50, 0.4);
+  border-radius: var(--radius);
+  background: rgba(215, 130, 50, 0.08);
+}
+
+.trash-ambiguity-reason {
+  margin: 0 0 6px;
+}
+
+.trash-ambiguity-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trash-candidate-btn.is-chosen {
+  border-color: var(--vscode-focusBorder, #007acc);
+  font-weight: 600;
+}
+
 @media (max-width: 720px) {
   .modal:has(> .modal-body > .trash-panel) {
     width: calc(100vw - 16px);
