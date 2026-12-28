@@ -856,9 +856,9 @@ function onTap(pane: Pane, e: MouseEvent): void {
 }
 
 /** 打开批注面板并定位到一条（`annotationsPanel.ts` 装上时给）。 */
-let openPanel: ((path?: string, id?: string) => void) | undefined;
+let openPanel: ((path?: string, id?: string, opts?: { openFile?: boolean }) => void) | undefined;
 
-export function setPanelOpener(fn: (path?: string, id?: string) => void): void {
+export function setPanelOpener(fn: (path?: string, id?: string, opts?: { openFile?: boolean }) => void): void {
   openPanel = fn;
 }
 
@@ -1038,8 +1038,10 @@ export function installAnnotations(send: (msg: InMessage) => void): void {
   window.addEventListener('nf-annotations-command', (e) => {
     if (e.detail.name === 'add') {
       void addAnnotationAt(activeEditor()?.pane);
+    } else if (e.detail.name === 'openForFile' && e.detail.path) {
+      openPanel?.(e.detail.path, undefined, { openFile: true });
     } else {
-      openPanel?.(activeEditor()?.file.path);
+      openPanel?.(e.detail.path ?? activeEditor()?.file.path);
     }
   });
 

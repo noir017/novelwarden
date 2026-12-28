@@ -126,6 +126,15 @@ export function clearChapterFilter(rerender: () => void, focusInput = false): vo
   }
 }
 
+/** 切到指定同步状态筛选（供 GH-9 需核对汇总联动 GH-8 章节筛选）。 */
+export function filterChaptersByStage(stage: ChapterStageFilter, rerender: () => void): void {
+  updateFilter(() => {
+    chapterView.volume = null;
+    chapterView.query = '';
+    chapterView.stage = stage;
+  }, rerender);
+}
+
 export interface ChapterFilterBar {
   el: HTMLElement;
   sync: (tree: ProjectTree, matchedCount: number) => void;

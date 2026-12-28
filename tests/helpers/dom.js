@@ -712,6 +712,7 @@ function sampleTree() {
     // 正常工程这里是空对象——只有出错的目标才有记录。
     failures: {},
     castConflicts: [],
+    pendingAnnotations: { total: 0, files: [] },
     // 林昭出场三章、上次只更新到第 1 章 → 待更新 2 章；李叔从没在定稿过的细纲里出现。
     castByCard: {
       '.novelwarden/characters/林昭.md': {

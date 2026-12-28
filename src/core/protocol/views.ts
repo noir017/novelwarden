@@ -97,6 +97,8 @@ export interface ProjectTree {
   loreUnrecorded: number;
   failures: Record<string, FailureView[]>;
   castConflicts: CastConflictView[];
+  /** 全书待处理批注汇总（仅统计 `open` 待处理项，不含已解决项；`views/annotations.ts` 现算，供 GH-9 需核对汇总使用）。 */
+  pendingAnnotations?: PendingAnnotationsView;
   /** 章节区根目录（`chapters`）。「章节」组右键「新建卷…」建的卷目录落在这里。 */
   chaptersRoot: string;
   charactersRoot: string;
@@ -116,6 +118,19 @@ export interface ProjectTree {
   paragraphStyle: ParagraphStyle;
   /** 一键排版遇到句号（。）是否自动换行（`config.md` 的 `breakOnPeriod`，没写是 false）。 */
   breakOnPeriod?: boolean;
+}
+
+/** 工程页待处理批注汇总的单份文件条目（复用 GH-12 `summarizePendingAnnotations`，仅统计待处理项）。 */
+export interface PendingAnnotationFileView {
+  target: string;
+  label: string;
+  open: number;
+}
+
+/** 工程页待处理批注汇总。 */
+export interface PendingAnnotationsView {
+  total: number;
+  files: PendingAnnotationFileView[];
 }
 
 /**

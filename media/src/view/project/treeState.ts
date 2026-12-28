@@ -17,6 +17,7 @@ import type { PlotStage, ProjectTree } from '../../protocol';
 export const openGroups: Record<string, boolean> = {
   architecture: true,
   book: true,
+  review: true,
   plots: true,
   characters: true,
   cast: true,
@@ -63,6 +64,11 @@ export const chapterView = {
   volume: null as string | null,
   query: '',
   stage: '' as ChapterStageFilter,
+};
+
+/** 需核对汇总的前端展开状态（GH-9）：只在前端，重推树不收起。 */
+export const reviewView = {
+  expanded: false,
 };
 
 /**

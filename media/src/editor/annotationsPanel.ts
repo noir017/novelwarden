@@ -78,6 +78,8 @@ let book: AnnotationOverviewFile[] | null = null;
 let bookRequest = '';
 let post: (msg: InMessage) => void = () => {};
 let seq = 0;
+/** 从工程页需核对汇总点进来、正在等对应文件 `editorOpen` 到达后切到「本文件 · 待处理」。 */
+let pendingFileOpen: { path: string; at: number } | null = null;
 
 /** 一条要画的：批注本身、在哪份文件、第几段（找不到 undefined）、定位状态、现在那段字。 */
 interface Row {
@@ -98,10 +100,19 @@ export function isAnnotationsPanelOpen(): boolean {
 }
 
 /** 打开面板。给了 `path` / `id` 就切到那份文件那一页并选中那一条。 */
-export function openAnnotationsPanel(path?: string, id?: string): void {
+export function openAnnotationsPanel(path?: string, id?: string, opts?: { openFile?: boolean }): void {
   if (document.body.classList.contains('no-workspace')) {
     toast('先打开一个工程。');
     return;
+  }
+  if (opts?.openFile && path) {
+    filter = 'open';
+    if (activeEditor()?.file.path !== path) {
+      pendingFileOpen = { path, at: Date.now() };
+      post({ type: 'openEditor', path });
+    } else {
+      pendingFileOpen = null;
+    }
   }
   const p = ensurePanel();
   // 侧栏上同一时刻只压一块面板：全书查找替换开着就先收起（结果留着）。
@@ -597,6 +608,13 @@ export function installAnnotationsPanel(send: (msg: InMessage) => void): void {
     if (msg.type === 'annotationsOverview' && msg.requestId === bookRequest) {
       book = msg.files;
       render();
+    } else if (msg.type === 'editorOpen' && pendingFileOpen && msg.file.path === pendingFileOpen.path) {
+      const fresh = Date.now() - pendingFileOpen.at <= 3000;
+      pendingFileOpen = null;
+      if (fresh) {
+        filter = 'open';
+        openAnnotationsPanel(msg.file.path);
+      }
     } else if (msg.type === 'state' && isAnnotationsPanelOpen() && view === 'book') {
       requestBook();
     }
@@ -611,5 +629,6 @@ export function installAnnotationsPanel(send: (msg: InMessage) => void): void {
     closeAnnotationsPanel();
     book = null;
     picked = null;
+    pendingFileOpen = null;
   });
 }
