@@ -52,6 +52,18 @@ async function pathExists(abs: string): Promise<boolean> {
   }
 }
 
+/** 能不能打开回收站。能就给 undefined，不能给一句给人看的原因。 */
+export async function trashUnavailable(project: NovelProject): Promise<string | undefined> {
+  try {
+    if ((await fs.stat(project.novelDir)).isDirectory()) {
+      return undefined;
+    }
+  } catch {
+    // 非小说工程目录
+  }
+  return '这个目录还不是小说工程（没有 .novelwarden/），无法使用回收站。';
+}
+
 /** 检测前 8 KB 是否含 NUL 字节，判定是否为二进制文件。 */
 function looksBinary(buf: Buffer): boolean {
   const len = Math.min(buf.length, BINARY_PROBE_BYTES);
@@ -255,8 +267,9 @@ async function analyzePlotScope(
         `细纲引用的叙事线定义文件当前不存在（${missingLines.join('、')}），不会自动重建，需另行恢复对应线文件或新建。`
       );
     }
+    const threadsDir = project.relPath(project.threadsDir);
     unrecoverable.push(
-      '不会自动恢复独立存于 .novelwarden/threads/ 的叙事线定义文件，也不恢复删除前外置叙事线计划中的历史变更。'
+      `不会自动恢复独立存于 ${threadsDir}/ 的叙事线定义文件，也不恢复删除前外置叙事线计划中的历史变更。`
     );
   } else {
     unrecoverable.push(

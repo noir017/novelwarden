@@ -324,8 +324,14 @@
   gap: 6px;
 }
 
-.ed-sv-range-btn.active {
+button.chip-btn.ed-sv-range-btn.active {
   background: var(--vscode-button-background, #0078d4);
+  color: var(--vscode-button-foreground, #fff);
+  border-color: transparent;
+}
+
+button.chip-btn.ed-sv-range-btn.active:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background, #026ec1));
   color: var(--vscode-button-foreground, #fff);
   border-color: transparent;
 }

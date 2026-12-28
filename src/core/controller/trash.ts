@@ -9,8 +9,7 @@ import type { ChatController } from './index';
 import { describeError, scoped } from '../runtime/logger';
 import { activeTasks } from '../runtime/progress';
 import { Workspace } from '../workspace';
-import { checkpointUnavailable } from '../workspace/checkpoints';
-import { listTrashFiles, previewTrashFile } from '../workspace/trash';
+import { listTrashFiles, previewTrashFile, trashUnavailable } from '../workspace/trash';
 
 const log = scoped('回收站');
 
@@ -20,7 +19,7 @@ function sanitizeDirty(dirty: unknown): string[] {
 
 /** 列出回收站文件，回 `trashList`。 */
 export async function pushTrashList(c: ChatController): Promise<void> {
-  const unavailable = await checkpointUnavailable(c.project);
+  const unavailable = await trashUnavailable(c.project);
   if (unavailable) {
     c.post({ type: 'trashList', entries: [], unavailable });
     return;

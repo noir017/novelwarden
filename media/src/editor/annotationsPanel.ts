@@ -335,7 +335,7 @@ function render(): void {
   const shownTotal = groups.reduce((n, g) => n + g.items.length, 0);
   p.where.textContent =
     resolvedTotal > 0
-      ? `全书 ${groups.length} 份文件 · 待处理 ${openTotal} · 已解决 ${resolvedTotal}`
+      ? `全书 ${book.length} 份文件 · 待处理 ${openTotal} · 已解决 ${resolvedTotal}`
       : `全书 ${book.length} 份文件 · ${total} 条`;
   for (const { file, items } of groups) {
     const group = el('div', 'ann-group');

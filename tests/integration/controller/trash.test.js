@@ -4,6 +4,8 @@
 const { describe, test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { loadBundle } = require('../../helpers/load');
 const { makeTempProject } = require('../../helpers/tmpProject');
 const { makeFakeHost } = require('../../helpers/fakeHost');
@@ -87,5 +89,24 @@ describe('controller/trash · 列表、预览与恢复闭环', () => {
     assert.equal(t.has(trashRel), false);
     const refreshed = posted.find((m) => m.type === 'trashList');
     assert.equal(refreshed.entries.length, 0);
+  });
+
+  test('非小说工程目录打开回收站返回回收站专用不可用提示，不误报存档点', async () => {
+    const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctrl-trash-nonproj-'));
+    const nonProj = new bundle.project.NovelProject(emptyDir);
+    const nonCtrl = new bundle.controller.ChatController(nonProj);
+    const msgs = [];
+    nonCtrl.attach({ kind: 'sidebar', post: (m) => msgs.push(m), reveal() {} });
+    try {
+      await nonCtrl.handle({ type: 'listTrash' });
+      const listMsg = msgs.find((m) => m.type === 'trashList');
+      assert.ok(listMsg);
+      assert.deepEqual(listMsg.entries, []);
+      assert.ok(typeof listMsg.unavailable === 'string' && listMsg.unavailable.includes('回收站'), listMsg.unavailable);
+      assert.equal(listMsg.unavailable.includes('存档点'), false, listMsg.unavailable);
+    } finally {
+      nonCtrl.dispose();
+      cleanup(emptyDir, bundle?.db);
+    }
   });
 });
