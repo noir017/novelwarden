@@ -217,6 +217,16 @@ export async function viewCandidate(env: CandidateReader, index: CandidateIndex)
   return { record: { id: index.id, index }, origin, status: candidateStatus(index, origin) };
 }
 
+/** 读一份候选稿及其当前状态；不存在是 undefined，索引坏了只带 record。 */
+export async function readCandidateView(env: CandidateReader, id: string): Promise<CandidateView | undefined> {
+  env.project.invalidate();
+  const record = await readCandidate(env.project, id);
+  if (!record) {
+    return undefined;
+  }
+  return record.damaged !== undefined ? { record } : viewCandidate(env, record.index);
+}
+
 /** 按章与状态筛；索引坏了的没法判断归哪一章、什么状态，一律列出来。 */
 export async function listCandidateViews(
   env: CandidateReader,
@@ -574,8 +584,12 @@ export async function discardCandidate(
 }
 
 /** 作者清理（candidateCleanup.ts）：整份搬进回收站，分出去的匿名引用一并撤销。看过之后又被动过的不搬，回 false。 */
-export async function removeCandidate(project: NovelProject, seen: CandidateRecord): Promise<boolean> {
-  const moved = await trashCandidate(project, seen);
+export async function removeCandidate(
+  project: NovelProject,
+  seen: CandidateRecord,
+  canMove?: () => Promise<boolean> | boolean
+): Promise<boolean> {
+  const moved = await trashCandidate(project, seen, canMove);
   if (moved) {
     revokeSharesOf(shareOwner(project, seen.id));
   }
