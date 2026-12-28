@@ -156,6 +156,7 @@ export type {
 
 export type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
 export type {
+  ExportBookGuard,
   ExportBookPreview,
   ExportBookRunResult,
   ExportBookScope,

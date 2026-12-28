@@ -282,7 +282,18 @@ describe('导出全文', () => {
       assert.equal(t2.read('导出/雾港夜行-第一卷.txt'), '旧版手工备份内容，取消时不得覆盖。\n');
 
       // 带 allowOverwrite: true 时覆盖成功
-      const written = await bundle.exportBook.executeExportBook(proj2, { scope, allowOverwrite: true });
+      // 缺少预览 guard 时拒绝盲目覆盖
+      const noGuard = await bundle.exportBook.executeExportBook(proj2, { scope, allowOverwrite: true });
+      assert.equal(noGuard.ok, false);
+      assert.equal(noGuard.needsConfirm, true);
+      assert.equal(t2.read('导出/雾港夜行-第一卷.txt'), '旧版手工备份内容，取消时不得覆盖。\n');
+
+      // 带匹配的预览 guard 与 allowOverwrite: true 时覆盖成功
+      const written = await bundle.exportBook.executeExportBook(proj2, {
+        scope,
+        allowOverwrite: true,
+        guard: blocked.preview.guard,
+      });
       assert.equal(written.ok, true);
       assert.ok(t2.read('导出/雾港夜行-第一卷.txt').includes('第三章 入港'));
     });

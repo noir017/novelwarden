@@ -27,8 +27,9 @@
  * 不要在别处 `fs.writeFile`。八条守卫（见 `guard.ts`）只在这条路上做，
  * 绕过去等于给自己开一个后门，而后门在界面上看不出来。
  */
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { constants as fsConstants } from 'node:fs';
+import { constants as fsConstants, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { getHost } from '../host';
 import { describeError, scoped } from '../runtime/logger';
@@ -37,6 +38,7 @@ import {
   countWords,
   exists,
   hash,
+  isMissingFile,
   readText,
   readTextIfExists,
   sanitizeFileName,
@@ -1029,13 +1031,43 @@ export class Workspace {
    *
    * 越界、内部文件、回收站、历史版本照常拦（`guardWrite`）。
    */
-  async writeExport(rel: string, text: string): Promise<string> {
+  async writeExport(rel: string, text: string, opts: WriteExportOptions = {}): Promise<string> {
     const normalized = normalizeRel(rel);
     if (normalized === undefined) {
       throw new WsError('outOfRoot', `路径超出工程目录：${rel}`);
     }
-    const guarded = await guardWrite(this.project, normalized, { mode: 'overwrite' });
-    await writeOnDisk(this.project, guarded.abs, text, { mkdir: true });
+    const mode = opts.mode ?? 'overwrite';
+    const guarded = await guardWrite(this.project, normalized, { mode });
+    if (mode === 'create') {
+      try {
+        await writeOnDisk(this.project, guarded.abs, text, { mkdir: true, flag: 'wx' });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException)?.code === 'EEXIST') {
+          throw new WsError('exists', `已存在：${normalized}`);
+        }
+        throw err;
+      }
+      return normalized;
+    }
+    const expectedTargetHash = opts.expectedTargetHash;
+    const check =
+      expectedTargetHash !== undefined
+        ? (): void => {
+            let buf: Buffer | undefined;
+            try {
+              buf = readFileSync(guarded.abs);
+            } catch (err) {
+              if (!isMissingFile(err)) {
+                throw err;
+              }
+            }
+            const diskHash = buf ? crypto.createHash('sha256').update(buf).digest('hex') : undefined;
+            if (diskHash !== expectedTargetHash) {
+              throw new WsError('conflict', `目标文件「${normalized}」已变化，导出已取消。`);
+            }
+          }
+        : undefined;
+    await writeOnDisk(this.project, guarded.abs, text, { mkdir: true, ...(check ? { check } : {}) });
     return normalized;
   }
 
@@ -1650,3 +1682,14 @@ export type { NameShapeProblem, TargetIndex } from './target';
 // 一个 `NovelProject`，不必为了搜一次而先造一个门面。
 export { search } from './search';
 export type { SearchHit, SearchOptions, SearchResult } from './search';
+export interface WriteExportOptions {
+  /**
+   * 写入模式：
+   * - `'create'`：仅当目标不存在时独占创建（`wx`），防止原目标不存在时并发创建被静默覆盖；
+   * - `'overwrite'`（默认）：覆盖写入；提供 `expectedTargetHash` 时在落盘前一刻核对目标原字节指纹。
+   */
+  mode?: 'create' | 'overwrite';
+  /** 仅 `mode: 'overwrite'` 有效：目标文件当前磁盘原始字节的 SHA-256；缺失或不匹配时抛 `WsError('conflict')`。 */
+  expectedTargetHash?: string;
+}
+

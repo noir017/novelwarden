@@ -10,15 +10,17 @@
  * - 读的是磁盘：编辑器里没保存的改动不在里面，预览阶段据前端传来的 `dirty` 列表明确提示。
  * - 经唯一写盘网关 `Workspace.writeExport` 落盘（第 7 条）；交互式导出目标同名覆盖前需经作者确认（第 3 条）。
  */
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { getHost } from '../host';
-import { countWords, sanitizeFileName } from '../model/fs';
+import { countWords, isMissingFile, sanitizeFileName } from '../model/fs';
 import { isFallbackChapterTitle } from '../model/pipeline';
 import { NovelProject } from '../model/project';
 import { cnNumber } from '../model/timelineFile';
 import { Chapter } from '../model/types';
 import type {
+  ExportBookGuard,
   ExportBookPreview,
   ExportBookRunResult,
   ExportBookScope,
@@ -26,7 +28,7 @@ import type {
   ExportVolumeOption,
 } from '../protocol/exportBook';
 import { scoped } from '../runtime/logger';
-import { Workspace } from '../workspace';
+import { Workspace, WsError } from '../workspace';
 import { normalizeRel } from '../workspace/kind';
 import { formatWordCount } from './bookText';
 
@@ -123,13 +125,89 @@ function scopeDescription(scope: ExportBookScope): string {
   return '所选范围';
 }
 
-async function fileExists(absPath: string): Promise<boolean> {
+function sha256Bytes(data: string | Buffer): string {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+async function readTargetFileState(absPath: string): Promise<{ exists: boolean; hash?: string }> {
   try {
-    await fs.stat(absPath);
-    return true;
-  } catch {
+    const stat = await fs.stat(absPath);
+    if (!stat.isFile()) {
+      return { exists: true };
+    }
+    const buf = await fs.readFile(absPath);
+    return { exists: true, hash: sha256Bytes(buf) };
+  } catch (err) {
+    if (isMissingFile(err)) {
+      return { exists: false };
+    }
+    throw err;
+  }
+}
+
+/** 清洗外部传入的预览校验快照；缺失或字段不完整时返回 undefined。 */
+export function sanitizeExportGuard(raw: unknown): ExportBookGuard | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  if (
+    typeof obj.targetRel !== 'string' ||
+    !obj.targetRel.trim() ||
+    typeof obj.targetExists !== 'boolean' ||
+    typeof obj.contentHash !== 'string' ||
+    !obj.contentHash.trim()
+  ) {
+    return undefined;
+  }
+  const targetHash =
+    typeof obj.targetHash === 'string' && obj.targetHash.trim() ? obj.targetHash.trim() : undefined;
+  if (obj.targetExists && !targetHash) {
+    return undefined;
+  }
+  return {
+    scope: sanitizeExportScope(obj.scope),
+    targetRel: obj.targetRel,
+    targetExists: obj.targetExists,
+    ...(targetHash ? { targetHash } : {}),
+    contentHash: obj.contentHash.trim(),
+  };
+}
+
+function sameScope(a: ExportBookScope, b: ExportBookScope): boolean {
+  if (a.kind !== b.kind) {
     return false;
   }
+  if (a.kind === 'volume' && b.kind === 'volume') {
+    return a.volume === b.volume;
+  }
+  if (a.kind === 'range' && b.kind === 'range') {
+    return a.from === b.from && a.to === b.to;
+  }
+  return true;
+}
+
+/** 核对预览范围、目标路径、目标原有版本与导出内容；任一变化返回给作者看的原因。 */
+function detectGuardMismatch(expected: ExportBookGuard, current: ExportBookGuard): string | undefined {
+  if (!sameScope(expected.scope, current.scope)) {
+    return '导出范围与预览时不一致，已保留现有文件，请核对最新预览后重新确认。';
+  }
+  if (expected.targetRel !== current.targetRel) {
+    return `目标路径已从「${expected.targetRel}」变为「${current.targetRel}」，已保留原有文件，请核对最新预览后重新确认。`;
+  }
+  if (!expected.targetExists && current.targetExists) {
+    return `目标文件「${current.targetRel}」已被新创建，已保留现有文件，请核对最新预览后重新确认。`;
+  }
+  if (expected.targetExists && !current.targetExists) {
+    return `原目标文件「${current.targetRel}」已不存在，已取消本次覆盖，请核对最新预览后重新确认。`;
+  }
+  if (expected.targetExists && current.targetExists && expected.targetHash !== current.targetHash) {
+    return `目标文件「${current.targetRel}」原有内容已被外部修改，已保留现有文件，请核对最新预览后重新确认。`;
+  }
+  if (expected.contentHash !== current.contentHash) {
+    return '导出内容已相对预览发生变化，已保留现有文件，请核对最新预览后重新确认。';
+  }
+  return undefined;
 }
 
 /** 按与工程页一致的规则列出可选分卷（按卷内最小章号排序，空卷殿后；完全未分卷时返回空数组）。 */
@@ -191,7 +269,9 @@ async function prepareExportBook(
       ? { min: chapters[0].order, max: chapters[chapters.length - 1].order, total: chapters.length }
       : undefined;
   const targetRel = exportTargetRel(project, bookTitle, scope);
-  const targetExists = await fileExists(project.pathOf(targetRel));
+  const targetState = await readTargetFileState(project.pathOf(targetRel));
+  const targetExists = targetState.exists;
+  const targetHash = targetState.hash;
 
   const dirtySet = new Set(
     dirtyPaths
@@ -297,6 +377,19 @@ async function prepareExportBook(
         : `${scopeDescription(scope)}内的 ${matched.length} 章都还没有正文，没有可导出的。`;
   }
 
+  const content = emptyReason || exportedCount === 0 ? undefined : `${blocks.join('\n\n')}\n`;
+  const contentHash = content !== undefined ? sha256Bytes(Buffer.from(content, 'utf8')) : undefined;
+  const guard: ExportBookGuard | undefined =
+    contentHash !== undefined
+      ? {
+          scope,
+          targetRel,
+          targetExists,
+          ...(targetHash !== undefined ? { targetHash } : {}),
+          contentHash,
+        }
+      : undefined;
+
   const preview: ExportBookPreview = {
     bookTitle,
     scope,
@@ -304,6 +397,9 @@ async function prepareExportBook(
     ...(chapterBounds ? { chapterBounds } : {}),
     targetRel,
     targetExists,
+    ...(targetHash !== undefined ? { targetHash } : {}),
+    ...(contentHash !== undefined ? { contentHash } : {}),
+    ...(guard ? { guard } : {}),
     matchedCount: matched.length,
     exportedCount,
     totalWords,
@@ -315,7 +411,6 @@ async function prepareExportBook(
     ...(emptyReason ? { emptyReason } : {}),
   };
 
-  const content = emptyReason || exportedCount === 0 ? undefined : `${blocks.join('\n\n')}\n`;
   return { preview, content };
 }
 
@@ -333,36 +428,89 @@ export interface ExecuteExportOptions {
   scope?: ExportBookScope;
   /** 目标文件已存在时是否已获作者覆盖确认；默认 false（遇同名文件不写盘并返回 `needsConfirm: true`）。 */
   allowOverwrite?: boolean;
+  /** 预览时锁定的校验快照；提供时核对范围、导出内容、目标路径与目标原有版本，覆盖已有文件时必须匹配。 */
+  guard?: ExportBookGuard;
   dirty?: readonly string[];
 }
 
-/** 弹窗确认后执行的导出入口：严格校验空范围与同名覆盖，经 `Workspace.writeExport` 写盘。 */
+function confirmResult(preview: ExportBookPreview, error: string, stale = false): ExportBookRunResult {
+  return {
+    ok: false,
+    needsConfirm: true,
+    ...(stale ? { stale: true } : {}),
+    rel: preview.targetRel,
+    chapters: preview.exportedCount,
+    skipped: preview.skippedEmpty.length,
+    words: preview.totalWords,
+    preview,
+    error,
+  };
+}
+
+/** 弹窗确认后执行的导出入口：严格校验空范围、预览快照与同名覆盖，经 `Workspace.writeExport` 写盘。 */
 export async function executeExportBook(
   project: NovelProject,
   opts: ExecuteExportOptions = {}
 ): Promise<ExportBookRunResult> {
   const scope = sanitizeExportScope(opts.scope);
   const { preview, content } = await prepareExportBook(project, scope, opts.dirty);
-  if (preview.emptyReason || !content) {
+  if (preview.emptyReason || !content || !preview.guard) {
     return {
       ok: false,
       rel: preview.targetRel,
+      preview,
       error: preview.emptyReason ?? '没有可导出的正文。',
     };
   }
-  if (preview.targetExists && !opts.allowOverwrite) {
-    return {
-      ok: false,
-      needsConfirm: true,
-      rel: preview.targetRel,
-      chapters: preview.exportedCount,
-      skipped: preview.skippedEmpty.length,
-      words: preview.totalWords,
-      error: `目标文件「${preview.targetRel}」已存在，请确认覆盖后再导出。`,
-    };
+
+  const expected = sanitizeExportGuard(opts.guard);
+  if (expected) {
+    const mismatch = detectGuardMismatch(expected, preview.guard);
+    if (mismatch) {
+      return confirmResult(preview, mismatch, true);
+    }
   }
 
-  const rel = await new Workspace(project).writeExport(preview.targetRel, content);
+  if (preview.targetExists) {
+    if (!opts.allowOverwrite) {
+      return confirmResult(preview, `目标文件「${preview.targetRel}」已存在，请确认覆盖后再导出。`);
+    }
+    if (!expected) {
+      return confirmResult(
+        preview,
+        `目标文件「${preview.targetRel}」缺少预览校验信息，已保留现有文件，请核对最新预览后重新确认覆盖。`
+      );
+    }
+  }
+
+  let rel: string;
+  try {
+    rel = await new Workspace(project).writeExport(
+      preview.targetRel,
+      content,
+      preview.targetExists
+        ? { mode: 'overwrite', expectedTargetHash: preview.guard.targetHash }
+        : { mode: 'create' }
+    );
+  } catch (err) {
+    if (err instanceof WsError && (err.code === 'exists' || err.code === 'conflict')) {
+      const fresh = await prepareExportBook(project, scope, opts.dirty);
+      if (fresh.preview.emptyReason || !fresh.content) {
+        return {
+          ok: false,
+          rel: fresh.preview.targetRel,
+          preview: fresh.preview,
+          error: fresh.preview.emptyReason ?? '没有可导出的正文。',
+        };
+      }
+      const reason =
+        err.code === 'exists'
+          ? `目标文件「${fresh.preview.targetRel}」已被并发创建，已保留现有文件，请核对最新预览后重新确认。`
+          : `目标文件「${fresh.preview.targetRel}」原有内容已变化，已保留现有文件，请核对最新预览后重新确认。`;
+      return confirmResult(fresh.preview, reason, true);
+    }
+    throw err;
+  }
   const skipped = preview.skippedEmpty.length;
   log.info(
     `导出${scopeDescription(scope)} ${preview.exportedCount} 章`,
@@ -402,24 +550,61 @@ export async function exportBookText(
   opts: ExportBookOptions = {}
 ): Promise<ExportResult | undefined> {
   const scope = sanitizeExportScope(opts.scope);
+  if (opts.confirmOverwrite) {
+    let currentPreview = await previewExportBook(project, scope, opts.dirty);
+    if (currentPreview.emptyReason || !currentPreview.guard) {
+      getHost().toast(currentPreview.emptyReason ?? '没有可导出的正文。', 'error');
+      return undefined;
+    }
+    let staleReason: string | undefined;
+    for (;;) {
+      if (currentPreview.targetExists || staleReason) {
+        const actionLabel = currentPreview.targetExists ? '覆盖导出' : '确认导出';
+        const promptTitle = staleReason
+          ? `导出预览已变化，是否继续导出到「${currentPreview.targetRel}」？`
+          : `目标文件「${currentPreview.targetRel}」已存在，是否覆盖？`;
+        const detailLines = [
+          ...(staleReason ? [staleReason] : []),
+          `将写入 ${currentPreview.exportedCount} 章（${formatWordCount(currentPreview.totalWords)}），取消不会改动原文件。`,
+        ];
+        const picked = await getHost().confirm(promptTitle, [actionLabel], {
+          modal: true,
+          detail: detailLines.join('\n'),
+        });
+        if (picked !== actionLabel) {
+          return undefined;
+        }
+      }
+      const res = await executeExportBook(project, {
+        scope,
+        allowOverwrite: currentPreview.targetExists,
+        guard: currentPreview.guard,
+        dirty: opts.dirty,
+      });
+      if (res.ok && res.rel) {
+        const exported = res.chapters ?? 0;
+        const skipped = res.skipped ?? 0;
+        const words = res.words ?? 0;
+        const label = scopeDescription(scope);
+        getHost().toast(
+          `已导出${label}：${res.rel}（${exported} 章，${formatWordCount(words)}）${skipped > 0 ? `；${skipped} 章没有正文，没放进去` : ''}`
+        );
+        return { rel: res.rel, chapters: exported, skipped };
+      }
+      if (res.needsConfirm && res.preview) {
+        currentPreview = res.preview;
+        staleReason = res.error;
+        continue;
+      }
+      getHost().toast(res.error ?? '没有可导出的正文。', 'error');
+      return undefined;
+    }
+  }
+
   const { preview, content } = await prepareExportBook(project, scope, opts.dirty);
   if (preview.emptyReason || !content) {
     getHost().toast(preview.emptyReason ?? '没有可导出的正文。', 'error');
     return undefined;
-  }
-
-  if (opts.confirmOverwrite && preview.targetExists) {
-    const picked = await getHost().confirm(
-      `目标文件「${preview.targetRel}」已存在，是否覆盖？`,
-      ['覆盖导出'],
-      {
-        modal: true,
-        detail: `将写入 ${preview.exportedCount} 章（${formatWordCount(preview.totalWords)}），取消不会改动原文件。`,
-      }
-    );
-    if (picked !== '覆盖导出') {
-      return undefined;
-    }
   }
 
   const rel = await new Workspace(project).writeExport(preview.targetRel, content);

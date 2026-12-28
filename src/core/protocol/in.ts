@@ -13,7 +13,7 @@ import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AnnotationOp } from './annotations';
 import type { ImpactTarget } from './impactPreview';
-import type { ExportBookScope } from './exportBook';
+import type { ExportBookGuard, ExportBookScope } from './exportBook';
 
 export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
@@ -259,7 +259,14 @@ export type InMessage =
   /** 导出 TXT 弹窗：按全书、单卷或起止章号预览导出范围、统计与覆盖状态（只读、零调用）。 */
   | { type: 'previewExportBook'; requestId: string; scope?: ExportBookScope; dirty?: string[] }
   /** 导出 TXT 弹窗：按预览范围导出纯文本（目标存在且未确认覆盖时不写盘）。 */
-  | { type: 'runExportBook'; requestId: string; scope: ExportBookScope; overwrite?: boolean; dirty?: string[] }
+  | {
+      type: 'runExportBook';
+      requestId: string;
+      scope: ExportBookScope;
+      overwrite?: boolean;
+      guard?: ExportBookGuard;
+      dirty?: string[];
+    }
   /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。

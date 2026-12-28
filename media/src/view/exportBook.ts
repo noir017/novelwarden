@@ -9,7 +9,7 @@
  */
 import { clear, el as mk, setHidden } from '../dom';
 import { queryDirtyPaths } from '../globals';
-import type { ExportBookPreview, ExportBookScope, OutMessage } from '../protocol';
+import type { ExportBookGuard, ExportBookPreview, ExportBookScope, OutMessage } from '../protocol';
 import { primaryBtn, secondaryBtn } from './buttons';
 import { closeBriefPreview } from './briefPreview';
 import { closeCheckpoints } from './checkpoints';
@@ -56,6 +56,8 @@ interface Panel {
   runReqId: string | null;
   confirmOverwrite: boolean;
   confirmTargetRel?: string;
+  confirmMessage?: string;
+  confirmGuard?: ExportBookGuard;
   resultBanner?: { ok: boolean; text: string };
   rangeTimer?: ReturnType<typeof setTimeout>;
 }
@@ -154,6 +156,8 @@ export function installExportBook(): void {
     if (panel?.confirmOverwrite) {
       panel.confirmOverwrite = false;
       panel.confirmTargetRel = undefined;
+      panel.confirmMessage = undefined;
+      panel.confirmGuard = undefined;
       renderAll();
       e.preventDefault();
       e.stopPropagation();
@@ -174,6 +178,10 @@ export function renderExportBookPreview(msg: ExportBookPreviewMessage): void {
   p.loading = false;
   p.previewError = msg.error;
   p.preview = msg.preview ?? null;
+  p.confirmOverwrite = false;
+  p.confirmTargetRel = undefined;
+  p.confirmMessage = undefined;
+  p.confirmGuard = undefined;
 
   if (p.preview) {
     // 若当前在单卷模式且尚未选定有效卷（或首次打开），自动落到第一卷并重算一次预览。
@@ -204,9 +212,18 @@ export function renderExportBookDone(msg: ExportBookDoneMessage): void {
   panel.runReqId = null;
 
   const r = msg.result;
+  if (r.preview) {
+    panel.preview = r.preview;
+    if (r.preview.chapterBounds) {
+      panel.fromInput.placeholder = String(r.preview.chapterBounds.min);
+      panel.toInput.placeholder = String(r.preview.chapterBounds.max);
+    }
+  }
   if (r.ok && r.rel) {
     panel.confirmOverwrite = false;
     panel.confirmTargetRel = undefined;
+    panel.confirmMessage = undefined;
+    panel.confirmGuard = undefined;
     const skipped = (r.skipped ?? 0) > 0 ? `；跳过 ${r.skipped} 章空章` : '';
     panel.resultBanner = {
       ok: true,
@@ -218,8 +235,23 @@ export function renderExportBookDone(msg: ExportBookDoneMessage): void {
   }
 
   if (r.needsConfirm) {
+    const pv = panel.preview;
+    if (pv && (pv.emptyReason || pv.exportedCount === 0)) {
+      panel.confirmOverwrite = false;
+      panel.confirmTargetRel = undefined;
+      panel.confirmMessage = undefined;
+      panel.confirmGuard = undefined;
+      panel.resultBanner = {
+        ok: false,
+        text: r.error || pv.emptyReason || '没有可导出的正文。',
+      };
+      renderAll();
+      return;
+    }
     panel.confirmOverwrite = true;
-    panel.confirmTargetRel = r.rel ?? panel.preview?.targetRel;
+    panel.confirmTargetRel = r.preview?.targetRel ?? r.rel ?? panel.preview?.targetRel;
+    panel.confirmMessage = r.error;
+    panel.confirmGuard = r.preview?.guard ?? panel.preview?.guard;
     panel.resultBanner = undefined;
     renderAll();
     return;
@@ -227,6 +259,8 @@ export function renderExportBookDone(msg: ExportBookDoneMessage): void {
 
   panel.confirmOverwrite = false;
   panel.confirmTargetRel = undefined;
+  panel.confirmMessage = undefined;
+  panel.confirmGuard = undefined;
   panel.resultBanner = {
     ok: false,
     text: r.error || '导出失败。',
@@ -425,6 +459,8 @@ function resetTransient(): void {
   }
   panel.confirmOverwrite = false;
   panel.confirmTargetRel = undefined;
+  panel.confirmMessage = undefined;
+  panel.confirmGuard = undefined;
   panel.resultBanner = undefined;
 }
 
@@ -479,14 +515,16 @@ function onClickExport(): void {
   if (pv.targetExists && !panel.confirmOverwrite) {
     panel.confirmOverwrite = true;
     panel.confirmTargetRel = pv.targetRel;
+    panel.confirmMessage = undefined;
+    panel.confirmGuard = pv.guard;
     panel.resultBanner = undefined;
     renderAll();
     return;
   }
-  sendRunExport(false);
+  sendRunExport(false, pv.guard);
 }
 
-function sendRunExport(overwrite: boolean): void {
+function sendRunExport(overwrite: boolean, guard?: ExportBookGuard): void {
   if (!panel || panel.running) {
     return;
   }
@@ -498,8 +536,9 @@ function sendRunExport(overwrite: boolean): void {
   vscode.postMessage({
     type: 'runExportBook',
     requestId,
-    scope: currentScope(panel),
+    scope: guard?.scope ?? currentScope(panel),
     overwrite,
+    ...(guard ? { guard } : {}),
     dirty: queryDirtyPaths(),
   });
 }
@@ -561,13 +600,14 @@ function renderAll(): void {
   clear(p.confirmBox);
   if (p.confirmOverwrite) {
     const target = p.confirmTargetRel ?? pv?.targetRel ?? '';
+    const isOverwrite = pv?.targetExists !== false;
     const box = mk('div', 'eb-confirm-card');
     box.setAttribute('role', 'alertdialog');
     box.setAttribute('aria-label', '确认覆盖同名导出文件');
     const text = mk(
       'p',
       'eb-confirm-text',
-      `目标文件「${target}」已存在，继续导出将覆盖原文件。确定要覆盖吗？`
+      p.confirmMessage || `目标文件「${target}」已存在，继续导出将覆盖原文件。确定要覆盖吗？`
     );
     const btns = mk('div', 'eb-confirm-actions');
     const cancelBtn = secondaryBtn('取消', () => {
@@ -576,10 +616,15 @@ function renderAll(): void {
       }
       panel.confirmOverwrite = false;
       panel.confirmTargetRel = undefined;
+      panel.confirmMessage = undefined;
+      panel.confirmGuard = undefined;
       renderAll();
     });
     cancelBtn.classList.add('eb-confirm-cancel');
-    const confirmBtn = primaryBtn(p.running ? '正在导出…' : '确认覆盖', () => sendRunExport(true));
+    const confirmBtn = primaryBtn(
+      p.running ? '正在导出…' : isOverwrite ? '确认覆盖' : '确认导出',
+      () => sendRunExport(isOverwrite, p.confirmGuard ?? pv?.guard)
+    );
     confirmBtn.classList.add('eb-confirm-ok');
     confirmBtn.disabled = p.running;
     btns.append(cancelBtn, confirmBtn);
