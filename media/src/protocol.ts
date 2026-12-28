@@ -189,6 +189,19 @@ export type {
   LedgerVersionState,
 } from '../../src/core/protocol';
 
+/** 作者审阅章节候选稿的轻量索引与固定版本详情（`core/protocol/candidateReview.ts`）。 */
+export type {
+  CandidateBinding,
+  CandidateDamagedEntry,
+  CandidateIndexEntry,
+  CandidateReviewDetail,
+  CandidateReviewErrorCode,
+  CandidateReviewIndex,
+  CandidateUnmatchedReason,
+  CandidateVersionSummary,
+} from '../../src/core/protocol';
+export type { CandidateMode, CandidateStatus, OriginState } from '../../src/core/model/candidate';
+
 /**
  * 创作流水线的类型与那几张对照表。
  *

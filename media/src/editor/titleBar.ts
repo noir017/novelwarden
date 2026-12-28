@@ -23,7 +23,7 @@
  * 命令面板（`quickOpen.ts`）要的「▾」「⋯」里的项也从这里取（`titleBarCommands`，当前那一块的）。
  */
 import { el } from '../dom';
-import { bookName, commandNames, menuGroup, showDrop, showMenuAt } from '../globals';
+import { bookName, commandCandidateReview, commandNames, menuGroup, showDrop, showMenuAt } from '../globals';
 import type { MenuItem, PaletteCommand, TitleMenuGroup } from '../globals';
 import { iconButton } from '../icons';
 import { FINALIZE_CALLS, ONE_CALL, describeCalls } from '../protocol';
@@ -33,6 +33,7 @@ import { touchDevice } from '../touch';
 import type { MenuEntry } from '../view/menubar';
 import { onMessage } from '../vscodeApi';
 import { onEditorChange } from './api';
+import { candidatesForChapterEntry, onCandidateReviewIndex } from './candidateReviewIndex';
 import { SIDE_LABEL, chapterOfFile, onChapterIndex, pathOn } from './chapterIndex';
 import type { ChapterFace } from './chapterIndex';
 import { goChapter, neighborsOf } from './chapterNav';
@@ -94,6 +95,7 @@ function installShared(): void {
     }
   });
   onChapterIndex(rerenderAll);
+  onCandidateReviewIndex(rerenderAll);
 }
 
 /** 菜单项上写的调用次数：只写「预计几次」，最多几次与为什么留给提示（菜单一行装不下）。 */
@@ -165,6 +167,31 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     segs[face] = b;
     seg.appendChild(b);
   }
+  const candSeg = el('button', 'ed-seg-btn ed-seg-candidate', '候选稿');
+  candSeg.type = 'button';
+  candSeg.dataset.face = 'candidate';
+  candSeg.hidden = true;
+  candSeg.addEventListener('click', () => {
+    const at = current();
+    if (!at) {
+      return;
+    }
+    claim();
+    const { entry } = at;
+    const cands = candidatesForChapterEntry(entry);
+    commandCandidateReview(
+      {
+        kind: 'chapter',
+        ...(entry.chapterPath ? { chapterPath: entry.chapterPath } : {}),
+        ...(entry.plotExists && entry.plotPath ? { plotPath: entry.plotPath } : {}),
+        no: entry.no,
+        volume: cands[0]?.volume ?? '',
+        title: entry.title || entry.label,
+      },
+      pane.id
+    );
+  });
+  seg.appendChild(candSeg);
   const primary = el('span', 'ed-primary');
   const main = el('button', 'primary ed-primary-main');
   main.type = 'button';
@@ -508,6 +535,14 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     segs.plot.title = entry.plotExists ? '这一章的细纲' : '还没有细纲：按模板建一份';
     segs.draft.disabled = !entry.chapterPath && side !== 'draft';
     segs.draft.title = entry.chapterPath ? '这一章的草稿（还没有就建一份）' : '有了正文才有草稿';
+
+    const cands = candidatesForChapterEntry(entry);
+    candSeg.hidden = cands.length === 0;
+    if (cands.length > 0) {
+      candSeg.textContent = cands.length > 1 ? `候选稿 ${cands.length}` : '候选稿';
+      candSeg.title = `只读审阅本章 ${cands.length} 份待审候选稿（不替换当前未保存编辑）`;
+      candSeg.setAttribute('aria-pressed', 'false');
+    }
 
     primary.classList.toggle('split', written);
     caret.classList.toggle('hidden', !written);

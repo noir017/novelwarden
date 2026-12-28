@@ -45,6 +45,8 @@ import { installShortcutsPanel } from './shortcutsPanel';
 import { installThreadsOverview } from './threadsOverview';
 import { installTimelineOverview } from './timelineOverview';
 import { installChapterLedger } from './chapterLedger';
+import { installCandidateReview } from './candidateReview';
+import { installCandidateReviewIndex } from './candidateReviewIndex';
 import { installWritingStats } from './stats';
 import { installVersions } from './versions';
 import { installSettingsTab } from './settingsTab';
@@ -110,6 +112,8 @@ function start(stage: HTMLElement): void {
   setActivePane(registerPane(createPane('main', mainRefs(stage), post)));
   // 章节索引（后端 chapterIndex，哪个页签都推）→ 章节条与上一章 / 下一章（Alt+PageUp / Alt+PageDown）。
   installChapterIndex();
+  // 独立候选稿索引（后端 candidateIndex）→ 标题栏「候选稿」入口与只读审阅视图。
+  installCandidateReviewIndex();
   installChapterNav(post);
   // 标题栏「视图」菜单的编辑器那一半（单击打开为临时标签）。
   installViewPrefs();
@@ -421,6 +425,7 @@ function start(stage: HTMLElement): void {
   installThreadsOverview(post);
   installTimelineOverview(post);
   installChapterLedger(post);
+  installCandidateReview(post);
 
   // ---------------------------------------------------------------- 启动
 

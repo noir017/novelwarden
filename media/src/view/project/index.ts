@@ -62,6 +62,7 @@ import { hideSummaryTip, installSummaryTip } from './summaryTip';
 import { buildPanel, currentProjectTab, installProjectTabs, projectTabsInNav } from './tabs';
 import { buildThreadRows, buildTimelineRows, threadsGroupLabel, threadsHead, threadsMenuItems, timelineGroupLabel, timelineGroupTip, timelineHead, timelineMenuItems } from './threads';
 import { lastTree, loreView, setLastTree } from './treeState';
+import { installProjectCandidates } from './candidates';
 
 export function renderProject(tree: ProjectTree): void {
   setLastTree(tree);
@@ -150,7 +151,16 @@ function chaptersPageOf(tree: ProjectTree, inNav: boolean): { panel: HTMLElement
       const rows = buildChapterRows(current, match);
       filterBar.sync(current, match ? current.plots.filter(match).length : current.plots.length);
       if (current.plots.length === 0) {
-        return match ? [buildChapterNoMatchRow(rerenderProject)] : [...rows, chaptersEmptyRow(current)];
+        if (match) {
+          return rows.length > 0 ? rows : [buildChapterNoMatchRow(rerenderProject)];
+        }
+        const hasCandidates = rows.some(
+          (r) =>
+            r.classList.contains('row-candidate-only') ||
+            r.classList.contains('row-candidate-unmatched') ||
+            r.classList.contains('row-candidate-damaged'),
+        );
+        return hasCandidates ? rows : [...rows, chaptersEmptyRow(current)];
       }
       return match && rows.length === 0 ? [buildChapterNoMatchRow(rerenderProject)] : rows;
     },
@@ -373,6 +383,7 @@ function rerenderProject(): void {
 
 export function installProject(): void {
   bindRerender(rerenderProject);
+  installProjectCandidates(rerenderProject);
   installSummaryTip();
   installDetailTip();
   installFailureTip();

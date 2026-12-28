@@ -161,6 +161,8 @@ declare global {
     'nf-timeline-command': CustomEvent<TimelineOverviewCommand>;
     'nf-ledger-query': CustomEvent<{ available: boolean }>;
     'nf-ledger-command': CustomEvent<ChapterLedgerCommand>;
+    'nf-candidate-review-query': CustomEvent<{ available: boolean }>;
+    'nf-candidate-review-command': CustomEvent<CandidateReviewCommand>;
     'nf-dirty-query': CustomEvent<{ paths: string[] }>;
     'nf-annotations-query': CustomEvent<AnnotationsStatus>;
     'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName; path?: string }>;
@@ -770,6 +772,37 @@ export function queryChapterLedger(): boolean {
 export function commandChapterLedger(chapter?: number): void {
   const detail: ChapterLedgerCommand = { name: 'open', ...(chapter !== undefined ? { chapter } : {}) };
   window.dispatchEvent(new CustomEvent('nf-ledger-command', { detail }));
+}
+
+// ---------------------------------------------------------------- 章节候选稿审阅（B1.2）
+
+/**
+ * 工程页章节列表与编辑区标题栏打开候选稿只读审阅视图的目标（`editor/candidateReview.ts`）。
+ * - `chapter`：按精确正文路径或细纲路径定位该章的待审稿；
+ * - `candidateOnly`：无正文与细纲的仅候选稿行，按卷名与章号分组打开，绝不创建空文件；
+ * - `candidate`：直达某份待审稿（如「待核对」组中的单条稿件）。
+ */
+export type CandidateReviewTarget =
+  | { kind: 'chapter'; chapterPath?: string; plotPath?: string; no: number; volume: string; title?: string }
+  | { kind: 'candidateOnly'; volume: string; no: number; title?: string }
+  | { kind: 'candidate'; candidateId: string };
+
+export interface CandidateReviewCommand {
+  name: 'open';
+  target: CandidateReviewTarget;
+  paneId?: 'main' | 'draft';
+}
+
+/** 有没有内置编辑区承载候选稿审阅。能力探测：插件形态无 editor.js 时返回 false。 */
+export function queryCandidateReview(): boolean {
+  const status = { available: false };
+  window.dispatchEvent(new CustomEvent('nf-candidate-review-query', { detail: status }));
+  return status.available;
+}
+
+export function commandCandidateReview(target: CandidateReviewTarget, paneId?: 'main' | 'draft'): void {
+  const detail: CandidateReviewCommand = { name: 'open', target, ...(paneId ? { paneId } : {}) };
+  window.dispatchEvent(new CustomEvent('nf-candidate-review-command', { detail }));
 }
 
 // ---------------------------------------------------------------- 工程页「存档点…」

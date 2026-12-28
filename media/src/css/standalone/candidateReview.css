@@ -1,0 +1,215 @@
+/*
+ * 编辑区「候选稿」只读审阅视图（B1.2，editor/candidateReview.ts）。
+ * 挂在 .ed-stage 上盖住正文区，复用 look.css 的阅读排版变量与版心。
+ */
+
+.cr {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+}
+
+.cr-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+}
+
+.cr-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.cr-back {
+  flex: 0 0 auto;
+  font-size: 1.15em;
+  line-height: 1;
+  padding: 2px 6px;
+}
+
+.cr-title {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-pill {
+  flex: 0 0 auto;
+  font-size: 0.78em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
+
+.cr-pill.is-ok {
+  color: var(--vscode-charts-blue, #4daafc);
+  background: color-mix(in srgb, var(--vscode-charts-blue, #4daafc) 14%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-charts-blue, #4daafc) 35%, transparent);
+}
+
+.cr-pill.is-info {
+  color: var(--vscode-descriptionForeground);
+  background: color-mix(in srgb, var(--vscode-descriptionForeground) 12%, transparent);
+}
+
+.cr-pill.is-warn {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  background: color-mix(in srgb, #d97706 14%, transparent);
+  border-color: color-mix(in srgb, #d97706 40%, transparent);
+}
+
+.cr-pill.is-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 14%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
+}
+
+.cr-words {
+  flex: 0 0 auto;
+  font-size: 0.85em;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-seg {
+  flex: 0 0 auto;
+}
+
+.cr-controls {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.cr-controls:empty {
+  display: none;
+}
+
+.cr-controls-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cr-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cr-field-label {
+  flex: 0 0 auto;
+  font-size: 0.84em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cr-select {
+  min-width: 0;
+  max-width: min(320px, 70vw);
+  padding: 3px 6px;
+  border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-dropdown-background, var(--vscode-input-background));
+  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
+  font: inherit;
+  font-size: 0.88em;
+}
+
+.cr-meta {
+  font-size: 0.82em;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 0 0 auto;
+  padding: 6px 12px 0;
+}
+
+.cr-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 0.86em;
+  line-height: 1.45;
+}
+
+.cr-notice.is-info {
+  background: color-mix(in srgb, var(--vscode-button-background) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-button-background) 32%, transparent);
+}
+
+.cr-notice.is-warn {
+  background: color-mix(in srgb, #d97706 14%, transparent);
+  border: 1px solid color-mix(in srgb, #d97706 40%, transparent);
+}
+
+.cr-notice.is-error {
+  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
+}
+
+.cr-notice-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cr-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.cr-body {
+  font-family: var(--nf-ed-font-family);
+  font-size: var(--nf-ed-font-size);
+  line-height: var(--nf-ed-line-height);
+  padding: var(--nf-ed-pad-y) var(--nf-ed-pad-x) 48px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+@supports (width: 1cqi) {
+  .cr-body {
+    padding-left: max(var(--nf-ed-pad-x), calc((100cqi - var(--nf-ed-measure) - var(--nf-ed-gutter)) / 2));
+    padding-right: max(var(--nf-ed-pad-x), calc((100cqi - var(--nf-ed-measure) - var(--nf-ed-gutter)) / 2));
+  }
+}
+
+.cr-empty {
+  padding: 28px 18px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.92em;
+}
