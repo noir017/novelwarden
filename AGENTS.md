@@ -51,6 +51,8 @@ npm run test:unit        # 另有 test:integration / test:dom / test:e2e（需 B
 
 ## 架构要点
 
+- **文件镜像**：全项目按源文件存放的关联数据一律镜像源文件的相对目录和名称，同一源文件的多份数据归入同名目录，随机编号只用于区分目录内的各份数据。
+- **改名联动**：程序改名或撤销改名时，同步更新关联数据的镜像路径和绑定路径。
 - **两层、单向依赖**：`core/` → `shells/`，`core/` 零 vscode 依赖，壳间不互相 import（`tests/contract/` 守着）。
 - **壳只做三件事**：实现 `Host`、传输与生命周期、平台入口；差异表达为能力探测。
 - **消息协议是前后端唯一契约**：`src/core/protocol/` 的 `InMessage` / `OutMessage`。
