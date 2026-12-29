@@ -8,6 +8,10 @@
 - 旧工程手工迁移指南（一类信息一个写入处）：[docs/migration/single-source.md](../migration/single-source.md)
 - 旧工程迁移指南（名字就是文件名）：[docs/migration/name-from-filename.md](../migration/name-from-filename.md)
 
+## 使用复盘（`specs/`）
+
+- [长篇创作与审稿复盘](specs/2026-12-29-writing-workflow-review.md) 记录跨章衔接、连续性事实、改稿质量和作者审阅中的问题，附证据、修复进度与三个离线实验。
+
 ## 迭代计划（`specs/`）
 
 - [稿件安全与作者审稿](specs/2026-12-28-manuscript-safety-plan.md) 列出四批任务的复现步骤、交付范围与验收条件。
