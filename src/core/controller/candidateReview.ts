@@ -7,13 +7,26 @@
  * - `candidateDetail` / `candidateComparison` 仅回给请求窗口（由 `workspaceHub.ts` 的 `REQUESTER_ONLY` 保证）。
  */
 import type { ChatController, ViewHost } from './index';
+import type { InMessage } from '../protocol/in';
 import type { CandidateComparisonSource } from '../protocol/candidateReview';
+import { hasChanges, type AgentStepChanges } from '../model/agentStep';
+import {
+  applyCandidateForAuthor,
+  discardCandidateForAuthor,
+  validateApplyCandidateRequest,
+  type CandidateApplyServiceResult,
+  type CandidateEnv,
+} from '../features/candidate';
+import { candidateLanding } from '../tools/novel/candidateTarget';
+import { ChangeJournal, withJournal } from '../workspace/journal';
+import { activeTasks } from '../runtime/progress';
 import {
   buildCandidateReviewIndex,
   readCandidateReviewComparison,
   readCandidateReviewDetail,
 } from '../views/candidateReview';
 import { describeError, scoped } from '../runtime/logger';
+import { describeBusy, recordAuthorStep } from './mcp';
 
 const log = scoped('候选稿');
 
@@ -235,5 +248,190 @@ export async function pushCandidateComparison(
     source: safeSource,
     error: result.error,
     errorCode: result.errorCode,
+  });
+}
+
+function authorCandidateEnv(c: ChatController): CandidateEnv {
+  return {
+    workspace: c.workspace,
+    project: c.project,
+    by: '作者',
+    landing: candidateLanding(c.project),
+  };
+}
+
+/**
+ * 作者审阅采纳（B2.3）：
+ * - 占用全局生成位（并检查活跃长任务），忙碌时直接拒绝不写盘；
+ * - 建立严格存版改动账（`strictSnapshot: true`），替换已有正文前存版失败即停；
+ * - 经工作区写回，仅在真正写盘时在对话页记一次「作者采纳候选稿」改动账（可撤销），不自动同步细纲；
+ * - 取消、冲突、存版失败与重复提交（`already`）绝不产生空改动记录。
+ */
+export async function applyCandidateFromReview(
+  c: ChatController,
+  msg: Extract<InMessage, { type: 'applyCandidate' }>
+): Promise<void> {
+  const reqId = typeof msg.requestId === 'string' ? msg.requestId : '';
+  const safeId = typeof msg.id === 'string' ? msg.id : '';
+  const safeVersion = typeof msg.version === 'number' ? msg.version : Number.NaN;
+
+  const checked = validateApplyCandidateRequest(msg);
+  if (!checked.ok) {
+    c.post({
+      type: 'candidateActionResult',
+      requestId: reqId,
+      action: 'apply',
+      id: safeId,
+      version: safeVersion,
+      ok: false,
+      errorCode: checked.errorCode,
+      error: checked.error,
+    });
+    return;
+  }
+
+  const tasksBefore = activeTasks(c.project.root);
+  const lease = c.beginGeneration('作者采纳候选稿');
+  if (!lease || tasksBefore.length > 0) {
+    lease?.release();
+    c.post({
+      type: 'candidateActionResult',
+      requestId: reqId,
+      action: 'apply',
+      id: checked.req.id,
+      version: checked.req.version,
+      ok: false,
+      errorCode: 'busy',
+      error: describeBusy(c.generationHolder(), activeTasks(c.project.root)),
+    });
+    return;
+  }
+
+  const startedAt = Date.now();
+  const journal = new ChangeJournal(c.project, '作者采纳候选稿 之前', { strictSnapshot: true });
+  let result: CandidateApplyServiceResult;
+  let step: AgentStepChanges | undefined;
+  try {
+    result = await withJournal(journal, () => applyCandidateForAuthor(authorCandidateEnv(c), checked.req));
+    step = await journal.finish();
+    if (hasChanges(step)) {
+      const summary = result.ok
+        ? [
+            `已写入 ${result.apply.relPath}（${result.apply.words} 字）`,
+            result.apply.unrecorded ? '回执未记入候选稿索引' : '',
+            result.apply.drifted ? '写入后正文又发生变化' : '',
+          ]
+            .filter(Boolean)
+            .join('；')
+        : `写入中途异常：${result.error}`;
+      await recordAuthorStep(c, {
+        name: 'candidate',
+        title: `作者采纳候选稿 ${checked.req.id}@${checked.req.version}`,
+        summary,
+        ok: result.ok,
+        elapsedMs: Date.now() - startedAt,
+        changes: step,
+        args: {
+          action: 'apply',
+          id: checked.req.id,
+          version: checked.req.version,
+          ...(result.ok ? { relPath: result.apply.relPath } : {}),
+        },
+        resultText: summary,
+      });
+      for (const f of step.files) {
+        c.notifyFileSaved(f.path);
+      }
+      await c.pushState({ immediateCandidates: true });
+    } else if (result.ok) {
+      await pushCandidateIndex(c);
+    }
+  } catch (err) {
+    const message = describeError(err);
+    log.warn('作者采纳候选稿发生未预期异常', message);
+    if (!step) {
+      step = await journal.finish().catch(() => undefined);
+      if (step && hasChanges(step)) {
+        await recordAuthorStep(c, {
+          name: 'candidate',
+          title: `作者采纳候选稿 ${checked.req.id}@${checked.req.version}`,
+          summary: `写入中途异常：${message}`,
+          ok: false,
+          elapsedMs: Date.now() - startedAt,
+          changes: step,
+          args: { action: 'apply', id: checked.req.id, version: checked.req.version },
+          resultText: message,
+        }).catch((e) => log.warn('记录异常改动账失败', describeError(e)));
+        for (const f of step.files) {
+          c.notifyFileSaved(f.path);
+        }
+        await c.pushState({ immediateCandidates: true }).catch(() => undefined);
+      }
+    }
+    result = { ok: false, errorCode: 'io', error: message };
+  } finally {
+    // 先释放生成位再发回执：客户端收到回执后立即撤销或重试不会撞到刚结束的占位。
+    lease.release();
+  }
+
+  if (result.ok) {
+    c.post({
+      type: 'candidateActionResult',
+      requestId: reqId,
+      action: 'apply',
+      id: checked.req.id,
+      version: checked.req.version,
+      ok: true,
+      apply: result.apply,
+    });
+    return;
+  }
+  c.post({
+    type: 'candidateActionResult',
+    requestId: reqId,
+    action: 'apply',
+    id: checked.req.id,
+    version: checked.req.version,
+    ok: false,
+    errorCode: result.errorCode,
+    error: result.error,
+  });
+}
+
+/**
+ * 作者审阅放弃整份候选稿（B2.3）：
+ * - 不占全局生成位、不记正式正文改动账、不触发 Git 同步；
+ * - 仅影响该整份稿及其对外分享，成功后立即刷新候选稿索引。
+ */
+export async function discardCandidateFromReview(
+  c: ChatController,
+  msg: Extract<InMessage, { type: 'discardCandidate' }>
+): Promise<void> {
+  const reqId = typeof msg.requestId === 'string' ? msg.requestId : '';
+  const safeId = typeof msg.id === 'string' ? msg.id : '';
+  const safeVersion = typeof msg.version === 'number' ? msg.version : Number.NaN;
+  const result = await discardCandidateForAuthor(authorCandidateEnv(c), msg);
+  if (result.ok) {
+    await pushCandidateIndex(c);
+    c.post({
+      type: 'candidateActionResult',
+      requestId: reqId,
+      action: 'discard',
+      id: safeId,
+      version: safeVersion,
+      ok: true,
+      discard: result.discard,
+    });
+    return;
+  }
+  c.post({
+    type: 'candidateActionResult',
+    requestId: reqId,
+    action: 'discard',
+    id: safeId,
+    version: safeVersion,
+    ok: false,
+    errorCode: result.errorCode,
+    error: result.error,
   });
 }

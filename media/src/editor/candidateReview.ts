@@ -140,15 +140,24 @@ interface ActionFlight {
 interface ActionFeedback {
   tone: 'info' | 'warn' | 'error';
   message: string;
+  kind?: 'unrecorded' | 'drifted' | 'unknown';
   code?: CandidateReviewErrorCode;
   action?: CandidateReviewAction;
   chapterPath?: string;
   canCompareBase?: boolean;
 }
 
+interface UnknownOutcome {
+  action: CandidateReviewAction;
+  id: string;
+  version: number;
+  targetPath?: string;
+}
+
 let activeConfirm: ActiveConfirm | undefined;
 let actionFlight: ActionFlight | undefined;
 let actionFeedback: ActionFeedback | undefined;
+let unknownOutcome: UnknownOutcome | undefined;
 /** 退回右键菜单引擎（showMenuAt）打开「⋯」更多菜单时的菜单节点，供 Esc 收起后识别来源并把焦点还回原按钮。 */
 let moreFallbackMenu: HTMLElement | undefined;
 
@@ -351,6 +360,7 @@ async function triggerAction(action: CandidateReviewAction): Promise<void> {
   const requestId = newRequestId(action === 'apply' ? 'cand-apply' : 'cand-discard');
   actionFlight = { requestId, action, id: snap.id, version: snap.version, snap };
   actionFeedback = undefined;
+  unknownOutcome = undefined;
   render();
   host?.refresh();
 
@@ -416,6 +426,22 @@ function handleActionResult(msg: Extract<OutMessage, { type: 'candidateActionRes
       // 写后正文又变：保留警示，不拿候选稿覆盖编辑区，允许作者主动打开现稿核对。
       actionFeedback = {
         tone: 'warn',
+        kind: 'drifted',
+        message: formatted.message,
+        action: 'apply',
+        chapterPath: msg.apply.relPath || flight.snap.targetPath || undefined,
+      };
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
+      return;
+    }
+    if (msg.apply?.unrecorded) {
+      // 正文已写入但回执未能记入候选稿索引：明确区分于写后变化与结果未知，留出「打开现有正文」核对入口。
+      actionFeedback = {
+        tone: 'warn',
+        kind: 'unrecorded',
         message: formatted.message,
         action: 'apply',
         chapterPath: msg.apply.relPath || flight.snap.targetPath || undefined,
@@ -512,10 +538,20 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       online = false;
       invalidateActiveConfirm('与服务器断开连接，刚才的确认已失效；重连后请先核对再重试。');
       if (actionFlight) {
+        const lost = actionFlight;
         actionFlight = undefined;
+        unknownOutcome = {
+          action: lost.action,
+          id: lost.id,
+          version: lost.version,
+          targetPath: lost.snap.targetPath || undefined,
+        };
         actionFeedback = {
           tone: 'warn',
+          kind: 'unknown',
+          action: lost.action,
           message: '操作发出后连接断开，结果未知（不会自动重发）。重连后请先核对正文与候选稿状态再决定是否重试。',
+          chapterPath: lost.action === 'apply' ? (lost.snap.targetPath || undefined) : undefined,
         };
         toast(actionFeedback.message, true);
       }
@@ -537,6 +573,17 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     // 断线重连后若此前详情或对比请求仍在途，发新请求重新核对并作废旧 requestId。
     if (loading && selectedId && selectedVersion) {
       fetchCurrentDetail();
+    } else if (
+      unknownOutcome &&
+      selectedId === unknownOutcome.id &&
+      selectedVersion === unknownOutcome.version
+    ) {
+      // 结果未知时重连静默重拉固定版本详情核对现状（不清空当前正文、不锁操作、绝不自动重发写操作）。
+      const reqId = newRequestId('cand-detail');
+      waitingRequestId = reqId;
+      post({ type: 'requestCandidateDetail', requestId: reqId, id: selectedId, version: selectedVersion });
+      render();
+      host?.refresh();
     } else if (viewMode === 'compare' && compareLoading && compareSource) {
       requestComparison(compareSource);
     } else {
@@ -698,6 +745,32 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
         currentDetail = msg.detail;
         detailError = undefined;
         rememberStopSelection();
+        if (unknownOutcome && unknownOutcome.id === msg.detail.id && unknownOutcome.version === msg.detail.version) {
+          const prev = unknownOutcome;
+          unknownOutcome = undefined;
+          if (msg.detail.status === 'applied') {
+            actionFeedback = {
+              tone: 'info',
+              action: prev.action,
+              message: '重连已核对：该版本已写入正式正文，无需重复提交。',
+              chapterPath: msg.detail.targetPath || prev.targetPath,
+            };
+          } else if (msg.detail.state === 'discarded') {
+            actionFeedback = {
+              tone: 'info',
+              action: prev.action,
+              message: '重连已核对：该候选稿已处于放弃状态。',
+            };
+          } else {
+            actionFeedback = {
+              tone: 'warn',
+              kind: 'unknown',
+              action: prev.action,
+              message: '重连已核对：候选稿仍待审，请核对正文现状后决定是否手动重试（不会自动重发）。',
+              chapterPath: prev.action === 'apply' ? (msg.detail.targetPath || prev.targetPath) : undefined,
+            };
+          }
+        }
       } else {
         currentDetail = undefined;
         detailError = {
@@ -774,6 +847,7 @@ function resetState(): void {
   activeConfirm = undefined;
   actionFlight = undefined;
   actionFeedback = undefined;
+  unknownOutcome = undefined;
   moreFallbackMenu = undefined;
   baseDamagedIds.clear();
   scrollPositions.clear();
@@ -1573,6 +1647,9 @@ function renderNotices(container: HTMLElement): void {
   if (actionFeedback) {
     const fb = actionFeedback;
     const bar = el('div', `cr-notice is-${fb.tone} cr-notice-action`);
+    if (fb.kind) {
+      bar.dataset.feedbackKind = fb.kind;
+    }
     bar.appendChild(el('span', 'cr-notice-text', fb.message));
     if (fb.chapterPath) {
       const openBtn = el('button', 'chip-btn cr-open-chapter-btn', '打开现有正文');

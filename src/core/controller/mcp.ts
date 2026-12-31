@@ -391,7 +391,7 @@ export async function undoAgentStepFor(
     postRow(c, turn.id, call, sid);
     c.post({ type: 'turnDone', turn: serializeTurn(turn), ...(sid ? { sessionId: sid } : {}) });
     await persistSession(c, found.session);
-    await c.pushState();
+    await c.pushState({ immediateCandidates: true });
     if (outcome.restored.length + outcome.trashed.length > 0) {
       c.notifyFileSaved();
     }
@@ -475,7 +475,7 @@ export async function undoAgentTurnFor(
     c.toast(`已撤销这一轮：${detail}`, restored + trashed === 0 && skipped > 0 ? 'error' : 'info');
     await persistSession(c, found.session);
     c.post({ type: 'turnDone', turn: serializeTurn(turn), ...sidField });
-    await c.pushState();
+    await c.pushState({ immediateCandidates: true });
     if (restored + trashed > 0) {
       c.notifyFileSaved();
     }
@@ -533,6 +533,50 @@ function quietRun(signal: AbortSignal): ToolRun {
  * 这次调用挂在哪个气泡上：会话最后一轮就是 MCP 的气泡就接着用，否则另起一个。
  * 作者在中间说过话，那就是另一段事了。
  */
+/**
+ * 在当前对话会话中记录一次带改动账的作者操作（如作者采纳候选稿），提供与外部 agent 同一套单次撤销入口。
+ * 仅在真正改动了磁盘文件时调用；取消、冲突或重复提交不调用，避免产生空记录。
+ */
+export async function recordAuthorStep(
+  c: ChatController,
+  info: {
+    name: string;
+    title: string;
+    summary: string;
+    ok: boolean;
+    elapsedMs: number;
+    changes: AgentStepChanges;
+    args?: Record<string, unknown>;
+    resultText?: string;
+  }
+): Promise<void> {
+  const turn = openTurn(c);
+  const row: TurnToolCall = {
+    callId: makeTurnId(),
+    name: info.name,
+    title: info.title,
+    ok: info.ok,
+    summary: info.summary,
+    elapsedMs: info.elapsedMs,
+    ...(info.args ? { argsText: describeArgs(info.args) } : {}),
+    ...(info.resultText ? { resultText: clip(info.resultText, RESULT_LIMIT) } : {}),
+    changes: info.changes,
+  };
+  turn.segments = [...(turn.segments ?? []), { kind: 'tool', call: row }];
+  c.post({
+    type: 'toolCall',
+    turnId: turn.id,
+    callId: row.callId,
+    name: row.name,
+    title: row.title,
+    ...(row.argsText ? { argsText: row.argsText } : {}),
+  });
+  postRow(c, turn.id, row);
+  c.post({ type: 'turnDone', turn: serializeTurn(turn) });
+  await persistSession(c, c.current);
+  c.post({ type: 'session', session: serializeSession(c.current) });
+}
+
 function openTurn(c: ChatController): ChatTurn {
   const turns = c.current.turns;
   const last = turns[turns.length - 1];

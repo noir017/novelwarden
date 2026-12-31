@@ -13,7 +13,7 @@
 | [target.ts](target.ts) | 路径 → 对象名（`formatTarget` / `describeTarget`）：纯函数、零 I/O、绝不抛；换不回来的退回路径，views 与 tools 共用。 |
 | [guard.ts](guard.ts) | ★ 统一入口八条守卫与「写不进去的三处」检查，以及 `copy` 来源守卫 `guardCopySource`。 |
 | [disk.ts](disk.ts) | 改作者文件的唯一底层出口：写/改名/复制/删前先记账（`journal`），写有批注文件时同步挪批注；覆盖写先写临时文件再改名（`model/fs.ts` 的 `writeFileAtomic`），写到一半失败旧稿不动。 |
-| [journal.ts](journal.ts) | 外部 agent 单步改动账（`withJournal`）：动文件前强制存历史快照，结账产出 `FileChange` 供撤销。 |
+| [journal.ts](journal.ts) | 单步改动账（`withJournal`）：外部 agent 与作者采纳候选稿动文件前强制存历史快照（支持 `strictSnapshot` 存版失败即停），结账产出 `FileChange` 供撤销。 |
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
 | [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清（一天最多清一遍）。 |

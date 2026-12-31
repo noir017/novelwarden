@@ -1975,4 +1975,129 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     assert.equal(crFallback.classList.contains('hidden'), true, '菜单已关时再按 Escape 应退出审阅页');
   });
+
+  test('B2.3 异常恢复：区分已写入但记录失败、写后正文变化与结果未知，重连先核对绝不自动重发', async () => {
+    const entry = makeEntry({ id: 'rec001', no: 1, title: '夜渡', currentVersion: 2, versionCount: 2 });
+    const detail = makeDetail({
+      id: 'rec001',
+      no: 1,
+      title: '夜渡',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 2,
+      baseHash: 'base-rec1',
+      textHash: 'text-rec2',
+    });
+    const plots = [makePlot()];
+    const chapters = [
+      {
+        no: 1,
+        title: '夜渡',
+        volume: '',
+        plotPath: '.novelwarden/summaries/001-夜渡.md',
+        plotExists: true,
+        chapterPath: 'chapters/001-夜渡.txt',
+        label: '第 1 章 夜渡',
+      },
+    ];
+
+    // 1. unrecorded：正文已写入但回执未能记入候选稿索引，留出警示与「打开现有正文」入口
+    const uiUnrec = openCandidateInStandalone({ entry, detail, plots, chapters });
+    uiUnrec.doc.querySelector('.cr-apply-btn').click();
+    uiUnrec.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const reqUnrec = uiUnrec.last('applyCandidate');
+    uiUnrec.post({
+      type: 'candidateActionResult',
+      requestId: reqUnrec.requestId,
+      action: 'apply',
+      id: 'rec001',
+      version: 2,
+      ok: true,
+      apply: {
+        relPath: 'chapters/001-夜渡.txt',
+        receipt: {
+          version: 2,
+          at: '2026-12-28T10:10:00.000Z',
+          relPath: 'chapters/001-夜渡.txt',
+          fileHash: 'fh2',
+          textHash: 'text-rec2',
+        },
+        words: 1200,
+        already: false,
+        wasSynced: false,
+        unrecorded: true,
+        drifted: false,
+      },
+    });
+    const unrecBar = uiUnrec.doc.querySelector('.cr-notice-action');
+    assert.equal(unrecBar?.dataset.feedbackKind, 'unrecorded');
+    assert.match(unrecBar.textContent, /正文已写入.*回执未能记入候选稿索引/);
+    assert.ok(unrecBar.querySelector('.cr-open-chapter-btn'), 'unrecorded 应提供打开现有正文入口');
+    assert.equal(uiUnrec.last('openEditor'), undefined, 'unrecorded 不得静默切走盖掉警示');
+
+    // 2. drifted：写后正文又变，保留警示不覆盖编辑区
+    const uiDrift = openCandidateInStandalone({ entry, detail, plots, chapters });
+    uiDrift.doc.querySelector('.cr-apply-btn').click();
+    uiDrift.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const reqDrift = uiDrift.last('applyCandidate');
+    uiDrift.post({
+      type: 'candidateActionResult',
+      requestId: reqDrift.requestId,
+      action: 'apply',
+      id: 'rec001',
+      version: 2,
+      ok: true,
+      apply: {
+        relPath: 'chapters/001-夜渡.txt',
+        receipt: {
+          version: 2,
+          at: '2026-12-28T10:10:00.000Z',
+          relPath: 'chapters/001-夜渡.txt',
+          fileHash: 'fh2',
+          textHash: 'text-rec2',
+        },
+        words: 1200,
+        already: false,
+        wasSynced: false,
+        unrecorded: false,
+        drifted: true,
+      },
+    });
+    const driftBar = uiDrift.doc.querySelector('.cr-notice-action');
+    assert.equal(driftBar?.dataset.feedbackKind, 'drifted');
+    assert.match(driftBar.textContent, /写入后正文紧接着又被改动/);
+    assert.ok(driftBar.querySelector('.cr-open-chapter-btn'));
+
+    // 3. 结果未知：在途断线后重连，只发核对请求（index + detail），绝不自动重发 applyCandidate
+    const uiLost = openCandidateInStandalone({ entry, detail, plots, chapters });
+    uiLost.doc.querySelector('.cr-apply-btn').click();
+    uiLost.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    assert.equal(sentOf(uiLost, 'applyCandidate').length, 1);
+    uiLost.window.dispatchEvent(new uiLost.window.CustomEvent('nf-connection', { detail: { state: 'lost' } }));
+    const unknownBar = uiLost.doc.querySelector('.cr-notice-action');
+    assert.equal(unknownBar?.dataset.feedbackKind, 'unknown');
+    assert.match(unknownBar.textContent, /结果未知.*不会自动重发/);
+    assert.ok(unknownBar.querySelector('.cr-open-chapter-btn'), '结果未知应提供核对现有正文入口');
+
+    const detailsBefore = sentOf(uiLost, 'requestCandidateDetail').length;
+    const indexesBefore = sentOf(uiLost, 'requestCandidateIndex').length;
+    uiLost.window.dispatchEvent(new uiLost.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
+    await flush();
+    assert.equal(sentOf(uiLost, 'applyCandidate').length, 1, '重连后绝不自动重发采纳请求');
+    assert.ok(sentOf(uiLost, 'requestCandidateIndex').length > indexesBefore, '重连后应核对候选稿索引');
+    assert.ok(sentOf(uiLost, 'requestCandidateDetail').length > detailsBefore, '结果未知重连后应主动核对固定版本详情');
+
+    const verifyReq = uiLost.last('requestCandidateDetail');
+    uiLost.post({
+      type: 'candidateDetail',
+      requestId: verifyReq.requestId,
+      id: 'rec001',
+      version: 2,
+      detail: { ...detail, status: 'applied', origin: 'applied' },
+    });
+    assert.match(uiLost.doc.querySelector('.cr-notice-action').textContent, /重连已核对：该版本已写入正式正文/);
+  });
 });
