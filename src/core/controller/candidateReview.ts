@@ -6,7 +6,12 @@
  * - `candidateDetail` 仅回给请求窗口（由 `workspaceHub.ts` 的 `REQUESTER_ONLY` 保证）。
  */
 import type { ChatController, ViewHost } from './index';
-import { buildCandidateReviewIndex, readCandidateReviewDetail } from '../views/candidateReview';
+import type { CandidateComparisonSource } from '../protocol/candidateReview';
+import {
+  buildCandidateReviewIndex,
+  readCandidateReviewComparison,
+  readCandidateReviewDetail,
+} from '../views/candidateReview';
 import { describeError, scoped } from '../runtime/logger';
 
 const log = scoped('候选稿');
@@ -70,6 +75,44 @@ export async function pushCandidateDetail(
     requestId: reqId,
     id: safeId,
     version: safeVersion,
+    error: result.error,
+    errorCode: result.errorCode,
+  });
+}
+
+/** 按需读取同稿对照文本（创建时原稿或同稿指定版本），回 `candidateComparison`（仅回请求窗口）。 */
+export async function pushCandidateComparison(
+  c: ChatController,
+  requestId: string,
+  id: string,
+  targetVersion: number,
+  source: CandidateComparisonSource
+): Promise<void> {
+  const reqId = typeof requestId === 'string' ? requestId : '';
+  const safeId = typeof id === 'string' ? id : '';
+  const safeTarget = typeof targetVersion === 'number' ? targetVersion : Number.NaN;
+  const safeSource: CandidateComparisonSource =
+    source && typeof source === 'object' && source.kind === 'version'
+      ? { kind: 'version', version: typeof source.version === 'number' ? source.version : Number.NaN }
+      : { kind: 'base' };
+  const result = await readCandidateReviewComparison(c.workspace, c.project, id, targetVersion, source);
+  if (result.ok) {
+    c.post({
+      type: 'candidateComparison',
+      requestId: reqId,
+      id: result.comparison.id,
+      targetVersion: result.comparison.targetVersion,
+      source: result.comparison.source,
+      comparison: result.comparison,
+    });
+    return;
+  }
+  c.post({
+    type: 'candidateComparison',
+    requestId: reqId,
+    id: safeId,
+    targetVersion: safeTarget,
+    source: safeSource,
     error: result.error,
     errorCode: result.errorCode,
   });

@@ -213,3 +213,298 @@
   color: var(--vscode-descriptionForeground);
   font-size: 0.92em;
 }
+
+/* ---------------------------------------------------------------- 只读版本对比（B1.3） */
+
+.cr-mode-seg {
+  margin-left: auto;
+}
+
+.cr-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.cr-cmp-preset.active {
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 16%, transparent);
+  font-weight: 600;
+}
+
+.cr-diff-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.cr-diff-summary {
+  font-size: 0.84em;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
+}
+
+.cr-diff {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-bottom: 40px;
+}
+
+.cr-diff > .cr-notice {
+  margin: 6px 12px 0;
+}
+
+.cr-diff-cols,
+.cr-diff-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.cr-diff-cols {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-top: 6px;
+  border-top: 1px solid var(--vscode-panel-border);
+  border-bottom: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  font-size: 0.84em;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cr-diff-col {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 10px;
+}
+
+.cr-diff-col-left {
+  border-right: 1px solid var(--vscode-panel-border);
+}
+
+.cr-diff-col-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cr-diff-badge {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.cr-diff-badge.is-del {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.1));
+}
+
+.cr-diff-badge.is-add {
+  color: var(--vscode-gitDecoration-addedResourceForeground, #587c0c);
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.16));
+}
+
+.cr-diff-body {
+  font-family: var(--nf-ed-font-family);
+  font-size: var(--nf-ed-font-size);
+  line-height: var(--nf-ed-line-height);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cr-diff-note {
+  margin: 18px 14px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.92em;
+}
+
+.cr-diff-note.is-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.cr-diff-error,
+.cr-blind-prompt {
+  padding: 18px 14px;
+  text-align: center;
+}
+
+.cr-diff-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cr-diff-same {
+  color: var(--vscode-descriptionForeground);
+}
+
+.cr-diff-fold {
+  display: block;
+  width: 100%;
+  margin: 2px 0;
+  padding: 3px 12px;
+  border: none;
+  border-top: 1px dashed var(--vscode-panel-border);
+  border-bottom: 1px dashed var(--vscode-panel-border);
+  background: none;
+  color: var(--vscode-descriptionForeground);
+  font: inherit;
+  font-size: 0.84em;
+  cursor: pointer;
+}
+
+.cr-diff-fold:hover {
+  background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
+}
+
+.cr-diff-change {
+  margin: 4px 0;
+  border-left: 3px solid transparent;
+}
+
+.cr-diff-change.current {
+  border-left-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.cr-diff-side {
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.cr-diff-side-tag {
+  display: none;
+  padding: 2px 10px;
+  font-size: 0.78em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+
+.cr-diff-old {
+  background: var(--vscode-diffEditor-removedLineBackground, rgba(255, 0, 0, 0.08));
+  border-right: 1px solid var(--vscode-panel-border);
+}
+
+.cr-diff-new {
+  background: var(--vscode-diffEditor-insertedLineBackground, rgba(155, 185, 85, 0.12));
+}
+
+.cr-diff-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 10px 1px 6px;
+  min-width: 0;
+}
+
+.cr-diff-ln {
+  flex: 0 0 auto;
+  min-width: 2.4em;
+  text-align: right;
+  font-size: 0.8em;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-editorLineNumber-foreground, var(--vscode-descriptionForeground));
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cr-diff-sign {
+  flex: 0 0 auto;
+  width: 1em;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.88em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cr-diff-sign.is-del {
+  color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39);
+}
+
+.cr-diff-sign.is-add {
+  color: var(--vscode-gitDecoration-addedResourceForeground, #587c0c);
+}
+
+.cr-diff-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cr-diff-old del {
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+  background: var(--vscode-diffEditor-removedTextBackground, rgba(255, 0, 0, 0.28));
+}
+
+.cr-diff-new ins {
+  text-decoration: none;
+  border-bottom: 1px solid var(--vscode-gitDecoration-addedResourceForeground, #587c0c);
+  background: var(--vscode-diffEditor-insertedTextBackground, rgba(155, 185, 85, 0.38));
+}
+
+.cr-diff-empty {
+  padding: 2px 12px;
+  font-size: 0.84em;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* 窄屏：上下排列删改，避免左右半屏挤压与横向溢出。 */
+@media (max-width: 720px) {
+  .cr-diff-cols,
+  .cr-diff-change {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cr-diff-col-left {
+    border-right: none;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+
+  .cr-diff-old {
+    border-right: none;
+    border-bottom: 1px dashed var(--vscode-panel-border);
+  }
+
+  .cr-diff-side-tag {
+    display: block;
+  }
+
+  .cr-diff-nav {
+    margin-left: 0;
+  }
+}
+
+body.phone-screen .cr-diff-cols,
+body.phone-screen .cr-diff-change {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+body.phone-screen .cr-diff-col-left {
+  border-right: none;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+body.phone-screen .cr-diff-old {
+  border-right: none;
+  border-bottom: 1px dashed var(--vscode-panel-border);
+}
+
+body.phone-screen .cr-diff-side-tag {
+  display: block;
+}

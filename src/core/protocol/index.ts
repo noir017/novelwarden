@@ -165,8 +165,10 @@ export type {
 } from './exportBook';
 export type {
   CandidateBinding,
+  CandidateComparisonSource,
   CandidateDamagedEntry,
   CandidateIndexEntry,
+  CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
   CandidateReviewIndex,

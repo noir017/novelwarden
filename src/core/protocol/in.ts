@@ -14,6 +14,7 @@ import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AnnotationOp } from './annotations';
 import type { ImpactTarget } from './impactPreview';
 import type { ExportBookGuard, ExportBookScope } from './exportBook';
+import type { CandidateComparisonSource } from './candidateReview';
 
 export type Tab = 'chat' | 'agent' | 'project' | 'files' | 'versions' | 'history' | 'settings' | 'logs';
 
@@ -280,6 +281,14 @@ export type InMessage =
   | { type: 'requestCandidateIndex'; requestId?: string }
   /** 作者审阅候选稿：按合法稿号与正整数版号读取固定版本全文与摘要（只读、只回请求窗口），回 `candidateDetail`。 */
   | { type: 'requestCandidateDetail'; requestId: string; id: string; version: number }
+  /** 作者审阅候选稿：按需读取同稿对照文本（创建时原稿或同稿指定版本，只读、只回请求窗口），回 `candidateComparison`。 */
+  | {
+      type: 'requestCandidateComparison';
+      requestId: string;
+      id: string;
+      targetVersion: number;
+      source: CandidateComparisonSource;
+    }
   /**
    * 内置编辑器「时间线总览」标签（2026-10-24）要数据：竖着按故事日子排、一章一张卡片（`views/threads.ts` 的 `buildTimelineOverview`，
    * 纯读盘、不调模型）。回 `timelineOverview`，带同一个 `requestId`。按需要，不常驻推送。

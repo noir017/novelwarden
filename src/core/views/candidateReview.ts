@@ -13,21 +13,24 @@ import {
   currentVersion,
   versionOf,
 } from '../model/candidate';
+import { countWords } from '../model/fs';
 import type { Plot } from '../model/plotFile';
 import type { NovelProject } from '../model/project';
 import type { Chapter } from '../model/types';
 import { listCandidateViews, readCandidateView } from '../features/candidate';
 import type {
   CandidateBinding,
+  CandidateComparisonSource,
   CandidateDamagedEntry,
   CandidateIndexEntry,
+  CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
   CandidateReviewIndex,
 } from '../protocol/candidateReview';
 import { describeError } from '../runtime/logger';
 import type { Workspace } from '../workspace';
-import { damagedCandidate, noSuchCandidate, readCandidateText } from '../workspace/candidates';
+import { damagedCandidate, noSuchCandidate, readCandidateBase, readCandidateText } from '../workspace/candidates';
 import { volumeOf } from './quickOpen';
 
 function isUnderRoot(relPath: string, root: string): boolean {
@@ -315,6 +318,143 @@ export async function readCandidateReviewDetail(
           textHash: v.textHash,
         })),
       baseAvailable: index.mode !== 'new',
+    },
+  };
+}
+
+export type CandidateReviewComparisonResult =
+  | { ok: true; comparison: CandidateReviewComparison }
+  | { ok: false; errorCode: CandidateReviewErrorCode; error: string };
+
+function parseComparisonSource(raw: unknown): CandidateComparisonSource | undefined {
+  if (!raw || typeof raw !== 'object') {
+    return undefined;
+  }
+  const kind = (raw as { kind?: unknown }).kind;
+  if (kind === 'base') {
+    return { kind: 'base' };
+  }
+  if (kind === 'version') {
+    const version = (raw as { version?: unknown }).version;
+    if (typeof version === 'number' && Number.isInteger(version) && version >= 1) {
+      return { kind: 'version', version };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * 按需读取同稿对照文本（创建时原稿或同稿指定版本，经 `workspace/candidates.ts` 校验指纹）。
+ * 不接受任意路径、匿名分享引用或前端正文；盲写稿仅在作者主动发起 `source.kind === 'base'` 时读原稿；不写盘、不调模型。
+ */
+export async function readCandidateReviewComparison(
+  workspace: Workspace,
+  project: NovelProject,
+  id: unknown,
+  targetVersion: unknown,
+  rawSource: unknown
+): Promise<CandidateReviewComparisonResult> {
+  if (typeof id !== 'string' || !CANDIDATE_ID_RE.test(id)) {
+    return { ok: false, errorCode: 'invalid', error: '候选稿编号格式不合法，只接受 6–16 位小写字母与数字。' };
+  }
+  if (typeof targetVersion !== 'number' || !Number.isInteger(targetVersion) || targetVersion < 1) {
+    return { ok: false, errorCode: 'invalid', error: '所读候选稿版本号必须是正整数。' };
+  }
+  const source = parseComparisonSource(rawSource);
+  if (!source) {
+    return { ok: false, errorCode: 'invalid', error: '对比来源不合法，只支持原稿或同稿正整数版本号。' };
+  }
+  if (!(await project.isInitialized())) {
+    return { ok: false, errorCode: 'notFound', error: '当前目录还不是小说工程。' };
+  }
+
+  let view;
+  try {
+    view = await readCandidateView({ workspace, project }, id);
+  } catch (err) {
+    return { ok: false, errorCode: 'io', error: describeError(err) };
+  }
+
+  if (!view) {
+    return { ok: false, errorCode: 'notFound', error: noSuchCandidate(id) };
+  }
+  if (view.record.damaged !== undefined) {
+    return { ok: false, errorCode: 'damaged', error: damagedCandidate(view.record) };
+  }
+
+  const index = view.record.index;
+  const cur = currentVersion(index);
+  const target = versionOf(index, targetVersion);
+  if (!target) {
+    return {
+      ok: false,
+      errorCode: 'notFound',
+      error: `没有第 ${targetVersion} 版，当前最新为第 ${cur.n} 版。`,
+    };
+  }
+
+  if (source.kind === 'base') {
+    if (index.mode === 'new') {
+      return { ok: false, errorCode: 'invalid', error: '新章候选稿没有创建时原稿可对比。' };
+    }
+    let compareText: string | undefined;
+    try {
+      compareText = await readCandidateBase(project, index);
+    } catch (err) {
+      if (err instanceof CandidateError) {
+        return { ok: false, errorCode: 'damaged', error: err.message };
+      }
+      return { ok: false, errorCode: 'io', error: describeError(err) };
+    }
+    if (compareText === undefined) {
+      return { ok: false, errorCode: 'invalid', error: '新章候选稿没有创建时原稿可对比。' };
+    }
+    return {
+      ok: true,
+      comparison: {
+        id: index.id,
+        targetVersion: target.n,
+        source: { kind: 'base' },
+        compareText,
+        compareHash: index.base.fileHash,
+        compareWords: countWords(candidateBody(index.base.relPath, compareText)),
+        origin: view.origin!,
+        mode: index.mode,
+        compareAt: index.createdAt,
+      },
+    };
+  }
+
+  const srcVer = versionOf(index, source.version);
+  if (!srcVer) {
+    return {
+      ok: false,
+      errorCode: 'notFound',
+      error: `没有第 ${source.version} 版，当前最新为第 ${cur.n} 版。`,
+    };
+  }
+  let compareText: string;
+  try {
+    compareText = await readCandidateText(project, view.record, srcVer.n);
+  } catch (err) {
+    if (err instanceof CandidateError) {
+      return { ok: false, errorCode: 'damaged', error: err.message };
+    }
+    return { ok: false, errorCode: 'io', error: describeError(err) };
+  }
+  return {
+    ok: true,
+    comparison: {
+      id: index.id,
+      targetVersion: target.n,
+      source: { kind: 'version', version: srcVer.n },
+      compareText,
+      compareHash: srcVer.textHash,
+      compareWords: srcVer.words,
+      origin: view.origin!,
+      mode: index.mode,
+      compareAt: srcVer.at,
+      ...(srcVer.by ? { compareBy: srcVer.by } : {}),
     },
   };
 }

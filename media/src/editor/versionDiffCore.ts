@@ -21,10 +21,11 @@
  * `area.value` 同一套，{@link revertEdit} 给的范围可以直接交给 `Pane.applyEdit`。
  */
 
-/** 一行（不算空行）：在全文里的 `[start, end)`（不含换行）。 */
+/** 一行（不算空行）：在全文里的 `[start, end)`（不含换行）与 1-based 物理行号。 */
 export interface DiffLine {
   start: number;
   end: number;
+  lineNo: number;
   text: string;
 }
 
@@ -44,6 +45,8 @@ export interface LineDiff {
   blocks: DiffBlock[];
   /** 几处改动。 */
   changes: number;
+  /** 行级编辑步数超过 {@link MAX_LINE_EDITS}，中间已整体降级为一处改动。 */
+  lineEditCapped?: boolean;
 }
 
 /** 行级编辑步数的上限：超了中间整个当一处。 */
@@ -61,6 +64,7 @@ export function normalizeEol(text: string): string {
 export function textLines(text: string): DiffLine[] {
   const out: DiffLine[] = [];
   let start = 0;
+  let lineNo = 1;
   while (start <= text.length) {
     let end = text.indexOf('\n', start);
     if (end < 0) {
@@ -68,9 +72,10 @@ export function textLines(text: string): DiffLine[] {
     }
     const line = text.slice(start, end);
     if (line.trim() !== '') {
-      out.push({ start, end, text: line });
+      out.push({ start, end, lineNo, text: line });
     }
     start = end + 1;
+    lineNo++;
   }
   return out;
 }
@@ -84,6 +89,9 @@ type Op = 0 | 1 | 2;
 function editScript<T>(a: readonly T[], b: readonly T[], maxD: number): Op[] | undefined {
   const n = a.length;
   const m = b.length;
+  if (Math.abs(n - m) > maxD) {
+    return undefined;
+  }
   const max = n + m;
   if (max === 0) {
     return [];
@@ -168,7 +176,9 @@ export function diffLines(beforeText: string, afterText: string): LineDiff {
   }
   const midA = ka.slice(head, ka.length - tail);
   const midB = kb.slice(head, kb.length - tail);
-  const script = editScript(midA, midB, MAX_LINE_EDITS) ?? [...midA.map((): Op => 1), ...midB.map((): Op => 2)];
+  const exact = editScript(midA, midB, MAX_LINE_EDITS);
+  const lineEditCapped = exact === undefined;
+  const script = exact ?? [...midA.map((): Op => 1), ...midB.map((): Op => 2)];
   const ops: Op[] = [...Array<Op>(head).fill(0), ...script, ...Array<Op>(tail).fill(0)];
 
   const blocks: DiffBlock[] = [];
@@ -190,7 +200,15 @@ export function diffLines(beforeText: string, afterText: string): LineDiff {
       last.right[1] = j;
     }
   }
-  return { before, after, left, right, blocks, changes: blocks.filter((b) => b.kind === 'change').length };
+  return {
+    before,
+    after,
+    left,
+    right,
+    blocks,
+    changes: blocks.filter((b) => b.kind === 'change').length,
+    ...(lineEditCapped ? { lineEditCapped: true } : {}),
+  };
 }
 
 /** 两版文字不一样，但按行比没有一处改动：只差空行、行首行尾的空白（缩进）。 */

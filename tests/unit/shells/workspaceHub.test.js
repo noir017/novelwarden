@@ -788,6 +788,34 @@ describe('WorkspaceHub：同一本书开着两个窗口', () => {
       assert.equal(phone.ofType('candidateDetail').length, 1);
       assert.equal(phone.last('candidateDetail').errorCode, 'notFound');
       assert.equal(pc.ofType('candidateDetail').length, 0, '另一个窗口不该收到 phone 的候选稿错误回执');
+
+      // B1.3：candidateComparison（含错误回执）同样仅回给请求窗口
+      pc.clear();
+      phone.clear();
+      await pc.send({
+        type: 'requestCandidateComparison',
+        requestId: 'c-pc',
+        id: created.id,
+        targetVersion: 1,
+        source: { kind: 'version', version: 1 },
+      });
+      assert.equal(pc.ofType('candidateComparison').length, 1);
+      assert.equal(pc.last('candidateComparison').requestId, 'c-pc');
+      assert.equal(pc.last('candidateComparison').comparison?.compareText, '双窗口隔离测试候选正文。');
+      assert.equal(phone.ofType('candidateComparison').length, 0, '另一个窗口不该收到 pc 请求的对比文本');
+
+      pc.clear();
+      phone.clear();
+      await phone.send({
+        type: 'requestCandidateComparison',
+        requestId: 'c-phone-err',
+        id: created.id,
+        targetVersion: 1,
+        source: { kind: 'base' },
+      });
+      assert.equal(phone.ofType('candidateComparison').length, 1);
+      assert.equal(phone.last('candidateComparison').errorCode, 'invalid');
+      assert.equal(pc.ofType('candidateComparison').length, 0, '另一个窗口不该收到 phone 的对比错误回执');
     } finally {
       await hub.closeAll();
       fs.rmSync(dir, { recursive: true, force: true });
