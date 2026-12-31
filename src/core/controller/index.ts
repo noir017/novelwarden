@@ -103,6 +103,8 @@ import {
 import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
 import { pushExportBookPreview, runExportBookFor } from './exportBook';
 import {
+  applyCandidateFromReview,
+  discardCandidateFromReview,
   disposeCandidateIndexRefresher,
   pushCandidateComparison,
   pushCandidateDetail,
@@ -793,6 +795,12 @@ export class ChatController {
       case 'requestCandidateComparison':
         await pushCandidateComparison(this, msg.requestId, msg.id, msg.targetVersion, msg.source);
         return;
+      case 'applyCandidate':
+        await applyCandidateFromReview(this, msg);
+        return;
+      case 'discardCandidate':
+        await discardCandidateFromReview(this, msg);
+        return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);
         return;
@@ -1143,7 +1151,7 @@ export class ChatController {
    * 可能在等这一条，不止 UI 的事）。`chapterIndex` 不受这个开关影响：它的去重早就有、
    * 一直是无条件的，没出过问题。
    */
-  async pushState(opts: { dedupe?: boolean } = {}): Promise<void> {
+  async pushState(opts: { dedupe?: boolean; immediateCandidates?: boolean } = {}): Promise<void> {
     this.project.invalidate();
     const force = !opts.dedupe;
     if (this.hosts.size > 0) {
@@ -1158,7 +1166,11 @@ export class ChatController {
       this.pushChapterIndex(snap.chapters);
       await pushCheckTerms(this);
       // 正文保存、撤销、改名、外部修改或细纲落点变化后合并重算关联候选稿状态（签名未变不推）。
-      scheduleCandidateIndexRefresh(this);
+      if (opts.immediateCandidates) {
+        await pushCandidateIndex(this);
+      } else {
+        scheduleCandidateIndexRefresh(this);
+      }
     }
     if (await this.project.isInitialized()) {
       try {

@@ -32,6 +32,7 @@ import {
   versionOf,
 } from '../model/candidate';
 import type {
+  CandidateApplyRequest,
   CandidateApplyResult,
   CandidateDiscardResult,
   CandidateReviewErrorCode,
@@ -724,10 +725,10 @@ export type CandidateDiscardServiceResult =
  * - 复用 `applyCandidate` 与 `CandidateEnv.landing` 新章定位规则，冲突时绝不写盘；
  * - 返回结构化回执或错误分类，供 B2.3 接入生成位、严格存版与改动账。
  */
-export async function applyCandidateForAuthor(
-  env: CandidateEnv,
+/** 校验作者采纳请求入参（零 I/O，供控制器在占生成位前快速拒掉非法参数）。 */
+export function validateApplyCandidateRequest(
   raw: unknown
-): Promise<CandidateApplyServiceResult> {
+): { ok: true; req: CandidateApplyRequest } | { ok: false; errorCode: CandidateReviewErrorCode; error: string } {
   if (!raw || typeof raw !== 'object') {
     return { ok: false, errorCode: 'invalid', error: '采纳请求参数不合法。' };
   }
@@ -750,6 +751,28 @@ export async function applyCandidateForAuthor(
   if (req.expectedTargetPath !== undefined && !isSafeTargetPath(req.expectedTargetPath)) {
     return { ok: false, errorCode: 'invalid', error: '目标章节路径格式不合法。' };
   }
+  return {
+    ok: true,
+    req: {
+      id: req.id,
+      version: req.version,
+      baseHash: req.baseHash,
+      expectedTextHash: req.expectedTextHash,
+      ...(req.expectedNo !== undefined ? { expectedNo: req.expectedNo } : {}),
+      ...(req.expectedTargetPath !== undefined ? { expectedTargetPath: req.expectedTargetPath } : {}),
+    },
+  };
+}
+
+export async function applyCandidateForAuthor(
+  env: CandidateEnv,
+  raw: unknown
+): Promise<CandidateApplyServiceResult> {
+  const checked = validateApplyCandidateRequest(raw);
+  if (!checked.ok) {
+    return checked;
+  }
+  const { req } = checked;
   if (!(await env.project.isInitialized())) {
     return { ok: false, errorCode: 'notFound', error: '当前目录还不是小说工程。' };
   }

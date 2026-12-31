@@ -219,3 +219,176 @@ for (const [no, transport] of [[1, 'MCP'], [2, 'REST']]) {
     });
   });
 }
+
+describe('B2.3 作者审阅双窗口端到端：采纳、回执隔离、重复提交、撤销与放弃', () => {
+  function openWs() {
+    const wsUrl = base.replace(/^http:/, 'ws:') + '/ws';
+    const ws = new WebSocket(wsUrl);
+    const inbox = [];
+    const waiters = [];
+    ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(String(ev.data));
+      inbox.push(msg);
+      for (let i = waiters.length - 1; i >= 0; i--) {
+        if (waiters[i].pred(msg)) {
+          const [w] = waiters.splice(i, 1);
+          clearTimeout(w.timer);
+          w.resolve(msg);
+        }
+      }
+    });
+    const ready = new Promise((resolve, reject) => {
+      ws.addEventListener('open', () => resolve(), { once: true });
+      ws.addEventListener('error', (err) => reject(err), { once: true });
+    });
+    const waitFor = (pred, timeoutMs = 4000) => {
+      const hit = inbox.find(pred);
+      if (hit) return Promise.resolve(hit);
+      return new Promise((resolve, reject) => {
+        const entry = {
+          pred,
+          resolve,
+          timer: setTimeout(() => {
+            const idx = waiters.indexOf(entry);
+            if (idx >= 0) waiters.splice(idx, 1);
+            reject(new Error(`等待 WS 消息超时（已收 ${inbox.length} 条）`));
+          }, timeoutMs),
+        };
+        waiters.push(entry);
+      });
+    };
+    return {
+      ws,
+      inbox,
+      ready,
+      send(msg) {
+        ws.send(JSON.stringify(msg));
+      },
+      clear() {
+        inbox.length = 0;
+      },
+      waitFor,
+      close() {
+        ws.close();
+      },
+    };
+  }
+
+  test('双窗口采纳替换、重复提交幂等、撤销恢复待审与放弃', async () => {
+    const rest = await TRANSPORTS.REST();
+    const callRest = async (name, args) => {
+      const r = await rest(name, args);
+      assert.equal(r.isError, false, `${name} ${JSON.stringify(args)}｜${r.text}`);
+      return r.text;
+    };
+    const w1 = openWs();
+    const w2 = openWs();
+    try {
+      await Promise.all([w1.ready, w2.ready]);
+      w1.send({ type: 'ready' });
+      w2.send({ type: 'ready' });
+      await Promise.all([
+        w1.waitFor((m) => m.type === 'candidateIndex'),
+        w2.waitFor((m) => m.type === 'candidateIndex'),
+      ]);
+
+      // 通过 REST 创建一份第 1 章候选稿并交新版
+      const originText = chapter(1);
+      const createdText = await callRest('candidate', { action: 'create', target: 'chapter:1', mode: 'copy' });
+      const v1Ref = refOf(createdText);
+      const candId = v1Ref.slice('candidate:'.length).split('@')[0];
+      const newBody = '# 第 1 章 渡口\n\n　　这是作者端到端采纳的新版正文。\n';
+      await callRest('write', { target: v1Ref, content: newBody });
+
+      // 双窗口均能通过 candidateIndex 看到这份待审稿
+      w1.clear();
+      w2.clear();
+      w1.send({ type: 'requestCandidateIndex', requestId: 'e2e-idx-1' });
+      w2.send({ type: 'requestCandidateIndex', requestId: 'e2e-idx-2' });
+      const idx1 = await w1.waitFor((m) => m.type === 'candidateIndex' && m.requestId === 'e2e-idx-1');
+      const idx2 = await w2.waitFor((m) => m.type === 'candidateIndex' && m.requestId === 'e2e-idx-2');
+      assert.ok(idx1.index.items.some((e) => e.id === candId && e.currentVersion === 2));
+      assert.ok(idx2.index.items.some((e) => e.id === candId && e.currentVersion === 2));
+
+      // 窗口 1 读取固定版本详情，拿指纹发起采纳
+      w1.clear();
+      w2.clear();
+      w1.send({ type: 'requestCandidateDetail', requestId: 'e2e-det-1', id: candId, version: 2 });
+      const det = await w1.waitFor((m) => m.type === 'candidateDetail' && m.requestId === 'e2e-det-1');
+      assert.ok(det.detail);
+      assert.equal(w2.inbox.some((m) => m.type === 'candidateDetail'), false, '详情仅回请求窗口');
+
+      // 窗口 1 采纳替换已有正文
+      w1.clear();
+      w2.clear();
+      const applyMsg = {
+        type: 'applyCandidate',
+        requestId: 'e2e-apply-1',
+        id: candId,
+        version: 2,
+        baseHash: det.detail.baseHash,
+        expectedTextHash: det.detail.textHash,
+        expectedNo: 1,
+        expectedTargetPath: det.detail.targetPath,
+      };
+      w1.send(applyMsg);
+      const actRes = await w1.waitFor((m) => m.type === 'candidateActionResult' && m.requestId === 'e2e-apply-1');
+      assert.equal(actRes.ok, true);
+      assert.equal(actRes.apply.already, false);
+      assert.match(chapter(1), /作者端到端采纳的新版正文/);
+      // 窗口 2 绝不收到窗口 1 的操作回执，但会收到索引刷新
+      await w2.waitFor((m) => m.type === 'candidateIndex' && !m.index.items.some((e) => e.id === candId));
+      assert.equal(w2.inbox.some((m) => m.type === 'candidateActionResult'), false, '操作回执仅回请求窗口');
+
+      // 窗口 2 带着旧指纹核对已打开的正文：收到 editorDiskChanged（保留未保存输入保护链路）
+      w2.clear();
+      w2.send({ type: 'checkEditorFiles', files: [{ path: 'chapters/001-渡口.txt', hash: det.detail.baseHash }] });
+      const diskChanged = await w2.waitFor((m) => m.type === 'editorDiskChanged' && m.file?.path === 'chapters/001-渡口.txt');
+      assert.match(diskChanged.file.text, /作者端到端采纳的新版正文/);
+
+      // 窗口 1 拿刚才的改动账条（工具条）信息
+      const toolResult = w1.inbox.find((m) => m.type === 'toolResult' && m.changes?.files?.length === 1);
+      assert.ok(toolResult, '采纳应产生一次可撤销的改动账');
+
+      // 模拟回执丢失后手动重试：返回 already，不多写、不新增改动账
+      w1.clear();
+      w1.send({ ...applyMsg, requestId: 'e2e-apply-retry' });
+      const retryRes = await w1.waitFor((m) => m.type === 'candidateActionResult' && m.requestId === 'e2e-apply-retry');
+      assert.equal(retryRes.ok, true);
+      assert.equal(retryRes.apply.already, true);
+      assert.equal(w1.inbox.some((m) => m.type === 'toolResult'), false, '重复提交不得新增改动账');
+
+      // 窗口 1 撤销这次采纳：正文还原，两窗口都重新看到该候选稿为待审
+      w1.clear();
+      w2.clear();
+      w1.send({ type: 'undoAgentStep', turnId: toolResult.turnId, callId: toolResult.callId });
+      await Promise.all([
+        w1.waitFor((m) => m.type === 'candidateIndex' && m.index.items.some((e) => e.id === candId && e.origin === 'same')),
+        w2.waitFor((m) => m.type === 'candidateIndex' && m.index.items.some((e) => e.id === candId && e.origin === 'same')),
+      ]);
+      assert.equal(chapter(1), originText, '撤销采纳应将正文还原回原稿');
+
+      // 窗口 1 放弃该稿：仅窗口 1 收回执，两窗口待审列表移除，正文不动
+      w1.clear();
+      w2.clear();
+      w1.send({
+        type: 'discardCandidate',
+        requestId: 'e2e-discard-1',
+        id: candId,
+        version: 2,
+        expectedBaseHash: det.detail.baseHash,
+        expectedNo: 1,
+        expectedTargetPath: det.detail.targetPath,
+      });
+      const disRes = await w1.waitFor((m) => m.type === 'candidateActionResult' && m.requestId === 'e2e-discard-1');
+      assert.equal(disRes.ok, true);
+      assert.equal(disRes.discard.already, false);
+      await w2.waitFor((m) => m.type === 'candidateIndex' && !m.index.items.some((e) => e.id === candId));
+      assert.equal(w2.inbox.some((m) => m.type === 'candidateActionResult'), false);
+      assert.equal(chapter(1), originText);
+    } finally {
+      w1.close();
+      w2.close();
+    }
+  });
+});

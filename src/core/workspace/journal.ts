@@ -32,6 +32,23 @@ const log = scoped('Agent 改动');
 /** 一步动了哪几份文件、两个进度推没推（工程外的由 `runtime/agentCall.ts` 另记）。 */
 export type JournalResult = Omit<AgentStepChanges, 'external'>;
 
+/** 严格存版失败（覆盖已存在文件前无法保存原稿历史快照，阻止落盘）。 */
+export class StrictSnapshotError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StrictSnapshotError';
+  }
+}
+
+/** 改动账选项。 */
+export interface ChangeJournalOptions {
+  /**
+   * 覆盖已存在文件前严格要求先存下原稿历史快照：存版失败直接抛 {@link StrictSnapshotError}，
+   * 阻止后续落盘，且不留下残缺账目。默认 false（普通编辑与外部 agent 保持「绝不挡写盘」）。
+   */
+  strictSnapshot?: boolean;
+}
+
 interface Before {
   existed: boolean;
   hash?: string;
@@ -46,12 +63,16 @@ export class ChangeJournal {
   private readonly moves = new Map<string, string>();
   private marks?: Promise<ProgressMarks>;
   private closed = false;
+  private readonly strictSnapshot: boolean;
 
   /** `note` 是存下的那几版的备注（如「Agent：write 之前」）。 */
   constructor(
     readonly project: NovelProject,
-    private readonly note: string
-  ) {}
+    private readonly note: string,
+    opts: ChangeJournalOptions = {}
+  ) {
+    this.strictSnapshot = opts.strictSnapshot === true;
+  }
 
   /** 这份文件马上要被动了（`rel` 已规范化）。第一次碰到时存下改之前那一版。 */
   touch(rel: string): Promise<void> {
@@ -60,7 +81,10 @@ export class ChangeJournal {
     }
     let pending = this.files.get(rel);
     if (!pending) {
-      pending = this.before(rel);
+      pending = this.before(rel).catch((err) => {
+        this.files.delete(rel);
+        throw err;
+      });
       this.files.set(rel, pending);
     }
     return pending.then(() => undefined);
@@ -180,7 +204,12 @@ export class ChangeJournal {
     const r = await snapshotNow(this.project, rel, { anyKind: true, note: this.note });
     const snapshot = r.saved ?? r.latest;
     if (!snapshot) {
-      log.warn(`没能存下 ${rel} 改之前那一版，这一份撤销不了`, describeUnsaved(r));
+      const reason = describeUnsaved(r);
+      if (this.strictSnapshot) {
+        log.warn(`严格存版失败，中止覆盖 ${rel}`, reason);
+        throw new StrictSnapshotError(`替换前无法保存原稿历史版本（${reason}），已中止写入，原稿未改动。`);
+      }
+      log.warn(`没能存下 ${rel} 改之前那一版，这一份撤销不了`, reason);
     }
     return { existed: true, hash: state.hash, words: state.words, ...(snapshot ? { snapshot } : { unsaved: describeUnsaved(r) }) };
   }

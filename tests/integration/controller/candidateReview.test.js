@@ -481,31 +481,226 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     assert.equal(afterDiscard[0].index.items.find((e) => e.id === created.id), undefined);
   });
 
-  test('B2.1：B2.3 接入写回保护前，控制器不开放 applyCandidate / discardCandidate 写入口', async () => {
-    const before = snapshotFiles(t.dir);
-    const [d] = await askDetail(ids.v1a, 3, 'det-before-b23');
-    assert.equal(d.detail.targetPath, 'chapters/第一卷/001-起航.txt');
-    posted = [];
-    await controller.handle({
+});
+
+describe('B2.3 写前存版、撤销与异常恢复', () => {
+  let t2;
+  let proj2;
+  let ws2;
+  let ctrl2;
+  let msgs = [];
+
+  function env2(by = '测试写手') {
+    return {
+      workspace: ws2,
+      project: proj2,
+      by,
+      async landing(no, opts = {}) {
+        const p = bundle.locator.parseTarget(`chapter:${no}`);
+        const r = bundle.locator.isTargetError(p) ? p : await bundle.locator.resolveForWrite(proj2, p, opts);
+        if (bundle.locator.isTargetError(r)) {
+          return { error: r.error };
+        }
+        return r.exists ? { error: `第 ${no} 章已存在` } : { relPath: r.relPath };
+      },
+    };
+  }
+
+  function authorApplySteps() {
+    const out = [];
+    for (const turn of ctrl2.current.turns) {
+      for (const seg of turn.segments ?? []) {
+        if (seg.kind === 'tool' && seg.call.title.includes('作者采纳候选稿')) {
+          out.push({ turnId: turn.id, call: seg.call });
+        }
+      }
+    }
+    return out;
+  }
+
+  before(async () => {
+    t2 = await makeTempProject(bundle.project, { prefix: 'candidate-b23' });
+    t2.write('chapters/001-初遇.txt', '# 第 1 章 初遇\n\n原始正文第一段。');
+    t2.write(
+      '.novelwarden/summaries/001-初遇.md',
+      '---\nsourceHash: dummy\n---\n\n## 梗概\n\n第一章细纲。\n'
+    );
+    t2.write('.novelwarden/summaries/002-夜渡.md', '## 梗概\n\n第二章细纲，尚无正文。\n');
+    proj2 = t2.project;
+    ws2 = new bundle.ws.Workspace(proj2);
+    ctrl2 = new bundle.controller.ChatController(proj2, ws2);
+    ctrl2.attach({
+      post(m) {
+        msgs.push(m);
+      },
+      reveal() {},
+    });
+    await ctrl2.handle({ type: 'ready' });
+  });
+
+  after(async () => {
+    ctrl2?.dispose();
+    await cleanup(bundle.db, t2?.dir);
+  });
+
+  test('新章采纳：写盘记一次改动、不自动同步、重复提交不多写、撤销后搬入回收站且候选稿恢复待审', async () => {
+    const env = env2();
+    const created = await bundle.candidate.createForNew(env, 2, { title: '夜渡' });
+    const submitted = await bundle.candidate.submitCandidate(env, { id: created.id, version: 1 }, 'write', () => '# 第 2 章 夜渡\n\n新章候选正文内容。');
+
+    msgs = [];
+    const applyReq = {
       type: 'applyCandidate',
-      requestId: 'act-1',
-      id: ids.v1a,
-      version: 3,
-      baseHash: d.detail.baseHash,
-      expectedTextHash: d.detail.textHash,
-      expectedNo: d.detail.no,
-      expectedTargetPath: d.detail.targetPath,
-    });
-    await controller.handle({
-      type: 'discardCandidate',
-      requestId: 'act-2',
-      id: ids.v1a,
-      version: 3,
-      expectedBaseHash: d.detail.baseHash,
-      expectedNo: d.detail.no,
-      expectedTargetPath: d.detail.targetPath,
-    });
-    assert.equal(posted.filter((m) => m.type === 'candidateActionResult').length, 0);
-    assert.deepEqual(snapshotFiles(t.dir), before);
+      requestId: 'b23-new-1',
+      id: created.id,
+      version: submitted.version.n,
+      baseHash: 'absent',
+      expectedTextHash: submitted.version.textHash,
+      expectedNo: 2,
+      expectedTargetPath: created.base.relPath,
+    };
+    await ctrl2.handle(applyReq);
+
+    const res = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-new-1');
+    assert.equal(res?.ok, true);
+    assert.equal(res.apply.already, false);
+    assert.equal(res.apply.relPath, 'chapters/002-夜渡.txt');
+    assert.equal(res.apply.unrecorded, false);
+    assert.equal(res.apply.drifted, false);
+    assert.equal(t2.read('chapters/002-夜渡.txt'), '# 第 2 章 夜渡\n\n新章候选正文内容。');
+    // 不自动同步：细纲不产生 sourceHash
+    assert.doesNotMatch(t2.read('.novelwarden/summaries/002-夜渡.md'), /sourceHash:/);
+
+    // 只记一次改动账
+    const steps1 = authorApplySteps();
+    assert.equal(steps1.length, 1);
+    assert.equal(steps1[0].call.changes.files.length, 1);
+    assert.equal(steps1[0].call.changes.files[0].status, 'created');
+    assert.equal(steps1[0].call.changes.files[0].path, 'chapters/002-夜渡.txt');
+
+    // 重复提交（模拟回执丢失后手动重试）：返回 already，不多写、不新增改动账
+    msgs = [];
+    await ctrl2.handle({ ...applyReq, requestId: 'b23-new-retry' });
+    const retryRes = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-new-retry');
+    assert.equal(retryRes?.ok, true);
+    assert.equal(retryRes.apply.already, true);
+    assert.equal(authorApplySteps().length, 1, '重复提交不得新增改动账');
+
+    // 撤销该步：新建正文进回收站，候选稿重新变为待审
+    msgs = [];
+    await ctrl2.handle({ type: 'undoAgentStep', turnId: steps1[0].turnId, callId: steps1[0].call.callId });
+    assert.equal(fs.existsSync(path.join(t2.dir, 'chapters/002-夜渡.txt')), false, '撤销新章应搬进回收站');
+    const idxAfterUndo = msgs.filter((m) => m.type === 'candidateIndex').pop();
+    assert.ok(idxAfterUndo, '撤销后应立即推送候选稿索引');
+    const reopened = idxAfterUndo.index.items.find((e) => e.id === created.id);
+    assert.equal(reopened?.status, 'open');
+    assert.equal(reopened?.origin, 'same');
+  });
+
+  test('替换已有正文：严格存版失败即停且不留空账；恢复后正常替换并可撤销回原稿', async () => {
+    const env = env2();
+    const originText = t2.read('chapters/001-初遇.txt');
+    const created = await bundle.candidate.createFromChapter(env, 'chapters/001-初遇.txt', 'copy');
+    const submitted = await bundle.candidate.submitCandidate(env, { id: created.id, version: 1 }, 'write', () => '# 第 1 章 初遇\n\n替换后的新版正文。');
+
+    // 破坏 .novelwarden/history（占成普通文件）以模拟写前存版失败
+    const historyDir = path.join(t2.dir, '.novelwarden', 'history');
+    fs.rmSync(historyDir, { recursive: true, force: true });
+    fs.writeFileSync(historyDir, 'blocker', 'utf8');
+
+    const stepsBefore = authorApplySteps().length;
+    msgs = [];
+    const req = {
+      type: 'applyCandidate',
+      requestId: 'b23-strict-fail',
+      id: created.id,
+      version: submitted.version.n,
+      baseHash: created.base.fileHash,
+      expectedTextHash: submitted.version.textHash,
+      expectedNo: 1,
+      expectedTargetPath: created.base.relPath,
+    };
+    await ctrl2.handle(req);
+    const failRes = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-strict-fail');
+    assert.equal(failRes?.ok, false);
+    assert.equal(failRes.errorCode, 'io');
+    assert.match(failRes.error, /保存原稿历史版本/);
+    assert.equal(t2.read('chapters/001-初遇.txt'), originText, '存版失败必须中止覆盖，原稿不得改动');
+    assert.equal(authorApplySteps().length, stepsBefore, '存版失败不得留下空改动账');
+
+    // 恢复历史目录，正常替换
+    fs.rmSync(historyDir, { force: true });
+    msgs = [];
+    await ctrl2.handle({ ...req, requestId: 'b23-replace-ok' });
+    const okRes = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-replace-ok');
+    assert.equal(okRes?.ok, true);
+    assert.equal(okRes.apply.already, false);
+    assert.equal(t2.read('chapters/001-初遇.txt'), '# 第 1 章 初遇\n\n替换后的新版正文。');
+    const stepsAfter = authorApplySteps();
+    assert.equal(stepsAfter.length, stepsBefore + 1);
+    const step = stepsAfter[stepsAfter.length - 1];
+    assert.equal(step.call.changes.files[0].status, 'modified');
+    assert.ok(step.call.changes.files[0].before, '替换前应存下历史快照供撤销');
+
+    // 撤销替换：正文原样还原，候选稿重新变为待审
+    msgs = [];
+    await ctrl2.handle({ type: 'undoAgentStep', turnId: step.turnId, callId: step.call.callId });
+    assert.equal(t2.read('chapters/001-初遇.txt'), originText, '撤销替换应恢复原稿');
+    const idxAfterUndo = msgs.filter((m) => m.type === 'candidateIndex').pop();
+    assert.equal(idxAfterUndo?.index.items.find((e) => e.id === created.id)?.origin, 'same');
+  });
+
+  test('生成位互斥与放弃：采纳占生成位、忙碌直接拒；放弃不占生成位、不记账且仅撤销本稿分享', async () => {
+    const env = env2();
+    const c1 = await bundle.candidate.createFromChapter(env, 'chapters/001-初遇.txt', 'copy');
+    const s1 = await bundle.candidate.submitCandidate(env, { id: c1.id, version: 1 }, 'write', () => '# 第 1 章 初遇\n\n占位测试稿。');
+    const c2 = await bundle.candidate.createFromChapter(env, 'chapters/001-初遇.txt', 'copy');
+    const share1 = await bundle.candidate.shareCandidate(env, { id: c1.id, version: s1.version.n });
+    const share2 = await bundle.candidate.shareCandidate(env, { id: c2.id, version: 1 });
+
+    const stepsBefore = authorApplySteps().length;
+    const lease = ctrl2.beginGeneration('模拟外部生成任务');
+    assert.ok(lease);
+    try {
+      // 忙碌时采纳必须返回 busy，不写盘、不记账
+      msgs = [];
+      await ctrl2.handle({
+        type: 'applyCandidate',
+        requestId: 'b23-busy',
+        id: c1.id,
+        version: s1.version.n,
+        baseHash: c1.base.fileHash,
+        expectedTextHash: s1.version.textHash,
+        expectedNo: 1,
+        expectedTargetPath: c1.base.relPath,
+      });
+      const busyRes = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-busy');
+      assert.equal(busyRes?.ok, false);
+      assert.equal(busyRes.errorCode, 'busy');
+      assert.equal(authorApplySteps().length, stepsBefore);
+
+      // 同一期间放弃不占生成位，照常成功且不记账
+      msgs = [];
+      await ctrl2.handle({
+        type: 'discardCandidate',
+        requestId: 'b23-discard-while-busy',
+        id: c1.id,
+        version: s1.version.n,
+        expectedBaseHash: c1.base.fileHash,
+        expectedNo: 1,
+        expectedTargetPath: c1.base.relPath,
+      });
+      const disRes = msgs.find((m) => m.type === 'candidateActionResult' && m.requestId === 'b23-discard-while-busy');
+      assert.equal(disRes?.ok, true);
+      assert.equal(disRes.discard.already, false);
+      assert.equal(disRes.discard.revokedShares, 1);
+      assert.equal(authorApplySteps().length, stepsBefore, '放弃不得记入正式正文改动账');
+    } finally {
+      lease.release();
+    }
+
+    // c1 分享已撤销，c2 分享与稿件完好
+    assert.equal(bundle.candidate.unshareCandidate(env, c1.id, share1.shareId), false);
+    assert.equal(bundle.candidate.unshareCandidate(env, c2.id, share2.shareId), true);
   });
 });
