@@ -1,10 +1,10 @@
-# Novelwarden 待办（2026-12-27 逐项核对，2026-12-29 新增 #38）
+# Novelwarden 待办（2026-12-27 逐项核对，2026-12-29 新增 #38，2026-12-31 D2 复核）
 
-基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。以下保留原编号以便追溯：共 38 项，36 项结项，2 项待办。
+基线：main c7c55752（v0.14.0）；隔离工作树 npm test 成功（typecheck、Node 7817 条、Bun e2e 118 条，均无失败）；v0.14.0 Release / main Docker CI 均成功。后续 GH-2 至 GH-13 与本轮迭代核对见 `docs/design/specs/2026-12-31-delivery-audit.md`。以下保留原编号以便追溯：共 38 项，36 项结项，2 项待办。
 
 ## 待办（按优先级）
 
-35. 【P2，部分完成】讨论页前缀缓存：已完成合成数据离线取证（详见证据稿 `docs/design/specs/2026-12-27-discuss-prefix-cache-eval.md`，未调用付费模型、未改 `builder.ts` 顺序）。源码核对确认 `builder.ts:218` 将 `history` 置于大块上下文之前（`discuss` 配方实际含架构/大纲/梗概/角色/设定/时间/叙事线/细纲，不含文风与全局要求），且 `select.ts` 的 `pickCast`/`rankedLoreOf` 会随 `request.ask` 动态增删角色与设定、`provider.ts`/`openaiProvider.ts`/`anthropicProvider.ts` 尚未解析缓存用量且 Anthropic 未发 `cache_control`。离线估算（`sample-novel` 与合成 30 章书，`HeuristicTokenCounter`）：现行顺序 6 轮连续讨论 T2–T6 稳定前缀仅 10.9%–11.2%（308–884 tok，OpenAI ≥1024 阈值估算命中 0.0%；紧预算 8 轮滑窗挤出仅 5.8%）；若将静态上下文前置且拆分 `ask` 动态命中项，T2–TN 离线可缓存估算可升至 81.9%–94.3%（滑窗场景 70.6%），而机械前置不拆动态项在跨实体追问时会跌至 17.4%（消息级）/ 45.2%（字符级）。未验部分保留：真实服务商缓存命中率与多轮回答质量 A/B 实测待确认方案与付费授权后补齐，暂不改装配顺序。
+35. 【P2，部分完成】讨论页前缀缓存：已完成合成数据离线取证（详见证据稿 `docs/design/specs/2026-12-27-discuss-prefix-cache-eval.md`，未调用付费模型、未改 `builder.ts` 顺序），并于 D1（`dc252098`）补齐可复跑离线对照脚本 `scripts/eval-discuss-prefix-cache.js` 与结果记录模板 `docs/design/specs/2026-12-31-discuss-prefix-cache-experiment.md`。源码核对确认 `builder.ts:218` 将 `history` 置于大块上下文之前（`discuss` 配方实际含架构/大纲/梗概/角色/设定/时间/叙事线/细纲，不含文风与全局要求），且 `select.ts` 的 `pickCast`/`rankedLoreOf` 会随 `request.ask` 动态增删角色与设定、`provider.ts`/`openaiProvider.ts`/`anthropicProvider.ts` 尚未解析缓存用量且 Anthropic 未发 `cache_control`。离线估算（`sample-novel` 与合成 30 章书，`HeuristicTokenCounter`）：现行顺序 6 轮连续讨论 T2–T6 稳定前缀仅 10.9%–11.2%（308–884 tok，OpenAI ≥1024 阈值估算命中 0.0%；紧预算 8 轮滑窗挤出仅 5.8%）；若将静态上下文前置且拆分 `ask` 动态命中项，T2–TN 离线可缓存估算可升至 81.9%–94.3%（滑窗场景 70.6%），而机械前置不拆动态项在跨实体追问时会跌至 17.4%（消息级）/ 45.2%（字符级）。未验部分保留（待实测）：真实服务商缓存命中率与多轮回答质量 A/B 实测待确认方案与付费授权后补齐，暂不改装配顺序。
 
 38. 【待办】候选稿目录镜像正文路径。
     - 按 `candidates/<分卷>/NNN-标题/<候选稿编号>/` 存放，无分卷时省略分卷层。同章多稿共用章节目录，索引、原稿快照和各版正文保留在各自的编号目录内。
