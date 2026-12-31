@@ -49,6 +49,7 @@ import {
 } from './chapterFilter';
 import { hideFailureTip, installFailureTip } from './errorTip';
 import { buildReviewSummary } from './reviewSummary';
+import { installContinuityReview, markContinuityTreeUpdated } from './continuityReview';
 import {
   buildLoreFilter,
   captureLoreFilterFocus,
@@ -65,7 +66,11 @@ import { lastTree, loreView, setLastTree } from './treeState';
 import { installProjectCandidates } from './candidates';
 
 export function renderProject(tree: ProjectTree): void {
+  const isNewTree = tree !== lastTree;
   setLastTree(tree);
+  if (isNewTree) {
+    markContinuityTreeUpdated();
+  }
   // 筛选框里正在用输入法组字：这时重画会换掉输入框、打了一半的字就没了。树先记下，
   // 组字结束时（loreFilter.ts 的 compositionend）按最新的这一份重画。
   if (loreFilterComposing() || chapterFilterComposing()) {
@@ -384,6 +389,7 @@ function rerenderProject(): void {
 export function installProject(): void {
   bindRerender(rerenderProject);
   installProjectCandidates(rerenderProject);
+  installContinuityReview(rerenderProject);
   installSummaryTip();
   installDetailTip();
   installFailureTip();

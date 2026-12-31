@@ -58,6 +58,7 @@ export type {
   FailureView,
   PendingAnnotationFileView,
   PendingAnnotationsView,
+  ContinuityFactsSummaryView,
   ProjectPlotNode,
   ProjectDirNode,
   ProjectFile,
@@ -114,6 +115,13 @@ export type {
   ImpactReport,
   ImpactTarget,
 } from './impactPreview';
+export type {
+  ContinuityBrokenEvidenceEntry,
+  ContinuityFollowUpEntry,
+  ContinuityFollowUpView,
+  ContinuityGapEntry,
+  ContinuityReviewReport,
+} from './continuityReview';
 export type {
   TimelineOverview,
   TimelineOverviewCard,

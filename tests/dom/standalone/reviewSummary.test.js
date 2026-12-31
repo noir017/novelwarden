@@ -203,3 +203,142 @@ describe('GH-9 VS Code 侧栏概览页适配', { skip: JSDOM_SKIP }, () => {
     );
   });
 });
+
+describe('C1 连续性事实按需核对交互与无击键重扫回归', { skip: JSDOM_SKIP }, () => {
+  test('日常推树不自动全书重扫；点击按需核对展示三类结果、支持正文/细纲跳转、关联提醒互通与修完刷新', async () => {
+    const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], url: URL, shims: SHIMS });
+    const document = ui.doc;
+    const base = cleanReviewTree();
+    const ch2 = base.plots[1];
+    const tree = {
+      ...base,
+      plots: base.plots.map((p, i) => (i === 1 ? { ...p, upstreamStale: true, plotExists: true } : p)),
+      continuityFacts: { syncedChapters: 3, gapCount: 1, withFactsChapters: 2, factCount: 2 },
+    };
+
+    ui.post({ type: 'init', state: viewState(), session: { id: 's1', title: '新对话', target: { kind: 'book' }, turns: [] } });
+    ui.post({ type: 'project', tree });
+    await wait();
+
+    // 1. 模拟日常打字/保存连续推树：面板未展开时绝不发 requestContinuityReview
+    ui.sent.length = 0;
+    ui.post({ type: 'project', tree: { ...tree, totalWords: tree.totalWords + 5 } });
+    ui.post({ type: 'project', tree: { ...tree, totalWords: tree.totalWords + 10 } });
+    await wait();
+    assert.equal(
+      ui.sent.filter((m) => m.type === 'requestContinuityReview').length,
+      0,
+      '日常推树时绝不自动触发全书连续性重扫'
+    );
+
+    // 2. 点击「连续性事实」筹码 -> 发一次按需 requestContinuityReview
+    const contChip = document.querySelector('#projectBody .review-chip[data-review-cat="continuity"]');
+    assert.ok(contChip, '存在已同步章节时应显示连续性事实按需入口');
+    assert.equal(
+      document.querySelector('#projectBody .review-meta')?.textContent,
+      '1 项',
+      '总计不因连续性空缺或互通提醒重复计次'
+    );
+    contChip.click();
+    await wait();
+
+    const reqs = ui.sent.filter((m) => m.type === 'requestContinuityReview');
+    assert.equal(reqs.length, 1, '点击后应发送一次按需核对请求');
+    const reqId = reqs[0].requestId;
+
+    // 3. 回传报告（含原句失效、无事实、后文变化、同号不同卷与关联提醒）
+    ui.post({
+      type: 'continuityReview',
+      requestId: reqId,
+      report: {
+        syncedChapters: 3,
+        totalFacts: 2,
+        standingEvidenceCount: 1,
+        note: '缺少记录不代表剧情矛盾；本视图只读核对，不会自动补写、调用模型或更改同步状态。',
+        brokenEvidence: [
+          {
+            id: `${ch2.chapterPath}#0`,
+            no: ch2.no,
+            label: ch2.label,
+            volume: '第二卷',
+            chapterPath: ch2.chapterPath,
+            plotPath: ch2.plotPath,
+            factIndex: 0,
+            statement: '阿禾左腕缠着白布',
+            evidence: '白布渗出暗红血迹',
+            followUps: [
+              {
+                chapter: 4,
+                plotPath: '.novelwarden/summaries/004-单飞.md',
+                chapterPath: 'chapters/004-单飞.txt',
+                volume: '',
+                name: '阿禾',
+                text: '左腕痊愈拆掉白布',
+              },
+            ],
+          },
+        ],
+        gaps: [
+          {
+            id: 'chapters/第一卷/001-雨夜.txt',
+            no: 1,
+            label: '第 1 章 雨夜',
+            volume: '第一卷',
+            chapterPath: 'chapters/第一卷/001-雨夜.txt',
+            plotPath: '.novelwarden/summaries/第一卷/001-雨夜.md',
+            freshness: 'fresh',
+          },
+        ],
+        followUpChanges: [],
+      },
+    });
+    await wait();
+
+    const panel = document.querySelector('#projectBody .review-continuity[data-continuity-panel="open"]');
+    assert.ok(panel, '应渲染连续性核对展开面板');
+    assert.match(panel.textContent, /缺少记录不代表剧情矛盾/, '面板应明确说明缺少记录不代表剧情矛盾');
+    assert.ok(panel.querySelector('[data-continuity-section="broken"]'), '应渲染原句失效分区');
+    assert.ok(panel.querySelector('[data-continuity-section="gaps"]'), '应渲染无事实分区');
+
+    // 4. 点「正文」与「细纲」分别跳回对应精确路径
+    ui.sent.length = 0;
+    const brokenCard = panel.querySelector('[data-continuity-section="broken"] .review-continuity-card');
+    brokenCard.querySelector('.review-jump-btn[data-jump="chapter"]').click();
+    brokenCard.querySelector('.review-jump-btn[data-jump="plot"]').click();
+    await wait();
+    assert.ok(ui.sent.some((m) => m.type === 'openEditor' && m.path === ch2.chapterPath), '点正文应打开精确正文路径');
+    assert.ok(ui.sent.some((m) => m.type === 'openEditor' && m.path === ch2.plotPath), '点细纲应打开精确细纲路径');
+
+    // 5. 互通关联提醒（ch2 有 upstreamStale）
+    const relPill = brokenCard.querySelector('.review-related-pill[data-related-category="upstream"]');
+    assert.ok(relPill, '应互通该章既有的上游变更提醒');
+
+    // 6. 面板开着时推新树 -> 只标过期、不自动发请求；点「重新核对」才刷新
+    ui.sent.length = 0;
+    ui.post({ type: 'project', tree: { ...tree, totalWords: tree.totalWords + 20 } });
+    await wait();
+    assert.equal(ui.sent.filter((m) => m.type === 'requestContinuityReview').length, 0, '面板展开时推树也不应自动重扫');
+    assert.ok(document.querySelector('#projectBody .review-continuity-outdated'), '推树后应提示结果可能已过期');
+
+    document.querySelector('#projectBody [data-continuity-action="refresh"]').click();
+    await wait();
+    const refreshReqs = ui.sent.filter((m) => m.type === 'requestContinuityReview');
+    assert.equal(refreshReqs.length, 1, '点重新核对才发新请求');
+    ui.post({
+      type: 'continuityReview',
+      requestId: refreshReqs[0].requestId,
+      report: {
+        syncedChapters: 3,
+        totalFacts: 3,
+        standingEvidenceCount: 3,
+        note: '缺少记录不代表剧情矛盾；本视图只读核对，不会自动补写、调用模型或更改同步状态。',
+        brokenEvidence: [],
+        gaps: [],
+        followUpChanges: [],
+      },
+    });
+    await wait();
+    assert.equal(document.querySelector('#projectBody [data-continuity-section="broken"]'), null, '修完刷新后失效条目应消失');
+    assert.ok(document.querySelector('#projectBody .review-continuity-clean'), '全部正常时应显示通过提示');
+  });
+});

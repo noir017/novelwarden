@@ -15,6 +15,7 @@ import { buildPlotPipeline, buildPipelineIndex, chapterOfPlotNo, nextWritableCha
 import { chapterIndexEntryOf } from './chapterIndex';
 import { buildThreadsView, rhythmOf } from './threads';
 import { summarizePendingAnnotations } from './annotations';
+import { summarizeContinuityFacts } from './continuityReview';
 import { describeEditorFile } from './editorLabel';
 import { markOfJudged } from '../model/threadFile';
 import { RevealIndex, SliceDoc, bodyDoc, cardDoc, parseChanges, parseHiddenItems, revealIndexOf, revealedBefore } from '../model/slice';
@@ -298,6 +299,7 @@ export async function buildProjectTree(project: NovelProject): Promise<ProjectTr
     loreUnrecorded: loreIndex.unrecorded.length,
     castConflicts,
     pendingAnnotations,
+    continuityFacts: summarizeContinuityFacts(project, plots, chapters),
     failures,
     chaptersRoot,
     charactersRoot,

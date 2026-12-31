@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const { loadModule } = require('../../helpers/load');
 const { sampleTree } = require('../../helpers/dom');
 
-const { collectReviewSummary } = loadModule('media/src/view/project/reviewSummaryCore.ts');
+const { collectReviewSummary, relatedAlertsForContinuity } = loadModule('media/src/view/project/reviewSummaryCore.ts');
 
 function cleanTree(overrides = {}) {
   const base = sampleTree();
@@ -149,5 +149,45 @@ describe('collectReviewSummary (GH-9)', () => {
       },
     });
     assert.deepEqual(collectReviewSummary(tree), { total: 0, categories: [] });
+  });
+
+  test('relatedAlertsForContinuity 互通既有冲突/提醒且不重复计次', () => {
+    const base = cleanTree();
+    const ch2 = base.plots[1];
+    const tree = cleanTree({
+      plots: base.plots.map((p, i) => (i === 1 ? { ...p, upstreamStale: true, plotExists: true } : p)),
+      pendingAnnotations: {
+        total: 1,
+        files: [{ target: ch2.chapterPath, label: ch2.label, open: 1 }],
+      },
+      threads: {
+        lines: [],
+        current: 5,
+        through: 5,
+        watch: { lines: [], foreshadowing: [], unplanted: [] },
+        timeline: {
+          relPath: '.novelwarden/config.md',
+          exists: true,
+          label: '推到第 5 章',
+          calendar: { text: '简单历', tip: '', calendarName: '简单历', start: '' },
+          issues: [{ text: '第 2 章时间倒退', chapter: ch2.no }],
+          segments: [],
+          machine: 1,
+          last: 5,
+        },
+      },
+      failures: {
+        [ch2.plotPath]: [{ at: '2026-12-28T00:00:00Z', severity: 'warn', message: '部分同步失败' }],
+      },
+    });
+
+    const summary = collectReviewSummary(tree);
+    assert.equal(summary.total, 4, '总计只算原有四条提醒，不因连续性互通重复计次');
+    const related = relatedAlertsForContinuity(summary, ch2.chapterPath, ch2.plotPath, ch2.no);
+    assert.deepEqual(
+      related.map((r) => r.category),
+      ['upstream', 'annotations', 'threads', 'failures'],
+      '应按精确路径与章号互通上游变更、待处理批注、时间线与失败记录'
+    );
   });
 });

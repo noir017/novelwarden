@@ -8,11 +8,16 @@
 import { el as mk } from '../../dom';
 import { commandAnnotations, commandTimelineOverview, queryAnnotations, queryTimelineOverview } from '../../globals';
 import { openChapterMessage } from '../../narrow';
-import type { ProjectTree } from '../../protocol';
+import type { ContinuityFollowUpView, ContinuityReviewReport, ProjectTree } from '../../protocol';
 import { openPath, vscode } from '../store';
 import { filterChaptersByStage } from './chapterFilter';
-import { collectReviewSummary } from './reviewSummaryCore';
-import type { ReviewItem, ReviewTarget } from './reviewSummaryCore';
+import {
+  continuityReviewState,
+  requestContinuityReview,
+  toggleContinuityPanel,
+} from './continuityReview';
+import { collectReviewSummary, relatedAlertsForContinuity } from './reviewSummaryCore';
+import type { ReviewItem, ReviewSummary, ReviewTarget } from './reviewSummaryCore';
 import { showProjectTab } from './tabs';
 import { openGroups, reviewView } from './treeState';
 
@@ -61,7 +66,235 @@ function navigateTo(target: ReviewTarget, rerender: () => void): void {
         openPath(target.fallbackPath);
       }
       break;
+    case 'continuity':
+      toggleContinuityPanel();
+      break;
   }
+}
+
+function buildJumpActions(chapterPath: string, plotPath: string): HTMLElement {
+  const actions = mk('span', 'review-continuity-jumps');
+  if (chapterPath) {
+    const bodyBtn = mk('button', 'link review-jump-btn', '正文');
+    bodyBtn.type = 'button';
+    bodyBtn.dataset.jump = 'chapter';
+    bodyBtn.dataset.path = chapterPath;
+    bodyBtn.title = `打开正文：${chapterPath}`;
+    bodyBtn.addEventListener('click', () => openPath(chapterPath));
+    actions.appendChild(bodyBtn);
+  }
+  if (plotPath) {
+    const plotBtn = mk('button', 'link review-jump-btn', '细纲');
+    plotBtn.type = 'button';
+    plotBtn.dataset.jump = 'plot';
+    plotBtn.dataset.path = plotPath;
+    plotBtn.title = `打开细纲：${plotPath}`;
+    plotBtn.addEventListener('click', () => openPath(plotPath));
+    actions.appendChild(plotBtn);
+  }
+  return actions;
+}
+
+function buildRelatedAlerts(
+  summary: ReviewSummary,
+  chapterPath: string,
+  plotPath: string,
+  chapterNo: number,
+  rerender: () => void
+): HTMLElement | null {
+  const related = relatedAlertsForContinuity(summary, chapterPath, plotPath, chapterNo);
+  if (related.length === 0) {
+    return null;
+  }
+  const wrap = mk('div', 'review-continuity-related');
+  wrap.appendChild(mk('span', 'meta', '关联提醒：'));
+  for (const item of related) {
+    const pill = mk('button', `review-related-pill review-tag-${item.category}`, item.tag);
+    pill.type = 'button';
+    pill.dataset.relatedCategory = item.category;
+    pill.title = item.detail ? `${item.tag}：${item.label}（${item.detail}）` : `${item.tag}：${item.label}`;
+    pill.addEventListener('click', () => navigateTo(item.target, rerender));
+    wrap.appendChild(pill);
+  }
+  return wrap;
+}
+
+function buildFollowUpsBlock(followUps: readonly ContinuityFollowUpView[]): HTMLElement {
+  const box = mk('div', 'review-continuity-followups');
+  box.appendChild(mk('div', 'meta review-continuity-subhead', '后文已同步状态变更'));
+  for (const fu of followUps) {
+    const row = mk('div', 'review-continuity-followup');
+    const prefix = `第 ${fu.chapter} 章${fu.volume ? `（${fu.volume}）` : ''}`;
+    const text = fu.name ? `${fu.name}：${fu.text}` : fu.text;
+    row.appendChild(mk('span', 'review-continuity-followup-text', `${prefix} · ${text}`));
+    row.appendChild(buildJumpActions(fu.chapterPath ?? '', fu.plotPath));
+    box.appendChild(row);
+  }
+  return box;
+}
+
+function buildContinuityPanel(
+  report: ContinuityReviewReport | undefined,
+  loading: boolean,
+  outdated: boolean,
+  error: string | undefined,
+  summary: ReviewSummary,
+  rerender: () => void
+): HTMLElement {
+  const panel = mk('div', 'review-continuity');
+  panel.dataset.continuityPanel = 'open';
+
+  const bar = mk('div', 'review-continuity-bar');
+  const statsText = report
+    ? `已同步 ${report.syncedChapters} 章 · ${report.totalFacts} 条事实（${report.standingEvidenceCount} 条原句仍在）`
+    : loading
+      ? '正在核对连续性事实…'
+      : '连续性事实核对';
+  bar.appendChild(mk('span', 'meta review-continuity-stats', statsText));
+
+  const barActions = mk('span', 'review-continuity-actions');
+  const refreshBtn = mk('button', 'link', loading ? '核对中…' : '重新核对');
+  refreshBtn.type = 'button';
+  refreshBtn.dataset.continuityAction = 'refresh';
+  refreshBtn.disabled = loading;
+  refreshBtn.addEventListener('click', () => requestContinuityReview());
+  barActions.appendChild(refreshBtn);
+
+  const closeBtn = mk('button', 'link', '收起');
+  closeBtn.type = 'button';
+  closeBtn.dataset.continuityAction = 'close';
+  closeBtn.addEventListener('click', () => toggleContinuityPanel());
+  barActions.appendChild(closeBtn);
+  bar.appendChild(barActions);
+  panel.appendChild(bar);
+
+  if (outdated) {
+    panel.appendChild(mk('div', 'review-continuity-outdated', '工程内容已更新，点「重新核对」按最新正文与细纲刷新。'));
+  }
+
+  if (loading && !report) {
+    panel.appendChild(mk('div', 'meta review-continuity-status', '正在按需核对全书已同步章节的原句与后文变化…'));
+    return panel;
+  }
+
+  if (error) {
+    const errBox = mk('div', 'review-continuity-error');
+    errBox.appendChild(mk('span', '', `核对失败：${error}`));
+    const retry = mk('button', 'link', '重试');
+    retry.type = 'button';
+    retry.addEventListener('click', () => requestContinuityReview());
+    errBox.appendChild(retry);
+    panel.appendChild(errBox);
+    return panel;
+  }
+
+  if (!report) {
+    return panel;
+  }
+
+  panel.appendChild(mk('div', 'review-continuity-note', report.note));
+
+  const hasAny =
+    report.brokenEvidence.length > 0 || report.gaps.length > 0 || report.followUpChanges.length > 0;
+  if (!hasAny) {
+    panel.appendChild(
+      mk(
+        'div',
+        'meta review-continuity-clean',
+        report.syncedChapters === 0
+          ? '当前没有已同步的章节。'
+          : '所有已同步章节均有连续性事实，附带原句均在正文中，且暂无后文状态变更。'
+      )
+    );
+    return panel;
+  }
+
+  if (report.brokenEvidence.length > 0) {
+    const sec = mk('div', 'review-continuity-section');
+    sec.dataset.continuitySection = 'broken';
+    sec.appendChild(mk('div', 'review-continuity-sec-title', `原句已失效 · ${report.brokenEvidence.length} 条`));
+    for (const entry of report.brokenEvidence) {
+      const card = mk('div', 'review-continuity-card is-broken');
+      card.dataset.continuityId = entry.id;
+
+      const head = mk('div', 'review-continuity-card-head');
+      const chapterName = entry.volume ? `${entry.volume} · ${entry.label}` : entry.label;
+      head.appendChild(mk('span', 'review-tag review-tag-broken', '原句失效'));
+      head.appendChild(mk('span', 'review-continuity-chapter', chapterName));
+      head.appendChild(buildJumpActions(entry.chapterPath, entry.plotPath));
+      card.appendChild(head);
+
+      card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
+      card.appendChild(mk('div', 'review-continuity-quote', `原句：「${entry.evidence}」（正文中已找不到）`));
+      if (entry.followUps.length > 0) {
+        card.appendChild(buildFollowUpsBlock(entry.followUps));
+      }
+      const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
+      if (rel) {
+        card.appendChild(rel);
+      }
+      sec.appendChild(card);
+    }
+    panel.appendChild(sec);
+  }
+
+  if (report.gaps.length > 0) {
+    const sec = mk('div', 'review-continuity-section');
+    sec.dataset.continuitySection = 'gaps';
+    sec.appendChild(
+      mk(
+        'div',
+        'review-continuity-sec-title',
+        `已同步但无连续性事实 · ${report.gaps.length} 章（缺少记录不代表剧情矛盾）`
+      )
+    );
+    for (const entry of report.gaps) {
+      const row = mk('div', 'review-continuity-row');
+      row.dataset.continuityId = entry.id;
+      const head = mk('div', 'review-continuity-card-head');
+      const chapterName = entry.volume ? `${entry.volume} · ${entry.label}` : entry.label;
+      head.appendChild(mk('span', 'review-tag review-tag-continuity', '无事实'));
+      head.appendChild(mk('span', 'review-continuity-chapter', chapterName));
+      if (entry.freshness === 'minor') {
+        head.appendChild(mk('span', 'meta', '微改'));
+      }
+      head.appendChild(buildJumpActions(entry.chapterPath, entry.plotPath));
+      row.appendChild(head);
+      const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
+      if (rel) {
+        row.appendChild(rel);
+      }
+      sec.appendChild(row);
+    }
+    panel.appendChild(sec);
+  }
+
+  if (report.followUpChanges.length > 0) {
+    const sec = mk('div', 'review-continuity-section');
+    sec.dataset.continuitySection = 'followups';
+    sec.appendChild(mk('div', 'review-continuity-sec-title', `后文状态变化 · ${report.followUpChanges.length} 条`));
+    for (const entry of report.followUpChanges) {
+      const card = mk('div', 'review-continuity-card');
+      card.dataset.continuityId = entry.id;
+      const head = mk('div', 'review-continuity-card-head');
+      const chapterName = entry.volume ? `${entry.volume} · ${entry.label}` : entry.label;
+      head.appendChild(mk('span', 'review-tag review-tag-continuity', entry.evidence ? '原句仍在' : '后文变化'));
+      head.appendChild(mk('span', 'review-continuity-chapter', chapterName));
+      head.appendChild(buildJumpActions(entry.chapterPath, entry.plotPath));
+      card.appendChild(head);
+
+      card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
+      card.appendChild(buildFollowUpsBlock(entry.followUps));
+      const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
+      if (rel) {
+        card.appendChild(rel);
+      }
+      sec.appendChild(card);
+    }
+    panel.appendChild(sec);
+  }
+
+  return panel;
 }
 
 function buildItemRow(item: ReviewItem, rerender: () => void): HTMLButtonElement {
@@ -88,7 +321,11 @@ function buildItemRow(item: ReviewItem, rerender: () => void): HTMLButtonElement
  */
 export function buildReviewSummary(tree: ProjectTree, rerender: () => void): HTMLElement | null {
   const summary = collectReviewSummary(tree);
-  if (summary.total === 0) {
+  const cont = continuityReviewState();
+  const contFacts = tree.continuityFacts;
+  const hasContinuityEntry =
+    tree.initialized && (((contFacts?.syncedChapters ?? 0) > 0) || cont.open);
+  if (summary.total === 0 && !hasContinuityEntry) {
     return null;
   }
 
@@ -103,7 +340,19 @@ export function buildReviewSummary(tree: ProjectTree, rerender: () => void): HTM
   caret.setAttribute('aria-hidden', 'true');
   toggle.appendChild(caret);
   toggle.appendChild(mk('span', 'review-title', '需核对'));
-  toggle.appendChild(mk('span', 'meta review-meta', `${summary.total} 项`));
+  const metaText =
+    summary.total > 0
+      ? `${summary.total} 项`
+      : cont.report
+        ? cont.report.brokenEvidence.length > 0
+          ? `${cont.report.brokenEvidence.length} 条原句失效`
+          : cont.report.gaps.length > 0
+            ? `${cont.report.gaps.length} 章无事实`
+            : '连续性正常'
+        : contFacts && contFacts.gapCount > 0
+          ? `${contFacts.gapCount} 章无事实`
+          : '连续性核对';
+  toggle.appendChild(mk('span', 'meta review-meta', metaText));
   head.appendChild(toggle);
   box.appendChild(head);
 
@@ -127,30 +376,62 @@ export function buildReviewSummary(tree: ProjectTree, rerender: () => void): HTM
       chip.addEventListener('click', () => navigateTo(cat.target, rerender));
       chips.appendChild(chip);
     }
+    if (hasContinuityEntry) {
+      const chip = mk('button', `chip-btn review-chip review-cat-continuity${cont.open ? ' is-active' : ''}`);
+      chip.type = 'button';
+      chip.dataset.reviewCat = 'continuity';
+      chip.setAttribute('aria-expanded', String(cont.open));
+      chip.appendChild(mk('span', 'review-chip-label', '连续性事实'));
+      const badgeText = cont.loading
+        ? '核对中'
+        : cont.report
+          ? cont.report.brokenEvidence.length > 0
+            ? `失效 ${cont.report.brokenEvidence.length}`
+            : cont.report.gaps.length > 0
+              ? `无事实 ${cont.report.gaps.length}`
+              : cont.report.followUpChanges.length > 0
+                ? `变化 ${cont.report.followUpChanges.length}`
+                : '正常'
+          : contFacts && contFacts.gapCount > 0
+            ? `无事实 ${contFacts.gapCount}`
+            : '核对';
+      chip.appendChild(mk('span', 'review-chip-count', badgeText));
+      chip.title = '按需核对全书已同步章节的连续性事实空缺、失效原句与后文变化（只读、不调模型）';
+      chip.addEventListener('click', () => toggleContinuityPanel());
+      chips.appendChild(chip);
+    }
     body.appendChild(chips);
 
-    const allItems = summary.categories.flatMap((c) => c.items);
-    const truncated = !reviewView.expanded && allItems.length > DEFAULT_VISIBLE_ITEMS;
-    const visible = truncated ? allItems.slice(0, DEFAULT_VISIBLE_ITEMS) : allItems;
-
-    const list = mk('div', 'review-list');
-    for (const item of visible) {
-      list.appendChild(buildItemRow(item, rerender));
-    }
-    body.appendChild(list);
-
-    if (allItems.length > DEFAULT_VISIBLE_ITEMS) {
-      const more = mk(
-        'button',
-        'link review-toggle-more',
-        reviewView.expanded ? '收起多余条目' : `展开其余 ${allItems.length - DEFAULT_VISIBLE_ITEMS} 项`
+    if (cont.open) {
+      body.appendChild(
+        buildContinuityPanel(cont.report, cont.loading, cont.outdated, cont.error, summary, rerender)
       );
-      more.type = 'button';
-      more.addEventListener('click', () => {
-        reviewView.expanded = !reviewView.expanded;
-        rerender();
-      });
-      body.appendChild(more);
+    }
+
+    const allItems = summary.categories.flatMap((c) => c.items);
+    if (allItems.length > 0) {
+      const truncated = !reviewView.expanded && allItems.length > DEFAULT_VISIBLE_ITEMS;
+      const visible = truncated ? allItems.slice(0, DEFAULT_VISIBLE_ITEMS) : allItems;
+
+      const list = mk('div', 'review-list');
+      for (const item of visible) {
+        list.appendChild(buildItemRow(item, rerender));
+      }
+      body.appendChild(list);
+
+      if (allItems.length > DEFAULT_VISIBLE_ITEMS) {
+        const more = mk(
+          'button',
+          'link review-toggle-more',
+          reviewView.expanded ? '收起多余条目' : `展开其余 ${allItems.length - DEFAULT_VISIBLE_ITEMS} 项`
+        );
+        more.type = 'button';
+        more.addEventListener('click', () => {
+          reviewView.expanded = !reviewView.expanded;
+          rerender();
+        });
+        body.appendChild(more);
+      }
     }
   };
 

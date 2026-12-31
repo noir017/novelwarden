@@ -14,6 +14,7 @@ import type { ThreadsOverview } from './threadsOverview';
 import type { BriefPreview } from './briefPreview';
 import type { SlicePreview } from './slicePreview';
 import type { ImpactReport, ImpactTarget } from './impactPreview';
+import type { ContinuityReviewReport } from './continuityReview';
 import type { TimelineOverview } from './timelineOverview';
 import type { ChapterLedgerDetail, LedgerOverview } from './chapterLedger';
 import type { BookFindResult, BookReplaceSummary } from './bookFind';
@@ -232,6 +233,8 @@ export type OutMessage =
    * 目标认不出或参数不对时只有 `error`。认不出的 `requestId` 前端静默丢弃。
    */
   | { type: 'impactPreview'; requestId: string; target: ImpactTarget; report?: ImpactReport; error?: string }
+  /** 回 `requestContinuityReview`：全书连续性事实按需核对报告（只读、零模型调用）。认不出的 `requestId` 前端静默丢弃。 */
+  | { type: 'continuityReview'; requestId: string; report?: ContinuityReviewReport; error?: string }
   /** 回 `listTrash`：回收站文件列表（按删除时间降序）。 */
   | { type: 'trashList'; entries: TrashEntryView[]; unavailable?: string }
   /** 回 `previewTrash`：回收站文件预览与恢复范围检查。 */
