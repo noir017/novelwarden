@@ -12,7 +12,7 @@
 import { describeRhythmIssue } from '../../protocol';
 import type { FailureView, ProjectNode, ProjectTree } from '../../protocol';
 
-export type ReviewCategoryKey = 'stale' | 'upstream' | 'annotations' | 'conflicts' | 'threads' | 'failures';
+export type ReviewCategoryKey = 'stale' | 'upstream' | 'annotations' | 'conflicts' | 'threads' | 'continuity' | 'failures';
 
 export type ReviewTarget =
   | { kind: 'filterUnsynced' }
@@ -20,7 +20,8 @@ export type ReviewTarget =
   | { kind: 'file'; path: string }
   | { kind: 'annotation'; path: string }
   | { kind: 'tab'; tab: 'chapters' | 'characters' | 'lore' | 'threads'; group?: string }
-  | { kind: 'timeline'; chapter?: number; fallbackPath?: string };
+  | { kind: 'timeline'; chapter?: number; fallbackPath?: string }
+  | { kind: 'continuity' };
 
 export interface ReviewItem {
   id: string;
@@ -323,4 +324,34 @@ export function collectReviewSummary(tree: ProjectTree): ReviewSummary {
     total: categories.reduce((sum, c) => sum + c.count, 0),
     categories,
   };
+}
+
+/**
+ * 找出全书需核对汇总里已存在的、与指定章节（正文/细纲/章号）相关的提醒，供连续性核对条目直接互通跳转，
+ * 不另起重复告警、也不重复计次。
+ */
+export function relatedAlertsForContinuity(
+  summary: ReviewSummary,
+  chapterPath: string,
+  plotPath: string,
+  chapterNo: number
+): ReviewItem[] {
+  const out: ReviewItem[] = [];
+  for (const cat of summary.categories) {
+    if (cat.key === 'stale' || cat.key === 'conflicts' || cat.key === 'continuity') {
+      continue;
+    }
+    for (const item of cat.items) {
+      const t = item.target;
+      const matched =
+        (t.kind === 'file' && (t.path === chapterPath || t.path === plotPath)) ||
+        (t.kind === 'chapter' && t.relPath === chapterPath) ||
+        (t.kind === 'annotation' && (t.path === chapterPath || t.path === plotPath)) ||
+        (t.kind === 'timeline' && t.chapter === chapterNo);
+      if (matched) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
 }

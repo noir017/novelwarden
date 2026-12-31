@@ -255,6 +255,11 @@ export type InMessage =
    * （`views/impact.ts` 的 `buildImpact`，与 MCP `impact` 同一口径；只读、不调模型、不写盘）。回 `impactPreview`，带同一个 `requestId`。
    */
   | { type: 'requestImpactPreview'; requestId: string; target: ImpactTarget; after?: number; limit?: number }
+  /**
+   * 工程页「需核对」按需核对全书连续性事实（`views/continuityReview.ts`，只读、不调模型、不写盘）：
+   * 列出已同步但无事实的章节、原句失效的记录与后文有状态变化的记录。回 `continuityReview`，带同一个 `requestId`。
+   */
+  | { type: 'requestContinuityReview'; requestId: string }
   /** 回收站弹窗：列出 `.trash/` 中可找回的文件（只读，不提供永久删除）。 */
   | { type: 'listTrash' }
   /** 回收站弹窗：预览某条文件的可读文本及恢复范围/冲突检查（只读，带编辑器未保存路径列表）。 */

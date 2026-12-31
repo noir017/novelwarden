@@ -9,9 +9,9 @@
  * `onstage` / `facts` / `threadAlerts` 三层是通用的（逐层扣的配方里交候选当场挑档），只是现在只有 `brief` 配方用：
  * 单次出稿的模型看到断线 / 逾期容易硬塞细纲没写的线，「本章不出场」由系统提示点名，前情用定稿原文片段（`evidence`）。
  */
-import { describeSourcedState, stateClausesBetween, stateLineIsFor } from '../../model/castState';
+import { describeSourcedState, type StateSource } from '../../model/castState';
 import { takeLast } from '../../model/contextDetail';
-import { evidenceStands, locateEvidence, parseContinuityFacts } from '../../model/continuity';
+import { FACT_FOLLOW_UP_MAX, evidenceStands, findFactFollowUps, locateEvidence, parseContinuityFacts } from '../../model/continuity';
 import { loreBrief, createLoreLookup } from '../../model/loreFile';
 import { plotLabel } from '../../model/pipeline';
 import { freshnessOf, isSynced } from '../../model/syncFresh';
@@ -76,7 +76,7 @@ export const FACTS_RELATED = 5;
 /** 「更早·相关」的标记：按设计窗口之外、按本章细纲与出场人名检索补列的连续性事实。 */
 export const FACTS_RELATED_TAG = '〔更早·相关〕';
 /** 一条旧事实后面最多接几句后来的变化、一句最多几个字：预算紧时事实这一块只分得到几百字，长了就一条都放不下。 */
-export const FOLLOW_UP_MAX = 2;
+export const FOLLOW_UP_MAX = FACT_FOLLOW_UP_MAX;
 const FOLLOW_UP_CHARS = 50;
 /** 没有连续性事实的章最多分几段列（连着的算一段）。 */
 const GAP_RUNS = 6;
@@ -526,24 +526,17 @@ function followUpOf(
   since: number,
   no: number,
   people: readonly { names: string[] }[],
-  sources: Parameters<typeof stateClausesBetween>[0]
+  sources: readonly StateSource[]
 ): string {
-  const about = people.map((p) => p.names.filter((n) => n.trim().length >= 2)).filter((names) => names.some((n) => statement.includes(n)));
-  const clauses = stateClausesBetween(sources, since, no);
-  const theirs = (c: (typeof clauses)[number]): boolean => about.length === 0 || about.some((names) => stateLineIsFor(c, names));
-  if (!clauses.some(theirs)) {
+  const { checked, hits } = findFactFollowUps(statement, since, no, people, sources, {
+    max: FOLLOW_UP_MAX,
+    minTerms: LEX_MIN_TERMS,
+  });
+  if (!checked) {
     return '';
   }
-  const names = people.flatMap((p) => p.names).filter((n) => n.trim().length >= 2);
-  const query = names.sort((x, y) => y.length - x.length).reduce((text, n) => text.split(n).join('，'), statement);
-  const hits = createLexIndex(clauses.map((c, i) => ({ id: String(i), text: c.text })))
-    .search(query, { minTerms: about.length > 0 ? LEX_MIN_TERMS : LEX_MIN_TERMS + 1 })
-    .map((h) => Number(h.id))
-    .filter((i) => theirs(clauses[i]))
-    .slice(0, FOLLOW_UP_MAX)
-    .sort((x, y) => x - y);
   return hits.length > 0
-    ? `〔后来〕${hits.map((i) => `第 ${clauses[i].chapter} 章${clauses[i].name ? ` ${clauses[i].name}` : ''}：${squeeze(clauses[i].text, FOLLOW_UP_CHARS)}`).join('；')}`
+    ? `〔后来〕${hits.map((c) => `第 ${c.chapter} 章${c.name ? ` ${c.name}` : ''}：${squeeze(c.text, FOLLOW_UP_CHARS)}`).join('；')}`
     : '〔后来有没有变没查到，用之前查正文〕';
 }
 

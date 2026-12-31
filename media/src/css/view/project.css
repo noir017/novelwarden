@@ -713,6 +713,201 @@ button.project-tab.active {
   font-size: 0.82em;
 }
 
+.review-chip.is-active {
+  background: var(--vscode-list-activeSelectionBackground, rgba(77, 170, 252, 0.2));
+  border-color: var(--vscode-focusBorder, #4daafc);
+}
+
+.review-tag-broken {
+  background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.18));
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.review-tag-continuity {
+  background: var(--vscode-badge-background, rgba(128, 128, 128, 0.2));
+  color: var(--vscode-badge-foreground, var(--vscode-foreground));
+}
+
+.review-continuity {
+  margin: 4px 4px 6px 14px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
+  background: var(--vscode-editor-background, rgba(128, 128, 128, 0.06));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.review-continuity-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.review-continuity-stats {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.82em;
+}
+
+.review-continuity-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  font-size: 0.82em;
+}
+
+.review-continuity-note,
+.review-continuity-outdated,
+.review-continuity-error {
+  font-size: 0.82em;
+  line-height: 1.45;
+  padding: 5px 8px;
+  border-radius: 4px;
+  word-break: break-word;
+}
+
+.review-continuity-note {
+  background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.1));
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+}
+
+.review-continuity-outdated {
+  background: var(--vscode-inputValidation-warningBackground, rgba(255, 204, 0, 0.15));
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.review-continuity-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.16));
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.review-continuity-status,
+.review-continuity-clean {
+  font-size: 0.84em;
+}
+
+.review-continuity-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.review-continuity-sec-title {
+  font-size: 0.82em;
+  font-weight: 600;
+  color: var(--vscode-foreground);
+}
+
+.review-continuity-card,
+.review-continuity-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  background: var(--vscode-sideBar-background, transparent);
+  min-width: 0;
+}
+
+.review-continuity-card.is-broken {
+  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
+}
+
+.review-continuity-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.review-continuity-chapter {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.85em;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.review-continuity-jumps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  font-size: 0.82em;
+}
+
+.review-continuity-statement {
+  font-size: 0.85em;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.review-continuity-quote {
+  font-size: 0.8em;
+  line-height: 1.4;
+  color: var(--vscode-errorForeground, #f48771);
+  word-break: break-word;
+}
+
+.review-continuity-followups {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-left: 8px;
+  border-left: 2px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.35));
+}
+
+.review-continuity-subhead {
+  font-size: 0.78em;
+}
+
+.review-continuity-followup {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.81em;
+  line-height: 1.4;
+}
+
+.review-continuity-followup-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.review-continuity-related {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 0.78em;
+}
+
+.review-related-pill {
+  border: none;
+  border-radius: 3px;
+  padding: 1px 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.review-related-pill:hover {
+  filter: brightness(1.1);
+}
+
 /* ---- 章节候选稿入口（B1.2） ---- */
 
 .row-candidate {

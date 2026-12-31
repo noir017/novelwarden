@@ -20,6 +20,8 @@
  */
 
 import { indexText, locateQuote, normalizeQuote, quoteFound, MIN_QUOTE_CHARS } from './quote';
+import { StateClause, StateSource, parseStateLines, stateLineIsFor } from './castState';
+import { createLexIndex } from './lexSearch';
 
 /** 一条连续性事实。`evidence` 是正文里的一句原文；手改的细纲里可能没有。 */
 export interface ContinuityFact {
@@ -372,4 +374,71 @@ export function locateEvidence(
 /** 证据原句还在不在这份正文里：逐字找不到时标点、空白不计再找一遍——润色只动了标点，不算原句没了。 */
 export function evidenceStands(content: string, quote: string): boolean {
   return locateEvidence(content, [quote]).hits[0] || quoteFound(indexText(content), quote);
+}
+
+// ---------------------------------------------------------------- 后文变化：状态变更检索
+
+/** 一条旧事实后面最多接几句后来的变化（简报与全书核对共用同一上限）。 */
+export const FACT_FOLLOW_UP_MAX = 2;
+/** 后文状态变更词法检索至少命中几个有区分度的二元（与 `select.ts` 的 `LEX_MIN_TERMS` 保持同口径）。 */
+export const FACT_FOLLOW_UP_MIN_TERMS = 2;
+
+/** 一条命中的后文状态变更子句，连同它来自哪一份细纲源。 */
+export interface FactFollowUpHit<S extends StateSource = StateSource> extends StateClause {
+  source: S;
+}
+
+/**
+ * 一条旧事实（第 `since` 章）之后、第 `before` 章之前，同步细纲「状态变更」里讲同一件事的那几句。
+ *
+ * 写前简报（`context/layers/brief.ts`）与全书连续性事实核对（`views/continuityReview.ts`）共用这一份纯函数，
+ * 保证两处判定一致：
+ * - 事实提到已知角色时只看写他们的行，没提到人（地点、物件）全看、门槛高一档；
+ * - 去掉人名再做二元 BM25 检索，按章号升序取前 `max` 句；
+ * - `checked` 为 false 表示后文根本没有涉及该角色/范围的「状态变更」子句，供简报区分「不用补」与「查了没查到」。
+ */
+export function findFactFollowUps<S extends StateSource>(
+  statement: string,
+  since: number,
+  before: number,
+  people: readonly { names: readonly string[] }[],
+  sources: readonly S[],
+  options: { max?: number; minTerms?: number } = {}
+): { checked: boolean; hits: FactFollowUpHit<S>[] } {
+  const max = options.max ?? FACT_FOLLOW_UP_MAX;
+  const minTerms = options.minTerms ?? FACT_FOLLOW_UP_MIN_TERMS;
+  const about = people
+    .map((p) => p.names.filter((n) => n.trim().length >= 2))
+    .filter((names) => names.some((n) => statement.includes(n)));
+  const clauses: FactFollowUpHit<S>[] = sources
+    .filter((p) => p.no > since && p.no < before)
+    .sort((a, b) => a.no - b.no)
+    .flatMap((p) =>
+      parseStateLines(p.sections.状态变更).flatMap((line) =>
+        line.text
+          .split(/[；;。]/u)
+          .map((text) => text.trim())
+          .filter(Boolean)
+          .map((text) => ({
+            chapter: p.no,
+            ...(line.name !== undefined ? { name: line.name } : {}),
+            text,
+            source: p,
+          }))
+      )
+    );
+  const theirs = (c: FactFollowUpHit<S>): boolean => about.length === 0 || about.some((names) => stateLineIsFor(c, names));
+  if (!clauses.some(theirs)) {
+    return { checked: false, hits: [] };
+  }
+  const names = people.flatMap((p) => p.names).filter((n) => n.trim().length >= 2);
+  const query = [...names].sort((x, y) => y.length - x.length).reduce((text, n) => text.split(n).join('，'), statement);
+  const hits = createLexIndex(clauses.map((c, i) => ({ id: String(i), text: c.text })))
+    .search(query, { minTerms: about.length > 0 ? minTerms : minTerms + 1 })
+    .map((h) => Number(h.id))
+    .filter((i) => theirs(clauses[i]))
+    .slice(0, max)
+    .sort((x, y) => x - y)
+    .map((i) => clauses[i]);
+  return { checked: true, hits };
 }

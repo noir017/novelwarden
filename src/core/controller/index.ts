@@ -58,6 +58,7 @@ import { buildPipelineIndex } from '../views/pipeline';
 import { buildQuickOpenIndex } from '../views/quickOpen';
 import { buildNameIndex, nameIndexSig } from '../views/nameIndex';
 import { buildThreadsOverview, buildTimelineOverview } from '../views/threads';
+import { buildContinuityReview } from '../views/continuityReview';
 import { buildChapterLedgerDetail, buildLedgerOverview } from '../views/ledger';
 import { buildBriefPreview } from '../views/briefPreview';
 import { buildSlicePreview } from '../views/slicePreview';
@@ -861,6 +862,23 @@ export class ChatController {
       case 'requestImpactPreview':
         // 工程页章节、细纲、角色、设定行「查看改动影响」：与 MCP impact 同一份聚合（views/impact.ts）。纯读盘、不调模型、不写盘。
         await pushImpactPreview(this, msg.requestId, msg.target, msg.after, msg.limit);
+        return;
+
+      case 'requestContinuityReview':
+        // 工程页「需核对」按需定位连续性事实空缺、原句失效与后文变化：纯读盘、不调模型、不写盘。回复是广播，前端认 requestId。
+        try {
+          this.post({
+            type: 'continuityReview',
+            requestId: msg.requestId,
+            report: await buildContinuityReview(this.project),
+          });
+        } catch (err) {
+          this.post({
+            type: 'continuityReview',
+            requestId: msg.requestId,
+            error: describeError(err),
+          });
+        }
         return;
 
       case 'requestTimelineOverview':

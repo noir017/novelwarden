@@ -99,6 +99,8 @@ export interface ProjectTree {
   castConflicts: CastConflictView[];
   /** 全书待处理批注汇总（仅统计 `open` 待处理项，不含已解决项；`views/annotations.ts` 现算，供 GH-9 需核对汇总使用）。 */
   pendingAnnotations?: PendingAnnotationsView;
+  /** 全书连续性事实轻量概览（零额外读盘；原句失效与后文变化按需经 `requestContinuityReview` 核对）。 */
+  continuityFacts?: ContinuityFactsSummaryView;
   /** 章节区根目录（`chapters`）。「章节」组右键「新建卷…」建的卷目录落在这里。 */
   chaptersRoot: string;
   charactersRoot: string;
@@ -131,6 +133,18 @@ export interface PendingAnnotationFileView {
 export interface PendingAnnotationsView {
   total: number;
   files: PendingAnnotationFileView[];
+}
+
+/** 全书连续性事实轻量概览（由 `buildProjectTree` 复用已读细纲与章节现算，零额外读盘）。 */
+export interface ContinuityFactsSummaryView {
+  /** 已同步且有正文的章数（按路径配对，同号不同卷分别计数）。 */
+  syncedChapters: number;
+  /** 已同步但无连续性事实的章数。 */
+  gapCount: number;
+  /** 已同步且有连续性事实的章数。 */
+  withFactsChapters: number;
+  /** 已同步章节中的连续性事实总条数（原句核对按需触发，不随推树重扫正文）。 */
+  factCount: number;
 }
 
 /**

@@ -258,6 +258,17 @@
     align-items: center;
   }
 
+  .review-continuity {
+    margin-left: 2px;
+    margin-right: 2px;
+    padding: 8px;
+  }
+
+  .review-jump-btn {
+    min-height: 28px;
+    padding: 2px 6px;
+  }
+
   /* 拖拽调宽的分隔条（宽屏 + 触屏，比如平板横屏）：点击区加宽到 16px（左右各借 8px，占的宽度仍是 0） */
   .wb-resizer {
     flex-basis: 16px;
