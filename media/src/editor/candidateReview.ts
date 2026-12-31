@@ -149,6 +149,8 @@ interface ActionFeedback {
 let activeConfirm: ActiveConfirm | undefined;
 let actionFlight: ActionFlight | undefined;
 let actionFeedback: ActionFeedback | undefined;
+/** 退回右键菜单引擎（showMenuAt）打开「⋯」更多菜单时的菜单节点，供 Esc 收起后识别来源并把焦点还回原按钮。 */
+let moreFallbackMenu: HTMLElement | undefined;
 
 function currentProjectKey(): string {
   return windowProject() ?? '__default__';
@@ -283,10 +285,11 @@ function moreMenuItems(): MenuItem[] {
 }
 
 function openMoreMenu(anchor: HTMLElement): void {
+  moreFallbackMenu = undefined;
   const entries = moreMenuEntries();
   if (!showDrop(entries, anchor, { title: tabTitle() })) {
     const rect = anchor.getBoundingClientRect();
-    showMenuAt(moreMenuItems(), rect.right, rect.bottom);
+    moreFallbackMenu = showMenuAt(moreMenuItems(), rect.right, rect.bottom);
   }
 }
 
@@ -542,8 +545,47 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     }
   });
 
+  // 下拉菜单（showDrop -> .wb-menu-drop）与右键菜单（showMenuAt -> .ctx-menu）在 document 冒泡阶段收自己且不 preventDefault，
+  // view.js 监听先跑，等轮到这里菜单节点已被移除——因此在捕获阶段先记一笔，按 Esc 仅收菜单并把焦点还回「⋯」，再按才退出审阅。
+  const OPEN_MENU_SELECTOR = '.wb-menu-drop, .ctx-menu, .msg-menu, .wb-sheet-layer';
+  let menuWasOpen = false;
+  let restoreMoreFocus = false;
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape') {
+        return;
+      }
+      menuWasOpen = !!document.querySelector(OPEN_MENU_SELECTOR);
+      const moreBtn = view?.head.querySelector<HTMLButtonElement>('.cr-more-btn');
+      restoreMoreFocus =
+        menuWasOpen &&
+        visible() &&
+        !!moreBtn &&
+        (moreBtn.classList.contains('open') || !!moreFallbackMenu?.isConnected);
+    },
+    true
+  );
+
   document.addEventListener('keydown', (e) => {
-    if (!visible() || isDialogOpen() || e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) {
+    if (e.key !== 'Escape') {
+      return;
+    }
+    const hadMenu = menuWasOpen;
+    const shouldFocusMore = restoreMoreFocus;
+    menuWasOpen = false;
+    restoreMoreFocus = false;
+    if (!visible() || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+    if (hadMenu) {
+      if (shouldFocusMore) {
+        moreFallbackMenu = undefined;
+        view?.head.querySelector<HTMLButtonElement>('.cr-more-btn')?.focus();
+      }
+      return;
+    }
+    if (e.defaultPrevented || isDialogOpen() || document.querySelector('.modal-overlay:not(.hidden)')) {
       return;
     }
     const target = e.target as HTMLElement | null;
@@ -732,6 +774,7 @@ function resetState(): void {
   activeConfirm = undefined;
   actionFlight = undefined;
   actionFeedback = undefined;
+  moreFallbackMenu = undefined;
   baseDamagedIds.clear();
   scrollPositions.clear();
   lastSelectionByStop.clear();

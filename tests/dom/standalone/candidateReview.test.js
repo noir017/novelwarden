@@ -1920,4 +1920,59 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     });
     assert.equal(uiPhone.doc.body.classList.contains('editor-open'), false, '手机端无剩余稿件与来源文件时应返回章节列表');
   });
+
+  test('打开「⋯」更多菜单后按 Escape 仅关闭菜单并停留审阅页（焦点回原按钮），再按 Escape 才退出审阅', () => {
+    const entry = makeEntry({ id: 'esc001', currentVersion: 2, versionCount: 2 });
+    const detail = makeDetail({
+      id: 'esc001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 2,
+      text: '按 Esc 逐层关闭测试正文。',
+    });
+    const plots = [makePlot()];
+    const chapters = [
+      { no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' },
+    ];
+
+    // 1. 桌面端 showDrop（.wb-menu-drop）：首按 Esc 只关菜单、停留审阅页且焦点回到「⋯」，次按 Esc 退出审阅
+    const ui = openCandidateInStandalone({ entry, detail, plots, chapters });
+    const crRoot = ui.doc.querySelector('.cr');
+    assert.ok(crRoot && !crRoot.classList.contains('hidden'), '应处于候选稿审阅视图');
+
+    const moreBtn = ui.doc.querySelector('.cr-more-btn');
+    assert.ok(moreBtn, '应渲染「⋯」更多按钮');
+    moreBtn.click();
+    const drop = ui.doc.querySelector('.wb-menu-drop');
+    assert.ok(drop, '点击「⋯」应打开下拉菜单');
+    assert.ok(moreBtn.classList.contains('open'), '下拉菜单打开时原按钮应带 open 状态');
+    const firstMenuItem = drop.querySelector('button');
+    firstMenuItem?.focus();
+
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(ui.doc.querySelector('.wb-menu-drop'), null, '首按 Escape 应关闭「⋯」下拉菜单');
+    assert.equal(crRoot.classList.contains('hidden'), false, '关闭菜单后必须停留在候选稿审阅页');
+    assert.equal(ui.doc.activeElement, moreBtn, '关闭菜单后焦点应回到「⋯」原按钮');
+
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(crRoot.classList.contains('hidden'), true, '菜单已关时再按 Escape 才应退出审阅页');
+
+    // 2. 退回 showMenuAt（.ctx-menu）：首按 Esc 只关右键菜单、停留审阅页且焦点回到「⋯」，次按 Esc 退出审阅
+    const uiFallback = openCandidateInStandalone({ entry, detail, plots, chapters });
+    uiFallback.window.__nfShowDrop = undefined;
+    const crFallback = uiFallback.doc.querySelector('.cr');
+    const moreFallback = uiFallback.doc.querySelector('.cr-more-btn');
+    moreFallback.click();
+    const ctxMenu = uiFallback.doc.querySelector('.ctx-menu');
+    assert.ok(ctxMenu, '无 __nfShowDrop 时点击「⋯」应退回 .ctx-menu');
+    ctxMenu.querySelector('button')?.focus();
+
+    uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(uiFallback.doc.querySelector('.ctx-menu'), null, '首按 Escape 应关闭 .ctx-menu');
+    assert.equal(crFallback.classList.contains('hidden'), false, '关闭 .ctx-menu 后必须停留在候选稿审阅页');
+    assert.equal(uiFallback.doc.activeElement, moreFallback, '关闭 .ctx-menu 后焦点应回到「⋯」原按钮');
+
+    uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(crFallback.classList.contains('hidden'), true, '菜单已关时再按 Escape 应退出审阅页');
+  });
 });
