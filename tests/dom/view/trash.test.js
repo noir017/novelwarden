@@ -203,4 +203,156 @@ describe('view/trash · 回收站弹窗查找、预览与恢复', { skip: JSDOM_
     assert.ok(pvChooseReq);
     assert.equal(pvChooseReq.targetPath, 'chapters/002-旧稿.txt');
   });
+
+  test('B3：回收站按稿件展示候选稿、预览版本与冲突并经专用 restoreTrashCandidate 两段式整份恢复', () => {
+    const freshUi = mount();
+    const { doc, post, sent } = freshUi;
+    const Ev = doc.defaultView.Event;
+    doc.querySelector('#projectTabs [data-form="trash"]').click();
+    sent.length = 0;
+    const candEntry = {
+      entryType: 'candidate',
+      trashRel: '.novelwarden/.trash/.novelwarden/candidates/abc234',
+      originalPath: '.novelwarden/candidates/abc234',
+      deletedAt: NOW - 10 * 60 * 1000,
+      size: 2048,
+      kind: 'other',
+      targetExists: false,
+      candidate: {
+        id: 'abc234',
+        valid: true,
+        mode: 'copy',
+        no: 3,
+        title: '夜雨',
+        targetPath: 'chapters/003-夜雨.txt',
+        state: 'open',
+        status: 'open',
+        origin: 'changed',
+        versionCount: 2,
+        currentVersion: 2,
+      },
+    };
+    const damagedEntry = {
+      entryType: 'candidate',
+      trashRel: '.novelwarden/.trash/.novelwarden/candidates/bad999',
+      originalPath: '.novelwarden/candidates/bad999',
+      deletedAt: NOW - 20 * 60 * 1000,
+      size: 120,
+      kind: 'other',
+      targetExists: false,
+      candidate: {
+        id: 'bad999',
+        valid: false,
+        damagedReason: '缺少第 2 版文件 v2.txt',
+        versionCount: 1,
+      },
+    };
+
+    post({ type: 'trashList', entries: [candEntry, damagedEntry] });
+    const rows = [...doc.querySelectorAll('.trash-row')];
+    assert.equal(rows.length, 2);
+    assert.ok(rows[0].textContent.includes('candidate:abc234'));
+    assert.ok(rows[0].textContent.includes('共 2 版'));
+    assert.ok(rows[0].textContent.includes('原稿已变'));
+    assert.ok(rows[1].textContent.includes('缺件/损坏'));
+
+    // 按稿号搜索
+    const search = doc.querySelector('.trash-search');
+    search.value = 'abc234';
+    search.dispatchEvent(new Ev('input'));
+    assert.equal(doc.querySelectorAll('.trash-row').length, 1);
+
+    // 点击预览候选稿
+    sent.length = 0;
+    doc.querySelector('.trash-row').click();
+    const pvReq = sent.find((m) => m.type === 'previewTrash');
+    assert.ok(pvReq);
+    assert.equal(pvReq.trashRel, candEntry.trashRel);
+
+    post({
+      type: 'trashPreview',
+      requestId: pvReq.requestId,
+      trashRel: pvReq.trashRel,
+      preview: {
+        ...candEntry,
+        contentHash: 'bundle-hash-abc234',
+        previewable: true,
+        content: '第三章候选第二版全文。\n',
+        targetDirty: false,
+        recoverable: ['整份候选稿 candidate:abc234（索引、创建时原稿基线与全部 2 个版本）'],
+        unrecoverable: ['清理前生成的匿名分享引用（blind share）保持失效，不会重新生效。'],
+        candidate: {
+          ...candEntry.candidate,
+          bundleHash: 'bundle-hash-abc234',
+          originDetail: '冲突：原稿已变动。',
+          versions: [
+            { n: 1, op: 'create', at: '2026-12-30T10:00:00', words: 1200, textHash: 'h1' },
+            { n: 2, op: 'write', at: '2026-12-30T11:00:00', words: 1350, textHash: 'h2' },
+          ],
+        },
+      },
+    });
+
+    const detailText = doc.querySelector('.trash-detail').textContent;
+    assert.ok(detailText.includes('包含版本（2 版）'));
+    assert.ok(detailText.includes('第三章候选第二版全文'));
+    assert.ok(detailText.includes('匿名分享引用'));
+
+    // 两段式确认：必须发专用 restoreTrashCandidate 而非通用 restoreTrash
+    sent.length = 0;
+    const firstBtn = [...doc.querySelectorAll('.trash-actions button')].find((b) => b.textContent.includes('整份恢复候选稿'));
+    assert.ok(firstBtn);
+    firstBtn.click();
+    assert.equal(sent.length, 0);
+
+    const confirmBtn = [...doc.querySelectorAll('.trash-actions button')].find((b) => b.textContent.includes('确认整份恢复'));
+    assert.ok(confirmBtn);
+    confirmBtn.click();
+    assert.equal(sent.some((m) => m.type === 'restoreTrash'), false, '不得走通用 restoreTrash');
+    const candReq = sent.find((m) => m.type === 'restoreTrashCandidate');
+    assert.ok(candReq);
+    assert.equal(candReq.trashRel, candEntry.trashRel);
+    assert.equal(candReq.bundleHash, 'bundle-hash-abc234');
+
+    post({
+      type: 'trashRestored',
+      requestId: candReq.requestId,
+      result: {
+        ok: true,
+        entryType: 'candidate',
+        candidateId: 'abc234',
+        trashRel: candEntry.trashRel,
+        targetPath: '.novelwarden/candidates/abc234',
+      },
+    });
+    assert.ok(doc.querySelector('.trash-banner.is-ok').textContent.includes('已整份恢复候选稿 candidate:abc234'));
+
+    // 缺件/损坏候选稿：预览后禁用恢复按钮并展示明确原因
+    doc.querySelector('.trash-clear').click();
+    const badRow = [...doc.querySelectorAll('.trash-row')].find((r) => r.dataset.trashRel === damagedEntry.trashRel);
+    assert.ok(badRow);
+    sent.length = 0;
+    badRow.click();
+    const badPvReq = sent.find((m) => m.type === 'previewTrash');
+    assert.ok(badPvReq);
+    post({
+      type: 'trashPreview',
+      requestId: badPvReq.requestId,
+      trashRel: badPvReq.trashRel,
+      preview: {
+        ...damagedEntry,
+        contentHash: '',
+        previewable: false,
+        unreadableReason: '候选稿缺件或损坏，无法预览正文。',
+        targetDirty: false,
+        blockedReason: '候选稿缺件或损坏：缺少第 2 版文件 v2.txt',
+        recoverable: [],
+        unrecoverable: ['整份候选稿已损坏，无法恢复。'],
+      },
+    });
+    const disabledBtn = doc.querySelector('.trash-actions button');
+    assert.equal(disabledBtn.disabled, true);
+    assert.ok(disabledBtn.textContent.includes('无法恢复（缺件或损坏）'));
+    assert.ok(doc.querySelector('.trash-banner.is-warn').textContent.includes('v2.txt'));
+  });
 });

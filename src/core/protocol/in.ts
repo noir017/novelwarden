@@ -270,6 +270,14 @@ export type InMessage =
       /** 预览时核对过的回收站副本内容指纹（sha256），防止预览与执行之间内容被替换。 */
       contentHash?: string;
     }
+  /** 回收站弹窗：专用操作，校验索引/原稿/各版本指纹后整份恢复候选稿（不经通用文件写回接口）。 */
+  | {
+      type: 'restoreTrashCandidate';
+      trashRel: string;
+      requestId: string;
+      /** 预览时核对过的候选稿整份校验指纹，防止预览与执行之间目录内容被改动。 */
+      bundleHash?: string;
+    }
   /** 导出 TXT 弹窗：按全书、单卷或起止章号预览导出范围、统计与覆盖状态（只读、零调用）。 */
   | { type: 'previewExportBook'; requestId: string; scope?: ExportBookScope; dirty?: string[] }
   /** 导出 TXT 弹窗：按预览范围导出纯文本（目标存在且未确认覆盖时不写盘）。 */

@@ -154,7 +154,16 @@ export type {
   RestoreCheckpointRequest,
 } from './checkpoints';
 
-export type { TrashEntryView, TrashOriginalPathAmbiguity, TrashPreviewView, TrashRestoreResult } from './trash';
+export type {
+  TrashCandidatePreview,
+  TrashCandidateSummary,
+  TrashCandidateVersionInfo,
+  TrashEntryType,
+  TrashEntryView,
+  TrashOriginalPathAmbiguity,
+  TrashPreviewView,
+  TrashRestoreResult,
+} from './trash';
 export type {
   ExportBookGuard,
   ExportBookPreview,

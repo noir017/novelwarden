@@ -3,13 +3,23 @@
  *
  * - 只读扫描与范围分析在 `workspace/trash.ts`；
  * - 真正写盘只经唯一网关 `Workspace.restoreFromTrash`（第 7 条）；
+ * - 候选稿整份恢复经专用通道 `restoreCandidateFromTrash`（校验索引/原稿/全部版本指纹，不经通用文件写回接口，不进改动账）；
  * - 严格遵守第 3 条（目标已存在或有未保存修改时停止并提示，绝不覆盖）与第 6 条（不提供永久删除入口）。
  */
 import type { ChatController } from './index';
+import { pushCandidateIndex } from './candidateReview';
+import { CandidateError, formatCandidateRef } from '../model/candidate';
 import { describeError, scoped } from '../runtime/logger';
 import { activeTasks } from '../runtime/progress';
 import { Workspace } from '../workspace';
-import { listTrashFiles, previewTrashFile, trashUnavailable } from '../workspace/trash';
+import { parseTrashedCandidateDir, restoreCandidateFromTrash } from '../workspace/candidates';
+import {
+  listTrashFiles,
+  previewTrashFile,
+  recomputeCandidateOrigin,
+  removeTrashMetaUnderPrefix,
+  trashUnavailable,
+} from '../workspace/trash';
 
 const log = scoped('回收站');
 
@@ -101,6 +111,15 @@ export async function restoreTrashFor(
     return;
   }
 
+  if (preview.entryType === 'candidate') {
+    await fail(
+      preview.originalPath,
+      '候选稿不能经通用文件恢复接口写回，请使用专用的「整份恢复候选稿」操作。（原件仍保留在回收站）',
+      true
+    );
+    return;
+  }
+
   if (expectedHash && preview.contentHash !== expectedHash) {
     await fail(
       preview.originalPath,
@@ -133,5 +152,92 @@ export async function restoreTrashFor(
     result: { ok: true, trashRel: preview.trashRel, targetPath: preview.originalPath },
   });
   await c.pushState();
+  await pushTrashList(c);
+}
+
+/**
+ * 专用操作：从回收站整份恢复候选稿（B3）。
+ *
+ * - 校验索引、原稿基线与全部引用版本指纹，保留原有状态与操作记录，按当前磁盘正文重算冲突；
+ * - 稿号占用、缺件或损坏时保留回收站原件并说明原因；
+ * - 旧匿名分享保持失效；不修改正式正文、正式改动账或 Git 同步范围；
+ * - 成功后同步刷新全部窗口的候选稿索引与回收站列表。
+ */
+export async function restoreTrashCandidateFor(
+  c: ChatController,
+  trashRel: string,
+  requestId: string,
+  bundleHash?: string
+): Promise<void> {
+  const reqId = typeof requestId === 'string' ? requestId : '';
+  const rel = typeof trashRel === 'string' ? trashRel : '';
+  const expectedBundleHash = typeof bundleHash === 'string' && bundleHash.trim() ? bundleHash.trim() : undefined;
+  const parsed = rel ? parseTrashedCandidateDir(c.project, rel) : undefined;
+  const fallbackTarget = parsed ? `${c.project.relPath(c.project.candidatesDir)}/${parsed.id ?? parsed.dirName}` : '';
+
+  const fail = async (error: string, keptInTrash = true) => {
+    c.toast(error, 'error');
+    c.post({
+      type: 'trashRestored',
+      requestId: reqId,
+      result: {
+        ok: false,
+        entryType: 'candidate',
+        trashRel: rel,
+        targetPath: fallbackTarget,
+        error,
+        keptInTrash,
+        ...(parsed?.id ? { candidateId: parsed.id } : {}),
+      },
+    });
+    await pushTrashList(c);
+  };
+
+  if (!rel) {
+    await fail('未指定要恢复的回收站候选稿。', false);
+    return;
+  }
+  if (c.busy || activeTasks(c.project.root).length > 0) {
+    await fail('有任务在跑（或正在生成）：请等它完成或停止后再恢复候选稿（原件已保留在回收站）。', true);
+    return;
+  }
+
+  let restored;
+  try {
+    restored = await restoreCandidateFromTrash(c.project, rel, { expectedBundleHash });
+  } catch (err) {
+    const keptInTrash = !(err instanceof CandidateError && err.code === 'notFound');
+    const why = describeError(err);
+    log.warn(`整份恢复候选稿失败：${rel}`, why);
+    await fail(why, keptInTrash);
+    return;
+  }
+
+  await removeTrashMetaUnderPrefix(c.project, rel);
+  c.project.invalidate();
+  const recomputed = await recomputeCandidateOrigin(c.project, restored);
+  const targetPath = `${c.project.relPath(c.project.candidatesDir)}/${restored.id}`;
+  const ref = formatCandidateRef(restored.id);
+  const note =
+    recomputed.status === 'discarded'
+      ? '，保留已放弃状态'
+      : recomputed.origin === 'changed' || recomputed.origin === 'missing' || recomputed.origin === 'created'
+        ? '，已按现稿重算冲突'
+        : '';
+  c.toast(`已整份恢复候选稿 ${ref}（共 ${restored.versions.length} 版${note}）`);
+  c.post({
+    type: 'trashRestored',
+    requestId: reqId,
+    result: {
+      ok: true,
+      entryType: 'candidate',
+      candidateId: restored.id,
+      trashRel: parsed?.trashRel ?? rel,
+      targetPath,
+      status: recomputed.status,
+      origin: recomputed.origin,
+    },
+  });
+  await pushCandidateIndex(c, { force: true });
   await pushTrashList(c);
 }

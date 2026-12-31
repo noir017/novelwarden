@@ -26,6 +26,10 @@ before(async () => {
     controller: './src/core/controller/index.ts',
     db: './src/core/runtime/db.ts',
     exportBook: './src/core/features/exportBook.ts',
+    candidates: './src/core/workspace/candidates.ts',
+    candidateFeat: './src/core/features/candidate.ts',
+    candidateTarget: './src/core/tools/novel/candidateTarget.ts',
+    blindShares: './src/core/runtime/blindShares.ts',
   });
   const settings = makeSettings({ contextWindow: 100000 });
   bundle.host.initHost(makeFakeHost({ name: 'standalone', settings: () => settings }).host);
@@ -235,6 +239,107 @@ describe('controller/trash · 列表、预览与恢复闭环', () => {
     assert.equal(rsAmbOk.ok, true);
     assert.equal(rsAmbOk.targetPath, 'chapters/002-旧稿-2.txt');
     assert.equal(iso.read('chapters/002-旧稿-2.txt'), '旧版遗留正文。\n');
+    } finally {
+      isoCtrl.dispose();
+      cleanup(iso.dir, bundle?.db);
+    }
+  });
+
+  test('B3：双窗口整份恢复候选稿闭环，通用恢复拒写、双窗口索引与回收站刷新一致且不动正式正文与改动账', async () => {
+    const iso = await makeTempProject(bundle.project, { prefix: 'ctrl-trash-b3', title: '候选稿整份恢复回归' });
+    const isoWs = new bundle.ws.Workspace(iso.project);
+    const isoCtrl = new bundle.controller.ChatController(iso.project);
+    const winA = [];
+    const winB = [];
+    isoCtrl.attach({ kind: 'editor', post: (m) => winA.push(m), reveal() {} });
+    isoCtrl.attach({ kind: 'sidebar', post: (m) => winB.push(m), reveal() {} });
+    try {
+      const env = {
+        project: iso.project,
+        workspace: isoWs,
+        landing: bundle.candidateTarget.candidateLanding(iso.project),
+      };
+      const ch1 = 'chapters/001-雨夜.txt';
+      iso.write(ch1, '第一章原始正文。\n');
+      const cand = await bundle.candidateFeat.createFromChapter(env, ch1, 'copy');
+      await bundle.candidateFeat.submitCandidate(env, { id: cand.id, version: 1 }, 'write', () => '第一章候选第二版。\n');
+      const share = await bundle.candidateFeat.shareCandidate(env, { id: cand.id, version: 2 });
+
+      // 清理进回收站
+      await bundle.candidateFeat.removeCandidate(iso.project, await bundle.candidates.readCandidate(iso.project, cand.id));
+      assert.equal(bundle.blindShares.blindRead('read', { target: share.ref }).isError, true);
+
+      // 清理后修改正文，验证重算冲突
+      const editedCh1 = '第一章作者已改正文。\n';
+      iso.write(ch1, editedCh1);
+
+      winA.length = 0;
+      winB.length = 0;
+      await isoCtrl.handle({ type: 'listTrash' });
+      const listA = winA.find((m) => m.type === 'trashList');
+      assert.equal(listA.entries.length, 1);
+      const candEntry = listA.entries[0];
+      assert.equal(candEntry.entryType, 'candidate');
+      assert.equal(candEntry.candidate.id, cand.id);
+      assert.equal(candEntry.candidate.origin, 'changed');
+
+      // 预览候选稿
+      winA.length = 0;
+      await isoCtrl.handle({ type: 'previewTrash', trashRel: candEntry.trashRel, requestId: 'pv-cand-1' });
+      const pv = winA.find((m) => m.type === 'trashPreview' && m.requestId === 'pv-cand-1').preview;
+      assert.equal(pv.entryType, 'candidate');
+      assert.equal(pv.blockedReason, undefined);
+      assert.ok(pv.candidate.bundleHash);
+
+      // 通用 restoreTrash 必须拒绝恢复候选稿目录和内部文件
+      winA.length = 0;
+      await isoCtrl.handle({ type: 'restoreTrash', trashRel: candEntry.trashRel, requestId: 'rs-generic-dir' });
+      const genericRes = winA.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-generic-dir').result;
+      assert.equal(genericRes.ok, false);
+      assert.equal(genericRes.keptInTrash, true);
+      assert.equal(await bundle.candidates.readCandidate(iso.project, cand.id), undefined);
+
+      // 专用 restoreTrashCandidate 整份恢复，双窗口同步收到 candidateIndex 与 trashList
+      winA.length = 0;
+      winB.length = 0;
+      await isoCtrl.handle({
+        type: 'restoreTrashCandidate',
+        trashRel: candEntry.trashRel,
+        requestId: 'rs-cand-ok',
+        bundleHash: pv.candidate.bundleHash,
+      });
+      const okRes = winA.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-cand-ok').result;
+      assert.equal(okRes.ok, true);
+      assert.equal(okRes.entryType, 'candidate');
+      assert.equal(okRes.candidateId, cand.id);
+      assert.equal(okRes.origin, 'changed');
+
+      const idxA = winA.filter((m) => m.type === 'candidateIndex').pop();
+      const idxB = winB.filter((m) => m.type === 'candidateIndex').pop();
+      assert.ok(idxA && idxB, '双窗口均应收到 candidateIndex');
+      assert.equal(idxA.seq, idxB.seq);
+      assert.equal(idxA.index.openCount, 1);
+      assert.equal(idxB.index.openCount, 1);
+      assert.equal(idxA.index.items[0].id, cand.id);
+      assert.equal(idxB.index.items[0].id, cand.id);
+
+      const trashA = winA.filter((m) => m.type === 'trashList').pop();
+      const trashB = winB.filter((m) => m.type === 'trashList').pop();
+      assert.equal(trashA.entries.length, 0);
+      assert.equal(trashB.entries.length, 0);
+
+      // 重复点击再次发起恢复：安全失败，已恢复的稿完好无损
+      winA.length = 0;
+      await isoCtrl.handle({
+        type: 'restoreTrashCandidate',
+        trashRel: candEntry.trashRel,
+        requestId: 'rs-cand-dup',
+        bundleHash: pv.candidate.bundleHash,
+      });
+      const dupRes = winA.find((m) => m.type === 'trashRestored' && m.requestId === 'rs-cand-dup').result;
+      assert.equal(dupRes.ok, false);
+      assert.equal(iso.read(ch1), editedCh1, '正式正文不得被修改');
+      assert.equal(bundle.blindShares.blindRead('read', { target: share.ref }).isError, true, '旧匿名分享保持失效');
     } finally {
       isoCtrl.dispose();
       cleanup(iso.dir, bundle?.db);

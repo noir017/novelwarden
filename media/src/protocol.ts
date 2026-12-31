@@ -114,7 +114,16 @@ export type {
 } from '../../src/core/protocol';
 
 /** 回收站（`core/protocol/trash.ts`）。 */
-export type { TrashEntryView, TrashOriginalPathAmbiguity, TrashPreviewView, TrashRestoreResult } from '../../src/core/protocol';
+export type {
+  TrashCandidatePreview,
+  TrashCandidateSummary,
+  TrashCandidateVersionInfo,
+  TrashEntryType,
+  TrashEntryView,
+  TrashOriginalPathAmbiguity,
+  TrashPreviewView,
+  TrashRestoreResult,
+} from '../../src/core/protocol';
 
 /** 导出 TXT 预览与执行（`core/protocol/exportBook.ts`）。 */
 export type {

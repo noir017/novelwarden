@@ -100,7 +100,7 @@ import {
   saveCheckpoint,
   setCheckpointNote,
 } from './checkpoints';
-import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
+import { pushTrashList, pushTrashPreview, restoreTrashCandidateFor, restoreTrashFor } from './trash';
 import { pushExportBookPreview, runExportBookFor } from './exportBook';
 import {
   applyCandidateFromReview,
@@ -779,6 +779,9 @@ export class ChatController {
         return;
       case 'restoreTrash':
         await restoreTrashFor(this, msg.trashRel, msg.requestId, msg.dirty, msg.targetPath, msg.contentHash);
+        return;
+      case 'restoreTrashCandidate':
+        await restoreTrashCandidateFor(this, msg.trashRel, msg.requestId, msg.bundleHash);
         return;
       case 'previewExportBook':
         await pushExportBookPreview(this, msg.requestId, msg.scope, msg.dirty);

@@ -16,13 +16,24 @@ import * as crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { writeFileAtomic } from '../model/fs';
+import {
+  CANDIDATE_ABSENT,
+  type CandidateIndex,
+  type CandidateStatus,
+  type OriginState,
+  candidateStatus,
+  currentVersion,
+  formatCandidateRef,
+  originState,
+} from '../model/candidate';
+import { hash, writeFileAtomic } from '../model/fs';
 import { LEGACY_NOVEL_DIRS, NOVEL_DIR, NovelProject } from '../model/project';
 import { decodeFileText } from '../model/textEncoding';
 import { parseMarkdown, splitSections } from '../model/markdown';
 import { PLOT_THREADS_KEY, parsePlotThreadLines } from '../model/plotThreads';
 import { threadKey } from '../model/threadFile';
-import type { TrashEntryView, TrashOriginalPathAmbiguity, TrashPreviewView } from '../protocol/trash';
+import type { Chapter } from '../model/types';
+import type { TrashCandidatePreview, TrashCandidateSummary, TrashEntryView, TrashOriginalPathAmbiguity, TrashPreviewView } from '../protocol/trash';
 import { describeError, scoped } from '../runtime/logger';
 import {
   MAX_EDITABLE_BYTES,
@@ -32,6 +43,7 @@ import {
   resolveInRoot,
   toRelPosix,
 } from './guard';
+import { inspectTrashedCandidate, parseTrashedCandidateDir, type TrashedCandidateInspection } from './candidates';
 import { kindOfPath, normalizeRel } from './kind';
 
 const log = scoped('回收站');
@@ -295,6 +307,34 @@ export async function removeTrashMetaEntry(project: NovelProject, trashRel: stri
   }
 }
 
+/** 恢复并移出回收站目录（如候选稿）后清理该前缀下的元数据条目（失败仅记警告）。 */
+export async function removeTrashMetaUnderPrefix(project: NovelProject, trashDirRel: string): Promise<void> {
+  const stripped = stripTrashPrefix(project, trashDirRel);
+  if (!stripped || isTrashInternalFile(stripped.relInTrash)) {
+    return;
+  }
+  const { trashRoot, relInTrash } = stripped;
+  const prefix = `${relInTrash}/`;
+  const metaAbs = path.join(project.pathOf(trashRoot), TRASH_META_FILE);
+  try {
+    await serializeMeta(path.resolve(metaAbs), async () => {
+      const map = await readTrashMetaMap(metaAbs);
+      let changed = false;
+      for (const key of [...map.keys()]) {
+        if (key === relInTrash || key.startsWith(prefix)) {
+          map.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await writeTrashMetaMap(metaAbs, map);
+      }
+    });
+  } catch (err) {
+    log.warn(`清理回收站目录元数据失败：${trashDirRel}`, describeError(err));
+  }
+}
+
 function legacyStrippedCandidate(relInTrash: string): { strippedPath: string; suffixNum: number } | undefined {
   const dir = path.posix.dirname(relInTrash);
   const base = path.posix.basename(relInTrash);
@@ -434,11 +474,80 @@ interface RawTrashFile {
   size: number;
 }
 
+async function readChapterHashOnDisk(project: NovelProject, relPath: string): Promise<string | undefined> {
+  let abs: string;
+  try {
+    abs = resolveInRoot(project.root, relPath);
+  } catch {
+    return undefined;
+  }
+  try {
+    const st = await fs.lstat(abs);
+    if (!st.isFile() || st.isSymbolicLink() || st.size > MAX_EDITABLE_BYTES) {
+      return undefined;
+    }
+    const buf = await fs.readFile(abs);
+    return hash(decodeFileText(buf));
+  } catch {
+    return undefined;
+  }
+}
+
+function describeCandidateOrigin(index: CandidateIndex, origin: OriginState, resolvedRelPath: string): string {
+  switch (origin) {
+    case 'same':
+      return index.mode === 'new'
+        ? `第 ${index.base.no} 章正文尚未创建，恢复后可直接审阅或写回新章。`
+        : `原稿（${index.base.relPath}）未变动，恢复后可直接审阅或写回。`;
+    case 'applied':
+      return '当前正式正文与该候选稿的写回记录一致。';
+    case 'earlier':
+      return '当前正式正文仍是此前写回的旧版，但候选稿之后已有新版。';
+    case 'changed':
+      return `冲突：原稿（${index.base.relPath}）在另开候选稿后已发生变动；恢复后按现稿标为原稿已变。`;
+    case 'missing':
+      return `冲突：原稿（${index.base.relPath}）当前已不存在（可能已改名或删除）；恢复后按现稿标为原稿缺失。`;
+    case 'created':
+      return `冲突：第 ${index.base.no} 章正文（${resolvedRelPath}）已被其他方式创建；恢复后按现稿标为已被创建。`;
+  }
+}
+
+/** 按当前磁盘正文重算候选稿的原稿冲突状态与综合状态（与 `features/candidate.ts` 同一口径）。 */
+export async function recomputeCandidateOrigin(
+  project: NovelProject,
+  index: CandidateIndex,
+  chapters?: readonly Chapter[]
+): Promise<{ origin: OriginState; status: CandidateStatus; originDetail: string }> {
+  let relPath = index.base.relPath;
+  if (index.base.fileHash === CANDIDATE_ABSENT) {
+    const list = chapters ?? (await project.listChapters());
+    const same = list.filter((c) => c.order === index.base.no);
+    if (same.length > 0 && !same.some((c) => c.relPath === relPath)) {
+      relPath = same[0].relPath;
+    }
+  }
+  const currentHash = await readChapterHashOnDisk(project, relPath);
+  const origin = originState(index, currentHash);
+  const status = candidateStatus(index, origin);
+  return {
+    origin,
+    status,
+    originDetail: describeCandidateOrigin(index, origin, relPath),
+  };
+}
+
+function isCandidateBucketDir(project: NovelProject, relFromTrashRoot: string): boolean {
+  const parts = relFromTrashRoot.split('/');
+  return parts.length === 2 && parts[1] === 'candidates' && (META_ROOT_DIRS.has(parts[0]) || parts[0] === project.novelDirName);
+}
+
 async function scanTrashDir(
   project: NovelProject,
   dirAbs: string,
+  relFromTrashRoot: string,
   depth: number,
-  out: RawTrashFile[]
+  out: RawTrashFile[],
+  outCandidates: string[]
 ): Promise<void> {
   if (depth > MAX_SCAN_DEPTH) {
     return;
@@ -454,8 +563,24 @@ async function scanTrashDir(
       continue;
     }
     const abs = path.join(dirAbs, entry.name);
+    const subRel = relFromTrashRoot ? `${relFromTrashRoot}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      await scanTrashDir(project, abs, depth + 1, out);
+      if (isCandidateBucketDir(project, subRel)) {
+        let children: import('node:fs').Dirent[];
+        try {
+          children = await fs.readdir(abs, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const child of children) {
+          if (child.isSymbolicLink() || !child.isDirectory() || isAtomicTempName(child.name)) {
+            continue;
+          }
+          outCandidates.push(toRelPosix(project.root, path.join(abs, child.name)));
+        }
+        continue;
+      }
+      await scanTrashDir(project, abs, subRel, depth + 1, out, outCandidates);
       continue;
     }
     if (!entry.isFile()) {
@@ -476,9 +601,37 @@ async function scanTrashDir(
   }
 }
 
+function buildCandidateSummary(
+  inspected: TrashedCandidateInspection,
+  recomputed?: { origin: OriginState; status: CandidateStatus }
+): TrashCandidateSummary {
+  const idx = inspected.index;
+  const partial = inspected.partial;
+  const base = idx?.base ?? partial?.base;
+  const latest = idx ? currentVersion(idx) : undefined;
+  const versionsCount = idx ? idx.versions.length : (partial?.versions?.length ?? inspected.numbers.length);
+  const updatedAt = idx ? (idx.last?.at ?? latest?.at ?? idx.createdAt) : partial?.createdAt;
+  return {
+    id: inspected.id ?? inspected.dirName,
+    valid: inspected.valid,
+    ...(inspected.damagedReason ? { damagedReason: inspected.damagedReason } : {}),
+    ...(idx?.mode ?? partial?.mode ? { mode: idx?.mode ?? partial?.mode } : {}),
+    ...(base?.no !== undefined ? { no: base.no } : {}),
+    ...(base?.title !== undefined ? { title: base.title } : {}),
+    ...(base?.relPath ? { targetPath: base.relPath } : {}),
+    ...(idx?.state ?? partial?.state ? { state: idx?.state ?? partial?.state } : {}),
+    ...(recomputed ? { status: recomputed.status, origin: recomputed.origin } : {}),
+    versionCount: versionsCount,
+    ...(latest ? { currentVersion: latest.n } : {}),
+    ...(idx?.applied ? { hasAppliedRecord: true } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  };
+}
+
 /** 列出工程回收站中的所有可找回文件（按删除时间降序，同时间按原路径升序）。 */
 export async function listTrashFiles(project: NovelProject): Promise<TrashEntryView[]> {
   const raw: RawTrashFile[] = [];
+  const rawCandidates: string[] = [];
   const seen = new Set<string>();
   const metaByRoot = new Map<string, TrashMetaMap>();
   for (const rootRel of trashRoots(project)) {
@@ -487,7 +640,7 @@ export async function listTrashFiles(project: NovelProject): Promise<TrashEntryV
       continue;
     }
     seen.add(abs);
-    await scanTrashDir(project, abs, 0, raw);
+    await scanTrashDir(project, abs, '', 0, raw, rawCandidates);
     metaByRoot.set(rootRel, await readTrashMetaMap(path.join(abs, TRASH_META_FILE)));
   }
   const siblingSet = new Set(raw.map((item) => item.trashRel));
@@ -512,6 +665,32 @@ export async function listTrashFiles(project: NovelProject): Promise<TrashEntryV
       ...(resolved.duplicateIndex !== undefined ? { duplicateIndex: resolved.duplicateIndex } : {}),
       ...(resolved.ambiguity ? { ambiguous: true } : {}),
     });
+  }
+  if (rawCandidates.length > 0) {
+    project.invalidate();
+    const chapters = await project.listChapters().catch(() => [] as Chapter[]);
+    for (const candTrashRel of rawCandidates) {
+      try {
+        const inspected = await inspectTrashedCandidate(project, candTrashRel);
+        const recomputed =
+          inspected.valid && inspected.index
+            ? await recomputeCandidateOrigin(project, inspected.index, chapters)
+            : undefined;
+        out.push({
+          entryType: 'candidate',
+          trashRel: inspected.trashRel,
+          originalPath: inspected.targetPath,
+          deletedAt: inspected.deletedAt,
+          size: inspected.size,
+          kind: 'other',
+          targetExists: inspected.targetExists,
+          ...(inspected.duplicateIndex !== undefined ? { duplicateIndex: inspected.duplicateIndex } : {}),
+          candidate: buildCandidateSummary(inspected, recomputed),
+        });
+      } catch {
+        // 扫描中途消失的候选稿目录按第 1 条容错跳过。
+      }
+    }
   }
   out.sort((a, b) => b.deletedAt - a.deletedAt || a.originalPath.localeCompare(b.originalPath, 'zh-CN'));
   return out;
@@ -621,6 +800,101 @@ async function analyzeRestoreScope(
   return { recoverable, unrecoverable };
 }
 
+/** 预览回收站中的整份候选稿（校验索引、原稿与全部版本指纹，按现稿重算冲突）。 */
+export async function previewTrashCandidate(project: NovelProject, trashRel: string): Promise<TrashPreviewView> {
+  const inspected = await inspectTrashedCandidate(project, trashRel);
+  let recomputed: { origin: OriginState; status: CandidateStatus; originDetail: string } | undefined;
+  if (inspected.valid && inspected.index) {
+    project.invalidate();
+    recomputed = await recomputeCandidateOrigin(project, inspected.index);
+  }
+
+  const summary = buildCandidateSummary(inspected, recomputed);
+  const idx = inspected.index;
+  const candidate: TrashCandidatePreview = {
+    ...summary,
+    ...(inspected.bundleHash ? { bundleHash: inspected.bundleHash } : {}),
+    ...(idx?.createdAt ? { createdAt: idx.createdAt } : {}),
+    ...(idx?.by ? { by: idx.by } : {}),
+    ...(idx?.from ? { from: idx.from } : {}),
+    ...(idx?.applied ? { applied: idx.applied } : {}),
+    ...(idx?.last ? { last: idx.last } : {}),
+    ...(recomputed ? { originDetail: recomputed.originDetail } : {}),
+    versions: idx
+      ? idx.versions.map((v) => ({
+          n: v.n,
+          op: v.op,
+          at: v.at,
+          ...(v.by ? { by: v.by } : {}),
+          words: v.words,
+          textHash: v.textHash,
+        }))
+      : [],
+  };
+
+  let previewable = false;
+  let content: string | undefined;
+  let truncated = false;
+  let unreadableReason: string | undefined;
+  if (inspected.valid && inspected.currentText !== undefined) {
+    previewable = true;
+    if (inspected.currentText.length > TRASH_PREVIEW_MAX_CHARS) {
+      content = inspected.currentText.slice(0, TRASH_PREVIEW_MAX_CHARS);
+      truncated = true;
+    } else {
+      content = inspected.currentText;
+    }
+  } else {
+    unreadableReason = inspected.damagedReason
+      ? `候选稿校验未通过（${inspected.damagedReason}），无法作为完整稿件恢复。`
+      : '候选稿校验未通过，无法预览完整正文。';
+  }
+
+  const recoverable: string[] = [];
+  const unrecoverable: string[] = [];
+  if (inspected.valid && idx && recomputed) {
+    const ref = formatCandidateRef(idx.id);
+    const basePart = idx.mode !== 'new' ? '、创建时原稿基线' : '';
+    recoverable.push(`整份候选稿 ${ref}（索引${basePart}与全部 ${idx.versions.length} 个版本）：恢复到 ${inspected.targetPath}`);
+    const stateText = idx.state === 'discarded' ? '已放弃' : '进行中';
+    const appliedText = idx.applied ? `，保留第 ${idx.applied.version} 版写回记录` : '';
+    recoverable.push(`保留原有状态（${stateText}${appliedText}）与操作记录，并按当前正文重算冲突`);
+    recoverable.push(`当前重算结果：${recomputed.originDetail}`);
+  } else {
+    recoverable.push('当前候选稿存在缺件或损坏，不能整份恢复；原件继续保留在回收站中。');
+  }
+  unrecoverable.push('清理前生成的匿名分享引用（blind share）保持失效，不会重新生效。');
+  unrecoverable.push('不会修改正式章节正文、正式改动账或 Git 自动同步范围。');
+
+  let blockedReason: string | undefined;
+  if (!inspected.valid) {
+    blockedReason = `候选稿缺件或损坏，无法整份恢复：${inspected.damagedReason ?? '校验未通过'}。原件已保留在回收站。`;
+  } else if (inspected.targetExists) {
+    blockedReason = `候选稿编号 ${formatCandidateRef(inspected.id!)} 已被现有候选稿占用，已停止恢复以免覆盖；请先处理或清理现有同号候选稿后再试。`;
+  }
+
+  return {
+    entryType: 'candidate',
+    trashRel: inspected.trashRel,
+    originalPath: inspected.targetPath,
+    deletedAt: inspected.deletedAt,
+    size: inspected.size,
+    kind: 'other',
+    ...(inspected.duplicateIndex !== undefined ? { duplicateIndex: inspected.duplicateIndex } : {}),
+    contentHash: inspected.bundleHash ?? '',
+    previewable,
+    ...(content !== undefined ? { content } : {}),
+    ...(truncated ? { truncated: true } : {}),
+    ...(unreadableReason ? { unreadableReason } : {}),
+    targetExists: inspected.targetExists,
+    targetDirty: false,
+    ...(blockedReason ? { blockedReason } : {}),
+    recoverable,
+    unrecoverable,
+    candidate,
+  };
+}
+
 /** 预览某条回收站文件的可读文本、目标路径、恢复范围与冲突/未保存阻断检查。 */
 export async function previewTrashFile(
   project: NovelProject,
@@ -631,6 +905,9 @@ export async function previewTrashFile(
   const normTrash = normalizeRel(trashRel);
   if (!normTrash || !isInTrash(project, normTrash) || isTrashInternalFile(normTrash)) {
     throw new Error(`不是回收站中的有效文件：${trashRel}`);
+  }
+  if (parseTrashedCandidateDir(project, normTrash)) {
+    return previewTrashCandidate(project, normTrash);
   }
   const abs = resolveInRoot(project.root, normTrash);
   let stat: import('node:fs').Stats;

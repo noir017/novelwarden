@@ -34,13 +34,15 @@ import {
   parseCandidateIndex,
 } from '../model/candidate';
 import { countWords, hash, isMissingFile, writeFileAtomic } from '../model/fs';
-import { trashPathFor } from '../model/project';
+import { LEGACY_NOVEL_DIRS, NOVEL_DIR, trashPathFor } from '../model/project';
 import type { NovelProject } from '../model/project';
-import { MAX_EDITABLE_BYTES } from './guard';
+import { MAX_EDITABLE_BYTES, resolveInRoot } from './guard';
+import { normalizeRel } from './kind';
 
 const INDEX_FILE = 'index.json';
 const BASE_FILE = 'base.txt';
 const VERSION_RE = /^v([1-9]\d{0,5})\.txt$/;
+const TRASH_CANDIDATE_DIR_RE = /^([a-z0-9]{6,16})(?:-([2-9]|[1-9]\d+))?$/;
 const versionFile = (n: number): string => `v${n}.txt`;
 
 /** 编号用的字：去掉看着像的 0/o、1/l/i。 */
@@ -293,6 +295,329 @@ export function trashCandidate(
     await fs.rename(dir, dest);
     notifyCandidatesChanged(project);
     return true;
+  });
+}
+
+// ---------------------------------------------------------------- 回收站整份校验与恢复（B3）
+
+export interface ParsedTrashedCandidateDir {
+  trashRel: string;
+  trashRoot: string;
+  dirName: string;
+  /** 去掉重名后缀后的合法稿号；目录名不合法时为 undefined。 */
+  id?: string;
+  duplicateIndex?: number;
+}
+
+export interface TrashedCandidateInspection {
+  trashRel: string;
+  dirName: string;
+  id?: string;
+  duplicateIndex?: number;
+  deletedAt: number;
+  size: number;
+  /** 恢复目标目录相对路径（`.novelwarden/candidates/<id>`）。 */
+  targetPath: string;
+  /** 目标稿号目录当前是否已被占用。 */
+  targetExists: boolean;
+  /** 索引、原稿基线与全部引用版本指纹是否完整通过校验。 */
+  valid: boolean;
+  damagedReason?: string;
+  index?: CandidateIndex;
+  partial?: Partial<CandidateIndex>;
+  /** 磁盘上扫描到的版本文件号（索引损坏时供展示）。 */
+  numbers: number[];
+  /** 整份候选稿的校验指纹（仅 `valid === true` 时存在）。 */
+  bundleHash?: string;
+  /** 当前版本正文（仅 `valid === true` 时存在，供回收站预览）。 */
+  currentText?: string;
+}
+
+export interface RestoreCandidateFromTrashOptions {
+  expectedBundleHash?: string;
+  /** 仅测试注入：在写入暂存目录完成、原子改名落点前触发，用于验证中途失败不留半份可用稿。 */
+  _beforePublish?: (stagingDir: string) => Promise<void> | void;
+}
+
+interface InspectedBundle extends TrashedCandidateInspection {
+  dirAbs: string;
+  verifiedFiles?: Array<{ name: string; bytes: Buffer }>;
+}
+
+function allTrashRoots(project: NovelProject): string[] {
+  return [...new Set([project.relPath(project.trashDir), ...[NOVEL_DIR, ...LEGACY_NOVEL_DIRS].map((d) => `${d}/.trash`)])];
+}
+
+function allMetaDirs(project: NovelProject): Set<string> {
+  return new Set([project.novelDirName, NOVEL_DIR, ...LEGACY_NOVEL_DIRS]);
+}
+
+/** 识别回收站中的候选稿目录（`<trashRoot>/<metaDir>/candidates/<dirName>`，精确三段，不含目录内单文件）。 */
+export function parseTrashedCandidateDir(project: NovelProject, trashRel: string): ParsedTrashedCandidateDir | undefined {
+  const norm = normalizeRel(trashRel);
+  if (!norm) {
+    return undefined;
+  }
+  for (const trashRoot of allTrashRoots(project)) {
+    if (!norm.startsWith(`${trashRoot}/`)) {
+      continue;
+    }
+    const rest = norm.slice(trashRoot.length + 1);
+    const parts = rest.split('/');
+    if (parts.length !== 3 || parts[1] !== 'candidates' || !allMetaDirs(project).has(parts[0])) {
+      return undefined;
+    }
+    const dirName = parts[2];
+    const m = TRASH_CANDIDATE_DIR_RE.exec(dirName);
+    if (m && CANDIDATE_ID_RE.test(m[1])) {
+      return {
+        trashRel: norm,
+        trashRoot,
+        dirName,
+        id: m[1],
+        ...(m[2] !== undefined ? { duplicateIndex: Number(m[2]) } : {}),
+      };
+    }
+    return { trashRel: norm, trashRoot, dirName };
+  }
+  return undefined;
+}
+
+async function pathExists(abs: string): Promise<boolean> {
+  try {
+    await fs.lstat(abs);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readRegularFileBytes(abs: string, what: string): Promise<{ ok: true; bytes: Buffer } | { ok: false; reason: string }> {
+  let stat: import('node:fs').Stats;
+  try {
+    stat = await fs.lstat(abs);
+  } catch (err) {
+    return { ok: false, reason: isMissingFile(err) ? `缺少${what}` : `${what}读不出来` };
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    return { ok: false, reason: `${what}不是普通文件` };
+  }
+  if (stat.size > MAX_EDITABLE_BYTES) {
+    return { ok: false, reason: `${what}超过 2 MB 上限` };
+  }
+  try {
+    return { ok: true, bytes: await fs.readFile(abs) };
+  } catch {
+    return { ok: false, reason: `${what}读不出来` };
+  }
+}
+
+async function inspectTrashedCandidateInternal(project: NovelProject, trashRel: string): Promise<InspectedBundle> {
+  const parsed = parseTrashedCandidateDir(project, trashRel);
+  if (!parsed) {
+    throw new CandidateError(`不是回收站中的候选稿目录：${trashRel}`, 'invalid');
+  }
+  const dirAbs = resolveInRoot(project.root, parsed.trashRel);
+  let dirStat: import('node:fs').Stats;
+  try {
+    dirStat = await fs.lstat(dirAbs);
+  } catch (err) {
+    if (isMissingFile(err)) {
+      throw new CandidateError('回收站中找不到该候选稿，可能已被恢复或移出。', 'notFound');
+    }
+    throw err;
+  }
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw new CandidateError(`不是可恢复的候选稿目录：${parsed.trashRel}`, 'invalid');
+  }
+
+  const entries = await fs.readdir(dirAbs, { withFileTypes: true });
+  const numbers = numbersIn(entries.filter((e) => e.isFile() && !e.isSymbolicLink()).map((e) => e.name));
+  let totalSize = 0;
+  for (const e of entries) {
+    if (e.isSymbolicLink() || !e.isFile()) {
+      continue;
+    }
+    try {
+      const st = await fs.lstat(path.join(dirAbs, e.name));
+      if (st.isFile() && !st.isSymbolicLink()) {
+        totalSize += st.size;
+      }
+    } catch {
+      // 忽略并发消失的文件（第 1 条）。
+    }
+  }
+
+  const deletedAt = Math.round(Math.max(dirStat.mtimeMs, dirStat.ctimeMs));
+  const targetId = parsed.id ?? parsed.dirName;
+  const targetPath = `${project.relPath(project.candidatesDir)}/${targetId}`;
+  const targetExists = parsed.id ? await pathExists(dirOf(project, parsed.id)) : false;
+  const baseInfo = {
+    dirAbs,
+    trashRel: parsed.trashRel,
+    dirName: parsed.dirName,
+    ...(parsed.id ? { id: parsed.id } : {}),
+    ...(parsed.duplicateIndex !== undefined ? { duplicateIndex: parsed.duplicateIndex } : {}),
+    deletedAt,
+    size: totalSize,
+    targetPath,
+    targetExists,
+    numbers,
+  };
+
+  if (!parsed.id) {
+    return { ...baseInfo, valid: false, damagedReason: '候选稿目录名不是合法稿号，无法确认恢复目标' };
+  }
+
+  const indexRead = await readRegularFileBytes(path.join(dirAbs, INDEX_FILE), `索引文件 ${INDEX_FILE}`);
+  if (!indexRead.ok) {
+    return { ...baseInfo, valid: false, damagedReason: indexRead.reason };
+  }
+  const parsedIndex = parseCandidateIndex(indexRead.bytes.toString('utf8'), parsed.id);
+  if (!parsedIndex.ok) {
+    return {
+      ...baseInfo,
+      valid: false,
+      damagedReason: `索引损坏（${parsedIndex.reason}）`,
+      partial: parsedIndex.partial,
+    };
+  }
+
+  const { index } = parsedIndex;
+  if (index.applied && !index.versions.some((v) => v.n === index.applied!.version)) {
+    return {
+      ...baseInfo,
+      valid: false,
+      damagedReason: `写回记录引用了不存在的第 ${index.applied.version} 版`,
+      index,
+    };
+  }
+
+  const verifiedFiles: Array<{ name: string; bytes: Buffer }> = [];
+  const bundleHasher = createHash('sha256');
+  bundleHasher.update(`${INDEX_FILE}\0`).update(indexRead.bytes).update('\0');
+
+  if (index.mode !== 'new') {
+    const baseRead = await readRegularFileBytes(path.join(dirAbs, BASE_FILE), `原稿文件 ${BASE_FILE}`);
+    if (!baseRead.ok) {
+      return { ...baseInfo, valid: false, damagedReason: baseRead.reason, index };
+    }
+    const baseText = baseRead.bytes.toString('utf8');
+    if (hash(baseText) !== index.base.fileHash) {
+      return { ...baseInfo, valid: false, damagedReason: `原稿文件 ${BASE_FILE} 与索引记录的指纹不符`, index };
+    }
+    if (index.base.textHash !== undefined && hash(baseText.trim()) !== index.base.textHash) {
+      return { ...baseInfo, valid: false, damagedReason: `原稿文件 ${BASE_FILE} 的正文指纹与索引不符`, index };
+    }
+    verifiedFiles.push({ name: BASE_FILE, bytes: baseRead.bytes });
+    bundleHasher.update(`${BASE_FILE}\0`).update(baseRead.bytes).update('\0');
+  }
+
+  let currentText = '';
+  const latestN = index.versions[index.versions.length - 1].n;
+  for (const v of index.versions) {
+    const vName = versionFile(v.n);
+    const vRead = await readRegularFileBytes(path.join(dirAbs, vName), `第 ${v.n} 版文件 ${vName}`);
+    if (!vRead.ok) {
+      return { ...baseInfo, valid: false, damagedReason: vRead.reason, index };
+    }
+    if (shaOf(vRead.bytes) !== v.sha) {
+      return { ...baseInfo, valid: false, damagedReason: `第 ${v.n} 版文件 ${vName} 内容已被改动（sha256 不匹配）`, index };
+    }
+    const vText = vRead.bytes.toString('utf8');
+    if (hash(vText) !== v.fileHash || hash(vText.trim()) !== v.textHash) {
+      return { ...baseInfo, valid: false, damagedReason: `第 ${v.n} 版文件 ${vName} 的指纹与索引不符`, index };
+    }
+    verifiedFiles.push({ name: vName, bytes: vRead.bytes });
+    bundleHasher.update(`${vName}\0`).update(vRead.bytes).update('\0');
+    if (v.n === latestN) {
+      currentText = vText;
+    }
+  }
+
+  // index.json 最后写入暂存目录，保证完整落盘语义一致。
+  verifiedFiles.push({ name: INDEX_FILE, bytes: indexRead.bytes });
+
+  return {
+    ...baseInfo,
+    valid: true,
+    index,
+    bundleHash: bundleHasher.digest('hex'),
+    currentText,
+    verifiedFiles,
+  };
+}
+
+/** 只读校验回收站中的候选稿目录（索引、原稿与全部版本指纹）。 */
+export async function inspectTrashedCandidate(project: NovelProject, trashRel: string): Promise<TrashedCandidateInspection> {
+  const { dirAbs: _dirAbs, verifiedFiles: _verifiedFiles, ...result } = await inspectTrashedCandidateInternal(project, trashRel);
+  return result;
+}
+
+/**
+ * 从回收站整份恢复候选稿（B3 专用通道，不经通用文件写入接口、不进改动账、不恢复旧匿名分享）：
+ * 1. 按目标稿号排队防并发/重复点击；
+ * 2. 完整复核索引、原稿基线与全部引用版本指纹及可选 `expectedBundleHash`；
+ * 3. 目标稿号已占用、缺件或损坏时拒绝并保留回收站原件；
+ * 4. 先把校验过的字节写入隐藏暂存目录（不匹配 `CANDIDATE_ID_RE`，不会暴露半份可用稿），再原子改名到 `candidates/<id>`；
+ * 5. 落点成功后移除回收站原目录并触发候选稿变更通知。
+ */
+export function restoreCandidateFromTrash(
+  project: NovelProject,
+  trashRel: string,
+  opts?: RestoreCandidateFromTrashOptions
+): Promise<CandidateIndex> {
+  const parsed = parseTrashedCandidateDir(project, trashRel);
+  if (!parsed || !parsed.id) {
+    return Promise.reject(new CandidateError(`不是可恢复的回收站候选稿目录：${trashRel}`, 'invalid'));
+  }
+  const candidateId = parsed.id;
+  const targetDir = dirOf(project, parsed.id);
+  return serialize(path.resolve(targetDir), async () => {
+    const inspected = await inspectTrashedCandidateInternal(project, parsed.trashRel);
+    if (!inspected.valid || !inspected.index || !inspected.verifiedFiles) {
+      throw new CandidateError(`候选稿缺件或损坏，已保留回收站原件：${inspected.damagedReason ?? '校验未通过'}`, 'damaged');
+    }
+    if (opts?.expectedBundleHash && inspected.bundleHash !== opts.expectedBundleHash) {
+      throw new CandidateError('回收站中的候选稿内容已变化，已停止恢复并保留原件；请重新预览后再试。', 'conflict');
+    }
+    await ensureRoot(project);
+    if (await pathExists(targetDir)) {
+      throw new CandidateError(`候选稿编号 ${formatCandidateRef(candidateId)} 已被现有候选稿占用，已停止恢复并保留回收站原件。`, 'conflict');
+    }
+
+    const stagingDir = path.join(project.candidatesDir, `.restore-${candidateId}-${randomBytes(4).toString('hex')}.nwtmp`);
+    try {
+      await fs.mkdir(stagingDir, { recursive: false });
+      for (const file of inspected.verifiedFiles) {
+        await fs.writeFile(path.join(stagingDir, file.name), file.bytes);
+      }
+      if (opts?._beforePublish) {
+        await opts._beforePublish(stagingDir);
+      }
+      if (await pathExists(targetDir)) {
+        throw new CandidateError(`候选稿编号 ${formatCandidateRef(candidateId)} 已被现有候选稿占用，已停止恢复并保留回收站原件。`, 'conflict');
+      }
+      await fs.rename(stagingDir, targetDir);
+    } catch (err) {
+      await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => undefined);
+      if (err instanceof CandidateError) {
+        throw err;
+      }
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'EEXIST' || code === 'ENOTEMPTY') {
+        throw new CandidateError(`候选稿编号 ${formatCandidateRef(candidateId)} 已被现有候选稿占用，已停止恢复并保留回收站原件。`, 'conflict');
+      }
+      throw err;
+    }
+
+    try {
+      await fs.rm(inspected.dirAbs, { recursive: true, force: true });
+    } catch {
+      // 候选稿已原子落盘，清理回收站副本偶发失败不回滚已恢复稿件（第 1 条）。
+    }
+    notifyCandidatesChanged(project);
+    return inspected.index;
   });
 }
 

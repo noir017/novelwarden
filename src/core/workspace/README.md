@@ -17,14 +17,14 @@
 | [history.ts](history.ts) | 历史版本：覆盖创作产物前按字节存旧版快照（`.novelwarden/history/`），搬家时快照跟随。 |
 | [checkpoints.ts](checkpoints.ts) | 存档点：整本内容寻址快照（`.novelwarden/checkpoints/`）、差异对比、保留裁剪与进程内排队。 |
 | [syncBase.ts](syncBase.ts) | 同步基线：同步那一刻的正文按同步指纹存在 `checkpoints/syncbase/`，供判微改与出改动清单；覆盖已同步正文前补存，没人记着的放 30 天后清（一天最多清一遍）。 |
-| [candidates.ts](candidates.ts) | 章节候选稿的版本存储（`.novelwarden/candidates/<编号>/`）：版本文件写下就不再动、索引原子换掉、一份稿一个队列；索引坏了只读不写。 |
+| [candidates.ts](candidates.ts) | 章节候选稿的版本存储（`.novelwarden/candidates/<编号>/`）：版本只追加、索引原子换掉、一份稿一个队列，支持从回收站校验并原子整份恢复。 |
 | [annotationFiles.ts](annotationFiles.ts) | 批注文件跟随被批文件改名/搬家（含章节伴生与细纲改标题），绝不覆盖、绝不抛。 |
 | [annotationFollow.ts](annotationFollow.ts) | 写盘时按改动前后差异平移批注位置并排队写回，绝不挡写盘。 |
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
 | [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库、临时文件、会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）默认挡在 Git 外面。 |
 | [gitLock.ts](gitLock.ts) | 自动同步的 git 被强杀留下的 `index.lock`：确认是自己留下、没人在用才清。 |
 | [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
-| [trash.ts](trash.ts) | 回收站原路径元数据（`.trash-meta.json`）、只读查询、文本预览、内容指纹与恢复范围/歧义/冲突分析（细纲区分文件本身与关联叙事线计划）。 |
+| [trash.ts](trash.ts) | 回收站原路径元数据（`.trash-meta.json`）、只读查询（含候选稿按稿件聚合）、文本预览、内容指纹与恢复范围/歧义/冲突分析。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
 | [handlers/setting.ts](handlers/setting.ts) | 架构文件（`config.md` / `premise.md`）按原文直接写，无记账。 |

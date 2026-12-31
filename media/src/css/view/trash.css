@@ -137,6 +137,11 @@
   color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
+.trash-badge-candidate {
+  background: rgba(56, 138, 52, 0.18);
+  color: var(--vscode-testing-iconPassed, #388a34);
+}
+
 .trash-detail {
   display: flex;
   flex-direction: column;
@@ -225,6 +230,18 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+
+.trash-version-list {
+  margin: 0;
+  padding: 6px 8px 6px 22px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.22));
+  border-radius: var(--radius);
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  word-break: break-word;
 }
 
 .trash-banner {
