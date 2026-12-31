@@ -36,6 +36,8 @@ export interface DialogSpec<T extends string> {
   buttons: DialogButton<T>[];
   /** `Esc` 回的值。 */
   cancel: T;
+  /** 外部中止信号（例如确认期间收到候选稿新版、正文改动或断线）：触发时立即关闭并返回 `cancel`。 */
+  signal?: AbortSignal;
 }
 
 let open = 0;
@@ -58,6 +60,10 @@ export function askDialog<T extends string>(spec: DialogSpec<T>): Promise<T> {
 
 function show<T extends string>(spec: DialogSpec<T>): Promise<T> {
   return new Promise<T>((resolve) => {
+    if (spec.signal?.aborted) {
+      resolve(spec.cancel);
+      return;
+    }
     const previous = document.activeElement as HTMLElement | null;
     const overlay = el('div', 'modal-overlay ed-dialog-overlay');
     const box = el('div', 'modal ed-dialog');
@@ -139,6 +145,9 @@ function show<T extends string>(spec: DialogSpec<T>): Promise<T> {
     };
 
     let done = false;
+    const onAbort = (): void => {
+      finish(spec.cancel);
+    };
     function finish(value: T): void {
       if (done) {
         return;
@@ -146,6 +155,7 @@ function show<T extends string>(spec: DialogSpec<T>): Promise<T> {
       done = true;
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('focusin', keepFocus, true);
+      spec.signal?.removeEventListener('abort', onAbort);
       overlay.remove();
       if (previous?.isConnected) {
         previous.focus();
@@ -155,6 +165,7 @@ function show<T extends string>(spec: DialogSpec<T>): Promise<T> {
 
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('focusin', keepFocus, true);
+    spec.signal?.addEventListener('abort', onAbort, { once: true });
     document.body.appendChild(overlay);
     primary?.focus();
   });

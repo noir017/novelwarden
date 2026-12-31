@@ -1,5 +1,5 @@
 /**
- * 编辑区「候选稿」只读审阅视图（B1.2 / B1.3 / B1.4）。
+ * 编辑区「候选稿」审阅视图（B1.2 / B1.3 / B1.4 / B2.2）。
  *
  * - **不对应文件的特殊标签**（`transient: true`，不进刷新恢复，不污染草稿备份与自动保存）：挂在 `.ed-stage` 上盖住正文区，
  *   复用阅读字体、字号、行距、版心与主题，正文纯文本渲染（`textContent`，防 XSS），可选中、复制、滚动，不弹软键盘。
@@ -9,14 +9,17 @@
  *   标题、版本、状态和全文始终来自同一份固定版本响应。
  * - **连读与位置记忆**：按章节列表顺序跨章连读（跳过无稿章，首尾禁用，切章回阅读模式）；按工程、稿号、版号与模式记住滚动位置，
  *   并在同章多份时优先恢复上次选过的稿件与版本；切书清空。收到新版或原稿变动时仅更新提示，不换掉当前正文与滚动位置。
+ * - **采纳与放弃确认（B2.2）**：按 B2.1 契约绑定所见章、稿号、版号、基线与正文指纹；确认前与提交前两次复核目标章编辑器未保存或保存中状态
+ *   （绝不代为保存、丢弃输入或离线排队）；确认期间收到新版、目标变动、编辑改动或断线即让旧确认失效；失败保留阅读位置，放弃后返回剩余稿件或来源页。
  */
 import { el, setHidden } from '../dom';
-import { windowProject } from '../globals';
-import type { CandidateReviewCommand, CandidateReviewTarget } from '../globals';
+import { showDrop, showMenuAt, toast, windowProject } from '../globals';
+import type { CandidateReviewCommand, CandidateReviewTarget, MenuItem } from '../globals';
 import { phoneScreen } from '../narrow';
 import type {
   CandidateComparisonSource,
   CandidateIndexEntry,
+  CandidateReviewAction,
   CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
@@ -25,7 +28,24 @@ import type {
   OriginState,
   OutMessage,
 } from '../protocol';
+import type { MenuEntry } from '../view/menubar';
 import { onMessage } from '../vscodeApi';
+import { onEditorChange } from './api';
+import {
+  buildApplyDialogSpec,
+  buildApplyMessage,
+  buildDiscardDialogSpec,
+  buildDiscardMessage,
+  captureActionSnapshot,
+  checkTargetEditorState,
+  evaluateApplyGate,
+  evaluateDiscardGate,
+  formatActionFailure,
+  formatApplySuccess,
+  formatDiscardSuccess,
+  targetChapterPaths,
+} from './candidateReviewAction';
+import type { ActionGateResult, BoundActionSnapshot, GateInput, TargetEditorBlocker } from './candidateReviewAction';
 import {
   defaultComparisonSource,
   hasComparisonOption,
@@ -37,6 +57,7 @@ import {
 import type { CandidateDiffStats } from './candidateReviewDiff';
 import {
   candidateReviewIndex,
+  candidateReviewIndexError,
   candidateReviewStops,
   candidatesForTarget,
   findCandidateEntry,
@@ -46,6 +67,7 @@ import {
 } from './candidateReviewIndex';
 import type { CandidateReviewStop } from './candidateReviewIndex';
 import { chapterIndex, onChapterIndex } from './chapterIndex';
+import { askDialog, isDialogOpen } from './dialog';
 import { claimRequest, newRequestId } from './replace';
 import { revealEditor } from './shell';
 import { activePane, paneOwning, panes, paneWithSpecial, registerSpecialTab } from './store';
@@ -98,6 +120,35 @@ const scrollPositions = new Map<string, number>();
 const lastSelectionByStop = new Map<string, { id: string; version: number }>();
 /** 当前 `.cr-scroll` 已渲染的内容签名：索引后台刷新未改正文时跳过重建，保住滚动位置与文字选区。 */
 let renderedBodySig: string | undefined;
+/** 与后端的连接状态（`nf-connection` 维护）；断线时禁止采纳与放弃，绝不离线排队。 */
+let online = true;
+
+interface ActiveConfirm {
+  snap: BoundActionSnapshot;
+  controller: AbortController;
+  invalidatedReason?: string;
+}
+
+interface ActionFlight {
+  requestId: string;
+  action: CandidateReviewAction;
+  id: string;
+  version: number;
+  snap: BoundActionSnapshot;
+}
+
+interface ActionFeedback {
+  tone: 'info' | 'warn' | 'error';
+  message: string;
+  code?: CandidateReviewErrorCode;
+  action?: CandidateReviewAction;
+  chapterPath?: string;
+  canCompareBase?: boolean;
+}
+
+let activeConfirm: ActiveConfirm | undefined;
+let actionFlight: ActionFlight | undefined;
+let actionFeedback: ActionFeedback | undefined;
 
 function currentProjectKey(): string {
   return windowProject() ?? '__default__';
@@ -146,6 +197,274 @@ function liveMeta(detail: CandidateReviewDetail, entry: CandidateIndexEntry | un
   return { latestVersion, newVersionArrived, liveIsCurrent, liveOrigin, removedFromOpen };
 }
 
+function invalidateActiveConfirm(reason: string, silent = false): void {
+  if (!activeConfirm) {
+    return;
+  }
+  if (!silent && !activeConfirm.invalidatedReason) {
+    activeConfirm.invalidatedReason = reason;
+  }
+  activeConfirm.controller.abort();
+}
+
+function currentGateInput(): GateInput {
+  const entry = currentEntry();
+  const chapter = resolveChapterEntry();
+  const live = currentDetail ? liveMeta(currentDetail, entry) : undefined;
+  const editorBlocker = checkTargetEditorState(currentDetail, entry, chapter);
+  return {
+    detail: currentDetail,
+    entry,
+    live,
+    online,
+    indexError: candidateReviewIndexError(),
+    busy: !!actionFlight || !!activeConfirm,
+    loading,
+    editorBlocker,
+  };
+}
+
+function currentApplyGate(): ActionGateResult {
+  return evaluateApplyGate(currentGateInput());
+}
+
+function currentDiscardGate(): ActionGateResult {
+  return evaluateDiscardGate(currentGateInput());
+}
+
+function currentTargetEditorBlocker(): TargetEditorBlocker | undefined {
+  return checkTargetEditorState(currentDetail, currentEntry(), resolveChapterEntry());
+}
+
+function moreMenuEntries(): MenuEntry[] {
+  const discardGate = currentDiscardGate();
+  const busy = !!actionFlight || !!activeConfirm;
+  const entries: MenuEntry[] = [];
+  if (selectedId && selectedVersion) {
+    entries.push({
+      label: '重新读取当前版本',
+      disabled: busy,
+      run: () => fetchCurrentDetail(),
+    });
+  }
+  entries.push({
+    label: '刷新候选稿列表',
+    run: () => requestCandidateIndexRefresh(),
+  });
+  entries.push({
+    label: '放弃这份稿…',
+    disabled: !discardGate.ok,
+    detail: discardGate.ok ? '作用于整份稿及其全部版本并撤销分享，正式正文不变' : discardGate.reason,
+    run: () => {
+      void triggerAction('discard');
+    },
+  });
+  return entries;
+}
+
+function moreMenuItems(): MenuItem[] {
+  const discardGate = currentDiscardGate();
+  const busy = !!actionFlight || !!activeConfirm;
+  const items: MenuItem[] = [];
+  if (selectedId && selectedVersion) {
+    items.push({ label: '重新读取当前版本', disabled: busy, run: () => fetchCurrentDetail() });
+  }
+  items.push({ label: '刷新候选稿列表', run: () => requestCandidateIndexRefresh() });
+  items.push({ sep: true });
+  items.push({
+    label: '放弃这份稿…',
+    danger: true,
+    disabled: !discardGate.ok,
+    run: () => {
+      void triggerAction('discard');
+    },
+  });
+  return items;
+}
+
+function openMoreMenu(anchor: HTMLElement): void {
+  const entries = moreMenuEntries();
+  if (!showDrop(entries, anchor, { title: tabTitle() })) {
+    const rect = anchor.getBoundingClientRect();
+    showMenuAt(moreMenuItems(), rect.right, rect.bottom);
+  }
+}
+
+async function triggerAction(action: CandidateReviewAction): Promise<void> {
+  const gate = action === 'apply' ? currentApplyGate() : currentDiscardGate();
+  if (!gate.ok || !currentDetail) {
+    if (!gate.ok) {
+      actionFeedback = { tone: 'warn', message: gate.reason, action };
+      toast(gate.reason, true);
+      render();
+    }
+    return;
+  }
+
+  const snap = captureActionSnapshot(action, currentDetail, currentEntry());
+  const controller = new AbortController();
+  const confirm: ActiveConfirm = { snap, controller };
+  activeConfirm = confirm;
+  render();
+
+  const spec =
+    action === 'apply'
+      ? buildApplyDialogSpec(snap, formatCount, controller.signal)
+      : buildDiscardDialogSpec(snap, controller.signal);
+  const answer = await askDialog(spec);
+
+  if (activeConfirm === confirm) {
+    activeConfirm = undefined;
+  }
+
+  if (confirm.invalidatedReason) {
+    actionFeedback = { tone: 'warn', message: confirm.invalidatedReason, action };
+    toast(confirm.invalidatedReason, true);
+    render();
+    return;
+  }
+
+  if (answer !== 'confirm') {
+    render();
+    return;
+  }
+
+  // 提交前最后一次复核：所见版本、连接状态、索引状态与编辑器未保存/保存中状态均不得变化。
+  if (!visible() || loading || !currentDetail || currentDetail.id !== snap.id || currentDetail.version !== snap.version) {
+    const msg = '当前审阅对象已变化，本次操作已中止。';
+    actionFeedback = { tone: 'warn', message: msg, action };
+    toast(msg, true);
+    render();
+    return;
+  }
+  const recheck = action === 'apply' ? currentApplyGate() : currentDiscardGate();
+  if (!recheck.ok) {
+    actionFeedback = { tone: 'warn', message: recheck.reason, action };
+    toast(recheck.reason, true);
+    render();
+    return;
+  }
+
+  const requestId = newRequestId(action === 'apply' ? 'cand-apply' : 'cand-discard');
+  actionFlight = { requestId, action, id: snap.id, version: snap.version, snap };
+  actionFeedback = undefined;
+  render();
+  host?.refresh();
+
+  post(action === 'apply' ? buildApplyMessage(requestId, snap) : buildDiscardMessage(requestId, snap));
+}
+
+function clearMemoryForCandidate(id: string): void {
+  const prefix = `${currentProjectKey()}\0${id}\0`;
+  for (const key of [...scrollPositions.keys()]) {
+    if (key.startsWith(prefix)) {
+      scrollPositions.delete(key);
+    }
+  }
+  for (const [stopKey, sel] of [...lastSelectionByStop.entries()]) {
+    if (sel.id === id) {
+      lastSelectionByStop.delete(stopKey);
+    }
+  }
+}
+
+function handleActionResult(msg: Extract<OutMessage, { type: 'candidateActionResult' }>): void {
+  if (!actionFlight || msg.requestId !== actionFlight.requestId || !claimRequest(msg.requestId)) {
+    return;
+  }
+  if (msg.action !== actionFlight.action || msg.id !== actionFlight.id || msg.version !== actionFlight.version) {
+    return;
+  }
+  const flight = actionFlight;
+  actionFlight = undefined;
+
+  if (!msg.ok) {
+    const message = formatActionFailure(msg.action, msg.errorCode, msg.error);
+    const chapterPath = resolveChapterEntry()?.chapterPath || flight.snap.targetPath || undefined;
+    const canCompareBase =
+      msg.action === 'apply' &&
+      msg.errorCode === 'conflict' &&
+      !!currentDetail?.baseAvailable &&
+      !baseDamagedIds.has(flight.id);
+    actionFeedback = {
+      tone: msg.errorCode === 'busy' || msg.errorCode === 'staleVersion' ? 'warn' : 'error',
+      message,
+      code: msg.errorCode,
+      action: msg.action,
+      chapterPath: msg.errorCode === 'conflict' ? chapterPath : undefined,
+      canCompareBase,
+    };
+    toast(message, true);
+    if (msg.errorCode === 'staleVersion' || msg.errorCode === 'notFound') {
+      requestCandidateIndexRefresh();
+    }
+    if (visible()) {
+      render();
+      host?.refresh();
+    }
+    return;
+  }
+
+  if (msg.action === 'apply') {
+    const formatted = formatApplySuccess(msg.apply);
+    toast(formatted.message, formatted.warn);
+    requestCandidateIndexRefresh();
+    if (msg.apply?.drifted) {
+      // 写后正文又变：保留警示，不拿候选稿覆盖编辑区，允许作者主动打开现稿核对。
+      actionFeedback = {
+        tone: 'warn',
+        message: formatted.message,
+        action: 'apply',
+        chapterPath: msg.apply.relPath || flight.snap.targetPath || undefined,
+      };
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
+      return;
+    }
+    if (msg.apply?.already) {
+      actionFeedback = { tone: 'info', message: formatted.message, action: 'apply' };
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
+      return;
+    }
+    clearMemoryForCandidate(flight.id);
+    const openPath = msg.apply?.relPath || flight.snap.targetPath;
+    if (openPath) {
+      openFilePreservingDraft(openPath);
+    } else if (visible()) {
+      actionFeedback = { tone: formatted.warn ? 'warn' : 'info', message: formatted.message, action: 'apply' };
+      render();
+      host?.refresh();
+    }
+    return;
+  }
+
+  // discard 成功：刷新索引；本章还有其他待审稿则切到剩余稿件列表，否则返回来源文件或章节列表。
+  const message = formatDiscardSuccess(flight.id, msg.discard);
+  toast(message);
+  clearMemoryForCandidate(flight.id);
+  requestCandidateIndexRefresh();
+
+  const remaining = currentList().filter((e) => e.id !== flight.id);
+  if (remaining.length > 0) {
+    const next = pickInitialEntry(remaining);
+    if (next) {
+      selectCandidate(next.id);
+      actionFeedback = { tone: 'info', message, action: 'discard' };
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
+      return;
+    }
+  }
+  exitReview();
+}
+
 // ---------------------------------------------------------------- 安装
 
 export function installCandidateReview(postMessage: (msg: InMessage) => void): void {
@@ -159,10 +478,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     }),
     show,
     hide,
-    menu: () => [
-      ...(selectedId && selectedVersion ? [{ label: '重新读取当前版本', run: () => fetchCurrentDetail() }] : []),
-      { label: '刷新候选稿列表', run: () => requestCandidateIndexRefresh() },
-    ],
+    menu: () => moreMenuItems(),
   });
 
   window.addEventListener('nf-candidate-review-query', (e) => {
@@ -174,6 +490,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
   });
 
   window.addEventListener('nf-workspace-reset', () => {
+    invalidateActiveConfirm('', true);
     resetState();
     const owner = paneWithSpecial(CANDIDATE_REVIEW_TAB);
     owner?.closeSpecial(CANDIDATE_REVIEW_TAB, { quiet: true });
@@ -188,7 +505,30 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
 
   window.addEventListener('nf-connection', (e) => {
     const state = (e as CustomEvent<{ state?: string }>).detail?.state;
-    if (state !== 'restored' || !visible()) {
+    if (state === 'lost') {
+      online = false;
+      invalidateActiveConfirm('与服务器断开连接，刚才的确认已失效；重连后请先核对再重试。');
+      if (actionFlight) {
+        actionFlight = undefined;
+        actionFeedback = {
+          tone: 'warn',
+          message: '操作发出后连接断开，结果未知（不会自动重发）。重连后请先核对正文与候选稿状态再决定是否重试。',
+        };
+        toast(actionFeedback.message, true);
+      }
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
+      return;
+    }
+    if (state !== 'restored') {
+      return;
+    }
+    online = true;
+    // 重连后只核对现状，绝不自动重发采纳或放弃请求。
+    requestCandidateIndexRefresh();
+    if (!visible()) {
       return;
     }
     // 断线重连后若此前详情或对比请求仍在途，发新请求重新核对并作废旧 requestId。
@@ -196,11 +536,14 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       fetchCurrentDetail();
     } else if (viewMode === 'compare' && compareLoading && compareSource) {
       requestComparison(compareSource);
+    } else {
+      render();
+      host?.refresh();
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (!visible() || e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) {
+    if (!visible() || isDialogOpen() || e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) {
       return;
     }
     const target = e.target as HTMLElement | null;
@@ -217,6 +560,26 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
   });
 
   onCandidateReviewIndex(() => {
+    if (activeConfirm) {
+      const snap = activeConfirm.snap;
+      const entry = findCandidateEntry(snap.id);
+      if (candidateReviewIndexError()) {
+        invalidateActiveConfirm('候选稿列表加载失败，刚才的确认已失效，请先重试刷新。');
+      } else if (candidateReviewIndex()?.initialized && !entry) {
+        invalidateActiveConfirm('这份候选稿已不在待审列表中（可能已采纳、放弃或清理），刚才的确认已失效。');
+      } else if (entry && entry.currentVersion > snap.version) {
+        invalidateActiveConfirm(`已交第 ${entry.currentVersion} 版，刚才对第 ${snap.version} 版的确认已失效，请查看新版后再决定。`);
+      } else if (
+        snap.action === 'apply' &&
+        entry &&
+        (entry.binding.kind === 'unmatched' ||
+          entry.origin === 'changed' ||
+          entry.origin === 'missing' ||
+          entry.origin === 'created')
+      ) {
+        invalidateActiveConfirm('目标章节状态已变化，刚才的确认已失效，请先核对现状。');
+      }
+    }
     if (visible()) {
       render();
     }
@@ -228,7 +591,57 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     }
   });
 
+  let lastEditorBlockerKey = '';
+  onEditorChange((ev) => {
+    const watched = targetChapterPaths(currentDetail, currentEntry(), resolveChapterEntry());
+    if (watched.length === 0) {
+      return;
+    }
+    if (ev.type === 'edit' && !watched.includes(ev.file.path)) {
+      return;
+    }
+    const blocker = currentTargetEditorBlocker();
+    const nextKey = blocker ? `${blocker.kind}:${blocker.path}` : '';
+    if (activeConfirm?.snap.action === 'apply' && blocker) {
+      invalidateActiveConfirm(`确认期间检测到原章编辑或保存状态变化：${blocker.reason}`);
+    }
+    if (nextKey !== lastEditorBlockerKey) {
+      lastEditorBlockerKey = nextKey;
+      if (visible()) {
+        render();
+      }
+    }
+  });
+
   onMessage((msg: OutMessage) => {
+    if (msg.type === 'candidateActionResult') {
+      handleActionResult(msg);
+      return;
+    }
+    if (
+      msg.type === 'editorSaved' ||
+      msg.type === 'editorConflict' ||
+      msg.type === 'editorDiskChanged' ||
+      msg.type === 'editorDiskGone' ||
+      msg.type === 'editorError'
+    ) {
+      if (activeConfirm?.snap.action === 'apply') {
+        const blocker = currentTargetEditorBlocker();
+        if (blocker) {
+          invalidateActiveConfirm(`确认期间检测到原章保存状态变化：${blocker.reason}`);
+        } else if (msg.type === 'editorDiskChanged' || msg.type === 'editorDiskGone' || msg.type === 'editorConflict') {
+          const watched = targetChapterPaths(currentDetail, currentEntry(), resolveChapterEntry());
+          const changedPath = msg.type === 'editorDiskChanged' ? msg.file.path : msg.path;
+          if (changedPath && watched.includes(changedPath)) {
+            invalidateActiveConfirm('确认期间目标章节磁盘内容发生变化，刚才的确认已失效，请先核对现状。');
+          }
+        }
+      }
+      if (visible()) {
+        render();
+      }
+      return;
+    }
     if (msg.type === 'candidateDetail') {
       // 严格校验 requestId 与当前选中目标：调换响应顺序时，迟到的旧响应必须丢弃。
       if (!claimRequest(msg.requestId) || msg.requestId !== waitingRequestId) {
@@ -316,6 +729,9 @@ function resetState(): void {
   loading = false;
   waitingRequestId = undefined;
   renderedBodySig = undefined;
+  activeConfirm = undefined;
+  actionFlight = undefined;
+  actionFeedback = undefined;
   baseDamagedIds.clear();
   scrollPositions.clear();
   lastSelectionByStop.clear();
@@ -391,6 +807,8 @@ function openReview(cmd: CandidateReviewCommand): void {
   if (!pane) {
     return;
   }
+  invalidateActiveConfirm('', true);
+  actionFeedback = undefined;
   saveCurrentScroll();
   rememberStopSelection();
   activeTarget = cmd.target;
@@ -435,6 +853,8 @@ function selectCandidate(id: string): void {
   if (!entry) {
     return;
   }
+  invalidateActiveConfirm('', true);
+  actionFeedback = undefined;
   saveCurrentScroll();
   selectedId = entry.id;
   selectedVersion = entry.currentVersion;
@@ -450,6 +870,8 @@ function selectVersion(version: number): void {
   if (!selectedId || !Number.isInteger(version) || version < 1) {
     return;
   }
+  invalidateActiveConfirm('', true);
+  actionFeedback = undefined;
   saveCurrentScroll();
   selectedVersion = version;
   currentDetail = undefined;
@@ -461,6 +883,8 @@ function selectVersion(version: number): void {
 }
 
 function navigateToStop(stop: CandidateReviewStop): void {
+  invalidateActiveConfirm('', true);
+  actionFeedback = undefined;
   saveCurrentScroll();
   rememberStopSelection();
   activeTarget = stop.target;
@@ -843,7 +1267,19 @@ function renderHead(container: HTMLElement): void {
   btnCand.setAttribute('aria-pressed', 'true');
 
   seg.append(btnChapter, btnPlot, btnDraft, btnCand);
-  container.append(left, seg);
+
+  const right = el('div', 'cr-head-right');
+  const moreBtn = el('button', 'icon-btn cr-more-btn', '⋯');
+  moreBtn.type = 'button';
+  moreBtn.title = '更多操作（含放弃这份稿）';
+  moreBtn.setAttribute('aria-label', '更多操作');
+  moreBtn.setAttribute('aria-haspopup', 'menu');
+  moreBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openMoreMenu(moreBtn);
+  });
+  right.append(seg, moreBtn);
+  container.append(left, right);
 }
 
 function renderControls(container: HTMLElement): void {
@@ -951,6 +1387,22 @@ function renderControls(container: HTMLElement): void {
 
     modeSeg.append(readBtn, cmpBtn);
     row.appendChild(modeSeg);
+
+    const applyGate = currentApplyGate();
+    const applying = actionFlight?.action === 'apply';
+    const applyBtn = el('button', 'primary cr-apply-btn', applying ? '正在采纳…' : '采纳为正文');
+    applyBtn.type = 'button';
+    applyBtn.disabled = !applyGate.ok;
+    applyBtn.title = applyGate.ok
+      ? currentDetail.mode === 'new' || currentDetail.baseHash === 'absent'
+        ? '确认后将此版本创建为正式正文'
+        : '确认后将此版本替换已保存正文（写入前会保存原稿）'
+      : applyGate.reason;
+    applyBtn.setAttribute('aria-label', applying ? '正在采纳为正文' : '采纳为正文');
+    applyBtn.addEventListener('click', () => {
+      void triggerAction('apply');
+    });
+    row.appendChild(applyBtn);
   }
 
   container.appendChild(row);
@@ -1056,6 +1508,52 @@ function renderNotices(container: HTMLElement): void {
   container.replaceChildren();
   const notices: HTMLElement[] = [];
 
+  if (!online) {
+    const bar = el('div', 'cr-notice is-warn cr-notice-offline');
+    bar.appendChild(
+      el('span', 'cr-notice-text', '与服务器断开连接：可继续只读浏览已载入内容，已暂停采纳与放弃（禁止离线排队）。')
+    );
+    notices.push(bar);
+  }
+
+  const idxErr = candidateReviewIndexError();
+  if (idxErr) {
+    const bar = el('div', 'cr-notice is-error cr-notice-index-error');
+    bar.appendChild(el('span', 'cr-notice-text', `候选稿加载失败：${idxErr}`));
+    const retry = el('button', 'chip-btn cr-index-retry-btn', '重试');
+    retry.type = 'button';
+    retry.addEventListener('click', () => requestCandidateIndexRefresh());
+    bar.appendChild(retry);
+    notices.push(bar);
+  }
+
+  if (actionFeedback) {
+    const fb = actionFeedback;
+    const bar = el('div', `cr-notice is-${fb.tone} cr-notice-action`);
+    bar.appendChild(el('span', 'cr-notice-text', fb.message));
+    if (fb.chapterPath) {
+      const openBtn = el('button', 'chip-btn cr-open-chapter-btn', '打开现有正文');
+      openBtn.type = 'button';
+      const targetPath = fb.chapterPath;
+      openBtn.addEventListener('click', () => openFilePreservingDraft(targetPath));
+      bar.appendChild(openBtn);
+    }
+    if (fb.canCompareBase) {
+      const cmpBtn = el('button', 'chip-btn cr-compare-base-btn', '对比原稿');
+      cmpBtn.type = 'button';
+      cmpBtn.addEventListener('click', () => requestComparison({ kind: 'base' }));
+      bar.appendChild(cmpBtn);
+    }
+    const closeBtn = el('button', 'chip-btn cr-dismiss-action-btn', '知道了');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => {
+      actionFeedback = undefined;
+      render();
+    });
+    bar.appendChild(closeBtn);
+    notices.push(bar);
+  }
+
   if (detailError) {
     const bar = el('div', 'cr-notice is-error');
     bar.appendChild(el('span', 'cr-notice-text', detailError.message));
@@ -1109,6 +1607,21 @@ function renderNotices(container: HTMLElement): void {
   if (currentDetail && !currentDetail.hasContent) {
     const bar = el('div', 'cr-notice is-warn cr-notice-empty');
     bar.appendChild(el('span', 'cr-notice-text', '等待交稿：当前版本还没有正文内容。'));
+    notices.push(bar);
+  }
+
+  const editorBlocker = currentDetail ? currentTargetEditorBlocker() : undefined;
+  if (editorBlocker) {
+    const bar = el('div', `cr-notice is-warn cr-notice-editor-${editorBlocker.kind}`);
+    bar.appendChild(el('span', 'cr-notice-text', editorBlocker.reason));
+    const chapter = resolveChapterEntry();
+    const backPath = chapter?.chapterPath || editorBlocker.path;
+    if (backPath && paneOwning(backPath)) {
+      const backBtn = el('button', 'chip-btn cr-goto-editor-btn', '切回正文处理');
+      backBtn.type = 'button';
+      backBtn.addEventListener('click', () => openFilePreservingDraft(backPath));
+      bar.appendChild(backBtn);
+    }
     notices.push(bar);
   }
 

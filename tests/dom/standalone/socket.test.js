@@ -229,3 +229,31 @@ describe('网络恢复、页面重新可见', { skip: JSDOM_SKIP }, () => {
     assert.equal(s.sockets.length, 2);
   });
 });
+
+describe('候选稿操作禁止离线排队', { skip: JSDOM_SKIP }, () => {
+  test('断线期间发出的 applyCandidate / discardCandidate 不进 outbox，重连后不补发', () => {
+    const s = setup();
+    s.sockets[0].open();
+    s.sockets[0].drop();
+    s.api.postMessage({
+      type: 'applyCandidate',
+      requestId: 'req-a1',
+      id: 'abc123',
+      version: 2,
+      baseHash: 'basehash',
+      expectedTextHash: 'texthash',
+    });
+    s.api.postMessage({
+      type: 'discardCandidate',
+      requestId: 'req-d1',
+      id: 'abc123',
+      version: 2,
+    });
+    s.api.postMessage({ type: 'requestCandidateIndex', requestId: 'req-i1' });
+    s.tick(1500);
+    s.sockets[1].open();
+    assert.equal(s.log.includes('applyCandidate'), false, 'applyCandidate 禁止离线排队');
+    assert.equal(s.log.includes('discardCandidate'), false, 'discardCandidate 禁止离线排队');
+    assert.equal(s.log.includes('requestCandidateIndex'), true, '只读刷新消息可照常发出');
+  });
+});

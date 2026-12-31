@@ -166,7 +166,7 @@ export function connect(): Socket {
     send(message) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(message));
-      } else {
+      } else if (!isNoOfflineQueueMessage(message)) {
         outbox.push(message);
       }
     },
@@ -180,6 +180,15 @@ function announce(state: 'lost' | 'restored'): void {
 /** 消息是不是 `{ type: 'ready' }`；outbox 里的消息未经类型收窄，这里只认形状。 */
 function isReadyMessage(message: unknown): boolean {
   return typeof message === 'object' && message !== null && (message as { type?: unknown }).type === 'ready';
+}
+
+/** 候选稿采纳/放弃禁止离线排队：断线时绝不暂存到 outbox 等重连自动补发。 */
+function isNoOfflineQueueMessage(message: unknown): boolean {
+  if (typeof message !== 'object' || message === null) {
+    return false;
+  }
+  const type = (message as { type?: unknown }).type;
+  return type === 'applyCandidate' || type === 'discardCandidate';
 }
 
 /**
