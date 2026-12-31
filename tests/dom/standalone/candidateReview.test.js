@@ -881,4 +881,333 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.last('requestCandidateDetail'), undefined, '返回全文不应重发详情请求');
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '盲写第一版全文，进入对比前不应自动读原稿。');
   });
+
+  test('B1.4：按章连读跳过无稿章、首尾禁用、记忆同章所选与滚动位置、切书清空', { skip: JSDOM_SKIP }, () => {
+    const base = sampleTree().plots[0];
+    const p1 = {
+      ...base,
+      no: 1,
+      label: '第 1 章 归途',
+      title: '归途',
+      volume: '',
+      relPath: 'chapters/001-归途.txt',
+      plotPath: '.novelwarden/summaries/001-归途.md',
+      plotExists: true,
+      chapterPath: 'chapters/001-归途.txt',
+      wordCount: 2000,
+      targetWords: 3000,
+      stage: 'synced',
+      stale: false,
+      hasDraft: false,
+    };
+    const p2 = {
+      ...base,
+      no: 2,
+      label: '第 2 章 夜渡',
+      title: '夜渡',
+      volume: '',
+      relPath: '.novelwarden/summaries/002-夜渡.md',
+      plotPath: '.novelwarden/summaries/002-夜渡.md',
+      plotExists: true,
+      chapterPath: '',
+      wordCount: 0,
+      targetWords: 3000,
+      stage: 'empty',
+      stale: false,
+      hasDraft: false,
+    };
+    const p3 = {
+      ...base,
+      no: 3,
+      label: '第 3 章 无稿章',
+      title: '无稿章',
+      volume: '',
+      relPath: 'chapters/003-无稿章.txt',
+      plotPath: '.novelwarden/summaries/003-无稿章.md',
+      plotExists: true,
+      chapterPath: 'chapters/003-无稿章.txt',
+      wordCount: 1800,
+      targetWords: 3000,
+      stage: 'synced',
+      stale: false,
+      hasDraft: false,
+    };
+
+    const ui = setupStandalone({ plots: [p1, p2, p3], chapters: [p1, p2, p3] });
+    const c2a = makeEntry({
+      id: 'c2a001',
+      no: 2,
+      title: '夜渡',
+      mode: 'new',
+      binding: { kind: 'plot', plotPath: p2.plotPath, volume: '' },
+      currentVersion: 2,
+      versionCount: 2,
+      updatedAt: '2026-12-28T11:00:00.000Z',
+    });
+    const c2b = makeEntry({
+      id: 'c2b002',
+      no: 2,
+      title: '夜渡',
+      mode: 'new',
+      binding: { kind: 'plot', plotPath: p2.plotPath, volume: '' },
+      currentVersion: 1,
+      versionCount: 1,
+      updatedAt: '2026-12-28T10:00:00.000Z',
+    });
+    const c4 = makeEntry({
+      id: 'c4only',
+      no: 4,
+      title: '晨雾',
+      mode: 'new',
+      binding: { kind: 'candidateOnly', volume: '' },
+      currentVersion: 1,
+      versionCount: 1,
+      updatedAt: '2026-12-28T12:00:00.000Z',
+    });
+
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({
+        openCount: 3,
+        items: [c4, c2a, c2b],
+        countsByPlotPath: { [p2.plotPath]: 2 },
+      }),
+    });
+
+    // 打开第 2 章（首站）：上一章禁用，下一章跳过第 3 章无稿章，直接指到第 4 章
+    ui.doc.querySelector('.row-candidate').click();
+    const req1 = ui.last('requestCandidateDetail');
+    assert.equal(req1.id, 'c2a001');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: req1.requestId,
+      id: 'c2a001',
+      version: 2,
+      detail: makeDetail({
+        id: 'c2a001',
+        no: 2,
+        title: '夜渡',
+        mode: 'new',
+        version: 2,
+        currentVersion: 2,
+        text: '第二章甲稿第二版全文。',
+        baseAvailable: false,
+        versions: [
+          { n: 2, op: 'edit', at: '2026-12-28T11:00:00.000Z', words: 1200, textHash: 'h2a2' },
+          { n: 1, op: 'create', at: '2026-12-28T10:00:00.000Z', words: 1000, textHash: 'h2a1' },
+        ],
+      }),
+    });
+
+    const prevBtn = () => ui.doc.querySelector('.cr-nav-prev');
+    const nextBtn = () => ui.doc.querySelector('.cr-nav-next');
+    assert.equal(prevBtn().disabled, true, '首站应禁用上一章');
+    assert.equal(nextBtn().disabled, false);
+    assert.match(nextBtn().textContent, /第 4 章/, '应跳过无稿第 3 章直接指向第 4 章');
+
+    // 切到第 2 章的另一份稿 c2b002 并滚动到 180
+    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
+    candSelect.value = 'c2b002';
+    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    const req2 = ui.last('requestCandidateDetail');
+    assert.equal(req2.id, 'c2b002');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: req2.requestId,
+      id: 'c2b002',
+      version: 1,
+      detail: makeDetail({
+        id: 'c2b002',
+        no: 2,
+        title: '夜渡',
+        mode: 'new',
+        version: 1,
+        currentVersion: 1,
+        text: '第二章乙稿正文。',
+        fileHash: 'fh-c2b',
+        baseAvailable: false,
+        versions: [{ n: 1, op: 'create', at: '2026-12-28T10:00:00.000Z', words: 900, textHash: 'h2b1' }],
+      }),
+    });
+    const scrollEl = ui.doc.querySelector('.cr-scroll');
+    scrollEl.scrollTop = 180;
+    scrollEl.dispatchEvent(new ui.window.Event('scroll'));
+
+    // 点「下一章候选稿 · 第 4 章」：到达末站，下一章禁用、上一章指向第 2 章
+    nextBtn().click();
+    const req4 = ui.last('requestCandidateDetail');
+    assert.equal(req4.id, 'c4only');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: req4.requestId,
+      id: 'c4only',
+      version: 1,
+      detail: makeDetail({
+        id: 'c4only',
+        no: 4,
+        title: '晨雾',
+        mode: 'new',
+        version: 1,
+        currentVersion: 1,
+        text: '第四章仅候选稿全文。',
+        fileHash: 'fh-c4',
+        baseAvailable: false,
+        versions: [{ n: 1, op: 'create', at: '2026-12-28T12:00:00.000Z', words: 1500, textHash: 'h4' }],
+      }),
+    });
+    assert.equal(nextBtn().disabled, true, '末站应禁用下一章');
+    assert.equal(prevBtn().disabled, false);
+    assert.match(prevBtn().textContent, /第 2 章/);
+    assert.equal(scrollEl.scrollTop, 0, '新章默认从顶部开始阅读');
+
+    // 点「上一章候选稿 · 第 2 章」：优先恢复上次读到的 c2b002 v1 及滚动位置 180
+    prevBtn().click();
+    const reqBack = ui.last('requestCandidateDetail');
+    assert.equal(reqBack.id, 'c2b002', '返回同章应优先恢复上次读到的稿件');
+    assert.equal(reqBack.version, 1);
+    ui.post({
+      type: 'candidateDetail',
+      requestId: reqBack.requestId,
+      id: 'c2b002',
+      version: 1,
+      detail: makeDetail({
+        id: 'c2b002',
+        no: 2,
+        title: '夜渡',
+        mode: 'new',
+        version: 1,
+        currentVersion: 1,
+        text: '第二章乙稿正文。',
+        fileHash: 'fh-c2b',
+        baseAvailable: false,
+        versions: [{ n: 1, op: 'create', at: '2026-12-28T10:00:00.000Z', words: 900, textHash: 'h2b1' }],
+      }),
+    });
+    assert.equal(scrollEl.scrollTop, 180, '返回同章同版应恢复上次滚动位置');
+
+    // 切书（nf-workspace-reset）：清空阅读位置与选稿记忆，屏蔽旧书在途响应
+    ui.window.dispatchEvent(new ui.window.Event('nf-workspace-reset'));
+    assert.ok(ui.doc.querySelector('.cr').classList.contains('hidden'), '切书后应关闭候选稿审阅视图');
+  });
+
+  test('B1.4：阅读期间收到新版提示且不换掉当前正文与滚动位置；移出待审不乱换稿；重连重发并屏蔽旧响应', { skip: JSDOM_SKIP }, () => {
+    const plot = {
+      no: 1,
+      label: '第 1 章 夜渡',
+      title: '夜渡',
+      volume: '',
+      relPath: 'chapters/001-夜渡.txt',
+      plotPath: '.novelwarden/summaries/001-夜渡.md',
+      plotExists: true,
+      chapterPath: 'chapters/001-夜渡.txt',
+      wordCount: 2000,
+      targetWords: 3000,
+      stage: 'synced',
+      stale: false,
+      hasDraft: false,
+    };
+    const ui = setupStandalone({ plots: [plot] });
+    const entryV3 = makeEntry({ id: 'live01', currentVersion: 3, versionCount: 3 });
+    ui.post({
+      type: 'candidateIndex',
+      seq: 5,
+      index: makeIndex({
+        openCount: 1,
+        items: [entryV3],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 1 },
+      }),
+    });
+
+    ui.doc.querySelector('.row-candidate').click();
+    const detReq = ui.last('requestCandidateDetail');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: detReq.requestId,
+      id: 'live01',
+      version: 3,
+      detail: makeDetail({
+        id: 'live01',
+        version: 3,
+        currentVersion: 3,
+        text: '作者正在细读的第三版正文。',
+        fileHash: 'fh-live-v3',
+      }),
+    });
+    const scrollEl = ui.doc.querySelector('.cr-scroll');
+    scrollEl.scrollTop = 240;
+    scrollEl.dispatchEvent(new ui.window.Event('scroll'));
+    const bodyNodeBefore = ui.doc.querySelector('.cr-body');
+
+    // 另一窗口返修交出第 4 版：保持当前第 3 版正文节点与 scrollTop 不动，提示「已交第 4 版」并翻成旧版
+    ui.post({
+      type: 'candidateIndex',
+      seq: 6,
+      index: makeIndex({
+        openCount: 1,
+        items: [makeEntry({ id: 'live01', currentVersion: 4, versionCount: 4, origin: 'changed' })],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 1 },
+      }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-body'), bodyNodeBefore, '收到新版不得重建当前正文 DOM');
+    assert.equal(ui.doc.querySelector('.cr-body').textContent, '作者正在细读的第三版正文。');
+    assert.equal(scrollEl.scrollTop, 240, '收到新版不得重置当前滚动位置');
+    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '旧版');
+    assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 4 版/);
+    assert.match(ui.doc.querySelector('.cr-notice-conflict').textContent, /原稿已变/);
+
+    // 迟到的旧 seq=4 索引必须被屏蔽
+    ui.post({
+      type: 'candidateIndex',
+      seq: 4,
+      index: makeIndex({ openCount: 0, items: [] }),
+    });
+    assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 4 版/, '旧 seq 不得覆盖较新快照');
+
+    // 另一窗口放弃或清理掉 live01，同时存在另一份稿 other2：不得自动替换成 other2
+    ui.post({
+      type: 'candidateIndex',
+      seq: 7,
+      index: makeIndex({
+        openCount: 1,
+        items: [makeEntry({ id: 'other2', currentVersion: 1, versionCount: 1 })],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 1 },
+      }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-body').textContent, '作者正在细读的第三版正文。');
+    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '已移出待审');
+    assert.match(ui.doc.querySelector('.cr-notice-gone').textContent, /不在待审列表/);
+
+    // 切去读 other2 期间断线重连：restored 触发重发新 requestId，旧 requestId 响应被屏蔽
+    ui.sent.length = 0;
+    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
+    candSelect.value = 'other2';
+    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    const beforeReconnect = ui.last('requestCandidateDetail');
+    assert.equal(beforeReconnect.id, 'other2');
+
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
+    const afterReconnect = ui.last('requestCandidateDetail');
+    assert.notEqual(afterReconnect.requestId, beforeReconnect.requestId, '重连后应发新 requestId 重新核对');
+
+    // 先回旧的 requestId：应被屏蔽
+    ui.post({
+      type: 'candidateDetail',
+      requestId: beforeReconnect.requestId,
+      id: 'other2',
+      version: 1,
+      detail: makeDetail({ id: 'other2', version: 1, currentVersion: 1, text: '断线前的旧响应。' }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-body'), null, '断线前的旧响应不得渲染');
+
+    // 再回新的 requestId：正常渲染
+    ui.post({
+      type: 'candidateDetail',
+      requestId: afterReconnect.requestId,
+      id: 'other2',
+      version: 1,
+      detail: makeDetail({ id: 'other2', version: 1, currentVersion: 1, text: '重连后的最新正文。' }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-body').textContent, '重连后的最新正文。');
+  });
 });

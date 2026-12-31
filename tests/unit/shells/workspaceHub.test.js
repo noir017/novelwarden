@@ -1121,3 +1121,73 @@ describe('在系统中打开', { skip: process.platform !== 'linux' ? '靠假的
     assert.match(w.last('toast').message, /没有能打开文件的系统程序/);
   });
 });
+
+describe('WorkspaceHub：候选稿跨窗口刷新、空窗口与切书隔离（B1.4）', () => {
+  test('空窗口发 requestCandidateIndex 静默吞掉，不弹错误 toast', async () => {
+    const empty = await openWindow();
+    empty.clear();
+    await empty.send({ type: 'requestCandidateIndex', requestId: 'empty-idx' });
+    assert.equal(empty.ofType('toast').length, 0);
+    assert.equal(empty.ofType('candidateIndex').length, 0);
+  });
+
+  test('同书双窗口共享候选稿索引刷新，另一本书窗口与切书后窗口不串稿', async () => {
+    const { createCandidate } = bundle.candidatesWs;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-hub-cand-sync-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.novelwarden'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.novelwarden', 'project.json'), JSON.stringify({ version: 1, title: '双窗刷新测试' }), 'utf8');
+      fs.mkdirSync(path.join(dir, 'chapters'), { recursive: true });
+
+      const pc = await openWindow(dir);
+      const phone = await openWindow(dir);
+      const other = await openWindow(projB);
+      pc.clear();
+      phone.clear();
+      other.clear();
+
+      const waitUntil = async (pred, timeoutMs = 2000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (Date.now() < deadline) {
+          if (pred()) return;
+          await sleep(20);
+        }
+      };
+
+      const projectA = pc.conn.runtime.project;
+      const created = await createCandidate(projectA, {
+        mode: 'new',
+        base: { no: 1, title: '甲章', relPath: 'chapters/001-甲章.txt', fileHash: 'absent' },
+        text: '甲书候选稿正文。',
+        by: '测试写手',
+        at: '2026-12-28T10:00:00.000Z',
+      });
+      await waitUntil(() => pc.ofType('candidateIndex').length >= 1 && phone.ofType('candidateIndex').length >= 1);
+
+      assert.ok(pc.ofType('candidateIndex').length >= 1, '桌面窗口应收到候选稿索引刷新');
+      assert.ok(phone.ofType('candidateIndex').length >= 1, '手机窗口应同步收到候选稿索引刷新');
+      assert.equal(
+        phone.last('candidateIndex').index.items.some((e) => e.id === created.id),
+        true
+      );
+      assert.equal(other.ofType('candidateIndex').length, 0, '另一本书窗口不得收到甲书候选稿索引');
+
+      // phone 切到 projB 后，甲书再交新稿不得发给 phone
+      await phone.send({ type: 'openFolder', path: projB });
+      pc.clear();
+      phone.clear();
+      const second = await createCandidate(projectA, {
+        mode: 'new',
+        base: { no: 2, title: '甲二章', relPath: 'chapters/002-甲二章.txt', fileHash: 'absent' },
+        text: '甲书第二章候选稿。',
+        by: '测试写手',
+        at: '2026-12-28T10:05:00.000Z',
+      });
+      await waitUntil(() => pc.ofType('candidateIndex').length >= 1);
+      assert.equal(pc.last('candidateIndex')?.index.items.some((e) => e.id === second.id), true);
+      assert.equal(phone.ofType('candidateIndex').length, 0, '切到乙书后的窗口不得再收到甲书候选稿推送');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

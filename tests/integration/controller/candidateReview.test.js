@@ -183,6 +183,8 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     await bundle.candidate.submitCandidate(env, { id: cTampered.id, version: 1 }, 'write', () => '原始未篡改正文。');
     fs.writeFileSync(path.join(project.candidatesDir, cTampered.id, 'v2.txt'), '被手工改坏的正文。', 'utf8');
     ids.tampered = cTampered.id;
+    // 等待夹具建稿触发的合并刷新落定，避免干扰首个用例的 resendFullState 计数断言。
+    await new Promise((r) => setTimeout(r, 100));
   });
 
   after(() => {
@@ -196,13 +198,13 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     const pushed = posted.filter((m) => m.type === 'candidateIndex');
     assert.equal(pushed.length, 1);
     assert.equal(pushed[0].requestId, undefined);
-    assert.equal(pushed[0].seq, 1);
+    assert.ok(pushed[0].seq >= 1);
     assert.equal(pushed[0].index.initialized, true);
 
     const next = await askIndex('req-seq-2');
     assert.equal(next.length, 1);
     assert.equal(next[0].requestId, 'req-seq-2');
-    assert.equal(next[0].seq, 2);
+    assert.equal(next[0].seq, pushed[0].seq + 1);
   });
 
   test('索引按稿号计数、按路径关联同号不同卷、歧义与坏索引单列、不含正文或分享引用', async () => {
@@ -422,5 +424,59 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     assert.equal(cmpTampered.errorCode, 'damaged');
 
     assert.deepEqual(snapshotFiles(t.dir), before, '只读版本对比全程不得写盘');
+  });
+
+  test('B1.4：连续交稿合并刷新索引且不触发全书重扫，正文变动与放弃/清理同步刷新', async () => {
+    const waitUntil = async (pred, timeoutMs = 2000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (pred()) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+    const env = makeEnv('连续交稿写手');
+    t.write('chapters/006-连读测试.txt', '第六章原始正文。');
+    project.invalidate();
+
+    // 先建立一次基线签名
+    await askIndex('idx-b14-base');
+    posted = [];
+
+    // 连续创建 + 3 次返修（共 4 次落盘）：走 onCandidatesChanged 合并刷新，不应触发 state/project 全书重扫
+    const created = await bundle.candidate.createFromChapter(env, 'chapters/006-连读测试.txt', 'copy');
+    await bundle.candidate.submitCandidate(env, { id: created.id, version: 1 }, 'write', () => '第六章第 2 版正文。');
+    await bundle.candidate.submitCandidate(env, { id: created.id, version: 2 }, 'write', () => '第六章第 3 版正文。');
+    await bundle.candidate.submitCandidate(env, { id: created.id, version: 3 }, 'write', () => '第六章第 4 版正文。');
+
+    await waitUntil(
+      () => posted.filter((m) => m.type === 'candidateIndex').at(-1)?.index.items.find((e) => e.id === created.id)?.currentVersion === 4
+    );
+    const idxMsgs = posted.filter((m) => m.type === 'candidateIndex');
+    assert.ok(idxMsgs.length >= 1 && idxMsgs.length < 4, `连续 4 次交稿应合并刷新（< 4 次），实际 ${idxMsgs.length}`);
+    assert.equal(posted.filter((m) => m.type === 'state').length, 0, '候选稿写入不应触发全书 pushState');
+    const latest = idxMsgs.at(-1);
+    const item = latest.index.items.find((e) => e.id === created.id);
+    assert.ok(item, '最新索引应包含新交稿件');
+    assert.equal(item.currentVersion, 4);
+    assert.equal(item.origin, 'same');
+    const seqAfterSubmit = latest.seq;
+
+    // 正式正文修改后 pushState：即使待审份数未变，原稿状态变为 changed 也必须推新索引
+    posted = [];
+    t.write('chapters/006-连读测试.txt', '第六章作者修改后的正文。');
+    await controller.pushState({ dedupe: true });
+    await waitUntil(() => posted.some((m) => m.type === 'candidateIndex'));
+    const afterEdit = posted.filter((m) => m.type === 'candidateIndex');
+    assert.equal(afterEdit.length, 1, '正文改动导致 origin 变化时应推一次新索引');
+    assert.ok(afterEdit[0].seq > seqAfterSubmit, 'seq 应单调递增');
+    assert.equal(afterEdit[0].index.items.find((e) => e.id === created.id)?.origin, 'changed');
+
+    // 放弃稿件：立即经合并刷新从待审列表移除
+    posted = [];
+    await bundle.candidate.discardCandidate(env, { id: created.id, version: 4 });
+    await waitUntil(() => posted.some((m) => m.type === 'candidateIndex'));
+    const afterDiscard = posted.filter((m) => m.type === 'candidateIndex');
+    assert.equal(afterDiscard.length, 1, '放弃后应推送更新后的索引');
+    assert.equal(afterDiscard[0].index.items.find((e) => e.id === created.id), undefined);
   });
 });

@@ -55,6 +55,44 @@ export type CandidateRecord =
 const dirOf = (project: NovelProject, id: string): string => path.join(project.candidatesDir, id);
 const shaOf = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
 
+/** 工程根（绝对路径）→ 候选稿变更订阅者；仅同一进程内生效，用于驱动索引合并刷新（B1.4）。 */
+const changeListeners = new Map<string, Set<() => void>>();
+
+/** 订阅指定工程的候选稿变更（创建、追加版本、写回、放弃、清理）。 */
+export function onCandidatesChanged(projectRoot: string, fn: () => void): () => void {
+  const key = path.resolve(projectRoot);
+  let set = changeListeners.get(key);
+  if (!set) {
+    set = new Set();
+    changeListeners.set(key, set);
+  }
+  set.add(fn);
+  return () => {
+    const current = changeListeners.get(key);
+    if (!current) {
+      return;
+    }
+    current.delete(fn);
+    if (current.size === 0) {
+      changeListeners.delete(key);
+    }
+  };
+}
+
+function notifyCandidatesChanged(project: NovelProject): void {
+  const set = changeListeners.get(path.resolve(project.root));
+  if (!set) {
+    return;
+  }
+  for (const fn of [...set]) {
+    try {
+      fn();
+    } catch {
+      // 通知监听器失败不阻断候选稿落盘（第 1 条）。
+    }
+  }
+}
+
 // ---------------------------------------------------------------- 读
 
 /** 读一份稿的索引；没有这份稿是 undefined。 */
@@ -185,6 +223,7 @@ export async function createCandidate(project: NovelProject, draft: NewCandidate
     last: { op: 'create', ok: true, at: draft.at, ...by },
   };
   await writeIndex(dir, index);
+  notifyCandidatesChanged(project);
   return index;
 }
 
@@ -211,6 +250,7 @@ export function updateCandidate<T>(project: NovelProject, id: string, fn: (s: Ca
     const commit = async (next: CandidateIndex): Promise<void> => {
       await writeIndex(dir, next);
       index = next;
+      notifyCandidatesChanged(project);
     };
     return fn({
       get index() {
@@ -251,6 +291,7 @@ export function trashCandidate(
     const dest = await trashPathFor(project, project.relPath(dir));
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.rename(dir, dest);
+    notifyCandidatesChanged(project);
     return true;
   });
 }

@@ -22,6 +22,7 @@ import { activeTasks, cancelTask, onTaskFinished, onTasksChanged, requestStop, v
 import { clearApiKey, promptForApiKey } from '../llm/registry';
 import { NovelProject } from '../model/project';
 import { Workspace } from '../workspace';
+import { onCandidatesChanged } from '../workspace/candidates';
 import { GitSyncManager } from '../workspace/gitSync';
 import { DeltaBatcher } from './deltaBatcher';
 import {
@@ -101,7 +102,13 @@ import {
 } from './checkpoints';
 import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
 import { pushExportBookPreview, runExportBookFor } from './exportBook';
-import { pushCandidateComparison, pushCandidateDetail, pushCandidateIndex } from './candidateReview';
+import {
+  disposeCandidateIndexRefresher,
+  pushCandidateComparison,
+  pushCandidateDetail,
+  pushCandidateIndex,
+  scheduleCandidateIndexRefresh,
+} from './candidateReview';
 import { editSensitiveWords, pushCheckTerms } from './check';
 import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
@@ -264,6 +271,16 @@ export class ChatController {
         }
       })
     );
+    // 候选稿变更（MCP/REST/托管代理/清理）独立触发轻量索引合并刷新，不经全书 watch 重扫（B1.4）。
+    const unsubCandidates = onCandidatesChanged(project.root, () => {
+      scheduleCandidateIndexRefresh(this);
+    });
+    this.subscriptions.push({
+      dispose: () => {
+        unsubCandidates();
+        disposeCandidateIndexRefresher(this);
+      },
+    });
     // 日志再落一份进工程库，重启之后仍查得到「昨晚那 76 章卡在哪」。
     // 开库是异步的，而 controller 可能在开完之前就被 dispose 掉（用户刚打开
     // 侧边栏又立刻关掉窗口）——那时必须就地退订，否则这个 sink 会永远挂着
@@ -459,7 +476,7 @@ export class ChatController {
     // 新连上的前端手上什么都没有：章节索引与体检词表不论变没变都推一份。
     this.pushChapterIndex(snap.chapters, true, to);
     await pushCheckTerms(this, { force: true, to });
-    await pushCandidateIndex(this, { to });
+    await pushCandidateIndex(this, { force: true, to });
     this.post({ type: 'tab', tab: this.tab }, to);
     this.post({ type: 'session', session: serializeSession(this.current) }, to);
     this.post({ type: 'attachments', items: this.pending.map(serializeAttachment) }, to);
@@ -768,7 +785,7 @@ export class ChatController {
         await runExportBookFor(this, msg.requestId, msg.scope, msg.overwrite, msg.dirty, msg.guard);
         return;
       case 'requestCandidateIndex':
-        await pushCandidateIndex(this, { requestId: msg.requestId });
+        await pushCandidateIndex(this, { requestId: msg.requestId, force: true });
         return;
       case 'requestCandidateDetail':
         await pushCandidateDetail(this, msg.requestId, msg.id, msg.version);
@@ -1140,6 +1157,8 @@ export class ChatController {
       }
       this.pushChapterIndex(snap.chapters);
       await pushCheckTerms(this);
+      // 正文保存、撤销、改名、外部修改或细纲落点变化后合并重算关联候选稿状态（签名未变不推）。
+      scheduleCandidateIndexRefresh(this);
     }
     if (await this.project.isInitialized()) {
       try {

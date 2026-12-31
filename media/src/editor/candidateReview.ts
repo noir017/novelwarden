@@ -1,5 +1,5 @@
 /**
- * 编辑区「候选稿」只读审阅视图（B1.2）。
+ * 编辑区「候选稿」只读审阅视图（B1.2 / B1.3 / B1.4）。
  *
  * - **不对应文件的特殊标签**（`transient: true`，不进刷新恢复，不污染草稿备份与自动保存）：挂在 `.ed-stage` 上盖住正文区，
  *   复用阅读字体、字号、行距、版心与主题，正文纯文本渲染（`textContent`，防 XSS），可选中、复制、滚动，不弹软键盘。
@@ -7,8 +7,11 @@
  *   仅候选稿的章节将「正文」「细纲」「草稿」置灰，绝不创建空文件。
  * - **防乱序覆盖**：每次 `requestCandidateDetail` 绑定唯一 `requestId` 与期望的 `(id, version)`；迟到或失配响应一律丢弃，
  *   标题、版本、状态和全文始终来自同一份固定版本响应。
+ * - **连读与位置记忆**：按章节列表顺序跨章连读（跳过无稿章，首尾禁用，切章回阅读模式）；按工程、稿号、版号与模式记住滚动位置，
+ *   并在同章多份时优先恢复上次选过的稿件与版本；切书清空。收到新版或原稿变动时仅更新提示，不换掉当前正文与滚动位置。
  */
 import { el, setHidden } from '../dom';
+import { windowProject } from '../globals';
 import type { CandidateReviewCommand, CandidateReviewTarget } from '../globals';
 import { phoneScreen } from '../narrow';
 import type {
@@ -33,10 +36,15 @@ import {
 } from './candidateReviewDiff';
 import type { CandidateDiffStats } from './candidateReviewDiff';
 import {
+  candidateReviewIndex,
+  candidateReviewStops,
   candidatesForTarget,
   findCandidateEntry,
   onCandidateReviewIndex,
+  requestCandidateIndexRefresh,
+  stopKeyOfTarget,
 } from './candidateReviewIndex';
+import type { CandidateReviewStop } from './candidateReviewIndex';
 import { chapterIndex, onChapterIndex } from './chapterIndex';
 import { claimRequest, newRequestId } from './replace';
 import { revealEditor } from './shell';
@@ -58,6 +66,7 @@ interface View {
   controls: HTMLElement;
   notices: HTMLElement;
   scroll: HTMLElement;
+  foot: HTMLElement;
 }
 
 let post: (msg: InMessage) => void = () => {};
@@ -83,6 +92,59 @@ const baseDamagedIds = new Set<string>();
 const diffExpanded = new Set<number>();
 let diffCurrent = -1;
 let diffStats: CandidateDiffStats | undefined;
+/** 本次打开工程期间按（工程、稿号、版号、模式）记住的滚动位置；切书清空。 */
+const scrollPositions = new Map<string, number>();
+/** 本次打开工程期间按（工程、章站）记住的上次所读稿件与版本；同章多份返回时优先恢复，失效不乱换。 */
+const lastSelectionByStop = new Map<string, { id: string; version: number }>();
+/** 当前 `.cr-scroll` 已渲染的内容签名：索引后台刷新未改正文时跳过重建，保住滚动位置与文字选区。 */
+let renderedBodySig: string | undefined;
+
+function currentProjectKey(): string {
+  return windowProject() ?? '__default__';
+}
+
+function scrollKey(id: string, version: number, mode: 'read' | 'compare'): string {
+  return `${currentProjectKey()}\0${id}\0${version}\0${mode}`;
+}
+
+function stopSelectionKey(stopKey: string): string {
+  return `${currentProjectKey()}\0${stopKey}`;
+}
+
+function saveCurrentScroll(): void {
+  if (!view || !visible() || loading || compareLoading || !currentDetail || !selectedId || !selectedVersion) {
+    return;
+  }
+  if (viewMode === 'compare' && !currentComparison) {
+    return;
+  }
+  scrollPositions.set(scrollKey(selectedId, selectedVersion, viewMode), view.scroll.scrollTop);
+}
+
+function rememberStopSelection(): void {
+  if (!activeTarget || !selectedId || !selectedVersion) {
+    return;
+  }
+  lastSelectionByStop.set(stopSelectionKey(stopKeyOfTarget(activeTarget)), {
+    id: selectedId,
+    version: selectedVersion,
+  });
+}
+
+function liveMeta(detail: CandidateReviewDetail, entry: CandidateIndexEntry | undefined): {
+  latestVersion: number;
+  newVersionArrived: boolean;
+  liveIsCurrent: boolean;
+  liveOrigin: OriginState;
+  removedFromOpen: boolean;
+} {
+  const latestVersion = Math.max(detail.currentVersion, entry?.currentVersion ?? 0);
+  const newVersionArrived = entry !== undefined && entry.currentVersion > detail.currentVersion;
+  const liveIsCurrent = detail.isCurrent && latestVersion <= detail.version;
+  const liveOrigin = entry?.origin ?? detail.origin;
+  const removedFromOpen = candidateReviewIndex()?.initialized === true && !entry;
+  return { latestVersion, newVersionArrived, liveIsCurrent, liveOrigin, removedFromOpen };
+}
 
 // ---------------------------------------------------------------- 安装
 
@@ -97,7 +159,10 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     }),
     show,
     hide,
-    menu: () => (selectedId && selectedVersion ? [{ label: '重新读取当前版本', run: () => fetchCurrentDetail() }] : []),
+    menu: () => [
+      ...(selectedId && selectedVersion ? [{ label: '重新读取当前版本', run: () => fetchCurrentDetail() }] : []),
+      { label: '刷新候选稿列表', run: () => requestCandidateIndexRefresh() },
+    ],
   });
 
   window.addEventListener('nf-candidate-review-query', (e) => {
@@ -117,6 +182,37 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       view.controls.replaceChildren();
       view.notices.replaceChildren();
       view.scroll.replaceChildren();
+      view.foot.replaceChildren();
+    }
+  });
+
+  window.addEventListener('nf-connection', (e) => {
+    const state = (e as CustomEvent<{ state?: string }>).detail?.state;
+    if (state !== 'restored' || !visible()) {
+      return;
+    }
+    // 断线重连后若此前详情或对比请求仍在途，发新请求重新核对并作废旧 requestId。
+    if (loading && selectedId && selectedVersion) {
+      fetchCurrentDetail();
+    } else if (viewMode === 'compare' && compareLoading && compareSource) {
+      requestComparison(compareSource);
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (!visible() || e.key !== 'Escape' || e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+    const target = e.target as HTMLElement | null;
+    if (target && !view?.root.contains(target) && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) {
+      return;
+    }
+    if (viewMode === 'compare') {
+      e.preventDefault();
+      exitCompareMode();
+    } else {
+      e.preventDefault();
+      exitReview();
     }
   });
 
@@ -146,6 +242,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       if (msg.detail) {
         currentDetail = msg.detail;
         detailError = undefined;
+        rememberStopSelection();
       } else {
         currentDetail = undefined;
         detailError = {
@@ -218,7 +315,10 @@ function resetState(): void {
   detailError = undefined;
   loading = false;
   waitingRequestId = undefined;
+  renderedBodySig = undefined;
   baseDamagedIds.clear();
+  scrollPositions.clear();
+  lastSelectionByStop.clear();
   resetCompareState();
 }
 
@@ -291,15 +391,33 @@ function openReview(cmd: CandidateReviewCommand): void {
   if (!pane) {
     return;
   }
+  saveCurrentScroll();
+  rememberStopSelection();
   activeTarget = cmd.target;
   const entries = currentList();
-  const chosen = pickInitialEntry(entries);
-  selectedId = chosen?.id ?? (cmd.target.kind === 'candidate' ? cmd.target.candidateId : undefined);
-  selectedVersion = chosen?.currentVersion ?? (selectedId ? 1 : undefined);
+  const selKey = stopSelectionKey(stopKeyOfTarget(cmd.target));
+  const remembered = lastSelectionByStop.get(selKey);
+  const rememberedEntry = remembered ? entries.find((e) => e.id === remembered.id) : undefined;
+  if (remembered && rememberedEntry) {
+    selectedId = rememberedEntry.id;
+    selectedVersion =
+      remembered.version >= 1 && remembered.version <= rememberedEntry.currentVersion
+        ? remembered.version
+        : rememberedEntry.currentVersion;
+  } else {
+    if (remembered) {
+      lastSelectionByStop.delete(selKey);
+    }
+    const chosen = pickInitialEntry(entries);
+    selectedId = chosen?.id ?? (cmd.target.kind === 'candidate' ? cmd.target.candidateId : undefined);
+    selectedVersion = chosen?.currentVersion ?? (selectedId ? 1 : undefined);
+  }
   currentDetail = undefined;
   detailError = undefined;
   waitingRequestId = undefined;
+  renderedBodySig = undefined;
   resetCompareState();
+  rememberStopSelection();
 
   pane.openSpecial(CANDIDATE_REVIEW_TAB, { focus: false });
   revealEditor();
@@ -317,11 +435,14 @@ function selectCandidate(id: string): void {
   if (!entry) {
     return;
   }
+  saveCurrentScroll();
   selectedId = entry.id;
   selectedVersion = entry.currentVersion;
   currentDetail = undefined;
   detailError = undefined;
+  renderedBodySig = undefined;
   resetCompareState();
+  rememberStopSelection();
   fetchCurrentDetail();
 }
 
@@ -329,20 +450,62 @@ function selectVersion(version: number): void {
   if (!selectedId || !Number.isInteger(version) || version < 1) {
     return;
   }
+  saveCurrentScroll();
   selectedVersion = version;
   currentDetail = undefined;
   detailError = undefined;
+  renderedBodySig = undefined;
   resetCompareState();
+  rememberStopSelection();
   fetchCurrentDetail();
+}
+
+function navigateToStop(stop: CandidateReviewStop): void {
+  saveCurrentScroll();
+  rememberStopSelection();
+  activeTarget = stop.target;
+  const selKey = stopSelectionKey(stop.key);
+  const remembered = lastSelectionByStop.get(selKey);
+  const rememberedEntry = remembered ? stop.entries.find((e) => e.id === remembered.id) : undefined;
+  if (remembered && rememberedEntry) {
+    selectedId = rememberedEntry.id;
+    selectedVersion =
+      remembered.version >= 1 && remembered.version <= rememberedEntry.currentVersion
+        ? remembered.version
+        : rememberedEntry.currentVersion;
+  } else {
+    if (remembered) {
+      lastSelectionByStop.delete(selKey);
+    }
+    const chosen = pickInitialEntry(stop.entries);
+    selectedId = chosen?.id;
+    selectedVersion = chosen?.currentVersion ?? (selectedId ? 1 : undefined);
+  }
+  currentDetail = undefined;
+  detailError = undefined;
+  waitingRequestId = undefined;
+  renderedBodySig = undefined;
+  // 切章回到阅读模式。
+  resetCompareState();
+  rememberStopSelection();
+  if (selectedId && selectedVersion) {
+    fetchCurrentDetail();
+  } else {
+    loading = false;
+    render();
+  }
+  host?.refresh();
 }
 
 function exitCompareMode(): void {
   if (viewMode === 'read') {
     return;
   }
+  saveCurrentScroll();
   viewMode = 'read';
   waitingCompareRequestId = undefined;
   compareLoading = false;
+  renderedBodySig = undefined;
   render();
 }
 
@@ -350,7 +513,9 @@ function enterCompareMode(): void {
   if (!currentDetail || !hasComparisonOption(currentDetail)) {
     return;
   }
+  saveCurrentScroll();
   viewMode = 'compare';
+  renderedBodySig = undefined;
   if (
     currentComparison &&
     compareSource &&
@@ -447,8 +612,12 @@ function ensureView(pane: Pane): View {
     const controls = el('div', 'cr-controls');
     const notices = el('div', 'cr-notices');
     const scroll = el('div', 'cr-scroll');
-    root.append(head, controls, notices, scroll);
-    view = { root, head, controls, notices, scroll };
+    const foot = el('div', 'cr-foot');
+    scroll.addEventListener('scroll', () => {
+      saveCurrentScroll();
+    });
+    root.append(head, controls, notices, scroll, foot);
+    view = { root, head, controls, notices, scroll, foot };
   }
   if (view.root.parentElement !== stage) {
     stage.appendChild(view.root);
@@ -464,6 +633,7 @@ function show(pane: Pane): void {
 }
 
 function hide(): void {
+  saveCurrentScroll();
   if (view) {
     setHidden(view.root, true);
   }
@@ -472,6 +642,8 @@ function hide(): void {
 // ---------------------------------------------------------------- 退出与切回正式面
 
 function exitReview(): void {
+  saveCurrentScroll();
+  rememberStopSelection();
   const pane = host;
   if (!pane) {
     return;
@@ -573,6 +745,7 @@ function render(): void {
   renderControls(view.controls);
   renderNotices(view.notices);
   renderBody(view.scroll);
+  renderFooter(view.foot);
   syncCompareNav(view.controls);
 }
 
@@ -607,14 +780,18 @@ function renderHead(container: HTMLElement): void {
     pill.textContent = '读取失败';
     pill.classList.add('is-error');
   } else if (currentDetail) {
-    if (!currentDetail.isCurrent) {
+    const live = liveMeta(currentDetail, entry);
+    if (live.removedFromOpen) {
+      pill.textContent = '已移出待审';
+      pill.classList.add('is-warn');
+    } else if (!live.liveIsCurrent) {
       pill.textContent = '旧版';
       pill.classList.add('is-warn');
     } else if (!currentDetail.hasContent) {
       pill.textContent = '等待交稿';
       pill.classList.add('is-warn');
     } else {
-      const st = originStatusText(currentDetail.origin, currentDetail.mode);
+      const st = originStatusText(live.liveOrigin, currentDetail.mode);
       pill.textContent = st.label;
       pill.classList.add(`is-${st.cls}`);
     }
@@ -739,7 +916,8 @@ function renderControls(container: HTMLElement): void {
 
   const metaParts: string[] = [];
   if (currentDetail) {
-    metaParts.push(`第 ${currentDetail.version} / ${currentDetail.currentVersion} 版`);
+    const live = liveMeta(currentDetail, currentEntry());
+    metaParts.push(`第 ${currentDetail.version} / ${live.latestVersion} 版`);
     if (currentDetail.by) {
       metaParts.push(`交稿：${currentDetail.by}`);
     }
@@ -888,20 +1066,44 @@ function renderNotices(container: HTMLElement): void {
     notices.push(bar);
   }
 
-  if (currentDetail && !currentDetail.isCurrent) {
-    const bar = el('div', 'cr-notice is-warn cr-notice-stale');
-    bar.appendChild(
-      el(
-        'span',
-        'cr-notice-text',
-        `正在看第 ${currentDetail.version} 版，最新版为第 ${currentDetail.currentVersion} 版。`
-      )
-    );
-    const latestBtn = el('button', 'chip-btn cr-latest-btn', '查看最新版');
-    latestBtn.type = 'button';
-    latestBtn.addEventListener('click', () => selectVersion(currentDetail!.currentVersion));
-    bar.appendChild(latestBtn);
-    notices.push(bar);
+  const entry = currentEntry();
+  if (currentDetail) {
+    const live = liveMeta(currentDetail, entry);
+    if (live.removedFromOpen) {
+      const bar = el('div', 'cr-notice is-warn cr-notice-gone');
+      bar.appendChild(
+        el('span', 'cr-notice-text', '这份候选稿已不在待审列表中（可能已采纳、放弃或清理），当前内容仅供只读参考。')
+      );
+      notices.push(bar);
+    } else if (live.newVersionArrived) {
+      const bar = el('div', 'cr-notice is-warn cr-notice-stale cr-notice-new-version');
+      bar.appendChild(
+        el(
+          'span',
+          'cr-notice-text',
+          `已交第 ${live.latestVersion} 版，当前仍显示第 ${currentDetail.version} 版。`
+        )
+      );
+      const latestBtn = el('button', 'chip-btn cr-latest-btn', '查看新版');
+      latestBtn.type = 'button';
+      latestBtn.addEventListener('click', () => selectVersion(live.latestVersion));
+      bar.appendChild(latestBtn);
+      notices.push(bar);
+    } else if (!live.liveIsCurrent) {
+      const bar = el('div', 'cr-notice is-warn cr-notice-stale');
+      bar.appendChild(
+        el(
+          'span',
+          'cr-notice-text',
+          `正在看第 ${currentDetail.version} 版，最新版为第 ${live.latestVersion} 版。`
+        )
+      );
+      const latestBtn = el('button', 'chip-btn cr-latest-btn', '查看最新版');
+      latestBtn.type = 'button';
+      latestBtn.addEventListener('click', () => selectVersion(live.latestVersion));
+      bar.appendChild(latestBtn);
+      notices.push(bar);
+    }
   }
 
   if (currentDetail && !currentDetail.hasContent) {
@@ -910,13 +1112,13 @@ function renderNotices(container: HTMLElement): void {
     notices.push(bar);
   }
 
-  const entry = currentEntry();
   if (entry?.binding.kind === 'unmatched') {
     const bar = el('div', 'cr-notice is-warn cr-notice-conflict');
     bar.appendChild(el('span', 'cr-notice-text', `待核对：${entry.binding.detail}`));
     notices.push(bar);
   } else if (currentDetail) {
-    const st = originStatusText(currentDetail.origin, currentDetail.mode);
+    const live = liveMeta(currentDetail, entry);
+    const st = originStatusText(live.liveOrigin, currentDetail.mode);
     if (st.notice) {
       const bar = el('div', `cr-notice is-${st.cls === 'warn' ? 'warn cr-notice-conflict' : 'info'}`);
       bar.appendChild(el('span', 'cr-notice-text', st.notice));
@@ -928,7 +1130,44 @@ function renderNotices(container: HTMLElement): void {
   container.append(...notices);
 }
 
+function computeBodySig(): string {
+  if (loading) {
+    return 'loading';
+  }
+  if (detailError) {
+    return `err:${detailError.code ?? ''}:${detailError.message}`;
+  }
+  if (!currentDetail) {
+    return 'empty';
+  }
+  if (viewMode === 'compare') {
+    if (compareLoading) {
+      return 'cmp-loading';
+    }
+    if (compareError) {
+      return `cmp-err:${compareError.code ?? ''}:${compareError.message}`;
+    }
+    if (!compareSource) {
+      return `cmp-none:${currentDetail.id}:${baseDamagedIds.has(currentDetail.id)}`;
+    }
+    if (!currentComparison) {
+      return 'cmp-wait';
+    }
+    const expanded = [...diffExpanded].sort((a, b) => a - b).join(',');
+    return `cmp:${currentDetail.id}@${currentDetail.version}:${currentComparison.compareHash}:${JSON.stringify(currentComparison.source)}:${expanded}`;
+  }
+  if (!currentDetail.hasContent) {
+    return `no-content:${currentDetail.id}@${currentDetail.version}`;
+  }
+  return `read:${currentDetail.id}@${currentDetail.version}:${currentDetail.fileHash}`;
+}
+
 function renderBody(container: HTMLElement): void {
+  const nextSig = computeBodySig();
+  if (nextSig === renderedBodySig && container.firstElementChild) {
+    return;
+  }
+  renderedBodySig = nextSig;
   container.replaceChildren();
   diffStats = undefined;
   if (loading) {
@@ -945,6 +1184,9 @@ function renderBody(container: HTMLElement): void {
   }
   if (viewMode === 'compare') {
     renderCompareBody(container, currentDetail);
+    if (currentComparison && selectedId && selectedVersion) {
+      container.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'compare')) ?? 0;
+    }
     return;
   }
   if (!currentDetail.hasContent) {
@@ -956,6 +1198,58 @@ function renderBody(container: HTMLElement): void {
   body.setAttribute('aria-label', '候选稿全文（只读）');
   body.textContent = currentDetail.text;
   container.appendChild(body);
+  if (selectedId && selectedVersion) {
+    container.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'read')) ?? 0;
+  }
+}
+
+function renderFooter(container: HTMLElement): void {
+  container.replaceChildren();
+  const stops = candidateReviewStops(chapterIndex(), candidateReviewIndex());
+  if (stops.length === 0) {
+    setHidden(container, true);
+    return;
+  }
+  const currentKey = activeTarget ? stopKeyOfTarget(activeTarget) : undefined;
+  let idx = currentKey ? stops.findIndex((s) => s.key === currentKey) : -1;
+  if (idx < 0 && selectedId) {
+    idx = stops.findIndex((s) => s.entries.some((e) => e.id === selectedId));
+  }
+  const prevStop = idx > 0 ? stops[idx - 1] : undefined;
+  const nextStop = idx >= 0 && idx < stops.length - 1 ? stops[idx + 1] : undefined;
+
+  const prevBtn = el(
+    'button',
+    'chip-btn cr-nav-btn cr-nav-prev',
+    prevStop ? `‹ 上一章候选稿 · 第 ${prevStop.no} 章` : '‹ 上一章候选稿'
+  );
+  prevBtn.type = 'button';
+  prevBtn.disabled = !prevStop;
+  prevBtn.title = prevStop
+    ? `跳到第 ${prevStop.no} 章${prevStop.title ? ` ${prevStop.title}` : ''} 的候选稿`
+    : '已是第一章有待审候选稿的章节';
+  prevBtn.setAttribute('aria-label', prevBtn.title);
+  if (prevStop) {
+    prevBtn.addEventListener('click', () => navigateToStop(prevStop));
+  }
+
+  const nextBtn = el(
+    'button',
+    'chip-btn cr-nav-btn cr-nav-next',
+    nextStop ? `下一章候选稿 · 第 ${nextStop.no} 章 ›` : '下一章候选稿 ›'
+  );
+  nextBtn.type = 'button';
+  nextBtn.disabled = !nextStop;
+  nextBtn.title = nextStop
+    ? `跳到第 ${nextStop.no} 章${nextStop.title ? ` ${nextStop.title}` : ''} 的候选稿`
+    : '已是最后一章有待审候选稿的章节';
+  nextBtn.setAttribute('aria-label', nextBtn.title);
+  if (nextStop) {
+    nextBtn.addEventListener('click', () => navigateToStop(nextStop));
+  }
+
+  setHidden(container, false);
+  container.append(prevBtn, nextBtn);
 }
 
 function renderCompareBody(container: HTMLElement, detail: CandidateReviewDetail): void {
