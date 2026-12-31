@@ -2,6 +2,7 @@
 
 - 评估日期：2026-12-27
 - 对应待办：`todo` #35（仅离线取证，未调用付费模型，未修改 `src/core/context/builder.ts` 消息顺序）
+- 可复跑离线对照与结果记录模板（D1 补齐）：[scripts/eval-discuss-prefix-cache.js](../../../scripts/eval-discuss-prefix-cache.js)、[2026-12-31-discuss-prefix-cache-experiment.md](2026-12-31-discuss-prefix-cache-experiment.md)
 - 核对基线源码：
   - `src/core/context/builder.ts:201-307`（`assembleMessages`）
   - `src/core/context/recipes.ts:80-95`（`MODE_RECIPES.discuss`）
