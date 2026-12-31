@@ -712,3 +712,69 @@ button.project-tab.active {
   margin: 2px 0 2px 18px;
   font-size: 0.82em;
 }
+
+/* ---- 章节候选稿入口（B1.2） ---- */
+
+.row-candidate {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  font-size: 0.78em;
+  padding: 1px 6px;
+  color: var(--vscode-charts-blue, #4daafc);
+  border-color: color-mix(in srgb, var(--vscode-charts-blue, #4daafc) 45%, transparent);
+}
+
+.row-candidate.is-conflict {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+  border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 50%, transparent);
+}
+
+.row-candidate-only .row-label {
+  font-style: italic;
+}
+
+.stage-candidate-only {
+  color: var(--vscode-descriptionForeground);
+  border-color: var(--vscode-panel-border);
+}
+
+.row-candidate-section {
+  margin-top: 6px;
+  padding: 4px 10px 2px 16px;
+  font-size: 0.8em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+  border-top: 1px solid var(--vscode-panel-border);
+}
+
+.row-candidate-unmatched .meta {
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-candidate-error,
+.row-candidate-damaged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 5px 10px 5px 16px;
+  font-size: 0.84em;
+}
+
+.row-candidate-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.row-candidate-damaged {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.row-candidate-error-text,
+.row-candidate-damaged-text {
+  flex: 1 1 140px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -10,11 +10,13 @@
  * 以及「文风与摘要」那两行悬停才亮的「重建」「从正文提取」之类——它们不是文件管理区。
  */
 import { el as mk } from '../../dom';
-import { commandChapterLedger, queryChapterLedger } from '../../globals';
+import { commandCandidateReview, commandChapterLedger, queryCandidateReview, queryChapterLedger } from '../../globals';
 import type { MenuItem } from '../../globals';
 import { FINALIZE_CALLS, LORE_ENTRY_CALLS, PLOT_STAGE_LABEL, TRANSCRIBED_CALLS, describeCalls } from '../../protocol';
 import type {
   ArchitectureRow,
+  CandidateDamagedEntry,
+  CandidateIndexEntry,
   CastConflictView,
   CastEntry,
   CreationTarget,
@@ -54,6 +56,18 @@ import { showProjectTab } from './tabs';
 import type { ProjectTab } from './tabs';
 import { foldedVolumes, indentOf, lastTree, loreView, openFolders, openGroups } from './treeState';
 import { openChapterMessage } from '../../narrow';
+import {
+  ambiguousCandidates,
+  candidateIndexError,
+  candidateOnlyGroups,
+  candidatesForPlot,
+  damagedCandidates,
+  describeOriginShort,
+  hasConflictCandidate,
+  matchesCandidateOnlyFilter,
+  retryCandidateIndex,
+} from './candidates';
+import type { CandidateOnlyGroup } from './candidates';
 
 /**
  * 失败标记。有未解决的失败记录时插在文件名之前，鼠标移上去看原因
@@ -265,6 +279,31 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
       : '未写';
   row.appendChild(mk('span', 'meta', words + (p.hasDraft ? ' · 草稿' : '')));
 
+  // 待审候选稿标记（B1.2）：独立按钮，点击不触发章名的打开动作，不改变正式章数与字数。
+  const canReview = queryCandidateReview();
+  const plotCandidates = canReview ? candidatesForPlot(p) : [];
+  if (plotCandidates.length > 0) {
+    const conflict = hasConflictCandidate(plotCandidates);
+    const btnText = plotCandidates.length > 1 ? `候选稿 ${plotCandidates.length}` : '候选稿';
+    const btn = mk('button', `chip-btn row-candidate${conflict ? ' is-conflict' : ''}`, btnText);
+    btn.type = 'button';
+    const reasons = [...new Set(plotCandidates.map((c) => describeOriginShort(c.origin, c.mode)))].join('、');
+    btn.title = `审阅本章 ${plotCandidates.length} 份待审候选稿（${reasons}）`;
+    btn.setAttribute('aria-label', btn.title);
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      commandCandidateReview({
+        kind: 'chapter',
+        ...(p.chapterPath ? { chapterPath: p.chapterPath } : {}),
+        ...(p.plotExists && p.plotPath ? { plotPath: p.plotPath } : {}),
+        no: p.no,
+        volume: p.volume,
+        title: p.title || p.label,
+      });
+    });
+    row.appendChild(btn);
+  }
+
   if (p.no === nextNo) {
     const go = mk('button', 'chip-btn row-go', '去写这一章');
     go.title = '进入这一章：对话页切到它，接着写正文或讨论';
@@ -283,6 +322,20 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
     }
     if (p.plotExists) {
       items.push({ label: '打开细纲', run: () => openPath(p.plotPath) });
+    }
+    if (plotCandidates.length > 0) {
+      items.push({
+        label: plotCandidates.length > 1 ? `审阅候选稿（${plotCandidates.length} 份）` : '审阅候选稿',
+        run: () =>
+          commandCandidateReview({
+            kind: 'chapter',
+            ...(p.chapterPath ? { chapterPath: p.chapterPath } : {}),
+            ...(p.plotExists && p.plotPath ? { plotPath: p.plotPath } : {}),
+            no: p.no,
+            volume: p.volume,
+            title: p.title || p.label,
+          }),
+      });
     }
     items.push(
       { sep: true },
@@ -355,6 +408,167 @@ function buildPlotRow(p: ProjectPlotNode, nextNo: number, depth = 0): HTMLElemen
 let drawnPlots = new Map<string, { from: string; row: HTMLElement }>();
 
 /**
+ * 仅候选稿的章节行（B1.2）：无正文与细纲，按卷与章号插入列表，不挂 `data-plot`。
+ * 点章名或「阅读」按钮均只打开只读候选稿审阅视图，绝不调用普通文件接口、绝不创建空文件。
+ */
+function buildCandidateOnlyRow(group: CandidateOnlyGroup, depth = 0): HTMLElement {
+  const row = mk('div', 'row row-candidate-only');
+  row.dataset.candidateOnly = `${group.volume}\0${group.no}`;
+  row.style.paddingLeft = `${indentOf(depth)}px`;
+
+  const dot = mk('span', 'dot', '·');
+  dot.title = '仅有待审候选稿，尚未创建正式正文或细纲';
+  row.appendChild(dot);
+
+  const labelText = group.title ? `第 ${group.no} 章 ${group.title}` : `第 ${group.no} 章`;
+  const openReview = () =>
+    commandCandidateReview({
+      kind: 'candidateOnly',
+      volume: group.volume,
+      no: group.no,
+      title: group.title || labelText,
+    });
+
+  const label = mk('span', 'row-label', labelText);
+  label.title = `${labelText}\n仅有 ${group.entries.length} 份待审候选稿，点击阅读全文（不创建空文件）`;
+  label.tabIndex = 0;
+  label.setAttribute('role', 'button');
+  label.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openReview();
+  });
+  label.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openReview();
+    }
+  });
+  row.appendChild(label);
+
+  const stage = mk('span', 'row-stage stage-candidate-only', '仅候选稿');
+  stage.title = '未创建正式正文或细纲，不计入正式章数与字数';
+  row.appendChild(stage);
+
+  const conflict = hasConflictCandidate(group.entries);
+  const btnText = group.entries.length > 1 ? `候选稿 ${group.entries.length}` : '阅读';
+  const btn = mk('button', `chip-btn row-candidate${conflict ? ' is-conflict' : ''}`, btnText);
+  btn.type = 'button';
+  btn.title = `阅读 ${labelText} 的 ${group.entries.length} 份待审候选稿`;
+  btn.setAttribute('aria-label', btn.title);
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openReview();
+  });
+  row.appendChild(btn);
+
+  onContextMenu(row, () => [{ label: '阅读候选稿', run: openReview }]);
+  return row;
+}
+
+/** 章节列表末尾的「待核对」「损坏候选稿」及索引加载失败重试条。 */
+function buildCandidateTailRows(extraUnmatched: CandidateOnlyGroup[]): HTMLElement[] {
+  const rows: HTMLElement[] = [];
+  const loadErr = candidateIndexError();
+  if (loadErr) {
+    const errRow = mk('div', 'row row-candidate-error');
+    const text = mk('span', 'row-candidate-error-text', `候选稿加载失败：${loadErr}`);
+    const retry = mk('button', 'chip-btn row-candidate-retry', '重试');
+    retry.type = 'button';
+    retry.addEventListener('click', (e) => {
+      e.stopPropagation();
+      retryCandidateIndex();
+    });
+    errRow.append(text, retry);
+    rows.push(errRow);
+  }
+
+  const ambiguous: CandidateIndexEntry[] = [
+    ...ambiguousCandidates(),
+    ...extraUnmatched.flatMap((g) => g.entries),
+  ];
+  if (ambiguous.length > 0) {
+    const head = mk('div', 'row row-candidate-section', `待核对候选稿 · ${ambiguous.length} 份`);
+    head.title = '原章消失、同号歧义或分卷无法确认的候选稿，可只读核对';
+    rows.push(head);
+    for (const entry of ambiguous) {
+      const row = mk('div', 'row row-candidate-unmatched');
+      row.dataset.candidateId = entry.id;
+      row.style.paddingLeft = `${indentOf(1)}px`;
+      const volPrefix = entry.volume ? `${entry.volume} · ` : '';
+      const titleText = entry.title ? `${volPrefix}第 ${entry.no} 章 ${entry.title}` : `${volPrefix}第 ${entry.no} 章`;
+      const detail = entry.binding.kind === 'unmatched' ? entry.binding.detail : describeOriginShort(entry.origin, entry.mode);
+      const openOne = () => commandCandidateReview({ kind: 'candidate', candidateId: entry.id });
+
+      const label = mk('span', 'row-label', titleText);
+      label.title = `${titleText}（${entry.id}）\n${detail}`;
+      label.tabIndex = 0;
+      label.setAttribute('role', 'button');
+      label.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openOne();
+      });
+      label.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openOne();
+        }
+      });
+      row.appendChild(label);
+
+      const meta = mk('span', 'meta', detail);
+      meta.title = detail;
+      row.appendChild(meta);
+
+      const btn = mk('button', 'chip-btn row-candidate is-conflict', '阅读');
+      btn.type = 'button';
+      btn.title = `只读查看待核对候选稿 ${entry.id}`;
+      btn.setAttribute('aria-label', btn.title);
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openOne();
+      });
+      row.appendChild(btn);
+
+      onContextMenu(row, () => [{ label: '阅读候选稿', run: openOne }]);
+      rows.push(row);
+    }
+  }
+
+  const damaged: CandidateDamagedEntry[] = damagedCandidates();
+  if (damaged.length > 0) {
+    const ids = damaged.map((d) => d.id).join('、');
+    const row = mk('div', 'row row-candidate-damaged');
+    row.title = damaged.map((d) => `${d.id}：${d.reason}`).join('\n');
+    row.appendChild(mk('span', 'row-candidate-damaged-text', `候选稿索引异常（${damaged.length} 份）：${ids}`));
+    rows.push(row);
+  }
+
+  return rows;
+}
+
+/** 按章号升序把正式章节行与仅候选稿行合并成同一段列表。 */
+function mergeChapterAndCandidateRows(
+  plots: ProjectPlotNode[],
+  candGroups: CandidateOnlyGroup[],
+  rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement,
+  depth: number
+): HTMLElement[] {
+  const rows: HTMLElement[] = [];
+  let pi = 0;
+  let ci = 0;
+  while (pi < plots.length || ci < candGroups.length) {
+    if (ci >= candGroups.length || (pi < plots.length && plots[pi].no <= candGroups[ci].no)) {
+      rows.push(rowOf(plots[pi], depth));
+      pi += 1;
+    } else {
+      rows.push(buildCandidateOnlyRow(candGroups[ci], depth));
+      ci += 1;
+    }
+  }
+  return rows;
+}
+
+/**
  * 章节组的全部行。没分卷就是扁平列表，顺序即章号。
  *
  * 每存一次盘后端就推一棵新树，几百章里通常只变了一章：没变的章接着用原来那个节点，不重建。
@@ -365,7 +579,10 @@ export function buildChapterRows(
 ): HTMLElement[] {
   const old = drawnPlots;
   drawnPlots = new Map();
+  const canReview = queryCandidateReview();
   const rowOf = (p: ProjectPlotNode, depth = 0): HTMLElement => {
+    const cands = canReview ? candidatesForPlot(p) : [];
+    const candSig = cands.map((c) => `${c.id}@${c.currentVersion}:${c.origin}`);
     // buildPlotRow 用到的全在这里：多画一样别的东西，这里也要跟着加。
     const from = JSON.stringify([
       p,
@@ -373,6 +590,8 @@ export function buildChapterRows(
       depth,
       tree.failures?.[p.chapterPath],
       tree.failures?.[p.plotPath],
+      canReview,
+      candSig,
     ]);
     const was = old.get(p.relPath);
     const row = was?.from === from ? was.row : buildPlotRow(p, tree.nextChapterNo, depth);
@@ -380,11 +599,25 @@ export function buildChapterRows(
     drawnPlots.set(p.relPath, { from, row });
     return row;
   };
+
+  const allCandOnly = canReview ? candidateOnlyGroups() : [];
+  const visibleCandOnly = match ? allCandOnly.filter(matchesCandidateOnlyFilter) : allCandOnly;
+
   if (tree.volumes.length > 0) {
-    return buildVolumeRows(tree, rowOf, match);
+    const { rows, orphanGroups } = buildVolumeRows(tree, rowOf, visibleCandOnly, match);
+    if (canReview && !match) {
+      rows.push(...buildCandidateTailRows(orphanGroups));
+    } else if (canReview && orphanGroups.length > 0) {
+      rows.push(...orphanGroups.map((g) => buildCandidateOnlyRow(g, 0)));
+    }
+    return rows;
   }
   const list = match ? tree.plots.filter(match) : tree.plots;
-  return list.map((p) => rowOf(p));
+  const rows = mergeChapterAndCandidateRows(list, visibleCandOnly, rowOf, 0);
+  if (canReview && !match) {
+    rows.push(...buildCandidateTailRows([]));
+  }
+  return rows;
 }
 
 /**
@@ -397,16 +630,23 @@ export function buildChapterRows(
 function buildVolumeRows(
   tree: ProjectTree,
   rowOf: (p: ProjectPlotNode, depth: number) => HTMLElement,
+  candOnlyGroups: CandidateOnlyGroup[],
   match?: (p: ProjectPlotNode) => boolean
-): HTMLElement[] {
+): { rows: HTMLElement[]; orphanGroups: CandidateOnlyGroup[] } {
   const rows: HTMLElement[] = [];
+  const volumeNames = new Set(tree.volumes.map((v) => v.name));
+  const orphanGroups = candOnlyGroups.filter((g) => !volumeNames.has(g.volume));
   for (const v of tree.volumes) {
+    const volCands = candOnlyGroups.filter((g) => g.volume === v.name);
     if (match) {
       const plots = tree.plots.filter((p) => p.volume === v.name && match(p));
-      if (plots.length === 0) {
+      if (plots.length === 0 && volCands.length === 0) {
         continue;
       }
-      rows.push(buildVolumeRow(v, tree.chaptersRoot, true, plots.length), ...plots.map((p) => rowOf(p, 1)));
+      rows.push(
+        buildVolumeRow(v, tree.chaptersRoot, true, plots.length),
+        ...mergeChapterAndCandidateRows(plots, volCands, rowOf, 1)
+      );
       continue;
     }
     rows.push(buildVolumeRow(v, tree.chaptersRoot));
@@ -415,12 +655,12 @@ function buildVolumeRows(
     }
     const plots = tree.plots.filter((p) => p.volume === v.name);
     rows.push(
-      ...(plots.length === 0
+      ...(plots.length === 0 && volCands.length === 0
         ? [emptyRow(v.latest ? '（空卷：接下来新建的章落在这里）' : '（空卷）', 1)]
-        : plots.map((p) => rowOf(p, 1)))
+        : mergeChapterAndCandidateRows(plots, volCands, rowOf, 1))
     );
   }
-  return rows;
+  return { rows, orphanGroups };
 }
 
 /**

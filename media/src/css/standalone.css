@@ -52,6 +52,8 @@
 @import './standalone/timeline.css';
 /* 章节履历（编辑区只读特殊标签：单章详情与全书总览，2026-12-27） */
 @import './standalone/ledger.css';
+/* 候选稿审阅（编辑区只读特殊标签：选稿、换版、只读全文，B1.2） */
+@import './standalone/candidateReview.css';
 
 /* 覆盖 view.css 的那几处 */
 @import './standalone/side-tweaks.css';
