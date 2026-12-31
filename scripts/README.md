@@ -13,6 +13,7 @@
 | [verify-css.js](verify-css.js) | 比对两份 CSS 是否等价：规则集合一条不多一条不少，且「同选择器 + 同属性」的相对顺序没被改变（那才影响层叠）。拆分或重排 `media/src/css/` 的片段后拿它对着旧产物验一遍。用法 `node scripts/verify-css.js <旧> <新>`。 |
 | [verify-vsix.js](verify-vsix.js) | 解析 `.vsix` 实际 ZIP 中央目录并按白名单校验交付清单：缺必要运行/展示文件、含重复条目或夹带白名单外文件均失败，供本地验证与 `release.yml` 闸门调用。用法 `node scripts/verify-vsix.js <vsix 路径>`。 |
 | [diag-stream.js](diag-stream.js) | 诊断用：对着真实服务商跑一次流式请求，把分块与解析结果打出来。需要真实 API Key，不进任何自动化流程。 |
+| [eval-discuss-prefix-cache.js](eval-discuss-prefix-cache.js) | 离线对照脚本（D1 / Todo 35）：用固定合成样本重放同主题、跨角色追问与紧预算滑窗讨论，校验比较组输入一致性并输出未知项留空的结果模板（零外部调用，不改生产顺序）。 |
 | [smoke-acp-agents.ts](smoke-acp-agents.ts) | 托管 ACP agent 端到端冒烟脚本：对本机已安装的外部 agent CLI 实测启动期锁写盘与 HTTP/stdio MCP 注入。 |
 
 > `check-core-purity.js` 已迁去 [`tests/contract/corePurity.test.js`](../tests/contract/corePurity.test.js)——它是一条架构断言，属于测试。
