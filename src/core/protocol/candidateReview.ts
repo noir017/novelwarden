@@ -1,14 +1,13 @@
-import type { CandidateMode, CandidateStatus, OriginState } from '../model/candidate';
+import type {
+  CandidateApplied,
+  CandidateErrorCode,
+  CandidateMode,
+  CandidateStatus,
+  OriginState,
+} from '../model/candidate';
 
 /** 候选稿审阅请求失败的错误类别。 */
-export type CandidateReviewErrorCode =
-  | 'invalid'
-  | 'notFound'
-  | 'staleVersion'
-  | 'conflict'
-  | 'damaged'
-  | 'busy'
-  | 'io';
+export type CandidateReviewErrorCode = CandidateErrorCode;
 
 /** 待核对（歧义或原章消失）的原因。 */
 export type CandidateUnmatchedReason =
@@ -92,6 +91,8 @@ export interface CandidateReviewDetail {
   no: number;
   title: string;
   volume: string;
+  /** 绑定的目标正文相对路径（已有章为原章路径，新章为创建时算出的落点）。 */
+  targetPath: string;
   mode: CandidateMode;
   state: 'open' | 'discarded';
   status: CandidateStatus;
@@ -139,4 +140,57 @@ export interface CandidateReviewComparison {
   compareAt?: string;
   /** 对照端交稿人（版本对照时有）。 */
   compareBy?: string;
+}
+
+/** 候选稿审阅操作类型：采纳为正式正文或整稿放弃。 */
+export type CandidateReviewAction = 'apply' | 'discard';
+
+/** 作者采纳候选稿请求载荷（绑定所见版本、原稿基线与目标路径，防止确认期间目标被替换）。 */
+export interface CandidateApplyRequest {
+  id: string;
+  version: number;
+  baseHash: string;
+  expectedTextHash: string;
+  /** 作者确认时所见的章号（可选绑定）。 */
+  expectedNo?: number;
+  /** 作者确认时所见的目标正文相对路径（可选绑定）。 */
+  expectedTargetPath?: string;
+}
+
+/** 作者放弃候选稿请求载荷（作用于整份稿及其全部版本与匿名分享，绑定所见当前版）。 */
+export interface CandidateDiscardRequest {
+  id: string;
+  version: number;
+  /** 作者确认时所见的原稿基线指纹（可选绑定）。 */
+  expectedBaseHash?: string;
+  /** 作者确认时所见的章号（可选绑定）。 */
+  expectedNo?: number;
+  /** 作者确认时所见的目标正文相对路径（可选绑定）。 */
+  expectedTargetPath?: string;
+}
+
+/** 采纳成功回执（不含敏感内部路径或分享引用）。 */
+export interface CandidateApplyResult {
+  /** 实际写回的正式章节相对路径。 */
+  relPath: string;
+  /** 本次写回的回执。 */
+  receipt: CandidateApplied;
+  /** 写入的版本字数。 */
+  words: number;
+  /** 正文本来就是这一版：未重复写入，不增加历史和改动账。 */
+  already: boolean;
+  /** 写回前这一章已同步，现在同步已过期。 */
+  wasSynced: boolean;
+  /** 写后警告：正文已写入，但回执未能记入候选稿索引。 */
+  unrecorded: boolean;
+  /** 写后警告：写入后正文紧接着又被改过或移走。 */
+  drifted: boolean;
+}
+
+/** 放弃成功回执。 */
+export interface CandidateDiscardResult {
+  /** 放弃前已经处于放弃状态（幂等重放）。 */
+  already: boolean;
+  /** 连带撤销的该稿匿名分享数量。 */
+  revokedShares: number;
 }

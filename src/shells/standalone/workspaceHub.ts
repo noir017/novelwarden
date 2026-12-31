@@ -59,6 +59,7 @@ const REQUESTER_ONLY: ReadonlySet<string> = new Set([
   'editorReveal',
   'candidateDetail',
   'candidateComparison',
+  'candidateActionResult',
 ]);
 
 /** 点了一个后端已经不在等的弹窗。 */

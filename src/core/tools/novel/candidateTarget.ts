@@ -6,6 +6,7 @@
  * （第 25 条的例外）。写回正式章节是 `candidate apply`，那一步才走写盘档。
  */
 import type { ToolContext, ToolIntent, ToolResult } from '../types';
+import type { NovelProject } from '../../model/project';
 import { text } from './naming';
 import { baseHashOf, cleanPair, editRequestOf } from './editRequest';
 import { layoutPage, showLines, splitLines, startOf, takePage } from './readPage';
@@ -41,6 +42,21 @@ export { isCandidateTarget } from '../../model/candidate';
 const log = scoped('MCP');
 
 /** 工具这边的环境：新章落点与 `write target=chapter:N` 同一套换算。 */
+/** 共用的新章落点适配：与 `write target=chapter:N` 同一套换算（供工具层与控制器/服务层注入 `CandidateEnv.landing`）。 */
+export function candidateLanding(project: NovelProject): CandidateEnv['landing'] {
+  return async (no, opts) => {
+    const p = parseTarget(`chapter:${no}`);
+    const r = isTargetError(p) ? p : await resolveForWrite(project, p, opts);
+    if (isTargetError(r)) {
+      return { error: r.error };
+    }
+    return r.exists
+      ? { error: `第 ${no} 章已经有正文文件了（${r.relPath}，空文件也算）。改它用 mode=copy，整章重写用 mode=rewrite。` }
+      : { relPath: r.relPath };
+  };
+}
+
+/** 工具这边的环境：新章落点与 `write target=chapter:N` 同一套换算。 */
 export function candidateEnv(ctx: ToolContext): CandidateEnv {
   // 名字是客户端自己报的：压成一行、限长，免得把 list 的一行撑成几行。
   const by = (ctx.agentName ?? '').replace(/\s+/g, ' ').trim().slice(0, LEDGER_LIMITS.by);
@@ -48,16 +64,7 @@ export function candidateEnv(ctx: ToolContext): CandidateEnv {
     workspace: ctx.workspace,
     project: ctx.project,
     ...(by ? { by } : {}),
-    async landing(no, opts) {
-      const p = parseTarget(`chapter:${no}`);
-      const r = isTargetError(p) ? p : await resolveForWrite(ctx.project, p, opts);
-      if (isTargetError(r)) {
-        return { error: r.error };
-      }
-      return r.exists
-        ? { error: `第 ${no} 章已经有正文文件了（${r.relPath}，空文件也算）。改它用 mode=copy，整章重写用 mode=rewrite。` }
-        : { relPath: r.relPath };
-    },
+    landing: candidateLanding(ctx.project),
   };
 }
 
