@@ -40,6 +40,8 @@ import { installRecovery } from './recovery';
 import { installEditorReplace } from './replace';
 import { installSaveSafety } from './safety';
 import { installSelectionBar } from './selectionBar';
+import { autoSaveEnabled } from './paragraphState';
+import { isSaveBlocked, saveTrackSummary } from './saving';
 import { matchesShortcut } from './shortcuts';
 import { installShortcutsPanel } from './shortcutsPanel';
 import { installThreadsOverview } from './threadsOverview';
@@ -180,6 +182,35 @@ function start(stage: HTMLElement): void {
     e.detail.text = file?.draft ?? '';
     // 焦点在哪块编辑区的正文区里：标题栏「编辑 → 撤销 / 重做」据此交给编辑器自己的历史。
     e.detail.areaFocused = Object.values(panes).some((p) => p.area === document.activeElement);
+  });
+
+  window.addEventListener('nf-save-query', (e) => {
+    const files = allOpenFiles();
+    const summary = saveTrackSummary();
+    let dirtyCount = 0;
+    let conflictCount = 0;
+    let goneCount = 0;
+    for (const file of files) {
+      if (file.draft !== file.text) {
+        dirtyCount++;
+      }
+      if (isSaveBlocked(file)) {
+        conflictCount++;
+      }
+      if (file.gone) {
+        goneCount++;
+      }
+    }
+    e.detail.available = true;
+    e.detail.openCount = files.length;
+    e.detail.dirtyCount = dirtyCount;
+    e.detail.savingCount = summary.savingCount;
+    e.detail.savingSlowCount = summary.savingSlowCount;
+    e.detail.savingLostCount = summary.savingLostCount;
+    e.detail.conflictCount = conflictCount;
+    e.detail.goneCount = goneCount;
+    e.detail.autoSave = autoSaveEnabled();
+    e.detail.lastSavedAt = summary.lastSavedAt;
   });
 
   // 工程页「存档点…」退回时跳过这几份（view.js 经 `queryDirtyPaths` 问）：两块编辑区里开着、有未保存修改的，

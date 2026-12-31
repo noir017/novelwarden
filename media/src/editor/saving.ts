@@ -81,6 +81,56 @@ const blocked = new Map<string, string>();
 const held = new Set<string>();
 /** 正在问「要不要在原路径重建」的那几份：别叠第二个对话框。 */
 const asking = new Set<string>();
+/** 最近一次已知的独立版连接是否已断开（用于把未收到回执的保存即时标为「已断线，等待回执」）。 */
+let connectionLost = false;
+
+function isDisconnectedNow(): boolean {
+  const phase = window.__nfConnection?.phase;
+  return connectionLost || phase === 'reconnecting' || phase === 'loginExpired';
+}
+
+function notifySaveStateChange(): void {
+  window.dispatchEvent(new Event('nf-save-state-change'));
+}
+
+export interface SaveTrackSummary {
+  savingCount: number;
+  savingSlowCount: number;
+  savingLostCount: number;
+  lastSavedAt?: number;
+}
+
+/** 汇总当前全部正在等待回执的保存与最近一次成功回执时间，供工程与连接状态面板使用。 */
+export function saveTrackSummary(): SaveTrackSummary {
+  let savingCount = 0;
+  let savingSlowCount = 0;
+  let savingLostCount = 0;
+  let lastSavedAt: number | undefined;
+  const disconnected = isDisconnectedNow();
+  for (const t of tracks.values()) {
+    if (t.flight) {
+      savingCount++;
+      if (t.flight.slow) {
+        savingSlowCount++;
+      }
+      if (t.flight.lost || disconnected) {
+        savingLostCount++;
+      }
+    }
+    if (t.savedAt) {
+      const ms = t.savedAt.getTime();
+      if (lastSavedAt === undefined || ms > lastSavedAt) {
+        lastSavedAt = ms;
+      }
+    }
+  }
+  return { savingCount, savingSlowCount, savingLostCount, ...(lastSavedAt !== undefined ? { lastSavedAt } : {}) };
+}
+
+/** 这一份当前是否因磁盘冲突而被阻塞保存。 */
+export function isSaveBlocked(file: OpenFile): boolean {
+  return blocked.get(file.path) === file.hash;
+}
 
 function track(path: string): Track {
   let t = tracks.get(path);
@@ -178,6 +228,7 @@ function send(file: OpenFile, t: Track, req: SaveRequest): void {
   t.flight = flight;
   clearNote(t);
   postToHost(flight.request);
+  notifySaveStateChange();
 }
 
 function slowTimer(path: string): ReturnType<typeof setTimeout> {
@@ -186,6 +237,7 @@ function slowTimer(path: string): ReturnType<typeof setTimeout> {
     if (flight) {
       flight.slow = true;
       paneOwning(path)?.refresh();
+      notifySaveStateChange();
     }
   }, SLOW_SAVE_MS);
 }
@@ -222,6 +274,7 @@ export function settleSave(path: string, outcome: Exclude<SaveOutcome, 'skipped'
     resolve(outcome);
   }
   pane?.refresh();
+  notifySaveStateChange();
 }
 
 // ---------------------------------------------------------------- 自动保存的闸
@@ -294,6 +347,7 @@ function clearNote(t: Track): void {
  */
 export function renderSaveState(cell: HTMLElement, file: OpenFile | undefined): void {
   const t = file && tracks.get(file.path);
+  const prevText = cell.textContent ?? '';
   let text = '';
   let tone: '' | 'dirty' | 'busy' | 'slow' = '';
   let title = '';
@@ -304,9 +358,14 @@ export function renderSaveState(cell: HTMLElement, file: OpenFile | undefined): 
       title =
         `保存请求发出 ${SLOW_SAVE_MS / 1000} 秒还没有回执。连接断了的话，连上之后会自动再发一次；` +
         '编辑器里的内容一直都在。';
+    } else if (t?.flight && (t.flight.lost || isDisconnectedNow())) {
+      text = '已断线，等待回执';
+      tone = 'slow';
+      title = '当前与服务断开了连接，这次保存尚未收到服务端回执，不能确认已落盘；重连后会自动发出。';
     } else if (t?.flight) {
       text = '保存中…';
       tone = 'busy';
+      title = '保存请求已发出，正在等待服务端回执；收到回执前不会标为已保存。';
     } else if (t?.note) {
       text = t.note;
     } else if (file.draft !== file.text) {
@@ -323,6 +382,9 @@ export function renderSaveState(cell: HTMLElement, file: OpenFile | undefined): 
   cell.classList.toggle('busy', tone === 'busy');
   cell.classList.toggle('slow', tone === 'slow');
   renderAutoFlag(cell, file);
+  if (prevText !== text) {
+    notifySaveStateChange();
+  }
 }
 
 function renderAutoFlag(cell: HTMLElement, file: OpenFile | undefined): void {
@@ -403,14 +465,18 @@ export function installSaving(): void {
   let reverting: string[] = [];
   window.addEventListener('nf-connection', (e) => {
     if (e.detail.state === 'lost') {
+      connectionLost = true;
       reverting = [...held];
-      for (const t of tracks.values()) {
+      for (const [path, t] of tracks) {
         if (t.flight) {
           t.flight.lost = true;
+          paneOwning(path)?.refresh();
         }
       }
+      notifySaveStateChange();
       return;
     }
+    connectionLost = false;
     for (const path of reverting.splice(0)) {
       if (held.has(path)) {
         postToHost({ type: 'reloadFile', path });
@@ -419,6 +485,9 @@ export function installSaving(): void {
     for (const [path, t] of tracks) {
       const flight = t.flight;
       if (!flight?.lost) {
+        if (flight) {
+          paneOwning(path)?.refresh();
+        }
         continue;
       }
       clearTimeout(flight.timer);
@@ -426,6 +495,7 @@ export function installSaving(): void {
       postToHost(flight.request);
       paneOwning(path)?.refresh();
     }
+    notifySaveStateChange();
   });
 
   // 换了工程（或关掉了）：上一个工程那边还在路上的保存，回执永远到不了这个窗口了。不清掉的话，新工程里
@@ -443,5 +513,6 @@ export function installSaving(): void {
     tracks.clear();
     blocked.clear();
     held.clear();
+    notifySaveStateChange();
   });
 }

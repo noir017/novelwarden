@@ -18,6 +18,7 @@ import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
 import { openTrash } from './trash';
 import { openExportBook } from './exportBook';
+import { openWorkspaceStatus } from './workspaceStatus';
 import { commandPaletteMenuEntry, quickOpenMenuEntry } from './quickOpenMenu';
 import { bookFindMenuEntry } from './bookFindMenu';
 import { annotationsMenuEntries } from './annotationsMenu';
@@ -435,6 +436,7 @@ function entriesOf(key: string): MenuEntry[] {
     { label: '欢迎页面', action: 'welcome' },
     { label: '使用说明', action: 'readme' },
     shortcutsMenuEntry(),
+    { label: '工程与连接状态…', run: () => openWorkspaceStatus() },
     ...(desktop ? [{ label: '打开日志目录', action: 'openLogDir' }] : []),
     { label: 'sep' },
     { label: '关于', action: 'about' },

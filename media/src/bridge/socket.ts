@@ -6,6 +6,7 @@
  * 丢掉它整个界面就是空的。
  */
 import { el } from '../dom';
+import type { ConnectionPhase } from '../globals';
 
 export interface Socket {
   send(message: unknown): void;
@@ -38,8 +39,17 @@ export function connect(): Socket {
   /** 问了还没有回音。 */
   let pongTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const publishStatus = (phase: ConnectionPhase) => {
+    const detail = { phase, updatedAt: Date.now() };
+    window.__nfConnection = detail;
+    window.dispatchEvent(new CustomEvent('nf-connection-status', { detail }));
+  };
+
   const open = () => {
     clearTimeout(retryTimer);
+    if (!online && !loginExpired && !hasOpened) {
+      publishStatus('connecting');
+    }
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     // 窗口开的是哪个工程：网址上的 `?project=` 原样带进握手。每次重连现读，网址跟着工程换过之后连回新的那个。
     const project = new URLSearchParams(location.search).get('project');
@@ -58,6 +68,7 @@ export function connect(): Socket {
       failures = 0;
       loginExpired = false;
       banner.hide();
+      publishStatus('connected');
       const pending = outbox.splice(0);
       // 首次连接：view.js 加载时发的 ready 这会儿几乎必然已经躺在 outbox 里，原样 flush 即可。
       // 断线重连：view.js 不会再发第二次 ready（它只在页面加载时发一次），这里补发一条——
@@ -101,6 +112,7 @@ export function connect(): Socket {
     clearTimeout(pongTimer);
     pongTimer = undefined;
     banner.show(loginExpired);
+    publishStatus(loginExpired ? 'loginExpired' : 'reconnecting');
     // 只在真的从连着变成断开时说：之后每失败一次再说一遍的话，断开期间排在 outbox 里的保存会被当成断线前的，多发一份。
     if (online) {
       online = false;
@@ -119,6 +131,7 @@ export function connect(): Socket {
     if (res && !online) {
       loginExpired = res.status === 401;
       banner.show(loginExpired);
+      publishStatus(loginExpired ? 'loginExpired' : 'reconnecting');
     }
   };
 

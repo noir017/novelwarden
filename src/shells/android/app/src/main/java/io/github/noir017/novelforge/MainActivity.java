@@ -453,6 +453,11 @@ public class MainActivity extends Activity {
      */
     private class ShellBridge {
         @JavascriptInterface
+        public String serverMode() {
+            return mode();
+        }
+
+        @JavascriptInterface
         public void setOwnSelectionUi(boolean own) {
             web.setOwnSelectionUi(own);
         }

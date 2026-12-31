@@ -65,7 +65,7 @@ describe('工作台骨架', { skip: JSDOM_SKIP }, () => {
   test('没有标题栏；状态栏左边书名、Git、长任务，右边编辑区那一格、日志、对话栏开关、主题', () => {
     assert.equal(h.doc.querySelector('.wb-title'), null);
     const ids = [...h.byId('wbStatus').children].map((n) => n.id || n.className);
-    assert.deepEqual(ids, ['wbTitle', 'wbGitSync', 'taskList', 'spacer', 'wbStatusEditor', 'wbLogsBtn', 'wbChatBtn', 'wbThemeBtn']);
+    assert.deepEqual(ids, ['wbTitle', 'wbEnvStatus', 'wbGitSync', 'taskList', 'spacer', 'wbStatusEditor', 'wbLogsBtn', 'wbChatBtn', 'wbThemeBtn']);
     assert.ok(h.byId('wbStatusEditor').querySelector('.ed-status[data-pane="main"] #edStatusWords'));
     assert.ok(h.byId('wbLogsBtn').querySelector('#logsErrorDot'));
     assert.equal(h.byId('wbEditor').querySelector('.ed-status'), null);

@@ -62,6 +62,13 @@ import { installImpactPreview, renderImpactPreview } from './impactPreview';
 import { installTrash, renderTrashList, renderTrashPreview, renderTrashRestored } from './trash';
 import { installExportBook, renderExportBookDone, renderExportBookPreview } from './exportBook';
 import { applyBookInspected, applyProjectCreated, applyWorkspaces, installWelcome } from './welcome';
+import {
+  applyWorkspaceStatusGitSync,
+  applyWorkspaceStatusProject,
+  applyWorkspaceStatusState,
+  applyWorkspaceStatusWorkspaces,
+  installWorkspaceStatus,
+} from './workspaceStatus';
 import { onAnyMessage } from '../vscodeApi';
 import { openChapterMessage } from '../narrow';
 import type { OutMessage, SerializedToolCall } from '../protocol';
@@ -100,6 +107,7 @@ installPhoneBar();
 installChatContext();
 installWelcome();
 installFolderPicker();
+installWorkspaceStatus();
 
 onAnyMessage((rawMsg) => {
   for (const addon of registeredMediaAddons()) {
@@ -115,6 +123,7 @@ onAnyMessage((rawMsg) => {
       renderChatBar();
       syncGitSyncAvailability();
       renderSyncJudge(msg.state);
+      applyWorkspaceStatusState(msg.state);
       break;
 
     case 'tab':
@@ -135,6 +144,7 @@ onAnyMessage((rawMsg) => {
       // rerenderProject()，不经这里，缓存留着。
       invalidateSummaries();
       renderProject(msg.tree);
+      applyWorkspaceStatusProject(msg.tree);
       break;
 
     case 'summary':
@@ -241,6 +251,7 @@ onAnyMessage((rawMsg) => {
 
     case 'gitSync':
       renderGitSync(msg.status);
+      applyWorkspaceStatusGitSync(msg.status);
       break;
 
     case 'tasks':
@@ -341,6 +352,7 @@ onAnyMessage((rawMsg) => {
     case 'workspaces':
       applyWorkspaces(msg);
       syncGitSyncAvailability();
+      applyWorkspaceStatusWorkspaces(msg);
       break;
 
     // 欢迎页「新建一本书」「导入写好的书」（view/welcome.ts）。
