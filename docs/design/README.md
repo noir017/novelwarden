@@ -15,14 +15,15 @@
 ## 迭代计划（`specs/`）
 
 - [稿件安全与作者审稿](specs/2026-12-28-manuscript-safety-plan.md) 列出四批任务的复现步骤、交付范围与验收条件。
+- [交付记录与剩余事项核对清单](specs/2026-12-31-delivery-audit.md) 按 `main` `fd979e0f` 逐项核对 GH-2 至 GH-13 与本轮 16 件任务，区分已发版、已合入未发版与待验证项。
 
 ## 当前有效设计稿（`specs/`）
 
 | 文档 | 主题 | 说明 |
 |---|---|---|
 | [2026-12-27-chapter-ledger-design.md](specs/2026-12-27-chapter-ledger-design.md) | WebUI 章节履历浏览 | 单章履历、全书筛选与正文版本核对（[已实现并验收](specs/2026-12-27-gh-6-verification.md)） |
-| [2026-12-27-candidate-review-design.md](specs/2026-12-27-candidate-review-design.md) | 作者审阅章节候选稿 | 章节列表与编辑区入口、手机连续阅读、版本对比、采纳与放弃、跨端刷新（方案已确认，待实现） |
-| [2026-12-27-brief-continuity-review-design.md](specs/2026-12-27-brief-continuity-review-design.md) | 写前上下文与审核改进 | 手动同步时交带正文原句的连续性事实，简报提示事实缺口、在旧事实后面接上后来的变化、核对原句，写手与审核员独立查证前文（产品部分已落地，旧章回填待定） |
+| [2026-12-27-candidate-review-design.md](specs/2026-12-27-candidate-review-design.md) | 作者审阅章节候选稿 | 章节列表与编辑区入口、手机连续阅读、版本对比、采纳与放弃、跨端刷新（B1.1–B2.3 已合入 `main`、未发版，Android 真机待实测） |
+| [2026-12-27-brief-continuity-review-design.md](specs/2026-12-27-brief-continuity-review-design.md) | 写前上下文与审核改进 | 手动同步时交带正文原句的连续性事实，简报提示事实缺口、在旧事实后面接上后来的变化、核对原句，写手与审核员独立查证前文（产品部分已落地，C1 全书核对入口已合入 `main`、未发版，旧章回填待定） |
 | [2026-12-27-chapter-candidates-design.md](specs/2026-12-27-chapter-candidates-design.md) | 章节候选稿与代理审改 | 跨会话传稿、匿名盲审、局部修改、版本核验与正式写回；允许多个写手同时交稿（已落地） |
 | [2026-12-18-name-from-filename-design.md](specs/2026-12-18-name-from-filename-design.md) | 名字只存一处 | 章、角色卡、设定、叙事线的名字就是文件名；改名只改文件名（工程页与 MCP `rename` 共用），撤销即改回原名；旧工程「整理名字副本」 |
 | [2026-12-16-chapter-sliced-cards-design.md](specs/2026-12-16-chapter-sliced-cards-design.md) | 角色卡与设定条目按章切片 | 底稿 + 带章号的「变化」行 + 挂伏笔才揭开的暗设，读侧统一切片，整理任务改了底稿记 `baseThrough` |
@@ -36,6 +37,11 @@
 | [2026-08-08-context-menu-enhancements-design.md](specs/2026-08-08-context-menu-enhancements-design.md) | 右键功能完善设计 | 编辑器、资源管理器与工程页右键交互 |
 
 > 注：`specs/` 中早期的 [2026-08-14-idea-stage-design.md](specs/2026-08-14-idea-stage-design.md) 与 [2026-08-20-volume-layer-design.md](specs/2026-08-20-volume-layer-design.md) 为历史阶段设计参考（相关旧目录结构已在后续链路重构中移除，现状以 `src/core/model/README.md` 为准）。
+
+## 验收与实验记录（`specs/`）
+
+- 讨论页前缀缓存（`todo` #35 / D1，仍待真实模型 A/B 实测）：[离线取证](specs/2026-12-27-discuss-prefix-cache-eval.md)、[可复现对照实验与记录模板](specs/2026-12-31-discuss-prefix-cache-experiment.md)。
+- GitHub 事项验收记录：[GH-6 章节履历](specs/2026-12-27-gh-6-verification.md)、[GH-7 改动影响](specs/2026-12-27-gh-7-verification.md)、[GH-8 章节筛选](specs/2026-12-27-gh-8-verification.md)、[GH-9 全书需核对](specs/2026-12-28-gh-9-verification.md)、[GH-10 回收站恢复](specs/2026-12-27-gh-10-verification.md)、[GH-11 分范围导出 TXT](specs/2026-12-28-gh-11-verification.md)、[GH-12 批注已解决](specs/2026-12-27-gh-12-verification.md)、[GH-13 写作统计与目标](specs/2026-12-27-gh-13-verification.md)。
 
 ## 历史归档（`archive/`）
 
