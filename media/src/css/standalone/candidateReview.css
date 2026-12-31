@@ -10,8 +10,15 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  box-sizing: border-box;
   background: var(--vscode-editor-background);
   color: var(--vscode-foreground);
+}
+
+.cr * {
+  box-sizing: border-box;
 }
 
 .cr-head {
@@ -90,6 +97,8 @@
 
 .cr-seg {
   flex: 0 0 auto;
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 
 .cr-controls {
@@ -212,6 +221,28 @@
   text-align: center;
   color: var(--vscode-descriptionForeground);
   font-size: 0.92em;
+}
+
+.cr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-top: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+}
+
+.cr-nav-btn {
+  flex: 1 1 120px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
 }
 
 /* ---------------------------------------------------------------- 只读版本对比（B1.3） */
@@ -507,4 +538,54 @@ body.phone-screen .cr-diff-old {
 
 body.phone-screen .cr-diff-side-tag {
   display: block;
+}
+
+/* 手机与窄屏（320 / 360 / 390px）：收紧边距与控件宽度，防止横向溢出。 */
+@media (max-width: 480px) {
+  .cr-head,
+  .cr-controls,
+  .cr-foot {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .cr-notices {
+    padding: 6px 8px 0;
+  }
+
+  .cr-head-left {
+    flex: 1 1 140px;
+  }
+
+  .cr-field {
+    flex: 1 1 140px;
+  }
+
+  .cr-select {
+    flex: 1 1 120px;
+    max-width: 100%;
+  }
+
+  .cr-mode-seg {
+    margin-left: 0;
+  }
+
+  .cr-nav-btn {
+    flex: 1 1 110px;
+  }
+}
+
+body.phone-screen .cr-head,
+body.phone-screen .cr-controls,
+body.phone-screen .cr-foot {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+body.phone-screen .cr-select {
+  max-width: 100%;
+}
+
+body.phone-screen .cr-mode-seg {
+  margin-left: 0;
 }

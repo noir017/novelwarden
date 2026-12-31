@@ -62,6 +62,14 @@ export function installProjectCandidates(rerender: () => void): void {
     lastError = undefined;
     onChange();
   });
+
+  // 断线重连后服务端可能已重启或重建控制器，seq 会从 1 重新计数；重置 lastSeq（保留当前缓存防闪烁）。
+  window.addEventListener('nf-connection', (e) => {
+    const state = (e as CustomEvent<{ state?: string }>).detail?.state;
+    if (state === 'restored') {
+      lastSeq = 0;
+    }
+  });
 }
 
 export function candidateIndexSnapshot(): CandidateReviewIndex | undefined {

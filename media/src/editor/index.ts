@@ -113,7 +113,7 @@ function start(stage: HTMLElement): void {
   // 章节索引（后端 chapterIndex，哪个页签都推）→ 章节条与上一章 / 下一章（Alt+PageUp / Alt+PageDown）。
   installChapterIndex();
   // 独立候选稿索引（后端 candidateIndex）→ 标题栏「候选稿」入口与只读审阅视图。
-  installCandidateReviewIndex();
+  installCandidateReviewIndex(post);
   installChapterNav(post);
   // 标题栏「视图」菜单的编辑器那一半（单击打开为临时标签）。
   installViewPrefs();

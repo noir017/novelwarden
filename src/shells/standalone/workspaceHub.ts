@@ -556,6 +556,7 @@ export class WorkspaceHub {
         break;
       case 'checkEditorFiles':
       case 'listDir':
+      case 'requestCandidateIndex':
         // 编辑器在后台核对磁盘、「文件」页一装好就要根目录：空窗口里都没有工程可读，静静吃掉，别为它弹「请先打开文件夹」
         // ——从前欢迎页一打开右下角就挂着这一句红字，新人第一眼看到的是报错（2026-10-24）。
         if (!rt) {
