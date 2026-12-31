@@ -278,6 +278,9 @@ ${caps.hostedAgents ? `${agentPane(caps)}\n` : ''}  </aside>
   <button type="button" class="wb-status-item wb-book" id="wbTitle" data-version="${escapeHtml(version)}" title="换一本书">
     <span class="wb-logo">${LOGO_SVG}</span><span class="wb-title-text" id="wbTitleText">Novelwarden</span><span class="wb-caret">${iconSvg('down')}</span>
   </button>
+  <button type="button" class="wb-status-item wb-env-status" id="wbEnvStatus" title="查看当前工程、连接与保存状态" aria-haspopup="dialog">
+    <span class="wb-env-dot" aria-hidden="true"></span><span class="wb-env-label" id="wbEnvStatusText">未知</span>
+  </button>
   <button type="button" class="wb-git-sync hidden" id="wbGitSync" title="Git 自动同步"></button>
 ${taskBar()}
   <span class="spacer"></span>

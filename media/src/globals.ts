@@ -80,6 +80,35 @@ export interface EditorStatus {
   autoSave: boolean;
 }
 
+/** 独立版 WebSocket 连接阶段（`bridge/socket.ts` 维护）。插件形态不跑 socket，保持缺席。 */
+export type ConnectionPhase = 'connecting' | 'connected' | 'reconnecting' | 'loginExpired';
+
+export interface ConnectionStatus {
+  phase: ConnectionPhase;
+  updatedAt: number;
+}
+
+/** 全部已打开编辑文件的保存与回执汇总（`editor/index.ts` 回答 `nf-save-query`）。 */
+export interface SaveOverview {
+  /** 内置编辑器已挂载。未挂载（如插件形态）时为 false，调用方应显示「未知」。 */
+  available: boolean;
+  openCount: number;
+  dirtyCount: number;
+  /** 已发出保存请求、尚未收到服务端回执的文件数（含超时与断线等待回执）。 */
+  savingCount: number;
+  /** 超过超时阈值仍未收到回执的文件数。 */
+  savingSlowCount: number;
+  /** 断线前或断线期间发出、尚未收到服务端回执的文件数。 */
+  savingLostCount: number;
+  /** 存在磁盘冲突、自动保存已暂停的文件数。 */
+  conflictCount: number;
+  /** 磁盘上已不存在（被删除或改名）的文件数。 */
+  goneCount: number;
+  autoSave: boolean;
+  /** 本次会话最近一次收到保存回执的时间戳（ms）。 */
+  lastSavedAt?: number;
+}
+
 /**
  * `undo` / `redo` 作用于当前那块编辑区的当前文件（编辑器自己记的历史，不是浏览器原生的）；
  * `find` / `replace` 打开那一块的查找条（`replace` 连替换行一起展开）；`toggleAutoSave` 开关自动保存。
@@ -114,6 +143,14 @@ declare global {
     __nfShowDrop?: (entries: MenuEntry[], anchor: HTMLElement, opts?: DropOptions) => void;
     __nfMenuGroup?: (group: TitleMenuGroup) => MenuEntry[];
     __nfMenuCommands?: () => PaletteCommand[];
+    /** 独立版 WebSocket 当前连接状态（`bridge/socket.ts` 写入）。 */
+    __nfConnection?: ConnectionStatus;
+    /** Android 壳注入的只读桥接对象（仅用于区分本机内置服务与远程连接，不暴露 token）。 */
+    NovelForgeShell?: {
+      serverMode?: () => string;
+      setOwnSelectionUi?: (own: boolean) => void;
+      setBarColor?: (bg: string, darkIcons: boolean) => void;
+    };
   }
 
   interface WindowEventMap {
@@ -130,6 +167,12 @@ declare global {
     'nf-merge-landed': CustomEvent<{ owner: string }>;
     /** 独立版的 WebSocket 断了 / 重连上了（`bridge/socket.ts` 发）。断开之前发出去的消息可能没人处理，要紧的那几样据此重发。 */
     'nf-connection': CustomEvent<{ state: 'lost' | 'restored' }>;
+    /** 独立版 WebSocket 连接阶段变化（`bridge/socket.ts` 发）：用于状态栏与工程连接状态弹窗。 */
+    'nf-connection-status': CustomEvent<ConnectionStatus>;
+    /** 查询全部已打开编辑文件的保存/回执状态（`editor/index.ts` 回答）。 */
+    'nf-save-query': CustomEvent<SaveOverview>;
+    /** 编辑器保存/脏状态或回执等待状态发生变化（`editor/saving.ts` 发）。 */
+    'nf-save-state-change': Event;
     'nf-paragraph-query': CustomEvent<ParagraphStatus>;
     'nf-paragraph-command': CustomEvent<{ name: ParagraphCommandName }>;
     'nf-versions-query': CustomEvent<VersionsStatus>;
@@ -211,6 +254,23 @@ export function queryEditor(): EditorStatus {
   };
   window.dispatchEvent(new CustomEvent('nf-editor-query', { detail: status }));
   return status;
+}
+
+/** 问编辑器全部打开文件的保存/回执汇总。editor.js 没装时 `available` 为 false。 */
+export function querySaveOverview(): SaveOverview {
+  const overview: SaveOverview = {
+    available: false,
+    openCount: 0,
+    dirtyCount: 0,
+    savingCount: 0,
+    savingSlowCount: 0,
+    savingLostCount: 0,
+    conflictCount: 0,
+    goneCount: 0,
+    autoSave: false,
+  };
+  window.dispatchEvent(new CustomEvent('nf-save-query', { detail: overview }));
+  return overview;
 }
 
 export function commandEditor(name: EditorCommandName): void {

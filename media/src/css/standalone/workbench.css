@@ -749,3 +749,123 @@ button.composer-tool .nf-icon {
   width: 16px;
   height: 16px;
 }
+
+/* ------------------------------------------------------------ 工程与连接状态（C2） */
+
+.wb-env-status {
+  max-width: 24vw;
+  color: var(--vscode-descriptionForeground);
+  border-right: 1px solid var(--vscode-panel-border);
+}
+
+.wb-env-status .wb-env-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-env-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--vscode-descriptionForeground);
+}
+
+.wb-env-status[data-tone='ok'] {
+  color: var(--vscode-foreground);
+}
+
+.wb-env-status[data-tone='ok'] .wb-env-dot {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.wb-env-status[data-tone='warn'] {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.wb-env-status[data-tone='warn'] .wb-env-dot {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.wb-env-status[data-tone='error'] {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.wb-env-status[data-tone='error'] .wb-env-dot {
+  background: var(--vscode-errorForeground, #f48771);
+}
+
+.ws-status-modal {
+  max-width: 520px;
+}
+
+.ws-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-status-row {
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.25));
+  border-radius: var(--radius);
+  background: var(--vscode-editor-background, rgba(0, 0, 0, 0.12));
+}
+
+.ws-status-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ws-status-label {
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+  flex: 0 0 auto;
+}
+
+.ws-status-val {
+  font-weight: 600;
+  text-align: right;
+  word-break: break-word;
+}
+
+.ws-status-val.tone-ok {
+  color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.ws-status-val.tone-warn {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.ws-status-val.tone-error {
+  color: var(--vscode-errorForeground, #f48771);
+}
+
+.ws-status-val.tone-muted {
+  color: var(--vscode-descriptionForeground);
+}
+
+.ws-status-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--vscode-foreground);
+  word-break: break-all;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.ws-status-sub.mono {
+  font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.ws-status-note {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--vscode-descriptionForeground);
+}

@@ -173,7 +173,7 @@ describe('手机：底栏', { skip: JSDOM_SKIP }, () => {
     );
     assert.deepEqual(
       moreRows(ui).map((r) => r.querySelector('.wb-more-label').textContent),
-      ['文件', '版本', '存档点', '回收站', '导出 TXT', '写作统计', '长任务', 'Git 同步', '日志', '设置', '使用说明']
+      ['文件', '版本', '存档点', '回收站', '导出 TXT', '写作统计', '工程与连接', '长任务', 'Git 同步', '日志', '设置', '使用说明']
     );
     // 状态栏那几格的状态写在行右边。
     assert.equal(moreRow(ui, '长任务').querySelector('.wb-more-detail').textContent, '没有');

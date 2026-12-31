@@ -19,6 +19,7 @@ import { onMessage } from '../vscodeApi';
 import { openCheckpoints } from './checkpoints';
 import { openTrash } from './trash';
 import { openExportBook } from './exportBook';
+import { openWorkspaceStatus, workspaceStatusSummary } from './workspaceStatus';
 import { setPanelOpen } from './layout';
 import type { MenuEntry } from './menubar';
 import { LIBRARY_TABS, revealSidePage, showLibrary } from './mobileNav';
@@ -169,6 +170,7 @@ function moreGroups(): { title: string; rows: MoreRow[] }[] {
   const gitOn = !!git && !git.classList.contains('hidden');
   const unseen = !!document.getElementById('logsErrorDot') && !document.getElementById('logsErrorDot')!.classList.contains('hidden');
   const running = tasksSummary();
+  const wsStatus = workspaceStatusSummary();
   return [
     {
       title: '工程',
@@ -184,6 +186,13 @@ function moreGroups(): { title: string; rows: MoreRow[] }[] {
     {
       title: '运行',
       rows: [
+        {
+          icon: 'sync',
+          label: '工程与连接',
+          detail: wsStatus.text,
+          ...(wsStatus.alert ? { alert: true } : {}),
+          run: () => openWorkspaceStatus(),
+        },
         { icon: 'sync', label: '长任务', detail: running.text, run: () => showTasks(running.tasks) },
         // 点的就是状态栏上那一格（它藏着照样能点）：打开设置标签「通用」，Git 自动同步在那儿开关。
         { icon: 'sync', label: 'Git 同步', detail: gitOn ? git!.textContent?.replace(/^⎇\s*/u, '') ?? '' : '没开', run: () => git?.click() },
@@ -283,12 +292,14 @@ export function installPhoneBar(): void {
   for (const pane of document.querySelectorAll('#wbSide > .pane, #wbChat > .pane')) {
     new MutationObserver(schedule).observe(pane, { attributes: true, attributeFilter: ['class'] });
   }
-  for (const id of ['taskList', 'wbGitSync', 'logsErrorDot', 'wbTitleText']) {
+  for (const id of ['taskList', 'wbGitSync', 'logsErrorDot', 'wbTitleText', 'wbEnvStatus']) {
     const node = document.getElementById(id);
     if (node) {
       new MutationObserver(schedule).observe(node, { attributes: true, childList: true, subtree: true, characterData: true });
     }
   }
+  window.addEventListener('nf-connection-status', schedule);
+  window.addEventListener('nf-save-state-change', schedule);
   onProjectTabChange(schedule);
   onMessage((msg: OutMessage) => {
     if (msg.type === 'chapterIndex') {
