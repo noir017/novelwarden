@@ -591,4 +591,294 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.last('openEditor'), undefined, '已打开的正文不应重新从磁盘打开');
     assert.equal(ui.last('saveFile'), undefined, '切回正文不应静默保存');
   });
+
+  test('B1.3 只读版本对比：新章/首版选项显隐、原稿已变、无变化/仅空白/超长文本、只读与乱序保护', () => {
+    const basePlot = sampleTree().plots[0];
+    const plot = {
+      ...basePlot,
+      no: 1,
+      title: '夜渡',
+      label: '第 1 章 夜渡',
+      relPath: 'chapters/001-夜渡.txt',
+      plotPath: '.novelwarden/summaries/001-夜渡.md',
+      plotExists: true,
+      chapterPath: 'chapters/001-夜渡.txt',
+      stage: 'unsynced',
+      wordCount: 2000,
+    };
+    const ui = setupStandalone({ plots: [plot] });
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({
+        openCount: 2,
+        items: [
+          makeEntry({ id: 'copy01', no: 1, title: '夜渡', mode: 'copy', currentVersion: 3, versionCount: 3 }),
+          makeEntry({ id: 'new001', no: 1, title: '夜渡', mode: 'new', currentVersion: 1, versionCount: 1 }),
+        ],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 2 },
+      }),
+    });
+
+    // 打开候选稿（默认选中 copy01 第 3 版）
+    ui.sent.length = 0;
+    ui.doc.querySelector('.row-candidate').click();
+    const detReq = ui.last('requestCandidateDetail');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: detReq.requestId,
+      id: 'copy01',
+      version: 3,
+      detail: makeDetail({
+        id: 'copy01',
+        mode: 'copy',
+        origin: 'changed',
+        version: 3,
+        currentVersion: 3,
+        text: '第一段未变。\n\n第二段改写了这里。\n\n第三段未变。',
+        baseAvailable: true,
+      }),
+    });
+
+    // 点「对比」进入只读对比：copy 稿默认请求原稿
+    ui.sent.length = 0;
+    const cmpBtn = ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]');
+    assert.ok(cmpBtn && !cmpBtn.disabled);
+    cmpBtn.click();
+    const reqBase = ui.last('requestCandidateComparison');
+    assert.ok(reqBase);
+    assert.equal(reqBase.source.kind, 'base');
+
+    // 切到「对比上一版」后再故意发回迟到的原稿响应：必须丢弃迟到响应
+    ui.doc.querySelector('[data-compare-preset="prev"]').click();
+    const reqPrev = ui.last('requestCandidateComparison');
+    assert.equal(reqPrev.source.kind, 'version');
+    assert.equal(reqPrev.source.version, 2);
+
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqBase.requestId,
+      id: 'copy01',
+      targetVersion: 3,
+      source: { kind: 'base' },
+      comparison: {
+        id: 'copy01',
+        targetVersion: 3,
+        source: { kind: 'base' },
+        compareText: '迟到的原稿不应显示。',
+        compareHash: 'h0',
+        compareWords: 10,
+        origin: 'changed',
+        mode: 'copy',
+      },
+    });
+    assert.equal(ui.doc.querySelector('.cr-diff'), null, '迟到的旧对比响应不得渲染');
+
+    // 回传「对比上一版」响应：检查两端来源、物理行号、非颜色符号与无写入按钮
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqPrev.requestId,
+      id: 'copy01',
+      targetVersion: 3,
+      source: { kind: 'version', version: 2 },
+      comparison: {
+        id: 'copy01',
+        targetVersion: 3,
+        source: { kind: 'version', version: 2 },
+        compareText: '第一段未变。\n\n第二段原来的写法。\n\n第三段未变。',
+        compareHash: 'h2',
+        compareWords: 24,
+        origin: 'changed',
+        mode: 'copy',
+      },
+    });
+    assert.match(ui.doc.querySelector('.cr-diff-col-left').textContent, /第 2 版/);
+    assert.match(ui.doc.querySelector('.cr-diff-col-right').textContent, /第 3 版/);
+    assert.equal(ui.doc.querySelector('.cr-diff-old .cr-diff-ln').textContent, '3', '应标明跳过空行后的物理行号 3');
+    assert.equal(ui.doc.querySelector('.cr-diff-old .cr-diff-sign').textContent, '−');
+    assert.equal(ui.doc.querySelector('.cr-diff-new .cr-diff-sign').textContent, '+');
+    assert.ok(ui.doc.querySelector('.cr-diff-old del'));
+    assert.ok(ui.doc.querySelector('.cr-diff-new ins'));
+    assert.equal(ui.doc.querySelector('.vd-revert, .vd-restore'), null, '候选稿对比不得出现恢复或用回按钮');
+    assert.equal(ui.last('saveFile'), undefined);
+    assert.equal(ui.last('saveVersion'), undefined);
+
+    // 再点「对比原稿」：原稿后来变化时应提示「与创建时原稿对比，当前正文已变」
+    ui.doc.querySelector('[data-compare-preset="base"]').click();
+    const reqBase2 = ui.last('requestCandidateComparison');
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqBase2.requestId,
+      id: 'copy01',
+      targetVersion: 3,
+      source: { kind: 'base' },
+      comparison: {
+        id: 'copy01',
+        targetVersion: 3,
+        source: { kind: 'base' },
+        compareText: '第一段未变。\n\n第二段改写了这里。\n\n第三段未变。',
+        compareHash: 'h0',
+        compareWords: 24,
+        origin: 'changed',
+        mode: 'copy',
+      },
+    });
+    assert.match(ui.doc.querySelector('.cr-diff-origin-notice').textContent, /与创建时原稿对比，当前正文已变/);
+    assert.match(ui.doc.querySelector('.cr-diff-note.is-same').textContent, /完全一致/);
+
+    // 仅空白变化与超长文本降级
+    ui.doc.querySelector('.cr-compare-version').value = '1';
+    ui.doc.querySelector('.cr-compare-version').dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    const reqV1 = ui.last('requestCandidateComparison');
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqV1.requestId,
+      id: 'copy01',
+      targetVersion: 3,
+      source: { kind: 'version', version: 1 },
+      comparison: {
+        id: 'copy01',
+        targetVersion: 3,
+        source: { kind: 'version', version: 1 },
+        compareText: '　　第一段未变。\n\n\n　　第二段改写了这里。  \n\n第三段未变。',
+        compareHash: 'h1',
+        compareWords: 24,
+        origin: 'changed',
+        mode: 'copy',
+      },
+    });
+    assert.match(ui.doc.querySelector('.cr-diff-note.is-whitespace').textContent, /仅有空白变化/);
+
+    // 超长文本（超过字级对比上限）：不卡死、降级按行标示并提示
+    ui.doc.querySelector('[data-compare-preset="prev"]').click();
+    const reqLong = ui.last('requestCandidateComparison');
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqLong.requestId,
+      id: 'copy01',
+      targetVersion: 3,
+      source: { kind: 'version', version: 2 },
+      comparison: {
+        id: 'copy01',
+        targetVersion: 3,
+        source: { kind: 'version', version: 2 },
+        compareText: '甲'.repeat(1600),
+        compareHash: 'hlong',
+        compareWords: 1600,
+        origin: 'changed',
+        mode: 'copy',
+      },
+    });
+    assert.match(ui.doc.querySelector('.cr-diff-cap-notice').textContent, /降级为按行标示/);
+
+    // 切到新章首版 new001：无原稿也无上一版，对比按钮禁用
+    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
+    candSelect.value = 'new001';
+    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    const detNew = ui.last('requestCandidateDetail');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: detNew.requestId,
+      id: 'new001',
+      version: 1,
+      detail: makeDetail({
+        id: 'new001',
+        mode: 'new',
+        baseAvailable: false,
+        version: 1,
+        currentVersion: 1,
+        versions: [{ n: 1, op: 'create', at: '2026-12-28T08:00:00.000Z', words: 500, textHash: 't1' }],
+      }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]').disabled, true);
+  });
+
+  test('B1.3 盲写稿只在主动选择后读原稿；原稿损坏停用原稿对比且可返回所读全文；窄屏上下堆叠', () => {
+    const basePlot = sampleTree().plots[0];
+    const plot = {
+      ...basePlot,
+      no: 2,
+      title: '盲写章',
+      label: '第 2 章 盲写章',
+      relPath: 'chapters/002-盲写章.txt',
+      plotPath: '.novelwarden/summaries/002-盲写章.md',
+      plotExists: true,
+      chapterPath: 'chapters/002-盲写章.txt',
+      stage: 'unsynced',
+      wordCount: 1200,
+    };
+    const ui = setupStandalone({ plots: [plot] });
+    ui.doc.body.classList.add('phone-screen');
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({
+        openCount: 1,
+        items: [
+          makeEntry({
+            id: 'blind1',
+            no: 2,
+            title: '盲写章',
+            mode: 'rewrite',
+            binding: { kind: 'chapter', chapterPath: plot.chapterPath, plotPath: plot.plotPath, volume: '' },
+            currentVersion: 1,
+            versionCount: 1,
+          }),
+        ],
+        countsByChapterPath: { 'chapters/002-盲写章.txt': 1 },
+      }),
+    });
+
+    ui.sent.length = 0;
+    ui.doc.querySelector('.row-candidate').click();
+    const detReq = ui.last('requestCandidateDetail');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: detReq.requestId,
+      id: 'blind1',
+      version: 1,
+      detail: makeDetail({
+        id: 'blind1',
+        no: 2,
+        title: '盲写章',
+        mode: 'rewrite',
+        version: 1,
+        currentVersion: 1,
+        text: '盲写第一版全文，进入对比前不应自动读原稿。',
+        baseAvailable: true,
+        versions: [{ n: 1, op: 'create', at: '2026-12-28T08:00:00.000Z', words: 20, textHash: 'tb1' }],
+      }),
+    });
+
+    // 点「对比」进入对比视图：首版隐藏「对比上一版」，且绝不自动发 requestCandidateComparison(base)
+    ui.sent.length = 0;
+    ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]').click();
+    assert.equal(ui.last('requestCandidateComparison'), undefined, '盲写稿进入对比模式不得自动读取原稿');
+    assert.equal(ui.doc.querySelector('[data-compare-preset="prev"]'), null, '首版应隐藏对比上一版');
+    assert.ok(ui.doc.querySelector('.cr-blind-read-base'), '应提供作者主动读取原稿的入口');
+
+    // 作者主动点「读取并对比原稿」后才发请求
+    ui.doc.querySelector('.cr-blind-read-base').click();
+    const reqBase = ui.last('requestCandidateComparison');
+    assert.ok(reqBase);
+    assert.equal(reqBase.source.kind, 'base');
+
+    // 模拟原稿损坏：显示错误、停用「对比原稿」，点「返回全文」可立即回到当前所读全文且不重发详情请求
+    ui.post({
+      type: 'candidateComparison',
+      requestId: reqBase.requestId,
+      id: 'blind1',
+      targetVersion: 1,
+      source: { kind: 'base' },
+      error: '原稿文件已损坏',
+      errorCode: 'damaged',
+    });
+    assert.match(ui.doc.querySelector('.cr-diff-note.is-error').textContent, /原稿文件已损坏/);
+    assert.equal(ui.doc.querySelector('[data-compare-preset="base"]').disabled, true, '原稿损坏后应停用原稿对比');
+
+    ui.sent.length = 0;
+    ui.doc.querySelector('.cr-diff-error .cr-back-read').click();
+    assert.equal(ui.last('requestCandidateDetail'), undefined, '返回全文不应重发详情请求');
+    assert.equal(ui.doc.querySelector('.cr-body').textContent, '盲写第一版全文，进入对比前不应自动读原稿。');
+  });
 });

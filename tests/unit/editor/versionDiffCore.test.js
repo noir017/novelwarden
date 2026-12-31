@@ -162,3 +162,35 @@ describe('revertEdit：用回这一处', () => {
     assert.equal(text, '一\n\n二\n\n三\n\n四\n\n五\n');
   });
 });
+
+describe('diffLines：物理行号与超长降级', () => {
+  test('跳过空行但保留 1-based 物理行号', () => {
+    const d = diffLines('第一行\n\n第三行\n\n\n第六行\n', '第一行\n第二行改\n\n第四行\n');
+    assert.deepEqual(
+      d.left.map((l) => [l.lineNo, l.text]),
+      [
+        [1, '第一行'],
+        [3, '第三行'],
+        [6, '第六行'],
+      ]
+    );
+    assert.deepEqual(
+      d.right.map((l) => [l.lineNo, l.text]),
+      [
+        [1, '第一行'],
+        [2, '第二行改'],
+        [4, '第四行'],
+      ]
+    );
+  });
+
+  test('超长文本超过行级上限时快速降级并标明 lineEditCapped', () => {
+    const left = Array.from({ length: 2100 }, (_, i) => `旧第${i + 1}段`).join('\n');
+    const right = Array.from({ length: 2100 }, (_, i) => `新第${i + 1}段`).join('\n');
+    const d = diffLines(left, right);
+    assert.equal(d.lineEditCapped, true);
+    assert.equal(d.changes, 1);
+    assert.equal(d.left.length, 2100);
+    assert.equal(d.right.length, 2100);
+  });
+});

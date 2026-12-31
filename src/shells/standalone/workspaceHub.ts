@@ -53,7 +53,13 @@ const SWEEP_MS = 15_000;
  * 广播出去会把另一个窗口正写着的标签切走，接着打的字进了别的章。不是窗口发起的（外部 agent、监听）照旧发给每个窗口；
  * 发起的那个窗口已经断开就不发。保存的回执不在此列：别的窗口要靠它知道磁盘变了（带着 `requestId`，不会认错）。
  */
-const REQUESTER_ONLY: ReadonlySet<string> = new Set(['editorOpen', 'editorError', 'editorReveal', 'candidateDetail']);
+const REQUESTER_ONLY: ReadonlySet<string> = new Set([
+  'editorOpen',
+  'editorError',
+  'editorReveal',
+  'candidateDetail',
+  'candidateComparison',
+]);
 
 /** 点了一个后端已经不在等的弹窗。 */
 const PROMPT_GONE = '这个弹窗已经失效（断线太久，或者在别的窗口答过了），刚才点的没有生效。还要做的话请重新操作一次。';

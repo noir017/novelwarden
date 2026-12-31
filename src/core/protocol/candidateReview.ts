@@ -112,3 +112,31 @@ export interface CandidateReviewDetail {
   /** 是否允许作者主动选择对比原稿（新章为 false；盲写稿为 true 但默认不读原稿）。 */
   baseAvailable: boolean;
 }
+
+/** 对比对照来源：创建候选稿时存下的原稿，或同稿指定版本号。 */
+export type CandidateComparisonSource =
+  | { kind: 'base' }
+  | { kind: 'version'; version: number };
+
+/** 按需读取的同稿对照文本（`candidateComparison` 消息载荷，只回请求窗口，不含匿名分享引用）。 */
+export interface CandidateReviewComparison {
+  id: string;
+  /** 正在阅读的固定版本号（右端/下端）。 */
+  targetVersion: number;
+  /** 对照来源（左端/上端）：创建时原稿或同稿指定版本。 */
+  source: CandidateComparisonSource;
+  /** 经校验的对照文本（左端/上端）。 */
+  compareText: string;
+  /** 对照文本指纹（原稿为 `base.fileHash`，版本为 `version.textHash`）。 */
+  compareHash: string;
+  /** 对照端字数。 */
+  compareWords: number;
+  /** 对比时的原稿状态（用于提示当前正文是否已变动或消失）。 */
+  origin: OriginState;
+  /** 候选稿模式（`copy` 从原稿改 / `rewrite` 盲写 / `new` 新章）。 */
+  mode: CandidateMode;
+  /** 对照端时间（原稿为创建时间，版本为该版交稿时间）。 */
+  compareAt?: string;
+  /** 对照端交稿人（版本对照时有）。 */
+  compareBy?: string;
+}

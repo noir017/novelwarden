@@ -101,7 +101,7 @@ import {
 } from './checkpoints';
 import { pushTrashList, pushTrashPreview, restoreTrashFor } from './trash';
 import { pushExportBookPreview, runExportBookFor } from './exportBook';
-import { pushCandidateDetail, pushCandidateIndex } from './candidateReview';
+import { pushCandidateComparison, pushCandidateDetail, pushCandidateIndex } from './candidateReview';
 import { editSensitiveWords, pushCheckTerms } from './check';
 import { ensureStarterDoc } from './starterDocs';
 import { annotationOp, sendAnnotations, sendAnnotationsOverview } from './annotations';
@@ -772,6 +772,9 @@ export class ChatController {
         return;
       case 'requestCandidateDetail':
         await pushCandidateDetail(this, msg.requestId, msg.id, msg.version);
+        return;
+      case 'requestCandidateComparison':
+        await pushCandidateComparison(this, msg.requestId, msg.id, msg.targetVersion, msg.source);
         return;
       case 'undoAgentStep':
         await undoAgentStepFor(this, msg);

@@ -12,7 +12,9 @@ import { el, setHidden } from '../dom';
 import type { CandidateReviewCommand, CandidateReviewTarget } from '../globals';
 import { phoneScreen } from '../narrow';
 import type {
+  CandidateComparisonSource,
   CandidateIndexEntry,
+  CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
   ChapterIndexEntry,
@@ -21,6 +23,15 @@ import type {
   OutMessage,
 } from '../protocol';
 import { onMessage } from '../vscodeApi';
+import {
+  defaultComparisonSource,
+  hasComparisonOption,
+  otherVersionsOf,
+  previousVersionOf,
+  renderCandidateDiff,
+  sameComparisonSource,
+} from './candidateReviewDiff';
+import type { CandidateDiffStats } from './candidateReviewDiff';
 import {
   candidatesForTarget,
   findCandidateEntry,
@@ -60,6 +71,18 @@ let currentDetail: CandidateReviewDetail | undefined;
 let detailError: { message: string; code?: CandidateReviewErrorCode } | undefined;
 let loading = false;
 let waitingRequestId: string | undefined;
+
+let viewMode: 'read' | 'compare' = 'read';
+let compareSource: CandidateComparisonSource | undefined;
+let currentComparison: CandidateReviewComparison | undefined;
+let compareError: { message: string; code?: CandidateReviewErrorCode } | undefined;
+let compareLoading = false;
+let waitingCompareRequestId: string | undefined;
+/** 创建时原稿校验失败（损坏）的稿号集合：停用该稿的「对比原稿」，不阻断其他对比与阅读。 */
+const baseDamagedIds = new Set<string>();
+const diffExpanded = new Set<number>();
+let diffCurrent = -1;
+let diffStats: CandidateDiffStats | undefined;
 
 // ---------------------------------------------------------------- 安装
 
@@ -110,36 +133,82 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
   });
 
   onMessage((msg: OutMessage) => {
-    if (msg.type !== 'candidateDetail') {
+    if (msg.type === 'candidateDetail') {
+      // 严格校验 requestId 与当前选中目标：调换响应顺序时，迟到的旧响应必须丢弃。
+      if (!claimRequest(msg.requestId) || msg.requestId !== waitingRequestId) {
+        return;
+      }
+      if (msg.id !== selectedId || msg.version !== selectedVersion) {
+        return;
+      }
+      waitingRequestId = undefined;
+      loading = false;
+      if (msg.detail) {
+        currentDetail = msg.detail;
+        detailError = undefined;
+      } else {
+        currentDetail = undefined;
+        detailError = {
+          message: msg.error || '读取候选稿详情失败。',
+          code: msg.errorCode,
+        };
+      }
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
       return;
     }
-    // 严格校验 requestId 与当前选中目标：调换响应顺序时，迟到的旧响应必须丢弃。
-    if (!claimRequest(msg.requestId) || msg.requestId !== waitingRequestId) {
-      return;
-    }
-    if (msg.id !== selectedId || msg.version !== selectedVersion) {
-      return;
-    }
-    waitingRequestId = undefined;
-    loading = false;
-    if (msg.detail) {
-      currentDetail = msg.detail;
-      detailError = undefined;
-    } else {
-      currentDetail = undefined;
-      detailError = {
-        message: msg.error || '读取候选稿详情失败。',
-        code: msg.errorCode,
-      };
-    }
-    if (visible()) {
-      render();
-      host?.refresh();
+    if (msg.type === 'candidateComparison') {
+      if (!claimRequest(msg.requestId) || msg.requestId !== waitingCompareRequestId) {
+        return;
+      }
+      if (
+        msg.id !== selectedId ||
+        msg.targetVersion !== selectedVersion ||
+        !compareSource ||
+        !sameComparisonSource(msg.source, compareSource)
+      ) {
+        return;
+      }
+      waitingCompareRequestId = undefined;
+      compareLoading = false;
+      if (msg.comparison) {
+        currentComparison = msg.comparison;
+        compareError = undefined;
+        diffExpanded.clear();
+        diffCurrent = -1;
+      } else {
+        currentComparison = undefined;
+        compareError = {
+          message: msg.error || '读取对照文本失败。',
+          code: msg.errorCode,
+        };
+        if (msg.source.kind === 'base' && msg.errorCode === 'damaged') {
+          baseDamagedIds.add(msg.id);
+        }
+      }
+      if (visible()) {
+        render();
+        host?.refresh();
+      }
     }
   });
 }
 
 // ---------------------------------------------------------------- 状态与打开
+
+function resetCompareState(): void {
+  viewMode = 'read';
+  compareSource = undefined;
+  currentComparison = undefined;
+  compareError = undefined;
+  compareLoading = false;
+  waitingCompareRequestId = undefined;
+  diffExpanded.clear();
+  diffCurrent = -1;
+  diffStats = undefined;
+}
 
 function resetState(): void {
   activeTarget = undefined;
@@ -149,6 +218,8 @@ function resetState(): void {
   detailError = undefined;
   loading = false;
   waitingRequestId = undefined;
+  baseDamagedIds.clear();
+  resetCompareState();
 }
 
 function visible(): boolean {
@@ -228,6 +299,7 @@ function openReview(cmd: CandidateReviewCommand): void {
   currentDetail = undefined;
   detailError = undefined;
   waitingRequestId = undefined;
+  resetCompareState();
 
   pane.openSpecial(CANDIDATE_REVIEW_TAB, { focus: false });
   revealEditor();
@@ -249,6 +321,7 @@ function selectCandidate(id: string): void {
   selectedVersion = entry.currentVersion;
   currentDetail = undefined;
   detailError = undefined;
+  resetCompareState();
   fetchCurrentDetail();
 }
 
@@ -259,7 +332,89 @@ function selectVersion(version: number): void {
   selectedVersion = version;
   currentDetail = undefined;
   detailError = undefined;
+  resetCompareState();
   fetchCurrentDetail();
+}
+
+function exitCompareMode(): void {
+  if (viewMode === 'read') {
+    return;
+  }
+  viewMode = 'read';
+  waitingCompareRequestId = undefined;
+  compareLoading = false;
+  render();
+}
+
+function enterCompareMode(): void {
+  if (!currentDetail || !hasComparisonOption(currentDetail)) {
+    return;
+  }
+  viewMode = 'compare';
+  if (
+    currentComparison &&
+    compareSource &&
+    currentComparison.id === currentDetail.id &&
+    currentComparison.targetVersion === currentDetail.version &&
+    sameComparisonSource(currentComparison.source, compareSource)
+  ) {
+    render();
+    return;
+  }
+  const nextSource = defaultComparisonSource(currentDetail, baseDamagedIds.has(currentDetail.id));
+  if (nextSource) {
+    requestComparison(nextSource);
+  } else {
+    compareSource = undefined;
+    currentComparison = undefined;
+    compareError = undefined;
+    compareLoading = false;
+    diffStats = undefined;
+    render();
+  }
+}
+
+function requestComparison(source: CandidateComparisonSource): void {
+  if (!currentDetail || !selectedId || !selectedVersion) {
+    return;
+  }
+  if (source.kind === 'base' && (!currentDetail.baseAvailable || baseDamagedIds.has(currentDetail.id))) {
+    return;
+  }
+  viewMode = 'compare';
+  compareSource = source;
+  currentComparison = undefined;
+  compareError = undefined;
+  diffStats = undefined;
+  diffExpanded.clear();
+  diffCurrent = -1;
+  const requestId = newRequestId('cand-cmp');
+  waitingCompareRequestId = requestId;
+  compareLoading = true;
+  render();
+  post({
+    type: 'requestCandidateComparison',
+    requestId,
+    id: selectedId,
+    targetVersion: selectedVersion,
+    source,
+  });
+}
+
+function stepDiff(delta: number): void {
+  const count = diffStats?.changes ?? 0;
+  if (count === 0) {
+    return;
+  }
+  diffCurrent = Math.max(0, Math.min(count - 1, diffCurrent + delta));
+  if (view) {
+    for (const box of view.scroll.querySelectorAll<HTMLElement>('.cr-diff-change')) {
+      box.classList.toggle('current', box.dataset.change === String(diffCurrent));
+    }
+    const target = view.scroll.querySelector<HTMLElement>(`.cr-diff-change[data-change="${diffCurrent}"]`);
+    target?.scrollIntoView?.({ block: 'center' });
+    syncCompareNav(view.controls);
+  }
 }
 
 function fetchCurrentDetail(): void {
@@ -418,6 +573,7 @@ function render(): void {
   renderControls(view.controls);
   renderNotices(view.notices);
   renderBody(view.scroll);
+  syncCompareNav(view.controls);
 }
 
 function renderHead(container: HTMLElement): void {
@@ -595,7 +751,127 @@ function renderControls(container: HTMLElement): void {
     row.appendChild(el('span', 'cr-meta', metaParts.join(' · ')));
   }
 
+  if (currentDetail) {
+    const canCompare = hasComparisonOption(currentDetail);
+    const modeSeg = el('span', 'ed-seg cr-mode-seg');
+    modeSeg.setAttribute('role', 'group');
+    modeSeg.setAttribute('aria-label', '阅读或对比模式');
+
+    const readBtn = el('button', `ed-seg-btn${viewMode === 'read' ? ' active' : ''}`, '阅读');
+    readBtn.type = 'button';
+    readBtn.dataset.mode = 'read';
+    readBtn.setAttribute('aria-pressed', viewMode === 'read' ? 'true' : 'false');
+    readBtn.addEventListener('click', exitCompareMode);
+
+    const cmpBtn = el('button', `ed-seg-btn${viewMode === 'compare' ? ' active' : ''}`, '对比');
+    cmpBtn.type = 'button';
+    cmpBtn.dataset.mode = 'compare';
+    cmpBtn.setAttribute('aria-pressed', viewMode === 'compare' ? 'true' : 'false');
+    cmpBtn.disabled = !canCompare;
+    cmpBtn.title = canCompare ? '只读版本对比（不修改或覆盖正文）' : '新章首版暂无可对比的版本';
+    cmpBtn.addEventListener('click', enterCompareMode);
+
+    modeSeg.append(readBtn, cmpBtn);
+    row.appendChild(modeSeg);
+  }
+
   container.appendChild(row);
+
+  if (viewMode === 'compare' && currentDetail) {
+    const bar = el('div', 'cr-compare-bar');
+    const baseDamaged = baseDamagedIds.has(currentDetail.id);
+    if (currentDetail.baseAvailable) {
+      const baseBtn = el(
+        'button',
+        `chip-btn cr-cmp-preset${compareSource?.kind === 'base' ? ' active' : ''}`,
+        '对比原稿'
+      );
+      baseBtn.type = 'button';
+      baseBtn.dataset.comparePreset = 'base';
+      baseBtn.disabled = baseDamaged;
+      baseBtn.title = baseDamaged
+        ? '创建时原稿文件已损坏或指纹不匹配，已停用原稿对比'
+        : currentDetail.mode === 'rewrite'
+          ? '盲写稿：主动读取创建时原稿进行只读对比'
+          : '与创建候选稿时保存的原稿对比';
+      baseBtn.addEventListener('click', () => requestComparison({ kind: 'base' }));
+      bar.appendChild(baseBtn);
+    }
+
+    const prevVer = previousVersionOf(currentDetail);
+    if (prevVer !== undefined) {
+      const prevActive = compareSource?.kind === 'version' && compareSource.version === prevVer;
+      const prevBtn = el('button', `chip-btn cr-cmp-preset${prevActive ? ' active' : ''}`, '对比上一版');
+      prevBtn.type = 'button';
+      prevBtn.dataset.comparePreset = 'prev';
+      prevBtn.title = `与同稿第 ${prevVer} 版对比`;
+      prevBtn.addEventListener('click', () => requestComparison({ kind: 'version', version: prevVer }));
+      bar.appendChild(prevBtn);
+    }
+
+    const others = otherVersionsOf(currentDetail);
+    if (others.length > 0) {
+      const verSelect = el('select', 'cr-select cr-compare-version');
+      verSelect.setAttribute('aria-label', '选择版本对比');
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = '选择版本对比…';
+      placeholder.selected = compareSource?.kind !== 'version';
+      verSelect.appendChild(placeholder);
+      for (const v of others) {
+        const opt = document.createElement('option');
+        opt.value = String(v.n);
+        opt.textContent = [`第 ${v.n} 版`, OP_LABEL[v.op] ?? v.op, formatCount(v.words)].join(' · ');
+        opt.selected = compareSource?.kind === 'version' && compareSource.version === v.n;
+        verSelect.appendChild(opt);
+      }
+      verSelect.addEventListener('change', () => {
+        const next = Number(verSelect.value);
+        if (Number.isInteger(next) && next >= 1) {
+          requestComparison({ kind: 'version', version: next });
+        }
+      });
+      bar.appendChild(verSelect);
+    }
+
+    const nav = el('div', 'cr-diff-nav');
+    const summary = el('span', 'cr-diff-summary');
+    const prevChangeBtn = el('button', 'chip-btn cr-diff-prev', '↑ 上一处');
+    prevChangeBtn.type = 'button';
+    prevChangeBtn.title = '滚到上一处改动';
+    prevChangeBtn.addEventListener('click', () => stepDiff(-1));
+
+    const nextChangeBtn = el('button', 'chip-btn cr-diff-next', '↓ 下一处');
+    nextChangeBtn.type = 'button';
+    nextChangeBtn.title = '滚到下一处改动';
+    nextChangeBtn.addEventListener('click', () => stepDiff(1));
+
+    const backReadBtn = el('button', 'chip-btn cr-back-read', '返回全文');
+    backReadBtn.type = 'button';
+    backReadBtn.title = '返回当前所读版本的全文视图';
+    backReadBtn.addEventListener('click', exitCompareMode);
+
+    nav.append(summary, prevChangeBtn, nextChangeBtn, backReadBtn);
+    bar.appendChild(nav);
+    container.appendChild(bar);
+  }
+}
+
+function syncCompareNav(controls: HTMLElement): void {
+  const summary = controls.querySelector<HTMLElement>('.cr-diff-summary');
+  const prevBtn = controls.querySelector<HTMLButtonElement>('.cr-diff-prev');
+  const nextBtn = controls.querySelector<HTMLButtonElement>('.cr-diff-next');
+  if (!summary || !prevBtn || !nextBtn) {
+    return;
+  }
+  const count = diffStats?.changes ?? 0;
+  if (count > 0 && diffStats) {
+    summary.textContent = `${count} 处改动 · 删 ${diffStats.removed} 字 · 加 ${diffStats.added} 字`;
+  } else {
+    summary.textContent = '';
+  }
+  prevBtn.disabled = count === 0 || diffCurrent <= 0;
+  nextBtn.disabled = count === 0 || diffCurrent >= count - 1;
 }
 
 function renderNotices(container: HTMLElement): void {
@@ -654,6 +930,7 @@ function renderNotices(container: HTMLElement): void {
 
 function renderBody(container: HTMLElement): void {
   container.replaceChildren();
+  diffStats = undefined;
   if (loading) {
     container.appendChild(el('div', 'cr-empty', '正在读取候选稿全文…'));
     return;
@@ -666,6 +943,10 @@ function renderBody(container: HTMLElement): void {
     container.appendChild(el('div', 'cr-empty', '这一章当前没有待审候选稿。'));
     return;
   }
+  if (viewMode === 'compare') {
+    renderCompareBody(container, currentDetail);
+    return;
+  }
   if (!currentDetail.hasContent) {
     container.appendChild(el('div', 'cr-empty', '等待交稿：该版本尚无正文内容。'));
     return;
@@ -675,4 +956,79 @@ function renderBody(container: HTMLElement): void {
   body.setAttribute('aria-label', '候选稿全文（只读）');
   body.textContent = currentDetail.text;
   container.appendChild(body);
+}
+
+function renderCompareBody(container: HTMLElement, detail: CandidateReviewDetail): void {
+  if (compareLoading) {
+    const box = el('div', 'cr-empty');
+    box.appendChild(el('p', undefined, '正在读取对照文本…'));
+    const back = el('button', 'chip-btn cr-back-read', '返回全文');
+    back.type = 'button';
+    back.addEventListener('click', exitCompareMode);
+    box.appendChild(back);
+    container.appendChild(box);
+    return;
+  }
+  if (compareError) {
+    const box = el('div', 'cr-diff-error');
+    box.appendChild(el('p', 'cr-diff-note is-error', compareError.message));
+    const actions = el('div', 'cr-diff-error-actions');
+    const baseDamaged = compareSource?.kind === 'base' && baseDamagedIds.has(detail.id);
+    if (compareSource && !baseDamaged) {
+      const retry = el('button', 'chip-btn cr-diff-retry', '重试');
+      retry.type = 'button';
+      const retrySource = compareSource;
+      retry.addEventListener('click', () => requestComparison(retrySource));
+      actions.appendChild(retry);
+    }
+    const back = el('button', 'chip-btn cr-back-read', '返回全文');
+    back.type = 'button';
+    back.addEventListener('click', exitCompareMode);
+    actions.appendChild(back);
+    box.appendChild(actions);
+    container.appendChild(box);
+    return;
+  }
+  if (!compareSource) {
+    const box = el('div', 'cr-blind-prompt');
+    const baseDamaged = baseDamagedIds.has(detail.id);
+    if (detail.mode === 'rewrite' && detail.baseAvailable && !baseDamaged) {
+      box.appendChild(
+        el('p', 'cr-diff-note', '盲写稿默认不读取原稿。如需与创建时原稿对比，请主动点击下方按钮。')
+      );
+      const actions = el('div', 'cr-diff-error-actions');
+      const readBase = el('button', 'chip-btn cr-blind-read-base', '读取并对比原稿');
+      readBase.type = 'button';
+      readBase.addEventListener('click', () => requestComparison({ kind: 'base' }));
+      const back = el('button', 'chip-btn cr-back-read', '返回全文');
+      back.type = 'button';
+      back.addEventListener('click', exitCompareMode);
+      actions.append(readBase, back);
+      box.appendChild(actions);
+    } else if (baseDamaged) {
+      box.appendChild(el('p', 'cr-diff-note is-error', '创建时原稿已损坏且没有其他可对比版本。'));
+      const back = el('button', 'chip-btn cr-back-read', '返回全文');
+      back.type = 'button';
+      back.addEventListener('click', exitCompareMode);
+      box.appendChild(back);
+    } else {
+      box.appendChild(el('p', 'cr-diff-note', '请选择对照来源。'));
+    }
+    container.appendChild(box);
+    return;
+  }
+  if (!currentComparison) {
+    container.appendChild(el('div', 'cr-empty', '尚未载入对照文本。'));
+    return;
+  }
+  diffStats = renderCandidateDiff(container, detail, currentComparison, {
+    expanded: diffExpanded,
+    currentChange: diffCurrent,
+    onExpand: (leftStart) => {
+      diffExpanded.add(leftStart);
+      render();
+    },
+    formatCount,
+    formatTime,
+  });
 }

@@ -192,8 +192,10 @@ export type {
 /** 作者审阅章节候选稿的轻量索引与固定版本详情（`core/protocol/candidateReview.ts`）。 */
 export type {
   CandidateBinding,
+  CandidateComparisonSource,
   CandidateDamagedEntry,
   CandidateIndexEntry,
+  CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
   CandidateReviewIndex,

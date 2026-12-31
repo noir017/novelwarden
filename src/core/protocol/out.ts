@@ -20,7 +20,13 @@ import type { BookFindResult, BookReplaceSummary } from './bookFind';
 import type { CheckpointDiffView, CheckpointView } from './checkpoints';
 import type { TrashEntryView, TrashPreviewView, TrashRestoreResult } from './trash';
 import type { ExportBookPreview, ExportBookRunResult } from './exportBook';
-import type { CandidateReviewDetail, CandidateReviewErrorCode, CandidateReviewIndex } from './candidateReview';
+import type {
+  CandidateComparisonSource,
+  CandidateReviewComparison,
+  CandidateReviewDetail,
+  CandidateReviewErrorCode,
+  CandidateReviewIndex,
+} from './candidateReview';
 import type {
   EditorOpenIntent,
   EditorPane,
@@ -384,6 +390,20 @@ export type OutMessage =
       id: string;
       version: number;
       detail?: CandidateReviewDetail;
+      error?: string;
+      errorCode?: CandidateReviewErrorCode;
+    }
+  /**
+   * 候选稿只读对比对照文本（回 `requestCandidateComparison`）。仅回给请求窗口（`REQUESTER_ONLY`）；
+   * 失败时区分 `errorCode` 并带可展示说明，不阻断返回阅读全文。
+   */
+  | {
+      type: 'candidateComparison';
+      requestId: string;
+      id: string;
+      targetVersion: number;
+      source: CandidateComparisonSource;
+      comparison?: CandidateReviewComparison;
       error?: string;
       errorCode?: CandidateReviewErrorCode;
     };

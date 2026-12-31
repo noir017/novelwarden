@@ -70,6 +70,12 @@ async function askDetail(id, version, requestId = 'det-1') {
   return posted.filter((m) => m.type === 'candidateDetail');
 }
 
+async function askComparison(id, targetVersion, source, requestId = 'cmp-1') {
+  posted = [];
+  await controller.handle({ type: 'requestCandidateComparison', requestId, id, targetVersion, source });
+  return posted.filter((m) => m.type === 'candidateComparison');
+}
+
 describe('B1.1 候选稿索引与固定版本读取', () => {
   const ids = {};
   let blindShareRef = '';
@@ -345,5 +351,76 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     assert.equal(tampered.errorCode, 'damaged');
 
     assert.deepEqual(snapshotFiles(t.dir), before);
+  });
+
+  test('B1.3 只读版本对比：按需读取原稿、上一版与指定版本，盲写显式读原稿，全程不写盘', async () => {
+    const env = makeEnv('写手丁');
+    // 另建一份原稿完好的盲写稿，并分享一版盲审引用
+    const cBlind = await bundle.candidate.createFromChapter(env, 'chapters/第一卷/005-盲写.txt', 'rewrite');
+    await bundle.candidate.submitCandidate(env, { id: cBlind.id, version: 1 }, 'write', () => '盲写完好版第一稿。');
+    await bundle.candidate.submitCandidate(env, { id: cBlind.id, version: 2 }, 'write', () => '盲写完好版第二稿。');
+    const blindShare = await bundle.candidate.shareCandidate(env, { id: cBlind.id, version: 3 });
+    const shareRecordPath = path.join(project.candidatesDir, 'shares.json');
+    const shareBefore = fs.existsSync(shareRecordPath) ? fs.readFileSync(shareRecordPath, 'utf8') : '';
+
+    // 修改正式正文以验证原稿后来变化时仍返回创建时原稿并标 origin=changed
+    t.write('chapters/第一卷/001-起航.txt', '第一卷第一章后来被作者改过的正式正文。');
+    project.invalidate();
+    const before = snapshotFiles(t.dir);
+
+    // 1. copy 稿对比创建时原稿（原稿后来已变）
+    const [cmpBase] = await askComparison(ids.v1a, 3, { kind: 'base' }, 'cmp-base-1');
+    assert.equal(cmpBase.requestId, 'cmp-base-1');
+    assert.equal(cmpBase.error, undefined);
+    assert.equal(cmpBase.comparison.compareText, '第一卷第一章原始正文。');
+    assert.equal(cmpBase.comparison.origin, 'changed');
+    assert.equal(cmpBase.comparison.mode, 'copy');
+    assert.deepEqual(cmpBase.comparison.source, { kind: 'base' });
+    assert.ok(!JSON.stringify(cmpBase).includes('blind:'));
+
+    // 2. copy 稿对比上一版与指定版本
+    const [cmpPrev] = await askComparison(ids.v1a, 3, { kind: 'version', version: 2 }, 'cmp-prev-1');
+    assert.equal(cmpPrev.error, undefined);
+    assert.equal(cmpPrev.comparison.compareText, '第一卷稿A第二版独特正文。');
+    assert.deepEqual(cmpPrev.comparison.source, { kind: 'version', version: 2 });
+
+    const [cmpV1] = await askComparison(ids.v1a, 3, { kind: 'version', version: 1 }, 'cmp-v1-1');
+    assert.equal(cmpV1.error, undefined);
+    assert.equal(cmpV1.comparison.compareText, '第一卷第一章原始正文。');
+
+    // 3. 新章禁止对比原稿，但允许同稿版本间对比
+    const [cmpNewBase] = await askComparison(ids.plotOnly, 2, { kind: 'base' }, 'cmp-new-base');
+    assert.equal(cmpNewBase.comparison, undefined);
+    assert.equal(cmpNewBase.errorCode, 'invalid');
+    const [cmpNewVer] = await askComparison(ids.plotOnly, 2, { kind: 'version', version: 1 }, 'cmp-new-v1');
+    assert.equal(cmpNewVer.error, undefined);
+    assert.equal(cmpNewVer.comparison.mode, 'new');
+
+    // 4. 盲写稿：主动请求对比原稿返回经校验的创建时原稿，不改变外部盲审分享
+    const [cmpBlindBase] = await askComparison(cBlind.id, 3, { kind: 'base' }, 'cmp-blind-base');
+    assert.equal(cmpBlindBase.error, undefined);
+    assert.equal(cmpBlindBase.comparison.mode, 'rewrite');
+    assert.equal(cmpBlindBase.comparison.compareText, '第五章盲写原稿秘密内容。');
+    assert.ok(!JSON.stringify(cmpBlindBase).includes(blindShare.ref));
+    if (shareBefore) {
+      assert.equal(fs.readFileSync(shareRecordPath, 'utf8'), shareBefore, '盲写对比原稿不得改动盲审分享记录');
+    }
+
+    // 5. 原稿缺失/损坏返回 damaged（ids.rewrite 在 before 中已删 base.txt）
+    const [cmpMissingBase] = await askComparison(ids.rewrite, 2, { kind: 'base' }, 'cmp-dmg-base');
+    assert.equal(cmpMissingBase.comparison, undefined);
+    assert.equal(cmpMissingBase.errorCode, 'damaged');
+
+    // 6. 非法输入与不存在的版本/稿号
+    const [cmpBadId] = await askComparison('../etc', 1, { kind: 'base' }, 'cmp-bad-id');
+    assert.equal(cmpBadId.errorCode, 'invalid');
+    const [cmpBadVer] = await askComparison(ids.v1a, 3, { kind: 'version', version: 99 }, 'cmp-bad-ver');
+    assert.equal(cmpBadVer.errorCode, 'notFound');
+    const [cmpBadSrc] = await askComparison(ids.v1a, 3, { kind: 'version', version: 0 }, 'cmp-bad-src');
+    assert.equal(cmpBadSrc.errorCode, 'invalid');
+    const [cmpTampered] = await askComparison(ids.tampered, 1, { kind: 'version', version: 2 }, 'cmp-tamper');
+    assert.equal(cmpTampered.errorCode, 'damaged');
+
+    assert.deepEqual(snapshotFiles(t.dir), before, '只读版本对比全程不得写盘');
   });
 });
