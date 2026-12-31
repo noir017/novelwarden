@@ -11,6 +11,7 @@
 import * as path from 'node:path';
 import {
   CANDIDATE_ABSENT,
+  CANDIDATE_ID_RE,
   CandidateApplied,
   CandidateBase,
   CandidateDiff,
@@ -30,6 +31,11 @@ import {
   originState,
   versionOf,
 } from '../model/candidate';
+import type {
+  CandidateApplyResult,
+  CandidateDiscardResult,
+  CandidateReviewErrorCode,
+} from '../protocol/candidateReview';
 import { parseChapterFileName } from '../model/chapterFile';
 import { countWords, hash, isMissingFile } from '../model/fs';
 import { localIso } from '../model/ledgerFile';
@@ -79,7 +85,10 @@ const titleOf = (relPath: string): string => parseChapterFileName(path.posix.bas
 export async function needCandidate(project: NovelProject, id: string): Promise<CandidateIndex> {
   const record = await readCandidate(project, id);
   if (!record || record.damaged !== undefined) {
-    throw new CandidateError(record ? damagedCandidate(record) : noSuchCandidate(id));
+    throw new CandidateError(
+      record ? damagedCandidate(record) : noSuchCandidate(id),
+      record ? 'damaged' : 'notFound'
+    );
   }
   return record.index;
 }
@@ -87,7 +96,10 @@ export async function needCandidate(project: NovelProject, id: string): Promise<
 function needVersion(index: CandidateIndex, n: number): CandidateVersion {
   const v = versionOf(index, n);
   if (!v) {
-    throw new CandidateError(`没有 ${formatCandidateRef(index.id, n)} 这一版，现在到第 ${currentVersion(index).n} 版。`);
+    throw new CandidateError(
+      `没有 ${formatCandidateRef(index.id, n)} 这一版，现在到第 ${currentVersion(index).n} 版。`,
+      'notFound'
+    );
   }
   return v;
 }
@@ -331,7 +343,10 @@ export async function submitCandidate(
 function requireOpen(index: CandidateIndex): void {
   if (index.state === 'discarded') {
     const ref = formatCandidateRef(index.id, currentVersion(index).n);
-    throw new CandidateError(`${formatCandidateRef(index.id)} 已经放弃了。要捡回来用 candidate action=create target=${ref} 另开一份。`);
+    throw new CandidateError(
+      `${formatCandidateRef(index.id)} 已经放弃了。要捡回来用 candidate action=create target=${ref} 另开一份。`,
+      'conflict'
+    );
   }
 }
 
@@ -340,7 +355,8 @@ function requireCurrent(index: CandidateIndex, v: CandidateVersion): void {
   if (v.n !== cur.n) {
     throw new CandidateError(
       `${formatCandidateRef(index.id)} 已经到第 ${cur.n} 版（${cur.at}${cur.by ? `，${cur.by}` : ''}，正文指纹 ${cur.textHash}），` +
-        `你给的是第 ${v.n} 版。先读 ${formatCandidateRef(index.id, cur.n)}；要从旧版接着改，用 candidate action=create target=${formatCandidateRef(index.id, v.n)} 另开一份。`
+        `你给的是第 ${v.n} 版。先读 ${formatCandidateRef(index.id, cur.n)}；要从旧版接着改，用 candidate action=create target=${formatCandidateRef(index.id, v.n)} 另开一份。`,
+      'staleVersion'
     );
   }
 }
@@ -405,30 +421,61 @@ export interface AppliedCandidate {
   drifted: boolean;
 }
 
+/** 作者审阅采纳时的额外校验选项；不传时保持外部 agent 接口既有行为不变。 */
+export interface ApplyCandidateOptions {
+  /** 拒绝空稿（经 `candidateBody` 复核，仅有空白或 Markdown 章标题也不写回）。 */
+  rejectEmptyBody?: boolean;
+  /** 核对作者确认时所见的章号。 */
+  expectedNo?: number;
+  /** 核对作者确认时所见的目标正文相对路径。 */
+  expectedTargetPath?: string;
+}
+
 /** 按核准的版本写回正式章节。外部 agent 那条路上占着生成位、进改动账（controller/mcp.ts）。 */
 export async function applyCandidate(
   env: CandidateEnv,
   ref: Required<CandidateRef>,
-  approved: { baseHash: string; expectedTextHash: string }
+  approved: { baseHash: string; expectedTextHash: string },
+  opts: ApplyCandidateOptions = {}
 ): Promise<AppliedCandidate> {
   return updateCandidate(env.project, ref.id, async (s) => {
     const { base } = s.index;
     const version = needVersion(s.index, ref.version);
     const name = formatCandidateRef(ref.id, ref.version);
+    if (opts.expectedNo !== undefined && opts.expectedNo !== base.no) {
+      throw new CandidateError(
+        `目标章号与确认时不一致（确认时为第 ${opts.expectedNo} 章，当前绑定第 ${base.no} 章），没有写回。`,
+        'conflict'
+      );
+    }
+    if (opts.expectedTargetPath !== undefined && opts.expectedTargetPath !== base.relPath) {
+      throw new CandidateError(
+        `目标路径与确认时不一致（确认时为 ${opts.expectedTargetPath}，当前绑定 ${base.relPath}），没有写回。`,
+        'conflict'
+      );
+    }
     if (approved.expectedTextHash !== version.textHash) {
-      throw new CandidateError(`expectedTextHash 与 ${name} 的正文指纹（${version.textHash}）对不上：核准的不是这一版，没有写回。`);
+      throw new CandidateError(
+        `expectedTextHash 与 ${name} 的正文指纹（${version.textHash}）对不上：核准的不是这一版，没有写回。`,
+        'conflict'
+      );
     }
     if (approved.baseHash !== base.fileHash) {
       const want = base.fileHash === CANDIDATE_ABSENT ? '这是新章，写 absent' : `这份稿绑定的是 ${base.fileHash}`;
-      throw new CandidateError(`baseHash 与创建时的原稿对不上（${want}），没有写回。`);
+      throw new CandidateError(`baseHash 与创建时的原稿对不上（${want}），没有写回。`, 'conflict');
     }
     // 先读出来：索引里的指纹对不上正文就到此为止，下面全凭这两个指纹判。
     const text = await s.text(version.n);
+    const isEmpty = candidateBody(base.relPath, text).length === 0;
     env.project.invalidate();
     const now = await originNow(env, s.index);
     const verdict = applyVerdict(s.index, version, now.hash);
     // 先于「放弃过、不是当前版本」判：正文已经是它了，再怎么拒也改变不了这件事，回执照给。
-    if (verdict === 'already') {
+    if (
+      verdict === 'already' &&
+      !(opts.rejectEmptyBody && isEmpty) &&
+      (opts.expectedTargetPath === undefined || now.relPath === opts.expectedTargetPath)
+    ) {
       const kept = s.index.applied?.version === version.n ? s.index.applied : undefined;
       const receipt = kept ?? receiptOf(env, version, now.relPath);
       const unrecorded = kept ? false : !(await record(s, receipt));
@@ -436,6 +483,12 @@ export async function applyCandidate(
     }
     requireOpen(s.index);
     requireCurrent(s.index, version);
+    if (opts.rejectEmptyBody && isEmpty) {
+      throw new CandidateError('所选版本没有正文内容，不能采纳为正式正文（仅有空白或章节标题也不写入）。', 'invalid');
+    }
+    if (verdict === 'already') {
+      return refuse(env, s, `第 ${base.no} 章正文已存在于其他路径（${now.relPath}），不覆盖`);
+    }
     if (verdict !== 'write') {
       return refuse(env, s, verdict.conflict);
     }
@@ -479,12 +532,12 @@ export async function applyCandidate(
 function stillLandsHere(project: NovelProject, base: CandidateBase): void {
   const { chapters, plots } = project.filesOfNoNow(base.no);
   if (chapters.length > 0) {
-    throw new CandidateError(`第 ${base.no} 章已经被创建了（${chapters.join('、')}），不覆盖`);
+    throw new CandidateError(`第 ${base.no} 章已经被创建了（${chapters.join('、')}），不覆盖`, 'conflict');
   }
   const mirror = project.plotPathForChapter(base.relPath);
   const moved = plots.find((rel) => rel !== mirror);
   if (moved !== undefined) {
-    throw new CandidateError(`第 ${base.no} 章的细纲刚改成了 ${moved}，新章的落点跟着变了`);
+    throw new CandidateError(`第 ${base.no} 章的细纲刚改成了 ${moved}，新章的落点跟着变了`, 'conflict');
   }
 }
 
@@ -523,7 +576,7 @@ async function refuse(env: CandidateEnv, s: CandidateSession, why: string): Prom
   await s
     .save({ last: { op: 'apply', ok: false, ...stamp(env), note: why } })
     .catch((err) => log.warn('写回失败的原因没记下', describeError(err)));
-  throw new CandidateError(`没有写回：${why}。原稿与候选稿都没动。`);
+  throw new CandidateError(`没有写回：${why}。原稿与候选稿都没动。`, 'conflict');
 }
 
 async function synced(project: NovelProject, chapter: Chapter): Promise<boolean> {
@@ -568,19 +621,219 @@ export function unshareCandidate(env: CandidateEnv, id: string, shareId: string)
 
 // ---------------------------------------------------------------- 放弃
 
+/** 作者审阅放弃时的额外校验选项；不传时保持外部 agent 接口既有行为不变。 */
+export interface DiscardCandidateOptions {
+  /** 核对作者确认时所见的原稿基线指纹。 */
+  expectedBaseHash?: string;
+  /** 核对作者确认时所见的章号。 */
+  expectedNo?: number;
+  /** 核对作者确认时所见的目标正文相对路径。 */
+  expectedTargetPath?: string;
+}
+
 /** 标为放弃：正文与各版本都留着，分出去的匿名引用一并撤销。已经放弃过的再来一次不算错。 */
 export async function discardCandidate(
   env: CandidateEnv,
-  ref: Required<CandidateRef>
+  ref: Required<CandidateRef>,
+  opts: DiscardCandidateOptions = {}
 ): Promise<{ index: CandidateIndex; already: boolean; revoked: number }> {
   return updateCandidate(env.project, ref.id, async (s) => {
-    requireCurrent(s.index, needVersion(s.index, ref.version));
+    const version = needVersion(s.index, ref.version);
+    const { base } = s.index;
+    if (opts.expectedNo !== undefined && opts.expectedNo !== base.no) {
+      throw new CandidateError(
+        `目标章号与确认时不一致（确认时为第 ${opts.expectedNo} 章，当前绑定第 ${base.no} 章），没有放弃。`,
+        'conflict'
+      );
+    }
+    if (opts.expectedTargetPath !== undefined && opts.expectedTargetPath !== base.relPath) {
+      throw new CandidateError(
+        `目标路径与确认时不一致（确认时为 ${opts.expectedTargetPath}，当前绑定 ${base.relPath}），没有放弃。`,
+        'conflict'
+      );
+    }
+    if (opts.expectedBaseHash !== undefined && opts.expectedBaseHash !== base.fileHash) {
+      throw new CandidateError(`原稿基线与确认时不一致，没有放弃。`, 'conflict');
+    }
+    requireCurrent(s.index, version);
     const already = s.index.state === 'discarded';
     if (!already) {
       await s.save({ state: 'discarded', last: { op: 'discard', ok: true, ...stamp(env) } });
     }
     return { index: s.index, already, revoked: revokeSharesOf(shareOwner(env.project, ref.id)) };
   });
+}
+
+// ---------------------------------------------------------------- 作者审阅服务端校验（B2.1）
+
+const HASH_HEX_RE = /^[0-9a-f]{16}$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+
+function isSafeTargetPath(v: unknown): v is string {
+  if (typeof v !== 'string' || v === '' || CONTROL_CHARS_RE.test(v)) {
+    return false;
+  }
+  if (/^([/\\]|[A-Za-z]:)/.test(v) || v.includes('\\')) {
+    return false;
+  }
+  return v.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
+function isValidBaseHash(v: unknown): v is string {
+  return v === CANDIDATE_ABSENT || (typeof v === 'string' && HASH_HEX_RE.test(v));
+}
+
+function classifyCandidateError(err: unknown): { errorCode: CandidateReviewErrorCode; error: string } {
+  if (err instanceof CandidateError) {
+    return { errorCode: err.code ?? 'conflict', error: err.message };
+  }
+  if (err instanceof WsConflictError) {
+    return { errorCode: 'conflict', error: err.message };
+  }
+  if (err instanceof WsError) {
+    if (err.code === 'exists' || err.code === 'notFound' || err.code === 'conflict' || err.code === 'notUnique') {
+      return { errorCode: 'conflict', error: err.message };
+    }
+    if (
+      err.code === 'outOfRoot' ||
+      err.code === 'protected' ||
+      err.code === 'inTrash' ||
+      err.code === 'inHistory' ||
+      err.code === 'intoSelf' ||
+      err.code === 'notFile' ||
+      err.code === 'tooLarge'
+    ) {
+      return { errorCode: 'invalid', error: err.message };
+    }
+    return { errorCode: 'io', error: err.message };
+  }
+  return { errorCode: 'io', error: describeError(err) };
+}
+
+export type CandidateApplyServiceResult =
+  | { ok: true; apply: CandidateApplyResult }
+  | { ok: false; errorCode: CandidateReviewErrorCode; error: string };
+
+export type CandidateDiscardServiceResult =
+  | { ok: true; discard: CandidateDiscardResult }
+  | { ok: false; errorCode: CandidateReviewErrorCode; error: string };
+
+/**
+ * 作者审阅采纳的服务端校验与写回（B2.1）：
+ * - 严格核验入参格式、当前版、正文指纹、原稿基线、章号与目标路径，拒绝空稿（含仅空白或 Markdown H1 标题）；
+ * - 复用 `applyCandidate` 与 `CandidateEnv.landing` 新章定位规则，冲突时绝不写盘；
+ * - 返回结构化回执或错误分类，供 B2.3 接入生成位、严格存版与改动账。
+ */
+export async function applyCandidateForAuthor(
+  env: CandidateEnv,
+  raw: unknown
+): Promise<CandidateApplyServiceResult> {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, errorCode: 'invalid', error: '采纳请求参数不合法。' };
+  }
+  const req = raw as Record<string, unknown>;
+  if (typeof req.id !== 'string' || !CANDIDATE_ID_RE.test(req.id)) {
+    return { ok: false, errorCode: 'invalid', error: '候选稿编号格式不合法，只接受 6–16 位小写字母与数字。' };
+  }
+  if (typeof req.version !== 'number' || !Number.isInteger(req.version) || req.version < 1) {
+    return { ok: false, errorCode: 'invalid', error: '候选稿版本号必须是正整数。' };
+  }
+  if (!isValidBaseHash(req.baseHash)) {
+    return { ok: false, errorCode: 'invalid', error: '原稿基线指纹格式不合法。' };
+  }
+  if (typeof req.expectedTextHash !== 'string' || !HASH_HEX_RE.test(req.expectedTextHash)) {
+    return { ok: false, errorCode: 'invalid', error: '正文指纹格式不合法。' };
+  }
+  if (req.expectedNo !== undefined && (typeof req.expectedNo !== 'number' || !Number.isInteger(req.expectedNo) || req.expectedNo < 0)) {
+    return { ok: false, errorCode: 'invalid', error: '目标章号格式不合法。' };
+  }
+  if (req.expectedTargetPath !== undefined && !isSafeTargetPath(req.expectedTargetPath)) {
+    return { ok: false, errorCode: 'invalid', error: '目标章节路径格式不合法。' };
+  }
+  if (!(await env.project.isInitialized())) {
+    return { ok: false, errorCode: 'notFound', error: '当前目录还不是小说工程。' };
+  }
+
+  try {
+    const applied = await applyCandidate(
+      env,
+      { id: req.id, version: req.version },
+      { baseHash: req.baseHash, expectedTextHash: req.expectedTextHash },
+      {
+        rejectEmptyBody: true,
+        ...(req.expectedNo !== undefined ? { expectedNo: req.expectedNo } : {}),
+        ...(req.expectedTargetPath !== undefined ? { expectedTargetPath: req.expectedTargetPath } : {}),
+      }
+    );
+    return {
+      ok: true,
+      apply: {
+        relPath: applied.receipt.relPath,
+        receipt: applied.receipt,
+        words: applied.version.words,
+        already: applied.already,
+        wasSynced: applied.wasSynced,
+        unrecorded: applied.unrecorded,
+        drifted: applied.drifted,
+      },
+    };
+  } catch (err) {
+    return { ok: false, ...classifyCandidateError(err) };
+  }
+}
+
+/**
+ * 作者审阅放弃的服务端校验与执行（B2.1）：
+ * - 严格核验入参格式、当前版及可选绑定（原稿基线、章号、目标路径）；
+ * - 仅影响该整份稿及其对外分享，不改动正文、其他候选稿与其他分享。
+ */
+export async function discardCandidateForAuthor(
+  env: CandidateEnv,
+  raw: unknown
+): Promise<CandidateDiscardServiceResult> {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, errorCode: 'invalid', error: '放弃请求参数不合法。' };
+  }
+  const req = raw as Record<string, unknown>;
+  if (typeof req.id !== 'string' || !CANDIDATE_ID_RE.test(req.id)) {
+    return { ok: false, errorCode: 'invalid', error: '候选稿编号格式不合法，只接受 6–16 位小写字母与数字。' };
+  }
+  if (typeof req.version !== 'number' || !Number.isInteger(req.version) || req.version < 1) {
+    return { ok: false, errorCode: 'invalid', error: '候选稿版本号必须是正整数。' };
+  }
+  if (req.expectedBaseHash !== undefined && !isValidBaseHash(req.expectedBaseHash)) {
+    return { ok: false, errorCode: 'invalid', error: '原稿基线指纹格式不合法。' };
+  }
+  if (req.expectedNo !== undefined && (typeof req.expectedNo !== 'number' || !Number.isInteger(req.expectedNo) || req.expectedNo < 0)) {
+    return { ok: false, errorCode: 'invalid', error: '目标章号格式不合法。' };
+  }
+  if (req.expectedTargetPath !== undefined && !isSafeTargetPath(req.expectedTargetPath)) {
+    return { ok: false, errorCode: 'invalid', error: '目标章节路径格式不合法。' };
+  }
+  if (!(await env.project.isInitialized())) {
+    return { ok: false, errorCode: 'notFound', error: '当前目录还不是小说工程。' };
+  }
+
+  try {
+    const res = await discardCandidate(
+      env,
+      { id: req.id, version: req.version },
+      {
+        ...(req.expectedBaseHash !== undefined ? { expectedBaseHash: req.expectedBaseHash } : {}),
+        ...(req.expectedNo !== undefined ? { expectedNo: req.expectedNo } : {}),
+        ...(req.expectedTargetPath !== undefined ? { expectedTargetPath: req.expectedTargetPath } : {}),
+      }
+    );
+    return {
+      ok: true,
+      discard: {
+        already: res.already,
+        revokedShares: res.revoked,
+      },
+    };
+  } catch (err) {
+    return { ok: false, ...classifyCandidateError(err) };
+  }
 }
 
 /** 作者清理（candidateCleanup.ts）：整份搬进回收站，分出去的匿名引用一并撤销。看过之后又被动过的不搬，回 false。 */

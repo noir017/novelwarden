@@ -150,12 +150,12 @@ export async function readCandidateText(project: NovelProject, record: Candidate
   const ref = formatCandidateRef(record.id, n);
   const known = record.damaged === undefined ? record.index.versions.find((v) => v.n === n) : undefined;
   if (!known && !(record.damaged !== undefined && record.numbers.includes(n))) {
-    throw new CandidateError(`没有 ${ref} 这一版。`);
+    throw new CandidateError(`没有 ${ref} 这一版。`, 'notFound');
   }
   const text = await readChecked(path.join(dirOf(project, record.id), versionFile(n)), known?.sha, ref);
   // 正文没动、索引里的指纹被改坏：写回凭这两个指纹判冲突、认回执，照着错的写进去才发现就晚了。
   if (known && (known.fileHash !== hash(text) || known.textHash !== hash(text.trim()))) {
-    throw new CandidateError(`${ref} 的索引坏了：记下的指纹对不上这一版的正文，不能改也不能写回。`);
+    throw new CandidateError(`${ref} 的索引坏了：记下的指纹对不上这一版的正文，不能改也不能写回。`, 'damaged');
   }
   return text;
 }
@@ -168,7 +168,7 @@ export async function readCandidateBase(project: NovelProject, index: CandidateI
   const what = `${formatCandidateRef(index.id)} 存下的原稿`;
   const text = await readChecked(path.join(dirOf(project, index.id), BASE_FILE), undefined, what);
   if (hash(text) !== index.base.fileHash) {
-    throw new CandidateError(`${what}被改过，与创建时的指纹对不上。`);
+    throw new CandidateError(`${what}被改过，与创建时的指纹对不上。`, 'damaged');
   }
   return text;
 }
@@ -178,10 +178,10 @@ async function readChecked(abs: string, sha: string | undefined, what: string): 
   try {
     bytes = await fs.readFile(abs);
   } catch {
-    throw new CandidateError(`${what} 的文件读不出来。`);
+    throw new CandidateError(`${what} 的文件读不出来。`, 'damaged');
   }
   if (sha !== undefined && shaOf(bytes) !== sha) {
-    throw new CandidateError(`${what} 的文件被改过，已经不是当时那一版。`);
+    throw new CandidateError(`${what} 的文件被改过，已经不是当时那一版。`, 'damaged');
   }
   return bytes.toString('utf8');
 }
@@ -240,10 +240,10 @@ export function updateCandidate<T>(project: NovelProject, id: string, fn: (s: Ca
   return serialize(path.resolve(dirOf(project, id)), async () => {
     const record = await readCandidate(project, id);
     if (!record) {
-      throw new CandidateError(noSuchCandidate(id));
+      throw new CandidateError(noSuchCandidate(id), 'notFound');
     }
     if (record.damaged !== undefined) {
-      throw new CandidateError(damagedCandidate(record));
+      throw new CandidateError(damagedCandidate(record), 'damaged');
     }
     const dir = dirOf(project, id);
     let index = record.index;
@@ -321,7 +321,7 @@ function serialize<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 function checkSize(text: string): void {
   if (Buffer.byteLength(text, 'utf8') > MAX_EDITABLE_BYTES) {
-    throw new CandidateError('内容超过 2 MB 上限，没有写入。');
+    throw new CandidateError('内容超过 2 MB 上限，没有写入。', 'invalid');
   }
 }
 
@@ -376,7 +376,7 @@ async function ensureRoot(project: NovelProject): Promise<void> {
       return;
     }
     // 不替作者建元数据目录：那等于把一个普通目录变成小说工程。
-    throw code === 'ENOENT' ? new CandidateError('这个目录还不是小说工程，建不了候选稿。') : err;
+    throw code === 'ENOENT' ? new CandidateError('这个目录还不是小说工程，建不了候选稿。', 'notFound') : err;
   }
   await writeFileAtomic(path.join(project.candidatesDir, '.gitignore'), '*\n');
 }

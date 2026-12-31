@@ -292,6 +292,7 @@ export async function readCandidateReviewDetail(
       no: index.base.no,
       title: index.base.title,
       volume,
+      targetPath: index.base.relPath,
       mode: index.mode,
       state: index.state,
       status: view.status!,

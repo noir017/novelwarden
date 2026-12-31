@@ -294,6 +294,7 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     assert.equal(m2.detail.version, 2);
     assert.equal(m2.detail.currentVersion, 3);
     assert.equal(m2.detail.isCurrent, false);
+    assert.equal(m2.detail.targetPath, 'chapters/第一卷/001-起航.txt');
     assert.equal(m2.detail.text, '第一卷稿A第二版独特正文。');
     assert.ok(m2.detail.baseHash && m2.detail.baseHash !== 'absent');
     assert.ok(m2.detail.textHash);
@@ -478,5 +479,33 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     const afterDiscard = posted.filter((m) => m.type === 'candidateIndex');
     assert.equal(afterDiscard.length, 1, '放弃后应推送更新后的索引');
     assert.equal(afterDiscard[0].index.items.find((e) => e.id === created.id), undefined);
+  });
+
+  test('B2.1：B2.3 接入写回保护前，控制器不开放 applyCandidate / discardCandidate 写入口', async () => {
+    const before = snapshotFiles(t.dir);
+    const [d] = await askDetail(ids.v1a, 3, 'det-before-b23');
+    assert.equal(d.detail.targetPath, 'chapters/第一卷/001-起航.txt');
+    posted = [];
+    await controller.handle({
+      type: 'applyCandidate',
+      requestId: 'act-1',
+      id: ids.v1a,
+      version: 3,
+      baseHash: d.detail.baseHash,
+      expectedTextHash: d.detail.textHash,
+      expectedNo: d.detail.no,
+      expectedTargetPath: d.detail.targetPath,
+    });
+    await controller.handle({
+      type: 'discardCandidate',
+      requestId: 'act-2',
+      id: ids.v1a,
+      version: 3,
+      expectedBaseHash: d.detail.baseHash,
+      expectedNo: d.detail.no,
+      expectedTargetPath: d.detail.targetPath,
+    });
+    assert.equal(posted.filter((m) => m.type === 'candidateActionResult').length, 0);
+    assert.deepEqual(snapshotFiles(t.dir), before);
   });
 });

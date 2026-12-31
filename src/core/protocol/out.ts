@@ -28,6 +28,11 @@ import type {
   CandidateReviewIndex,
 } from './candidateReview';
 import type {
+  CandidateApplyResult,
+  CandidateDiscardResult,
+  CandidateReviewAction,
+} from './candidateReview';
+import type {
   EditorOpenIntent,
   EditorPane,
   SerializedAttachment,
@@ -404,6 +409,22 @@ export type OutMessage =
       targetVersion: number;
       source: CandidateComparisonSource;
       comparison?: CandidateReviewComparison;
+      error?: string;
+      errorCode?: CandidateReviewErrorCode;
+    }
+  /**
+   * 候选稿采纳或放弃操作回执（回 `applyCandidate` / `discardCandidate`）。
+   * 仅回给请求窗口（`REQUESTER_ONLY`）；失败时区分 `errorCode` 并带可展示说明。
+   */
+  | {
+      type: 'candidateActionResult';
+      requestId: string;
+      action: CandidateReviewAction;
+      id: string;
+      version: number;
+      ok: boolean;
+      apply?: CandidateApplyResult;
+      discard?: CandidateDiscardResult;
       error?: string;
       errorCode?: CandidateReviewErrorCode;
     };

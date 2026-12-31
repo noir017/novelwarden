@@ -33,8 +33,24 @@ export type CandidateStatus = (typeof CANDIDATE_STATUSES)[number];
 
 export type CandidateOp = 'create' | 'write' | 'edit' | 'apply' | 'discard';
 
+/** 候选稿校验与操作失败的错误类别。 */
+export type CandidateErrorCode =
+  | 'invalid'
+  | 'notFound'
+  | 'staleVersion'
+  | 'conflict'
+  | 'damaged'
+  | 'busy'
+  | 'io';
+
 /** 候选稿这一路上给调用方看的错误：message 直接回给 agent。 */
-export class CandidateError extends Error {}
+export class CandidateError extends Error {
+  readonly code?: CandidateErrorCode;
+  constructor(message: string, code?: CandidateErrorCode) {
+    super(message);
+    this.code = code;
+  }
+}
 
 /** 创建时绑定的原稿。之后不变：写回只认它。 */
 export interface CandidateBase {
