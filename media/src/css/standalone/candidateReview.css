@@ -101,6 +101,29 @@
   flex-wrap: wrap;
 }
 
+.cr-head-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.cr-more-btn {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  font-size: 1.05em;
+  line-height: 1;
+}
+
+.cr-apply-btn {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  font-size: 0.88em;
+  white-space: nowrap;
+}
+
 .cr-controls {
   flex: 0 0 auto;
   padding: 6px 12px;
@@ -570,6 +593,11 @@ body.phone-screen .cr-diff-side-tag {
     margin-left: 0;
   }
 
+  .cr-apply-btn {
+    flex: 1 1 110px;
+    max-width: 100%;
+  }
+
   .cr-nav-btn {
     flex: 1 1 110px;
   }
@@ -588,4 +616,8 @@ body.phone-screen .cr-select {
 
 body.phone-screen .cr-mode-seg {
   margin-left: 0;
+}
+
+body.phone-screen .cr-apply-btn {
+  max-width: 100%;
 }

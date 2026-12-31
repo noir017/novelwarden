@@ -1313,3 +1313,666 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.doc.querySelector('.row-plot[data-plot] .row-candidate')?.textContent.trim(), '候选稿 2');
   });
 });
+
+describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDOM_SKIP }, () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const sentOf = (ui, type) => ui.sent.filter((m) => m.type === type);
+
+  function makePlot(overrides = {}) {
+    return {
+      ...sampleTree().plots[0],
+      no: 1,
+      label: '第 1 章 夜渡',
+      title: '夜渡',
+      volume: '',
+      relPath: 'chapters/001-夜渡.txt',
+      plotPath: '.novelwarden/summaries/001-夜渡.md',
+      plotExists: true,
+      chapterPath: 'chapters/001-夜渡.txt',
+      wordCount: 1500,
+      targetWords: 3000,
+      stage: 'synced',
+      stale: false,
+      hasDraft: false,
+      ...overrides,
+    };
+  }
+
+  function openCandidateInStandalone({
+    entry,
+    detail,
+    entries,
+    plots,
+    chapters,
+    volumes = [],
+    phone = false,
+    openChapterFile,
+  }) {
+    const list = entries ?? [entry];
+    const ui = setupStandalone({ plots, chapters, volumes });
+    if (phone) {
+      Object.defineProperty(ui.window, 'innerWidth', { value: 390, configurable: true });
+      ui.doc.body.classList.add('phone-screen');
+    }
+    if (openChapterFile) {
+      ui.post({
+        type: 'editorOpen',
+        pane: 'main',
+        file: openChapterFile,
+      });
+    }
+    const countsByChapterPath = {};
+    const countsByPlotPath = {};
+    for (const item of list) {
+      if (item.binding.kind === 'chapter') {
+        countsByChapterPath[item.binding.chapterPath] = (countsByChapterPath[item.binding.chapterPath] || 0) + 1;
+      } else if (item.binding.kind === 'plot') {
+        countsByPlotPath[item.binding.plotPath] = (countsByPlotPath[item.binding.plotPath] || 0) + 1;
+      }
+    }
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({
+        openCount: list.length,
+        items: list,
+        countsByChapterPath,
+        countsByPlotPath,
+      }),
+    });
+    const candBtn =
+      ui.doc.querySelector('.row-plot[data-plot] .row-candidate') ||
+      ui.doc.querySelector('.row-candidate-only .row-candidate');
+    assert.ok(candBtn, '应渲染候选稿入口按钮');
+    candBtn.click();
+    const req = ui.last('requestCandidateDetail');
+    assert.ok(req, '点开后应请求固定版本详情');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: req.requestId,
+      id: detail.id,
+      version: detail.version,
+      detail,
+    });
+    return ui;
+  }
+
+  function clickMoreMenuItem(ui, labelPattern) {
+    const moreBtn = ui.doc.querySelector('.cr-more-btn');
+    assert.ok(moreBtn, '应渲染更多操作按钮 ⋯');
+    moreBtn.click();
+    const candidates = [
+      ...ui.doc.querySelectorAll('.wb-menu-item, .wb-sheet-row, [role="menuitem"]'),
+    ];
+    const hit = candidates.find((el) => labelPattern.test(el.textContent || ''));
+    assert.ok(hit, `更多菜单应包含 ${labelPattern}`);
+    return hit;
+  }
+
+  test('新章创建与已有正文替换确认：绑定章、稿号、版号与路径，取消与双击不误提交', async () => {
+    // 1. 新章创建确认（含卷名与目标路径）
+    const newEntry = makeEntry({
+      id: 'new001',
+      no: 12,
+      title: '夜渡',
+      volume: '第二卷',
+      mode: 'new',
+      binding: { kind: 'plot', plotPath: '.novelwarden/summaries/第二卷/012-夜渡.md', volume: '第二卷' },
+      currentVersion: 3,
+      versionCount: 3,
+      words: 2640,
+      origin: 'same',
+    });
+    const newDetail = makeDetail({
+      id: 'new001',
+      no: 12,
+      title: '夜渡',
+      volume: '第二卷',
+      targetPath: 'chapters/第二卷/012-夜渡.txt',
+      mode: 'new',
+      baseHash: 'absent',
+      version: 3,
+      currentVersion: 3,
+      textHash: 'aaaaaaaaaaaaaaaa',
+      words: 2640,
+      baseAvailable: false,
+    });
+    const uiNew = openCandidateInStandalone({
+      entry: newEntry,
+      detail: newDetail,
+      volumes: [{ name: '第二卷', relPath: 'chapters/第二卷', from: 12, to: 12, words: 0, latest: true }],
+      plots: [
+        makePlot({
+          no: 12,
+          label: '第 12 章 夜渡',
+          title: '夜渡',
+          volume: '第二卷',
+          relPath: '.novelwarden/summaries/第二卷/012-夜渡.md',
+          plotPath: '.novelwarden/summaries/第二卷/012-夜渡.md',
+          plotExists: true,
+          chapterPath: '',
+          wordCount: 0,
+          stage: 'empty',
+        }),
+      ],
+      chapters: [
+        {
+          no: 12,
+          title: '夜渡',
+          volume: '第二卷',
+          plotPath: '.novelwarden/summaries/第二卷/012-夜渡.md',
+          plotExists: true,
+          chapterPath: '',
+          label: '第 12 章 夜渡',
+        },
+      ],
+    });
+
+    const applyBtn = uiNew.doc.querySelector('.cr-apply-btn');
+    assert.ok(applyBtn && !applyBtn.disabled);
+    // 快速双击：只开一个确认框
+    applyBtn.click();
+    applyBtn.click();
+    assert.equal(uiNew.doc.querySelectorAll('.ed-dialog').length, 1, '双击不得叠出第二个确认框');
+    const dialogText = uiNew.doc.querySelector('.ed-dialog').textContent;
+    assert.match(dialogText, /确认创建正式正文/);
+    assert.match(dialogText, /第二卷/);
+    assert.match(dialogText, /第 12 章《夜渡》/);
+    assert.match(dialogText, /new001/);
+    assert.match(dialogText, /第 3 版/);
+    assert.match(dialogText, /2,640 字/);
+    assert.match(dialogText, /chapters\/第二卷\/012-夜渡\.txt/);
+
+    // 点取消：不发任何 applyCandidate
+    uiNew.doc.querySelector('.ed-dialog button[data-value="cancel"]').click();
+    await flush();
+    assert.equal(sentOf(uiNew, 'applyCandidate').length, 0, '取消后不得发送采纳请求');
+
+    // 再次打开并点「确认创建」
+    uiNew.doc.querySelector('.cr-apply-btn').click();
+    const confirmBtn = uiNew.doc.querySelector('.ed-dialog button[data-value="confirm"]');
+    assert.equal(confirmBtn.textContent, '确认创建');
+    confirmBtn.click();
+    await flush();
+
+    const applySent = sentOf(uiNew, 'applyCandidate');
+    assert.equal(applySent.length, 1);
+    assert.equal(applySent[0].id, 'new001');
+    assert.equal(applySent[0].version, 3);
+    assert.equal(applySent[0].baseHash, 'absent');
+    assert.equal(applySent[0].expectedTextHash, 'aaaaaaaaaaaaaaaa');
+    assert.equal(applySent[0].expectedNo, 12);
+    assert.equal(applySent[0].expectedTargetPath, 'chapters/第二卷/012-夜渡.txt');
+    assert.equal(uiNew.doc.querySelector('.cr-apply-btn').disabled, true, '等待回执期间应禁用重复提交');
+
+    // 模拟成功回执：应打开实际落点的正式正文并刷新索引
+    uiNew.post({
+      type: 'candidateActionResult',
+      requestId: applySent[0].requestId,
+      action: 'apply',
+      id: 'new001',
+      version: 3,
+      ok: true,
+      apply: {
+        relPath: 'chapters/第二卷/012-夜渡.txt',
+        receipt: {
+          version: 3,
+          at: '2026-12-28T10:10:00.000Z',
+          relPath: 'chapters/第二卷/012-夜渡.txt',
+          fileHash: 'fh1',
+          textHash: 'aaaaaaaaaaaaaaaa',
+        },
+        words: 2640,
+        already: false,
+        wasSynced: false,
+        unrecorded: false,
+        drifted: false,
+      },
+    });
+    assert.equal(uiNew.last('openEditor')?.path, 'chapters/第二卷/012-夜渡.txt', '创建成功后应打开实际落点正文');
+    assert.ok(sentOf(uiNew, 'requestCandidateIndex').length >= 1, '采纳成功后应刷新候选稿索引');
+
+    // 2. 已有正文替换确认
+    const repEntry = makeEntry({ id: 'rep001', no: 1, title: '夜渡', currentVersion: 2, versionCount: 2 });
+    const repDetail = makeDetail({
+      id: 'rep001',
+      no: 1,
+      title: '夜渡',
+      targetPath: 'chapters/001-夜渡.txt',
+      mode: 'copy',
+      baseHash: '1111222233334444',
+      version: 2,
+      currentVersion: 2,
+      textHash: '5555666677778888',
+    });
+    const uiRep = openCandidateInStandalone({
+      entry: repEntry,
+      detail: repDetail,
+      plots: [makePlot()],
+      chapters: [
+        {
+          no: 1,
+          title: '夜渡',
+          volume: '',
+          plotPath: '.novelwarden/summaries/001-夜渡.md',
+          plotExists: true,
+          chapterPath: 'chapters/001-夜渡.txt',
+          label: '第 1 章 夜渡',
+        },
+      ],
+    });
+    uiRep.doc.querySelector('.cr-apply-btn').click();
+    const repDlg = uiRep.doc.querySelector('.ed-dialog').textContent;
+    assert.match(repDlg, /确认替换正式正文/);
+    assert.match(repDlg, /替换已保存正文/);
+    assert.match(repDlg, /写入前会保存原稿/);
+    assert.match(repDlg, /chapters\/001-夜渡\.txt/);
+    const repConfirm = uiRep.doc.querySelector('.ed-dialog button[data-value="confirm"]');
+    assert.equal(repConfirm.textContent, '确认替换');
+    repConfirm.click();
+    await flush();
+    const repSent = uiRep.last('applyCandidate');
+    assert.equal(repSent.id, 'rep001');
+    assert.equal(repSent.version, 2);
+    assert.equal(repSent.baseHash, '1111222233334444');
+    assert.equal(repSent.expectedTextHash, '5555666677778888');
+  });
+
+  test('旧版、空稿、待核对禁用采纳；空稿仍允许放弃，旧版两项均禁用', () => {
+    // 1. 旧版
+    const staleEntry = makeEntry({ id: 'old001', currentVersion: 3, versionCount: 3 });
+    const staleDetail = makeDetail({
+      id: 'old001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 3,
+      isCurrent: false,
+    });
+    const uiStale = setupStandalone({
+      plots: [makePlot()],
+      chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
+    });
+    uiStale.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({ openCount: 1, items: [staleEntry], countsByChapterPath: { 'chapters/001-夜渡.txt': 1 } }),
+    });
+    uiStale.doc.querySelector('.row-plot[data-plot] .row-candidate').click();
+    const req1 = uiStale.last('requestCandidateDetail');
+    uiStale.post({ type: 'candidateDetail', requestId: req1.requestId, id: 'old001', version: 3, detail: makeDetail({ id: 'old001', targetPath: 'chapters/001-夜渡.txt', version: 3, currentVersion: 3 }) });
+    const verSelect = uiStale.doc.querySelector('.cr-pick-version');
+    verSelect.value = '2';
+    verSelect.dispatchEvent(new uiStale.window.Event('change'));
+    const req2 = uiStale.last('requestCandidateDetail');
+    uiStale.post({ type: 'candidateDetail', requestId: req2.requestId, id: 'old001', version: 2, detail: staleDetail });
+    assert.equal(uiStale.doc.querySelector('.cr-apply-btn').disabled, true, '旧版必须禁用采纳');
+    const discardOld = clickMoreMenuItem(uiStale, /放弃这份稿/);
+    assert.equal(discardOld.disabled, true, '旧版必须禁用放弃');
+
+    // 2. 空稿：禁用采纳，允许放弃
+    const emptyEntry = makeEntry({ id: 'emp001', currentVersion: 1, versionCount: 1, words: 0, hasContent: false });
+    const emptyDetail = makeDetail({
+      id: 'emp001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 1,
+      currentVersion: 1,
+      words: 0,
+      text: '',
+      hasContent: false,
+      versions: [{ n: 1, op: 'create', at: '2026-12-28T08:00:00.000Z', words: 0, textHash: '0000000000000000' }],
+    });
+    const uiEmpty = openCandidateInStandalone({
+      entry: emptyEntry,
+      detail: emptyDetail,
+      plots: [makePlot()],
+      chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
+    });
+    assert.equal(uiEmpty.doc.querySelector('.cr-apply-btn').disabled, true, '空稿必须禁用采纳');
+    const discardEmpty = clickMoreMenuItem(uiEmpty, /放弃这份稿/);
+    assert.equal(discardEmpty.disabled, false, '空稿仍应允许整稿放弃');
+  });
+
+  test('编辑器未保存与保存中状态：暂停采纳、确认时改正文立即失效，绝不代为保存或丢弃输入', async () => {
+    const entry = makeEntry({ id: 'ed0001', currentVersion: 2, versionCount: 2 });
+    const detail = makeDetail({
+      id: 'ed0001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 2,
+      baseHash: 'orig-hash-1111',
+      textHash: 'cand-hash-2222',
+    });
+    const plots = [
+      makePlot(),
+    ];
+    const chapters = [
+      { no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' },
+    ];
+    const ui = setupStandalone({ plots, chapters });
+    ui.post({
+      type: 'editorOpen',
+      pane: 'main',
+      file: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '旧正文内容。', hash: 'orig-hash-1111', kind: 'chapter' },
+    });
+    // 先在编辑器里写未保存内容
+    const area = ui.doc.getElementById('edArea');
+    area.value = '作者未保存的新增段落。';
+    area.dispatchEvent(new ui.window.Event('input'));
+
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({ openCount: 1, items: [entry], countsByChapterPath: { 'chapters/001-夜渡.txt': 1 } }),
+    });
+    ui.doc.querySelector('.row-plot[data-plot] .row-candidate').click();
+    const req = ui.last('requestCandidateDetail');
+    ui.post({ type: 'candidateDetail', requestId: req.requestId, id: 'ed0001', version: 2, detail });
+
+    // 未保存时暂停采纳，且不发 saveFile
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '原章有未保存修改时应禁用采纳');
+    assert.match(ui.doc.querySelector('.cr-notice-editor-dirty').textContent, /未保存修改/);
+    assert.equal(sentOf(ui, 'saveFile').length, 0, '绝不得代为保存');
+
+    // 点「切回正文处理」后，未保存输入仍完整保留
+    ui.doc.querySelector('.cr-goto-editor-btn').click();
+    assert.equal(ui.doc.getElementById('edArea').value, '作者未保存的新增段落。', '未保存输入绝不得被丢弃');
+
+    // 手动触发保存（进入保存中状态，不回 editorSaved）：切回候选稿仍应因保存中而禁用采纳
+    ui.doc.getElementById('edSaveBtn').click();
+    assert.equal(sentOf(ui, 'saveFile').length, 1);
+    ui.doc.querySelector('.row-plot[data-plot] .row-candidate').click();
+    const req2 = ui.last('requestCandidateDetail');
+    ui.post({ type: 'candidateDetail', requestId: req2.requestId, id: 'ed0001', version: 2, detail });
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '原章正在保存中时应禁用采纳');
+    assert.match(ui.doc.querySelector('.cr-notice-editor-saving').textContent, /正在保存中/);
+
+    // 保存完成后恢复可采纳；打开确认框期间若在编辑器里改了正文，旧确认必须立刻失效
+    const saveMsg = ui.last('saveFile');
+    ui.post({
+      type: 'editorSaved',
+      requestId: saveMsg.requestId,
+      file: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '作者未保存的新增段落。', hash: 'orig-hash-1111', kind: 'chapter' },
+    });
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, false, '保存完成且干净后应允许采纳');
+    // 将正文并排打开在副编辑区（模拟审阅确认期间作者在旁侧编辑区修改正文）
+    ui.post({
+      type: 'editorOpen',
+      pane: 'draft',
+      file: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '作者未保存的新增段落。', hash: 'orig-hash-1111', kind: 'chapter' },
+    });
+    ui.doc.querySelector('.cr-apply-btn').click();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
+
+    // 模拟确认期间副编辑区里的目标正文发生变动（触发 input）
+    const draftAreas = [...ui.doc.querySelectorAll('textarea.ed-area')];
+    const sideArea = draftAreas.find((el) => el.id !== 'edArea');
+    assert.ok(sideArea, '副编辑区应渲染正文输入框');
+    sideArea.value = '确认弹窗开着时又改了一句。';
+    sideArea.dispatchEvent(new ui.window.Event('input', { bubbles: true }));
+    await flush();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 0, '确认期间原章被改动时应立即让旧确认失效并关闭弹窗');
+    assert.equal(sentOf(ui, 'applyCandidate').length, 0, '失效后不得发出采纳请求');
+    assert.equal(sentOf(ui, 'saveFile').length, 1, '绝不得在失效时代为保存');
+    assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /未保存修改/);
+  });
+
+  test('收到新版时立即让已打开的确认框失效，且保留原阅读位置与内容', async () => {
+    const entry = makeEntry({ id: 'ver001', currentVersion: 3, versionCount: 3 });
+    const detail = makeDetail({
+      id: 'ver001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 3,
+      currentVersion: 3,
+      text: '第 3 版正文内容。',
+    });
+    const ui = openCandidateInStandalone({
+      entry,
+      detail,
+      plots: [makePlot()],
+      chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
+    });
+    const scrollEl = ui.doc.querySelector('.cr-scroll');
+    scrollEl.scrollTop = 240;
+    scrollEl.dispatchEvent(new ui.window.Event('scroll'));
+
+    ui.doc.querySelector('.cr-apply-btn').click();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
+
+    // 确认框开着时收到第 4 版索引推送
+    ui.post({
+      type: 'candidateIndex',
+      seq: 2,
+      index: makeIndex({
+        openCount: 1,
+        items: [makeEntry({ id: 'ver001', currentVersion: 4, versionCount: 4 })],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 1 },
+      }),
+    });
+    await flush();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 0, '收到新版后旧确认框应立即关闭失效');
+    assert.equal(sentOf(ui, 'applyCandidate').length, 0, '不得静默改用新版或提交旧版');
+    assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /已交第 4 版.*失效/);
+    assert.equal(ui.doc.querySelector('.cr-body').textContent, '第 3 版正文内容。', '正文保持原版不动');
+    assert.equal(scrollEl.scrollTop, 240, '滚动位置应保持不变');
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '旧版按钮应立即禁用');
+  });
+
+  test('断线禁操作与确认失效、在途断线不自动重发；失败回执（busy / conflict）保留阅读位置', async () => {
+    const entry = makeEntry({ id: 'net001', currentVersion: 2, versionCount: 2 });
+    const detail = makeDetail({
+      id: 'net001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 2,
+      text: '断线与失败测试正文。',
+    });
+    const ui = openCandidateInStandalone({
+      entry,
+      detail,
+      plots: [makePlot()],
+      chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
+    });
+    const scrollEl = ui.doc.querySelector('.cr-scroll');
+    scrollEl.scrollTop = 310;
+    scrollEl.dispatchEvent(new ui.window.Event('scroll'));
+
+    // 1. 确认期间断线：立即关闭确认框，禁用操作，不发消息
+    ui.doc.querySelector('.cr-apply-btn').click();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'lost' } }));
+    await flush();
+    assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 0, '断线应让已开确认框失效');
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '断线时禁用采纳');
+    assert.ok(ui.doc.querySelector('.cr-notice-offline'), '断线时应显示离线提示');
+    assert.equal(sentOf(ui, 'applyCandidate').length, 0);
+
+    // 2. 重连后恢复可操作，提交采纳；在途断线后再重连，绝不自动重发
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
+    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, false);
+    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    assert.equal(sentOf(ui, 'applyCandidate').length, 1);
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'lost' } }));
+    assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /结果未知.*不会自动重发/);
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
+    await flush();
+    assert.equal(sentOf(ui, 'applyCandidate').length, 1, '重连后绝不得自动重发采纳请求');
+
+    // 3. 模拟 busy 与 conflict 失败回执：保留阅读位置，不覆盖内容
+    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const busyReq = ui.last('applyCandidate');
+    ui.post({
+      type: 'candidateActionResult',
+      requestId: busyReq.requestId,
+      action: 'apply',
+      id: 'net001',
+      version: 2,
+      ok: false,
+      errorCode: 'busy',
+      error: '当前有生成任务正在运行，请稍后重试。',
+    });
+    assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /生成任务正在运行/);
+    assert.equal(scrollEl.scrollTop, 310, 'busy 失败后应保留滚动位置');
+
+    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const conflictReq = ui.last('applyCandidate');
+    ui.post({
+      type: 'candidateActionResult',
+      requestId: conflictReq.requestId,
+      action: 'apply',
+      id: 'net001',
+      version: 2,
+      ok: false,
+      errorCode: 'conflict',
+      error: '正式正文已被修改，保留两份内容。',
+    });
+    assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /正式正文已被修改/);
+    assert.ok(ui.doc.querySelector('.cr-open-chapter-btn'), '冲突回执应提供打开现有正文按钮');
+    assert.ok(ui.doc.querySelector('.cr-compare-base-btn'), '冲突回执应提供对比原稿按钮');
+    assert.equal(scrollEl.scrollTop, 310, 'conflict 失败后应保留滚动位置');
+  });
+
+  test('整稿放弃确认与回退：多份稿切回剩余稿件列表，无剩余稿件返回来源页或手机章节列表', async () => {
+    // 1. 同章两份稿：放弃第一份后切到第二份
+    const e1 = makeEntry({ id: 'dis001', currentVersion: 3, versionCount: 3 });
+    const e2 = makeEntry({ id: 'dis002', currentVersion: 1, versionCount: 1, updatedAt: '2026-12-28T09:00:00.000Z' });
+    const d1 = makeDetail({ id: 'dis001', targetPath: 'chapters/001-夜渡.txt', version: 3, currentVersion: 3, baseHash: 'base-1111' });
+    const uiMulti = openCandidateInStandalone({
+      entries: [e1, e2],
+      detail: d1,
+      plots: [makePlot()],
+      chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
+    });
+    clickMoreMenuItem(uiMulti, /放弃这份稿/).click();
+    const dlgText = uiMulti.doc.querySelector('.ed-dialog').textContent;
+    assert.match(dlgText, /确认放弃整份候选稿/);
+    assert.match(dlgText, /dis001/);
+    assert.match(dlgText, /共 3 版/);
+    assert.match(dlgText, /整份稿及其全部版本/);
+    assert.match(dlgText, /撤销该稿对外分享/);
+    uiMulti.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const disSent = uiMulti.last('discardCandidate');
+    assert.equal(disSent.id, 'dis001');
+    assert.equal(disSent.version, 3);
+    assert.equal(disSent.expectedBaseHash, 'base-1111');
+    assert.equal(disSent.expectedNo, 1);
+    assert.equal(disSent.expectedTargetPath, 'chapters/001-夜渡.txt');
+
+    uiMulti.post({
+      type: 'candidateActionResult',
+      requestId: disSent.requestId,
+      action: 'discard',
+      id: 'dis001',
+      version: 3,
+      ok: true,
+      discard: { already: false, revokedShares: 2 },
+    });
+    assert.equal(uiMulti.last('requestCandidateDetail')?.id, 'dis002', '本章还有其他待审稿时应切换到剩余稿件');
+
+    // 2. 手机端仅候选稿且无来源文件：放弃最后一份后关闭审阅并返回章节列表
+    const onlyEntry = makeEntry({
+      id: 'only01',
+      no: 14,
+      title: '晨雾',
+      mode: 'new',
+      binding: { kind: 'candidateOnly', volume: '' },
+      currentVersion: 1,
+      versionCount: 1,
+    });
+    const onlyDetail = makeDetail({
+      id: 'only01',
+      no: 14,
+      title: '晨雾',
+      targetPath: 'chapters/014-晨雾.txt',
+      mode: 'new',
+      baseHash: 'absent',
+      version: 1,
+      currentVersion: 1,
+      baseAvailable: false,
+      versions: [{ n: 1, op: 'write', at: '2026-12-28T10:00:00.000Z', words: 1200, textHash: 'texthash1' }],
+    });
+    const uiPhone = openCandidateInStandalone({
+      entry: onlyEntry,
+      detail: onlyDetail,
+      plots: [],
+      chapters: [],
+      phone: true,
+    });
+    assert.ok(uiPhone.doc.body.classList.contains('editor-open'), '手机端打开候选稿应进入编辑区');
+    clickMoreMenuItem(uiPhone, /放弃这份稿/).click();
+    uiPhone.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
+    await flush();
+    const phoneDis = uiPhone.last('discardCandidate');
+    uiPhone.post({
+      type: 'candidateActionResult',
+      requestId: phoneDis.requestId,
+      action: 'discard',
+      id: 'only01',
+      version: 1,
+      ok: true,
+      discard: { already: false, revokedShares: 0 },
+    });
+    assert.equal(uiPhone.doc.body.classList.contains('editor-open'), false, '手机端无剩余稿件与来源文件时应返回章节列表');
+  });
+
+  test('打开「⋯」更多菜单后按 Escape 仅关闭菜单并停留审阅页（焦点回原按钮），再按 Escape 才退出审阅', () => {
+    const entry = makeEntry({ id: 'esc001', currentVersion: 2, versionCount: 2 });
+    const detail = makeDetail({
+      id: 'esc001',
+      targetPath: 'chapters/001-夜渡.txt',
+      version: 2,
+      currentVersion: 2,
+      text: '按 Esc 逐层关闭测试正文。',
+    });
+    const plots = [makePlot()];
+    const chapters = [
+      { no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' },
+    ];
+
+    // 1. 桌面端 showDrop（.wb-menu-drop）：首按 Esc 只关菜单、停留审阅页且焦点回到「⋯」，次按 Esc 退出审阅
+    const ui = openCandidateInStandalone({ entry, detail, plots, chapters });
+    const crRoot = ui.doc.querySelector('.cr');
+    assert.ok(crRoot && !crRoot.classList.contains('hidden'), '应处于候选稿审阅视图');
+
+    const moreBtn = ui.doc.querySelector('.cr-more-btn');
+    assert.ok(moreBtn, '应渲染「⋯」更多按钮');
+    moreBtn.click();
+    const drop = ui.doc.querySelector('.wb-menu-drop');
+    assert.ok(drop, '点击「⋯」应打开下拉菜单');
+    assert.ok(moreBtn.classList.contains('open'), '下拉菜单打开时原按钮应带 open 状态');
+    const firstMenuItem = drop.querySelector('button');
+    firstMenuItem?.focus();
+
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(ui.doc.querySelector('.wb-menu-drop'), null, '首按 Escape 应关闭「⋯」下拉菜单');
+    assert.equal(crRoot.classList.contains('hidden'), false, '关闭菜单后必须停留在候选稿审阅页');
+    assert.equal(ui.doc.activeElement, moreBtn, '关闭菜单后焦点应回到「⋯」原按钮');
+
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(crRoot.classList.contains('hidden'), true, '菜单已关时再按 Escape 才应退出审阅页');
+
+    // 2. 退回 showMenuAt（.ctx-menu）：首按 Esc 只关右键菜单、停留审阅页且焦点回到「⋯」，次按 Esc 退出审阅
+    const uiFallback = openCandidateInStandalone({ entry, detail, plots, chapters });
+    uiFallback.window.__nfShowDrop = undefined;
+    const crFallback = uiFallback.doc.querySelector('.cr');
+    const moreFallback = uiFallback.doc.querySelector('.cr-more-btn');
+    moreFallback.click();
+    const ctxMenu = uiFallback.doc.querySelector('.ctx-menu');
+    assert.ok(ctxMenu, '无 __nfShowDrop 时点击「⋯」应退回 .ctx-menu');
+    ctxMenu.querySelector('button')?.focus();
+
+    uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(uiFallback.doc.querySelector('.ctx-menu'), null, '首按 Escape 应关闭 .ctx-menu');
+    assert.equal(crFallback.classList.contains('hidden'), false, '关闭 .ctx-menu 后必须停留在候选稿审阅页');
+    assert.equal(uiFallback.doc.activeElement, moreFallback, '关闭 .ctx-menu 后焦点应回到「⋯」原按钮');
+
+    uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(crFallback.classList.contains('hidden'), true, '菜单已关时再按 Escape 应退出审阅页');
+  });
+});
