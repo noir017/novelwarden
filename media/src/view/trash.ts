@@ -29,6 +29,27 @@ type SortOrder = 'newest' | 'oldest' | 'path';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EMPTY_TEXT = '回收站目前是空的。删除章节、细纲、角色卡或设定时会先移入 .novelwarden/.trash/，可在这里查找、预览并恢复。';
 
+const CANDIDATE_MODE_LABEL: Record<string, string> = {
+  copy: '从原稿改',
+  rewrite: '盲写',
+  new: '新章',
+};
+
+const CANDIDATE_ORIGIN_LABEL: Record<string, string> = {
+  same: '原稿未变',
+  applied: '已写回',
+  earlier: '曾写回旧版',
+  changed: '原稿已变',
+  missing: '原稿缺失',
+  created: '已被创建',
+};
+
+const CANDIDATE_OP_LABEL: Record<string, string> = {
+  create: '新建',
+  write: '重写',
+  edit: '修订',
+};
+
 interface Panel {
   root: HTMLElement;
   searchInput: HTMLInputElement;
@@ -171,7 +192,11 @@ export function renderTrashRestored(msg: TrashRestoredMessage): void {
   panel.restoreReqId = null;
   panel.armed = false;
   if (msg.result.ok) {
-    panel.restoreMessage = { ok: true, text: `已恢复到 ${msg.result.targetPath}` };
+    const text =
+      msg.result.entryType === 'candidate' && msg.result.candidateId
+        ? `已整份恢复候选稿 candidate:${msg.result.candidateId}（${msg.result.targetPath}）`
+        : `已恢复到 ${msg.result.targetPath}`;
+    panel.restoreMessage = { ok: true, text };
     panel.selectedRel = null;
     panel.preview = null;
     panel.previewError = undefined;
@@ -338,6 +363,23 @@ function filterEntries(entries: TrashEntryView[], query: string, timeWindow: Tim
     if (!q) {
       return true;
     }
+    if (entry.entryType === 'candidate' && entry.candidate) {
+      const c = entry.candidate;
+      const hay = [
+        '候选稿',
+        c.id,
+        `candidate:${c.id}`,
+        c.no !== undefined ? `第${c.no}章 第 ${c.no} 章` : '',
+        c.title ?? '',
+        c.targetPath ?? '',
+        c.damagedReason ?? '',
+        entry.originalPath,
+        entry.trashRel,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    }
     const kindText = (KIND_LABEL[entry.kind] ?? entry.kind).toLowerCase();
     return (
       entry.originalPath.toLowerCase().includes(q) ||
@@ -435,10 +477,17 @@ function renderListAndSummary(): void {
   }
 
   const matched = filterEntries(p.entries, p.query, p.timeWindow, p.sortOrder);
+  const candidateCount = p.entries.filter((e) => e.entryType === 'candidate').length;
+  const totalLabel =
+    candidateCount > 0
+      ? `回收站共 ${p.entries.length} 项（含 ${candidateCount} 份候选稿）`
+      : `回收站共 ${p.entries.length} 份文件`;
   p.summary.textContent =
     matched.length === p.entries.length
-      ? `回收站共 ${p.entries.length} 份文件`
-      : `匹配 ${matched.length} / ${p.entries.length} 份文件`;
+      ? totalLabel
+      : candidateCount > 0
+        ? `匹配 ${matched.length} / ${p.entries.length} 项`
+        : `匹配 ${matched.length} / ${p.entries.length} 份文件`;
 
   if (matched.length === 0) {
     p.listBody.appendChild(mk('p', 'hint trash-empty', '没有符合当前路径或删除时间条件的文件。'));
@@ -453,6 +502,42 @@ function renderListAndSummary(): void {
     row.addEventListener('click', () => selectEntry(entry));
 
     const head = mk('div', 'trash-row-head');
+    if (entry.entryType === 'candidate' && entry.candidate) {
+      const c = entry.candidate;
+      row.dataset.entryType = 'candidate';
+      row.dataset.candidateId = c.id;
+      const titleText =
+        c.no !== undefined
+          ? `第 ${c.no} 章${c.title ? ` · ${c.title}` : ''}（candidate:${c.id}）`
+          : `候选稿 candidate:${c.id}`;
+      head.appendChild(mk('span', 'trash-path', titleText));
+      if (entry.duplicateIndex !== undefined) {
+        head.appendChild(mk('span', 'trash-badge trash-badge-dup', `重名 #${entry.duplicateIndex}`));
+      }
+      if (!c.valid) {
+        head.appendChild(mk('span', 'trash-badge trash-badge-conflict', '缺件/损坏'));
+      } else if (c.status === 'discarded') {
+        head.appendChild(mk('span', 'trash-badge trash-badge-dup', '已放弃'));
+      } else if (c.status === 'applied') {
+        head.appendChild(mk('span', 'trash-badge trash-badge-candidate', '已写回'));
+      } else if (c.origin === 'changed' || c.origin === 'missing' || c.origin === 'created') {
+        head.appendChild(mk('span', 'trash-badge trash-badge-conflict', CANDIDATE_ORIGIN_LABEL[c.origin] ?? c.origin));
+      }
+      const meta = mk('div', 'trash-row-meta');
+      meta.append(
+        mk('span', 'trash-kind', '候选稿'),
+        ...(c.versionCount > 0 ? [mk('span', 'trash-kind', `共 ${c.versionCount} 版`)] : []),
+        mk('span', 'trash-time', formatDeletedAt(entry.deletedAt)),
+        mk('span', 'trash-size', formatBytes(entry.size))
+      );
+      if (entry.targetExists) {
+        meta.appendChild(mk('span', 'trash-badge trash-badge-conflict', '稿号已占用'));
+      }
+      row.append(head, meta);
+      p.listBody.appendChild(row);
+      continue;
+    }
+
     head.appendChild(mk('span', 'trash-path', entry.originalPath));
     if (entry.duplicateIndex !== undefined) {
       head.appendChild(mk('span', 'trash-badge trash-badge-dup', `重名 #${entry.duplicateIndex}`));
@@ -514,16 +599,58 @@ function renderDetail(): void {
   }
 
   const pv = p.preview;
+  const cand = pv.entryType === 'candidate' ? pv.candidate : undefined;
 
   const metaBox = mk('div', 'trash-meta-box');
-  metaBox.append(
-    metaRow('恢复目标路径', pv.originalPath),
-    metaRow('回收站来源', pv.trashRel),
-    metaRow('文件种类', KIND_LABEL[pv.kind] ?? pv.kind),
-    metaRow('删除时间', formatDeletedAt(pv.deletedAt, true)),
-    metaRow('文件大小', formatBytes(pv.size))
-  );
+  if (cand) {
+    const chapterText =
+      cand.no !== undefined
+        ? `第 ${cand.no} 章${cand.title ? ` · ${cand.title}` : ''}${cand.targetPath ? `（${cand.targetPath}）` : ''}`
+        : '未知';
+    const stateText =
+      cand.state === 'discarded'
+        ? '已放弃'
+        : cand.state === 'open'
+          ? '进行中'
+          : '未知';
+    const appliedText = cand.applied ? `（曾写回 v${cand.applied.version} → ${cand.applied.relPath}）` : '';
+    const versionText =
+      cand.currentVersion !== undefined ? `共 ${cand.versionCount} 版（当前 v${cand.currentVersion}）` : `共 ${cand.versionCount} 版`;
+    metaBox.append(
+      metaRow('候选稿编号', `candidate:${cand.id}`),
+      metaRow('恢复目标', pv.originalPath),
+      metaRow('绑定章节', chapterText),
+      metaRow('创建方式', cand.mode ? (CANDIDATE_MODE_LABEL[cand.mode] ?? cand.mode) : '未知'),
+      metaRow('版本数', versionText),
+      metaRow('保留状态', `${stateText}${appliedText}`),
+      metaRow('按现稿重算', cand.originDetail ?? (cand.origin ? (CANDIDATE_ORIGIN_LABEL[cand.origin] ?? cand.origin) : '校验未通过')),
+      metaRow('删除时间', formatDeletedAt(pv.deletedAt, true)),
+      metaRow('总大小', formatBytes(pv.size)),
+      metaRow('回收站来源', pv.trashRel)
+    );
+  } else {
+    metaBox.append(
+      metaRow('恢复目标路径', pv.originalPath),
+      metaRow('回收站来源', pv.trashRel),
+      metaRow('文件种类', KIND_LABEL[pv.kind] ?? pv.kind),
+      metaRow('删除时间', formatDeletedAt(pv.deletedAt, true)),
+      metaRow('文件大小', formatBytes(pv.size))
+    );
+  }
   p.detailBody.appendChild(metaBox);
+
+  if (cand && Array.isArray(cand.versions) && cand.versions.length > 0) {
+    const verSection = mk('div', 'trash-section');
+    verSection.appendChild(mk('div', 'trash-section-title', `包含版本（${cand.versions.length} 版）`));
+    const list = mk('ul', 'trash-version-list');
+    for (const v of cand.versions) {
+      const opLabel = CANDIDATE_OP_LABEL[v.op] ?? v.op;
+      const byPart = v.by ? ` · ${v.by}` : '';
+      list.appendChild(mk('li', undefined, `v${v.n} · ${opLabel} · ${v.words} 字 · ${v.at}${byPart}`));
+    }
+    verSection.appendChild(list);
+    p.detailBody.appendChild(verSection);
+  }
 
   if (pv.ambiguity) {
     const ambBox = mk('div', 'trash-section trash-ambiguity');
@@ -547,7 +674,9 @@ function renderDetail(): void {
   }
 
   const previewSection = mk('div', 'trash-section');
-  previewSection.appendChild(mk('div', 'trash-section-title', '内容预览'));
+  previewSection.appendChild(
+    mk('div', 'trash-section-title', cand && cand.currentVersion !== undefined ? `当前版本预览（v${cand.currentVersion}）` : '内容预览')
+  );
   if (pv.previewable) {
     if (pv.truncated) {
       previewSection.appendChild(
@@ -574,17 +703,22 @@ function renderDetail(): void {
 
   const actions = mk('div', 'trash-actions');
   if (pv.blockedReason) {
-    const blockedLabel =
-      pv.ambiguity && !pv.targetConfirmed ? '请先核对恢复去向' : '无法恢复（已阻止覆盖）';
+    const blockedLabel = cand
+      ? cand.valid
+        ? '无法恢复（稿号已占用）'
+        : '无法恢复（缺件或损坏）'
+      : pv.ambiguity && !pv.targetConfirmed
+        ? '请先核对恢复去向'
+        : '无法恢复（已阻止覆盖）';
     const disabledBtn = primaryBtn(blockedLabel, () => {});
     disabledBtn.disabled = true;
     actions.appendChild(disabledBtn);
   } else if (p.restoring) {
-    const busyBtn = primaryBtn('正在恢复…', () => {});
+    const busyBtn = primaryBtn(cand ? '正在整份恢复…' : '正在恢复…', () => {});
     busyBtn.disabled = true;
     actions.appendChild(busyBtn);
   } else if (!p.armed) {
-    const restoreBtn = primaryBtn('恢复到原路径', () => {
+    const restoreBtn = primaryBtn(cand ? '整份恢复候选稿' : '恢复到原路径', () => {
       if (!panel) {
         return;
       }
@@ -593,8 +727,12 @@ function renderDetail(): void {
     });
     actions.appendChild(restoreBtn);
   } else {
-    const confirmHint = mk('span', 'trash-confirm-hint', `确认恢复到 ${pv.originalPath}？`);
-    const confirmBtn = primaryBtn('确认恢复', () => {
+    const confirmHint = mk(
+      'span',
+      'trash-confirm-hint',
+      cand ? `确认整份恢复候选稿 candidate:${cand.id}？` : `确认恢复到 ${pv.originalPath}？`
+    );
+    const confirmBtn = primaryBtn(cand ? '确认整份恢复' : '确认恢复', () => {
       if (!panel || !panel.preview || panel.restoring) {
         return;
       }
@@ -603,14 +741,23 @@ function renderDetail(): void {
       panel.restoreReqId = reqId;
       panel.restoreMessage = undefined;
       renderDetail();
-      vscode.postMessage({
-        type: 'restoreTrash',
-        trashRel: panel.preview.trashRel,
-        requestId: reqId,
-        dirty: queryDirtyPaths(),
-        targetPath: panel.preview.originalPath,
-        contentHash: panel.preview.contentHash,
-      });
+      if (panel.preview.entryType === 'candidate' && panel.preview.candidate) {
+        vscode.postMessage({
+          type: 'restoreTrashCandidate',
+          trashRel: panel.preview.trashRel,
+          requestId: reqId,
+          ...(panel.preview.candidate.bundleHash ? { bundleHash: panel.preview.candidate.bundleHash } : {}),
+        });
+      } else {
+        vscode.postMessage({
+          type: 'restoreTrash',
+          trashRel: panel.preview.trashRel,
+          requestId: reqId,
+          dirty: queryDirtyPaths(),
+          targetPath: panel.preview.originalPath,
+          contentHash: panel.preview.contentHash,
+        });
+      }
     });
     confirmBtn.classList.add('is-armed');
     const cancelBtn = secondaryBtn('取消', () => {

@@ -28,6 +28,10 @@ before(() => {
     ws: './src/core/workspace/index.ts',
     trash: './src/core/workspace/trash.ts',
     exportBook: './src/core/features/exportBook.ts',
+    candidates: './src/core/workspace/candidates.ts',
+    candidateFeat: './src/core/features/candidate.ts',
+    candidateTarget: './src/core/tools/novel/candidateTarget.ts',
+    blindShares: './src/core/runtime/blindShares.ts',
   });
   bundle.host.initHost(makeFakeHost({ settings: () => ({}) }).host);
 });
@@ -405,5 +409,186 @@ describe('Workspace.restoreFromTrash · 经网关恢复且失败保留原件', (
     );
     assert.equal(t.has(ch), false);
     assert.equal(t.has(trashRel), true);
+  });
+
+  test('B3：回收站按稿件展示候选稿并整份恢复（多版稿、新章稿、已放弃稿），保留状态、按现稿重算冲突、旧分享失效且通用接口禁写', async () => {
+    const { t, ws } = await fresh('trash-cand-ok');
+    const env = {
+      project: t.project,
+      workspace: ws,
+      by: 'writer',
+      landing: bundle.candidateTarget.candidateLanding(t.project),
+    };
+
+    const ch1 = 'chapters/001-初遇.txt';
+    t.write(ch1, '第一版原稿正文。\n');
+
+    // 1) 多版稿（v1 -> v2 -> v3）+ 匿名分享
+    const multi = await bundle.candidateFeat.createFromChapter(env, ch1, 'copy');
+    await bundle.candidateFeat.submitCandidate(env, { id: multi.id, version: 1 }, 'write', () => '第二版改写内容。\n');
+    const multiV3 = await bundle.candidateFeat.submitCandidate(
+      env,
+      { id: multi.id, version: 2 },
+      'write',
+      () => '第三版最终定稿内容。\n'
+    );
+    const shared = await bundle.candidateFeat.shareCandidate(env, { id: multi.id, version: 3 });
+    assert.equal(bundle.blindShares.blindRead('read', { target: shared.ref }).isError, false, '清理前匿名分享应可读');
+
+    // 2) 新章稿（mode: 'new'）
+    const newCand = await bundle.candidateFeat.createForNew(env, 2, { title: '雨夜' });
+    await bundle.candidateFeat.submitCandidate(env, { id: newCand.id, version: 1 }, 'write', () => '第二章新写正文。\n');
+
+    // 3) 已放弃稿（state: 'discarded'）
+    const discCand = await bundle.candidateFeat.createFromChapter(env, ch1, 'rewrite');
+    await bundle.candidateFeat.submitCandidate(env, { id: discCand.id, version: 1 }, 'write', () => '放弃前的草稿。\n');
+    await bundle.candidateFeat.discardCandidate(env, { id: discCand.id, version: 2 }, '换个思路');
+
+    // 逐份清理进回收站
+    for (const id of [multi.id, newCand.id, discCand.id]) {
+      const rec = await bundle.candidates.readCandidate(t.project, id);
+      const moved = await bundle.candidateFeat.removeCandidate(t.project, rec);
+      assert.equal(moved, true);
+    }
+    assert.equal(bundle.blindShares.blindRead('read', { target: shared.ref }).isError, true, '清理后匿名分享立即失效');
+
+    // 清理后修改第 1 章正文并新建第 2 章，验证按现稿重算冲突
+    const ch1After = '作者在清理后改过的第一章正文。\n';
+    t.write(ch1, ch1After);
+    t.write('chapters/002-另起.txt', '别处新建的第二章。\n');
+
+    // 回收站列表应按稿件聚合为 3 条，不散出 index.json / base.txt / v1.txt
+    const list = await bundle.trash.listTrashFiles(t.project);
+    assert.equal(list.length, 3);
+    assert.ok(list.every((e) => e.entryType === 'candidate' && e.candidate && e.candidate.valid));
+    assert.equal(list.some((e) => e.trashRel.endsWith('index.json') || e.trashRel.endsWith('v1.txt')), false);
+
+    const multiEntry = list.find((e) => e.candidate.id === multi.id);
+    const newEntry = list.find((e) => e.candidate.id === newCand.id);
+    const discEntry = list.find((e) => e.candidate.id === discCand.id);
+    assert.equal(multiEntry.candidate.versionCount, 3);
+    assert.equal(multiEntry.candidate.origin, 'changed');
+    assert.equal(newEntry.candidate.origin, 'created');
+    assert.equal(discEntry.candidate.state, 'discarded');
+    assert.equal(discEntry.candidate.status, 'discarded');
+
+    // 通用文件接口继续禁写候选稿内部目录
+    await assert.rejects(
+      () => ws.write(`.novelwarden/candidates/${multi.id}/index.json`, '{}', { review: false }),
+      /内部|不能写|拒绝/
+    );
+    await assert.rejects(
+      () => ws.restoreFromTrash(`${multiEntry.trashRel}/index.json`, `.novelwarden/candidates/${multi.id}/index.json`),
+      /内部|不能写|拒绝/
+    );
+
+    // 预览并逐份整份恢复
+    for (const entry of [multiEntry, newEntry, discEntry]) {
+      const pv = await bundle.trash.previewTrashFile(t.project, entry.trashRel);
+      assert.equal(pv.entryType, 'candidate');
+      assert.equal(pv.blockedReason, undefined);
+      assert.ok(pv.candidate.bundleHash);
+      const restored = await bundle.candidates.restoreCandidateFromTrash(t.project, entry.trashRel, {
+        expectedBundleHash: pv.candidate.bundleHash,
+      });
+      assert.equal(restored.id, entry.candidate.id);
+      assert.equal(fs.existsSync(t.rel(entry.trashRel)), false);
+    }
+
+    // 逐版比对多版稿内容、原稿基线与记录
+    const multiAfter = await bundle.candidates.readCandidate(t.project, multi.id);
+    assert.equal(multiAfter.damaged, undefined);
+    assert.equal(multiAfter.index.versions.length, 3);
+    assert.equal(multiAfter.index.versions[2].sha256, multiV3.version.sha256);
+    assert.equal(multiAfter.index.versions[2].textHash, multiV3.version.textHash);
+    assert.equal(await bundle.candidates.readCandidateBase(t.project, multiAfter.index), '第一版原稿正文。\n');
+    assert.equal(await bundle.candidates.readCandidateText(t.project, multiAfter, 1), '第一版原稿正文。\n');
+    assert.equal(await bundle.candidates.readCandidateText(t.project, multiAfter, 2), '第二版改写内容。\n');
+    assert.equal(await bundle.candidates.readCandidateText(t.project, multiAfter, 3), '第三版最终定稿内容。\n');
+    const multiView = await bundle.candidateFeat.readCandidateView(env, multi.id);
+    assert.equal(multiView.origin, 'changed');
+    assert.equal(multiView.status, 'open');
+
+    // 核对新章稿与已放弃稿状态保留及冲突重算
+    const newView = await bundle.candidateFeat.readCandidateView(env, newCand.id);
+    assert.equal(newView.origin, 'created');
+    const discView = await bundle.candidateFeat.readCandidateView(env, discCand.id);
+    assert.equal(discView.record.index.state, 'discarded');
+    assert.equal(discView.status, 'discarded');
+
+    // 旧匿名分享保持失效；正式正文未变；.gitignore 保持排除 candidates/
+    assert.equal(bundle.blindShares.blindRead('read', { target: shared.ref }).isError, true);
+    assert.equal(t.read(ch1), ch1After);
+    assert.equal(t.read('.novelwarden/candidates/.gitignore').trim(), '*');
+  });
+
+  test('B3：稿号占用、缺版、篡改指纹、重复并发与中途失败均保留回收站原件且不留半份可用稿', async () => {
+    const { t, ws } = await fresh('trash-cand-fail');
+    const env = {
+      project: t.project,
+      workspace: ws,
+      landing: bundle.candidateTarget.candidateLanding(t.project),
+    };
+    const ch1 = 'chapters/001-开篇.txt';
+    t.write(ch1, '开篇原稿。\n');
+
+    // 1) 缺版与篡改指纹
+    const cMissing = await bundle.candidateFeat.createFromChapter(env, ch1, 'copy');
+    await bundle.candidateFeat.submitCandidate(env, { id: cMissing.id, version: 1 }, 'write', () => '第二版。\n');
+    await bundle.candidateFeat.removeCandidate(t.project, await bundle.candidates.readCandidate(t.project, cMissing.id));
+    const missingTrashRel = `.novelwarden/.trash/.novelwarden/candidates/${cMissing.id}`;
+    fs.unlinkSync(t.rel(`${missingTrashRel}/v2.txt`));
+
+    const pvMissing = await bundle.trash.previewTrashFile(t.project, missingTrashRel);
+    assert.equal(pvMissing.candidate.valid, false);
+    assert.ok(pvMissing.blockedReason.includes('v2.txt'));
+    await assert.rejects(
+      () => bundle.candidates.restoreCandidateFromTrash(t.project, missingTrashRel),
+      (e) => e && e.code === 'damaged'
+    );
+    assert.equal(fs.existsSync(t.rel(missingTrashRel)), true, '缺版时保留回收站原件');
+    assert.equal(await bundle.candidates.readCandidate(t.project, cMissing.id), undefined, '不留半份可用稿');
+
+    // 2) 中途失败不留半份可用稿，重试可成功；随后模拟并发重复恢复只成一次
+    const cAtomic = await bundle.candidateFeat.createFromChapter(env, ch1, 'copy');
+    await bundle.candidateFeat.submitCandidate(env, { id: cAtomic.id, version: 1 }, 'write', () => '完整第二版。\n');
+    await bundle.candidateFeat.removeCandidate(t.project, await bundle.candidates.readCandidate(t.project, cAtomic.id));
+    const atomicTrashRel = `.novelwarden/.trash/.novelwarden/candidates/${cAtomic.id}`;
+
+    await assert.rejects(
+      () =>
+        bundle.candidates.restoreCandidateFromTrash(t.project, atomicTrashRel, {
+          _beforePublish: () => {
+            throw new Error('simulated mid-way failure');
+          },
+        }),
+      /simulated mid-way failure/
+    );
+    assert.equal(await bundle.candidates.readCandidate(t.project, cAtomic.id), undefined, '中途失败不得留下半份可用稿');
+    assert.equal((await bundle.candidates.listCandidates(t.project)).length, 0);
+    assert.equal(fs.existsSync(t.rel(atomicTrashRel)), true, '中途失败保留回收站原件');
+
+    // 并发两次恢复同一份：只成功一次，不留半份稿
+    const [r1, r2] = await Promise.allSettled([
+      bundle.candidates.restoreCandidateFromTrash(t.project, atomicTrashRel),
+      bundle.candidates.restoreCandidateFromTrash(t.project, atomicTrashRel),
+    ]);
+    assert.equal([r1, r2].filter((r) => r.status === 'fulfilled').length, 1);
+    assert.equal([r1, r2].filter((r) => r.status === 'rejected').length, 1);
+    const okRec = await bundle.candidates.readCandidate(t.project, cAtomic.id);
+    assert.equal(okRec.damaged, undefined);
+    assert.equal(okRec.index.versions.length, 2);
+
+    // 3) 稿号占用：把同号副本放回回收站后尝试恢复，应拒绝并保留现有稿与回收站原件
+    const dupTrashRel = `.novelwarden/.trash/.novelwarden/candidates/${cAtomic.id}-2`;
+    fs.cpSync(t.rel(`.novelwarden/candidates/${cAtomic.id}`), t.rel(dupTrashRel), { recursive: true });
+    const pvOcc = await bundle.trash.previewTrashFile(t.project, dupTrashRel);
+    assert.equal(pvOcc.targetExists, true);
+    assert.ok(pvOcc.blockedReason.includes('占用'));
+    await assert.rejects(
+      () => bundle.candidates.restoreCandidateFromTrash(t.project, dupTrashRel),
+      (e) => e && e.code === 'conflict'
+    );
+    assert.equal(fs.existsSync(t.rel(dupTrashRel)), true, '稿号占用时保留回收站原件');
   });
 });
