@@ -96,6 +96,18 @@ export function installCandidateReviewIndex(postMessage?: (msg: InMessage) => vo
     notify();
   });
 
+  // 断线重连后服务端可能已重启或空闲回收重建了控制器，其 candidateIndex.seq 会从 1 重新计数；
+  // 在 restored（由 socket.onopen 同步派发、早于新连接首包）重置 lastSeq，保留当前界面缓存避免闪烁，
+  // 让重连首推及后续更新立即生效，同时继续屏蔽同一连接内的乱序旧包。
+  window.addEventListener('nf-connection', (e) => {
+    const state = (e as CustomEvent<{ state?: string }>).detail?.state;
+    if (state === 'restored') {
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+      lastSeq = 0;
+    }
+  });
+
   window.addEventListener('focus', scheduleForegroundRefresh);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {

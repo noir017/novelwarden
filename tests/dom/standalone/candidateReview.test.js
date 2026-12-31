@@ -1210,4 +1210,106 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     });
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '重连后的最新正文。');
   });
+
+  test('B1.4 回归：服务端重启/重连后 seq 从 1 重新计数时，editor 与章节列表两处缓存立即生效且仍屏蔽同连接乱序旧包', { skip: JSDOM_SKIP }, () => {
+    const plot = {
+      no: 1,
+      label: '第 1 章 夜渡',
+      title: '夜渡',
+      volume: '',
+      relPath: 'chapters/001-夜渡.txt',
+      plotPath: '.novelwarden/summaries/001-夜渡.md',
+      plotExists: true,
+      chapterPath: 'chapters/001-夜渡.txt',
+      wordCount: 2000,
+      targetWords: 3000,
+      stage: 'synced',
+      stale: false,
+      hasDraft: false,
+    };
+    const ui = setupStandalone({ plots: [plot] });
+    const c1 = makeEntry({ id: 're3fe8', currentVersion: 2, versionCount: 2, origin: 'same' });
+    ui.post({
+      type: 'candidateIndex',
+      seq: 13,
+      index: makeIndex({
+        openCount: 1,
+        items: [c1],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 1 },
+      }),
+    });
+
+    // 打开审阅第 2 版并记录正文 DOM 与滚动位置
+    const candBtn = ui.doc.querySelector('.row-plot[data-plot] .row-candidate');
+    assert.equal(candBtn?.textContent.trim(), '候选稿');
+    candBtn.click();
+    const req = ui.last('requestCandidateDetail');
+    ui.post({
+      type: 'candidateDetail',
+      requestId: req.requestId,
+      id: 're3fe8',
+      version: 2,
+      detail: makeDetail({ id: 're3fe8', version: 2, currentVersion: 2, text: '重启前正在阅读的第 2 版正文。' }),
+    });
+    const bodyBefore = ui.doc.querySelector('.cr-body');
+    const scrollEl = ui.doc.querySelector('.cr-scroll');
+    scrollEl.scrollTop = 180;
+    scrollEl.dispatchEvent(new ui.window.Event('scroll'));
+
+    // 同连接内乱序旧 seq=12 仍应被两处缓存丢弃
+    ui.post({
+      type: 'candidateIndex',
+      seq: 12,
+      index: makeIndex({ openCount: 0, items: [] }),
+    });
+    assert.equal(ui.doc.querySelector('.row-plot[data-plot] .row-candidate')?.textContent.trim(), '候选稿');
+    assert.equal(ui.doc.querySelector('.cr-notice-gone'), null);
+
+    // 模拟服务端重启触发断线重连：lost 不清界面缓存，restored 重置两处 lastSeq
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'lost' } }));
+    ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
+    assert.equal(ui.doc.querySelector('.cr-body'), bodyBefore, '重连瞬间不得清空或重建当前正文 DOM');
+
+    // 重启后新控制器 seq 从 1 开始，首推即含新交的第 3 版与第二份稿件：两处缓存必须立刻生效
+    const c1v3 = makeEntry({ id: 're3fe8', currentVersion: 3, versionCount: 3, origin: 'changed' });
+    const c2 = makeEntry({ id: 're3fe9', currentVersion: 1, versionCount: 1, origin: 'same' });
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({
+        openCount: 2,
+        items: [c1v3, c2],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 2 },
+      }),
+    });
+    assert.equal(ui.doc.querySelector('.cr-body'), bodyBefore, '重连后收到新版不得替换当前正文 DOM');
+    assert.equal(scrollEl.scrollTop, 180, '重连后收到新版不得重置当前滚动位置');
+    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '旧版');
+    assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 3 版/);
+    assert.match(ui.doc.querySelector('.cr-notice-conflict').textContent, /原稿已变/);
+    const badgeAfterRestart = ui.doc.querySelector('.row-plot[data-plot] .row-candidate');
+    assert.equal(badgeAfterRestart?.textContent.trim(), '候选稿 2', '章节列表缓存应在重连 seq=1 时立即更新');
+    assert.ok(badgeAfterRestart?.classList.contains('is-conflict'));
+
+    // 新连接继续推进到 seq=2 后，同连接内迟到的 seq=1 必须再次被屏蔽
+    const c1v4 = makeEntry({ id: 're3fe8', currentVersion: 4, versionCount: 4, origin: 'changed' });
+    ui.post({
+      type: 'candidateIndex',
+      seq: 2,
+      index: makeIndex({
+        openCount: 2,
+        items: [c1v4, c2],
+        countsByChapterPath: { 'chapters/001-夜渡.txt': 2 },
+      }),
+    });
+    assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 4 版/);
+
+    ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: makeIndex({ openCount: 0, items: [] }),
+    });
+    assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 4 版/, '新连接内旧 seq=1 仍应被屏蔽');
+    assert.equal(ui.doc.querySelector('.row-plot[data-plot] .row-candidate')?.textContent.trim(), '候选稿 2');
+  });
 });
