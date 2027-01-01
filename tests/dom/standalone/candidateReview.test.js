@@ -13,6 +13,9 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, viewState, sampleTree } = require('../../helpers/dom');
 
+/** 内容迟迟不到：等过「留着原来画面」的那一会儿（`HOLD_MS`），这时才切过去显示读取中。 */
+const slowReply = () => new Promise((done) => setTimeout(done, 330));
+
 /** 点开版本行上的面板（`pick` 选稿选版、`compare` 选对比对象），返回里面的各项。 */
 function openPanel(ui, key) {
   const btn = ui.doc.querySelector(`[data-cr-menu="${key}"]`);
@@ -139,7 +142,7 @@ describe('候选稿审阅 B1.2 › 能力探测与章节列表入口', { skip: J
     assert.equal(ui.doc.querySelector('.row-candidate-only'), null);
   });
 
-  test('覆盖有正文、仅细纲、仅候选稿、无稿、同号不同卷；正式章数与字数不变；点开仅候选稿不建空文件', () => {
+  test('覆盖有正文、仅细纲、仅候选稿、无稿、同号不同卷；正式章数与字数不变；点开仅候选稿不建空文件', async () => {
     const base = sampleTree().plots[0];
     const plots = [
       {
@@ -318,6 +321,7 @@ describe('候选稿审阅 B1.2 › 能力探测与章节列表入口', { skip: J
     assert.equal(ui.last('openEditor'), undefined, '不得调用 openEditor 创建空文件');
     assert.equal(ui.last('openDraft'), undefined, '不得调用 openDraft 创建空文件');
 
+    await slowReply();
     // 仅候选稿审阅视图里「正文」「细纲」「草稿」按钮全部置灰
     const segBtns = [...ui.doc.querySelectorAll('#edToolbar .ed-seg-btn')];
     assert.equal(segBtns.length, 4);
@@ -336,7 +340,7 @@ describe('候选稿审阅 B1.2 › 能力探测与章节列表入口', { skip: J
 });
 
 describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留未保存输入', { skip: JSDOM_SKIP }, () => {
-  test('调换两次详情响应顺序时标题、版本与全文始终一致；旧版、空稿、冲突稿与 XSS 均正确处理', () => {
+  test('调换两次详情响应顺序时标题、版本与全文始终一致；旧版、空稿、冲突稿与 XSS 均正确处理', async () => {
     const base = sampleTree().plots[0];
     const plot = {
       ...base,
@@ -394,7 +398,8 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(req1.id, 'candbbbb');
     assert.equal(req1.version, 3);
 
-    // 在 req1 还没回来前，立刻切到另一份稿 candempty（发出 req2）
+    await slowReply();
+    // 在 req1 还没回来前，切到另一份稿 candempty（发出 req2）
     choose(ui, 'pick', /candempty/);
     const req2 = ui.last('requestCandidateDetail');
     assert.ok(req2);
@@ -505,7 +510,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(reqLatest.version, 3);
   });
 
-  test('从编辑区标题栏「正文｜细纲｜草稿｜候选稿」切入审阅再切回正文，完整保留未保存输入且不触发保存', () => {
+  test('从编辑区标题栏「正文｜细纲｜草稿｜候选稿」切入审阅再切回正文，完整保留未保存输入且不触发保存', async () => {
     const base = sampleTree().plots[0];
     const plot = {
       ...base,
@@ -587,6 +592,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.last('saveFile'), undefined, '切入候选稿不得触发自动保存');
 
     // 审阅视图可见且正文区已藏
+    await slowReply();
     assert.equal(ui.doc.querySelector('.cr').classList.contains('hidden'), false);
     assert.equal(area.classList.contains('hidden'), true);
 
@@ -600,7 +606,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.last('saveFile'), undefined, '切回正文不应静默保存');
   });
 
-  test('B1.3 只读版本对比：新章/首版选项显隐、原稿已变、无变化/仅空白/超长文本、只读与乱序保护', () => {
+  test('B1.3 只读版本对比：新章/首版选项显隐、原稿已变、无变化/仅空白/超长文本、只读与乱序保护', async () => {
     const basePlot = sampleTree().plots[0];
     const plot = {
       ...basePlot,
@@ -654,11 +660,13 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.ok(cmpBtn && !cmpBtn.disabled);
     cmpBtn.click();
     assert.equal(ui.last('requestCandidateComparison').source.version, 2);
+    await slowReply();
     choose(ui, 'compare', /原稿/);
     const reqBase = ui.last('requestCandidateComparison');
     assert.ok(reqBase);
     assert.equal(reqBase.source.kind, 'base');
 
+    await slowReply();
     // 切到「对比上一版」后再故意发回迟到的原稿响应：必须丢弃迟到响应
     choose(ui, 'compare', /上一版/);
     const reqPrev = ui.last('requestCandidateComparison');
@@ -1206,7 +1214,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       version: 1,
       detail: makeDetail({ id: 'other2', version: 1, currentVersion: 1, text: '断线前的旧响应。' }),
     });
-    assert.equal(ui.doc.querySelector('.cr-body'), null, '断线前的旧响应不得渲染');
+    assert.doesNotMatch(ui.doc.querySelector('.cr-main').textContent, /断线前的旧响应/, '断线前的旧响应不得渲染');
 
     // 再回新的 requestId：正常渲染
     ui.post({
@@ -2077,6 +2085,58 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     bar.querySelector('[data-face="candidate"]').click();
     assert.equal(active(), 'candidate');
     assert.ok(same(onCandidate, controls()), '再切回候选稿也一样');
+  });
+
+  test('切换不闪：内容到之前留着原来的画面，到了一次换过去；读过的再切回来当场就是；迟迟不到才显示读取中', async () => {
+    const detail = (version, text) =>
+      makeDetail({ targetPath: 'chapters/001-夜渡.txt', version, isCurrent: version === 3, text, fileHash: `f${version}` });
+    const ui = openCandidateInStandalone({
+      entry: makeEntry(),
+      detail: detail(3, '第三版全文'),
+      plots: [makePlot()],
+      chapters: [makePlot()],
+      openChapterFile: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '正文', hash: 'h1', kind: 'chapter' },
+    });
+    const bar = ui.doc.getElementById('edToolbar');
+    const face = (name) => bar.querySelector(`[data-face="${name}"]`);
+    const screen = () =>
+      [bar.querySelector('.ed-seg .active').dataset.face, bar.querySelector('.ed-pill').textContent, bar.querySelector('.ed-primary-main').disabled, ui.doc.querySelector('.cr-pick-text').textContent, ui.doc.querySelector('.cr-main').textContent].join('|');
+    const reply = (version, text) =>
+      ui.post({ type: 'candidateDetail', requestId: ui.last('requestCandidateDetail').requestId, id: 'abc123', version, detail: detail(version, text) });
+
+    // 读过的：点了当场就是全文，不经过读取中；同时照样请求一遍核对
+    const third = screen();
+    face('chapter').click();
+    ui.sent.length = 0;
+    face('candidate').click();
+    assert.equal(screen(), third);
+    assert.ok(ui.last('requestCandidateDetail'), '后台核对一遍');
+    reply(3, '第三版全文');
+    assert.equal(screen(), third);
+
+    // 换到没读过的一版：到之前原样不动，索引这时刷新也不打断
+    choose(ui, 'pick', /第 2 版/);
+    assert.equal(screen(), third, '内容没到，画面不动');
+    ui.post({ type: 'candidateIndex', seq: 2, index: makeIndex({ openCount: 1, items: [makeEntry()], countsByChapterPath: { 'chapters/001-夜渡.txt': 1 } }) });
+    assert.equal(screen(), third);
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
+    assert.equal(ui.doc.querySelector('.ed-dialog'), null, '还没换过来时点采纳不算数');
+    reply(2, '第二版全文');
+    assert.match(screen(), /^candidate\|旧版\|true\|第 2 版\|第二版全文/);
+
+    // 看改动也一样
+    const second = screen();
+    ui.doc.querySelector('.cr-mode-btn').click();
+    assert.equal(screen(), second);
+    await slowReply();
+    assert.match(ui.doc.querySelector('.cr-main').textContent, /正在读取对照文本/, '迟迟不到才说在读取');
+    ui.doc.querySelector('.cr-mode-btn').click();
+
+    // 从正文点进没读过的一版，等的工夫里去了别处：不再跳过来
+    choose(ui, 'pick', /第 1 版/);
+    face('chapter').click();
+    await slowReply();
+    assert.equal(bar.querySelector('.ed-seg .active').dataset.face, 'chapter');
   });
 
   test('B2.3 异常恢复：区分已写入但记录失败、写后正文变化与结果未知，重连先核对绝不自动重发', async () => {

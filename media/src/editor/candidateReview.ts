@@ -8,6 +8,8 @@
  * - **页头不在这里画**：章名、分段、状态、字数、「采纳」、「⋯」、‹ › 都是标题栏的（`chapterFace` 给内容，`titleBar.ts` 画，与正文同一批
  *   控件）；这里只有下面一行（选稿选版、看改动，样式同正文那一行 `.ed-subbar`）、提示条、正文与章末的翻章。
  *   平时不出提示条，旧版、冲突、断线等要作者留意时才出。
+ * - **切换不闪**：切进来、换版本、翻章、看改动，都等内容到了一次换过去，没到之前留着原来的画面（`hold`，最多 `HOLD_MS`，再慢才显示
+ *   「读取中」）；读过的固定版本记着（`detailCache`），回来直接显示，同时照样请求一遍核对。
  * - **防乱序覆盖**：每次 `requestCandidateDetail` 绑定唯一 `requestId` 与期望的 `(id, version)`；迟到或失配响应一律丢弃，
  *   标题、版本、状态和全文始终来自同一份固定版本响应。
  * - **连读与位置记忆**：按章节列表顺序跨章连读（跳过无稿章，首尾禁用，切章回阅读模式）；按工程、稿号、版号与模式记住滚动位置，
@@ -130,6 +132,17 @@ const lastSelectionByStop = new Map<string, { id: string; version: number }>();
 let renderedBodySig: string | undefined;
 /** 与后端的连接状态（`nf-connection` 维护）；断线时禁止采纳与放弃，绝不离线排队。 */
 let online = true;
+
+/** 等内容的时候原来的画面最多留多久：再慢就切过去显示「读取中」，不让人以为没点上。 */
+const HOLD_MS = 300;
+let holdTimer: ReturnType<typeof setTimeout> | undefined;
+/** 等内容到了再切到审阅的那一块；`from` 是点的时候那一块显示着什么，等的工夫里作者去了别处就不切。 */
+let pendingOpen: { pane: Pane; from: string } | undefined;
+/** 留着原来画面的时候，标题栏也照原来的写。 */
+let shownFace: SpecialChapterFace | undefined;
+/** 读过的固定版本（`稿号@版号`），切书清空。 */
+const detailCache = new Map<string, CandidateReviewDetail>();
+const DETAIL_CACHE_MAX = 12;
 
 interface ActiveConfirm {
   snap: BoundActionSnapshot;
@@ -271,7 +284,7 @@ function moreMenuEntries(): MenuEntry[] {
     entries.push({
       label: '重新读取当前版本',
       disabled: busy,
-      run: () => fetchCurrentDetail(),
+      run: () => reloadDetail(),
     });
   }
   entries.push({
@@ -297,7 +310,7 @@ function moreMenuItems(): MenuItem[] {
   const busy = !!actionFlight || !!activeConfirm;
   const items: MenuItem[] = [];
   if (selectedId && selectedVersion) {
-    items.push({ label: '重新读取当前版本', disabled: busy, run: () => fetchCurrentDetail() });
+    items.push({ label: '重新读取当前版本', disabled: busy, run: () => reloadDetail() });
   }
   items.push({ label: '刷新候选稿列表', run: () => requestCandidateIndexRefresh() });
   items.push({ sep: true });
@@ -865,6 +878,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       if (msg.detail) {
         currentDetail = msg.detail;
         detailError = undefined;
+        rememberDetail(msg.detail);
         rememberStopSelection();
         if (unknownOutcome && unknownOutcome.id === msg.detail.id && unknownOutcome.version === msg.detail.version) {
           const prev = unknownOutcome;
@@ -894,15 +908,13 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
         }
       } else {
         currentDetail = undefined;
+        detailCache.delete(detailKey(msg.id, msg.version));
         detailError = {
           message: msg.error || '读取候选稿详情失败。',
           code: msg.errorCode,
         };
       }
-      if (visible()) {
-        render();
-        host?.refresh();
-      }
+      settle();
       return;
     }
     if (msg.type === 'candidateComparison') {
@@ -934,10 +946,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
           baseDamagedIds.add(msg.id);
         }
       }
-      if (visible()) {
-        render();
-        host?.refresh();
-      }
+      settle();
     }
   });
 }
@@ -965,6 +974,9 @@ function resetState(): void {
   loading = false;
   waitingRequestId = undefined;
   renderedBodySig = undefined;
+  endHold();
+  shownFace = undefined;
+  detailCache.clear();
   activeConfirm = undefined;
   actionFlight = undefined;
   actionFeedback = undefined;
@@ -1089,15 +1101,68 @@ function openReview(cmd: CandidateReviewCommand): void {
   resetCompareState();
   rememberStopSelection();
 
-  pane.openSpecial(CANDIDATE_REVIEW_TAB, { focus: false });
-  revealEditor();
-
+  endHold();
+  pendingOpen = { pane, from: paneFace(pane) };
   if (selectedId && selectedVersion) {
     fetchCurrentDetail();
   } else {
     loading = false;
-    render();
+    settle();
   }
+}
+
+/** 这一块正显示着什么（文件或特殊标签）。 */
+function paneFace(pane: Pane): string {
+  return pane.activeSpecial() ?? pane.activePath ?? '';
+}
+
+// ---------------------------------------------------------------- 等内容到了再换画面
+
+/** 先留着原来的画面：内容到了（`settle`）或等够 `HOLD_MS` 才换。 */
+function hold(): void {
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(settle, HOLD_MS);
+}
+
+/** 不等了，也不切（切书、退出对比、又点了别的）。 */
+function endHold(): void {
+  clearTimeout(holdTimer);
+  holdTimer = undefined;
+  pendingOpen = undefined;
+}
+
+/** 照现在的状态换上新画面；是从别处点进来的，这时才切到审阅。 */
+function settle(): void {
+  const open = pendingOpen;
+  endHold();
+  if (open && paneFace(open.pane) === open.from) {
+    open.pane.openSpecial(CANDIDATE_REVIEW_TAB, { focus: false });
+    revealEditor();
+  }
+  if (visible()) {
+    render();
+    host?.refresh();
+  }
+}
+
+function detailKey(id: string, version: number): string {
+  return `${id}@${version}`;
+}
+
+function rememberDetail(detail: CandidateReviewDetail): void {
+  const key = detailKey(detail.id, detail.version);
+  detailCache.delete(key);
+  detailCache.set(key, detail);
+  if (detailCache.size > DETAIL_CACHE_MAX) {
+    detailCache.delete(detailCache.keys().next().value!);
+  }
+}
+
+/** 记着的那一份还能直接显示：索引里这份稿的最新版与原稿状态都没变过。 */
+function cachedDetail(id: string, version: number): CandidateReviewDetail | undefined {
+  const cached = detailCache.get(detailKey(id, version));
+  const entry = findCandidateEntry(id);
+  return cached && entry && entry.currentVersion === cached.currentVersion && entry.origin === cached.origin ? cached : undefined;
 }
 
 function selectCandidate(id: string): void {
@@ -1177,6 +1242,7 @@ function exitCompareMode(): void {
   if (viewMode === 'read') {
     return;
   }
+  endHold();
   saveCurrentScroll();
   viewMode = 'read';
   waitingCompareRequestId = undefined;
@@ -1232,7 +1298,7 @@ function requestComparison(source: CandidateComparisonSource): void {
   const requestId = newRequestId('cand-cmp');
   waitingCompareRequestId = requestId;
   compareLoading = true;
-  render();
+  hold();
   post({
     type: 'requestCandidateComparison',
     requestId,
@@ -1264,15 +1330,30 @@ function fetchCurrentDetail(): void {
   }
   const requestId = newRequestId('cand-detail');
   waitingRequestId = requestId;
-  loading = true;
   detailError = undefined;
-  render();
+  const cached = cachedDetail(selectedId, selectedVersion);
+  if (cached) {
+    currentDetail = cached;
+    loading = false;
+    settle();
+  } else {
+    loading = true;
+    hold();
+  }
   post({
     type: 'requestCandidateDetail',
     requestId,
     id: selectedId,
     version: selectedVersion,
   });
+}
+
+/** 作者点了「重新读取」：不用记着的那一份。 */
+function reloadDetail(): void {
+  if (selectedId && selectedVersion) {
+    detailCache.delete(detailKey(selectedId, selectedVersion));
+  }
+  fetchCurrentDetail();
 }
 
 // ---------------------------------------------------------------- 挂载与显隐
@@ -1393,7 +1474,8 @@ function originStatusText(origin: OriginState): { label: string; cls: 'ok' | 'wa
 }
 
 function render(): void {
-  if (!view || !visible()) {
+  // 正留着原来的画面：等 `settle`，别的动静（索引刷新、保存状态）先不画。
+  if (!view || !visible() || holdTimer !== undefined) {
     return;
   }
   renderControls(view.controls);
@@ -1407,6 +1489,13 @@ function render(): void {
 
 /** 标题栏上这一面写什么（控件是标题栏的，与正文同一批）。 */
 function chapterFace(): SpecialChapterFace {
+  if (holdTimer === undefined || !shownFace) {
+    shownFace = buildFace();
+  }
+  return shownFace;
+}
+
+function buildFace(): SpecialChapterFace {
   const gate = currentApplyGate();
   const state = stateWord();
   const words = currentDetail?.words ?? currentEntry()?.words;
