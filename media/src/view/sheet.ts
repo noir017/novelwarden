@@ -144,6 +144,9 @@ function row(entry: MenuEntry): HTMLElement {
   btn.setAttribute('role', entry.checked === undefined ? 'menuitem' : entry.radio ? 'menuitemradio' : 'menuitemcheckbox');
   const text = el('span', 'wb-sheet-text');
   text.appendChild(el('span', 'wb-sheet-label', entry.label));
+  if (entry.sub) {
+    text.appendChild(el('span', 'wb-sheet-detail', entry.sub));
+  }
   // 手指没有悬停提示：置灰的项把原因写在下面一行。
   if (entry.disabled && entry.detail) {
     text.appendChild(el('span', 'wb-sheet-detail', entry.detail));

@@ -1,17 +1,24 @@
 /*
- * 编辑区「候选稿」只读审阅视图（B1.2，editor/candidateReview.ts）。
+ * 编辑区「候选稿」只读审阅视图（editor/candidateReview.ts）。
  * 挂在 .ed-stage 上盖住正文区，复用 look.css 的阅读排版变量与版心。
+ *
+ * 排布只在这里：窄的时候从上到下是标题与分段、版本行、提示、正文、底栏（上一章｜采纳｜下一章）；编辑区够宽时
+ * 标题、版本行、底栏三块并成顶上一行（文件末尾的 @container）。手机上标题与「⋯」在页面顶栏里，这里不画。
  */
 
 .cr {
   position: absolute;
   inset: 0;
   z-index: 3;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+  display: grid;
+  grid-template:
+    'head more' auto
+    'bar bar' auto
+    'notices notices' auto
+    'scroll scroll' minmax(0, 1fr)
+    'foot foot' auto / minmax(0, 1fr) auto;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow: hidden;
   box-sizing: border-box;
   background: var(--vscode-editor-background);
   color: var(--vscode-foreground);
@@ -22,111 +29,53 @@
 }
 
 .cr-head {
+  grid-area: head;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  flex: 0 0 auto;
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-}
-
-.cr-head-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
+  gap: 8px 12px;
   min-width: 0;
-  flex: 1 1 200px;
-}
-
-.cr-back {
-  flex: 0 0 auto;
-  font-size: 1.15em;
-  line-height: 1;
-  padding: 2px 6px;
+  padding: 8px 12px 4px;
 }
 
 .cr-title {
-  font-weight: 600;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cr-pill {
-  flex: 0 0 auto;
-  font-size: 0.78em;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-}
-
-.cr-pill.is-ok {
-  color: var(--vscode-charts-blue, #4daafc);
-  background: color-mix(in srgb, var(--vscode-charts-blue, #4daafc) 14%, transparent);
-  border-color: color-mix(in srgb, var(--vscode-charts-blue, #4daafc) 35%, transparent);
-}
-
-.cr-pill.is-info {
-  color: var(--vscode-descriptionForeground);
-  background: color-mix(in srgb, var(--vscode-descriptionForeground) 12%, transparent);
-}
-
-.cr-pill.is-warn {
-  color: var(--vscode-editorWarning-foreground, #cca700);
-  background: color-mix(in srgb, #d97706 14%, transparent);
-  border-color: color-mix(in srgb, #d97706 40%, transparent);
-}
-
-.cr-pill.is-error {
-  color: var(--vscode-errorForeground, #f14c4c);
-  background: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 14%, transparent);
-  border-color: color-mix(in srgb, var(--vscode-errorForeground, #f14c4c) 45%, transparent);
-}
-
-.cr-words {
-  flex: 0 0 auto;
-  font-size: 0.85em;
-  color: var(--vscode-descriptionForeground);
-  font-variant-numeric: tabular-nums;
-}
-
 .cr-seg {
   flex: 0 0 auto;
-  max-width: 100%;
-  flex-wrap: wrap;
 }
 
-.cr-head-right {
+.cr-seg .ed-seg-btn.active {
+  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
+  font-weight: 600;
+}
+
+.cr-more {
+  grid-area: more;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  max-width: 100%;
+  padding: 4px 8px 0 0;
 }
 
 .cr-more-btn {
-  flex: 0 0 auto;
   padding: 2px 7px;
   font-size: 1.05em;
   line-height: 1;
 }
 
-.cr-apply-btn {
-  flex: 0 0 auto;
-  padding: 4px 12px;
-  font-size: 0.88em;
-  white-space: nowrap;
-}
-
+/* 版本行 */
 .cr-controls {
-  flex: 0 0 auto;
-  padding: 6px 12px;
+  grid-area: bar;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 12px 8px;
   border-bottom: 1px solid var(--vscode-panel-border);
 }
 
@@ -134,50 +83,94 @@
   display: none;
 }
 
-.cr-controls-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-}
-
-.cr-field {
+.cr-pick {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  max-width: 100%;
+  min-height: var(--nf-ctl-height);
+  margin-left: -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--vscode-foreground);
+  font: inherit;
+  font-weight: 600;
 }
 
-.cr-field-label {
+.cr-pick:hover,
+.cr-pick.open {
+  background: var(--vscode-toolbar-hoverBackground);
+}
+
+.cr-pick-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cr-pick-caret {
   flex: 0 0 auto;
-  font-size: 0.84em;
+  font-size: 0.8em;
   color: var(--vscode-descriptionForeground);
 }
 
-.cr-select {
+.cr-meta {
+  flex: 1 1 0;
   min-width: 0;
-  max-width: min(320px, 70vw);
-  padding: 3px 6px;
-  border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-  border-radius: 4px;
-  background: var(--vscode-dropdown-background, var(--vscode-input-background));
-  color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
-  font: inherit;
-  font-size: 0.88em;
+  overflow: hidden;
+  font-size: 0.85em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+  font-variant-numeric: tabular-nums;
 }
 
-.cr-meta {
-  font-size: 0.82em;
+.cr-pill + .cr-facts::before {
+  content: ' · ';
+}
+
+.cr-pill.is-warn {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.cr-pill.is-error {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
+
+.cr-mode-btn {
+  flex: 0 0 auto;
+}
+
+.cr-mode-btn.active {
+  border-color: var(--vscode-focusBorder, #007fd4);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 16%, transparent);
+}
+
+.cr-diff-nav {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.cr-diff-summary {
+  min-width: 3.2em;
+  font-size: 0.85em;
+  text-align: center;
   color: var(--vscode-descriptionForeground);
   font-variant-numeric: tabular-nums;
 }
 
 .cr-notices {
+  grid-area: notices;
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 0 0 auto;
   padding: 6px 12px 0;
 }
 
@@ -214,7 +207,7 @@
 }
 
 .cr-scroll {
-  flex: 1 1 auto;
+  grid-area: scroll;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -246,63 +239,35 @@
   font-size: 0.92em;
 }
 
+/* 底栏：上一章｜采纳为正文｜下一章。 */
 .cr-foot {
+  grid-area: foot;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  flex: 0 0 auto;
+  min-width: 0;
   padding: 8px 12px;
   border-top: 1px solid var(--vscode-panel-border);
-  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
 }
 
-.cr-nav-btn {
-  flex: 1 1 120px;
+.cr-foot .cr-nav-btn {
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 100%;
+  min-height: 40px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  border-radius: 4px;
+  font-size: 0.88em;
+}
+
+.cr-foot .cr-apply-btn {
+  flex: 2 1 0;
+  min-height: 40px;
+  padding: 0 14px;
+  font-weight: 600;
   white-space: nowrap;
-  text-align: center;
 }
 
 /* ---------------------------------------------------------------- 只读版本对比（B1.3） */
-
-.cr-mode-seg {
-  margin-left: auto;
-}
-
-.cr-compare-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--vscode-panel-border);
-}
-
-.cr-cmp-preset.active {
-  border-color: var(--vscode-focusBorder, #007fd4);
-  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 16%, transparent);
-  font-weight: 600;
-}
-
-.cr-diff-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-
-.cr-diff-summary {
-  font-size: 0.84em;
-  color: var(--vscode-descriptionForeground);
-  font-variant-numeric: tabular-nums;
-}
 
 .cr-diff {
   display: flex;
@@ -538,86 +503,71 @@
   .cr-diff-side-tag {
     display: block;
   }
+}
 
-  .cr-diff-nav {
-    margin-left: 0;
+/* 手机：标题与「⋯」在页面顶栏（editor/titleBar.ts 的 #wbTopEditor），分段按钮铺满一行。 */
+@media (max-width: 639px) {
+  .cr-title,
+  .cr-more {
+    display: none;
+  }
+
+  .cr-seg {
+    flex: 1 1 auto;
+  }
+
+  .cr-seg .ed-seg-btn {
+    flex: 1 1 0;
+    height: 32px;
+    padding: 0 4px;
+    line-height: 32px;
   }
 }
 
-body.phone-screen .cr-diff-cols,
-body.phone-screen .cr-diff-change {
-  grid-template-columns: minmax(0, 1fr);
-}
+/* 编辑区够宽：三块并成一行，底栏的翻章与采纳挪到右边。 */
+@container (min-width: 860px) {
+  .cr {
+    grid-template:
+      'head bar foot more' auto
+      'notices notices notices notices' auto
+      'scroll scroll scroll scroll' minmax(0, 1fr) / auto minmax(0, 1fr) auto auto;
+  }
 
-body.phone-screen .cr-diff-col-left {
-  border-right: none;
-  border-bottom: 1px solid var(--vscode-panel-border);
-}
-
-body.phone-screen .cr-diff-old {
-  border-right: none;
-  border-bottom: 1px dashed var(--vscode-panel-border);
-}
-
-body.phone-screen .cr-diff-side-tag {
-  display: block;
-}
-
-/* 手机与窄屏（320 / 360 / 390px）：收紧边距与控件宽度，防止横向溢出。 */
-@media (max-width: 480px) {
   .cr-head,
   .cr-controls,
+  .cr-foot,
+  .cr-more {
+    height: 42px;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top: none;
+    border-bottom: 1px solid var(--vscode-panel-border);
+  }
+
+  .cr-controls:empty {
+    display: block;
+  }
+
+  .cr-title {
+    max-width: 260px;
+  }
+
+  .cr-controls {
+    padding-right: 0;
+  }
+
   .cr-foot {
-    padding-left: 8px;
-    padding-right: 8px;
+    gap: 8px;
+    padding-right: 4px;
   }
 
-  .cr-notices {
-    padding: 6px 8px 0;
-  }
-
-  .cr-head-left {
-    flex: 1 1 140px;
-  }
-
-  .cr-field {
-    flex: 1 1 140px;
-  }
-
-  .cr-select {
-    flex: 1 1 120px;
-    max-width: 100%;
-  }
-
-  .cr-mode-seg {
-    margin-left: 0;
+  .cr-foot .cr-nav-btn,
+  .cr-foot .cr-apply-btn {
+    flex: 0 0 auto;
+    min-height: var(--nf-ctl-height);
   }
 
   .cr-apply-btn {
-    flex: 1 1 110px;
-    max-width: 100%;
+    order: 1;
   }
-
-  .cr-nav-btn {
-    flex: 1 1 110px;
-  }
-}
-
-body.phone-screen .cr-head,
-body.phone-screen .cr-controls,
-body.phone-screen .cr-foot {
-  padding-left: 8px;
-  padding-right: 8px;
-}
-
-body.phone-screen .cr-select {
-  max-width: 100%;
-}
-
-body.phone-screen .cr-mode-seg {
-  margin-left: 0;
-}
-
-body.phone-screen .cr-apply-btn {
-  max-width: 100%;
 }

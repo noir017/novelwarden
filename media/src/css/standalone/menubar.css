@@ -124,6 +124,24 @@
   min-width: 260px;
 }
 
+/* 名字下面带一行小字的项（候选稿的版本）。 */
+.wb-menu-item.has-sub {
+  height: auto;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.wb-menu-sub {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+  color: var(--vscode-descriptionForeground);
+}
+
+.wb-menu-item:hover:not(:disabled) .wb-menu-sub {
+  color: inherit;
+}
+
 /* 可勾选的项（段落格式、成对符号自动补全）：✓ 画在左边距里，不挤动标签，与不可勾选的项对齐。 */
 .wb-menu-item.checkable {
   position: relative;

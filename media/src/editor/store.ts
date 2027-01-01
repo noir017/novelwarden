@@ -190,6 +190,8 @@ export interface SpecialTab {
   hide(pane: Pane): void;
   /** 标签右键「关闭」之后的那几项。 */
   menu?(pane: Pane): MenuItem[];
+  /** 手机顶栏上正文页那一组：标题（不给就用标签上的）与「⋯」点了弹什么（不给就没有「⋯」）。 */
+  phoneHead?(): { title: string; more?: (anchor: HTMLElement) => void };
   /** 不进刷新恢复（「版本」的对比标签：看的是哪两版只在这一页里记着，刷新之后没有可画的）。 */
   readonly transient?: boolean;
 }

@@ -377,9 +377,10 @@ describe('外观：镜像层与 textarea 读同一组变量', { skip: JSDOM_SKIP
   });
 
   test('手机上收窄内边距改的是变量，不是元素上的 padding', () => {
-    const narrow = [...sheet.cssRules].find((r) => r.conditionText === '(max-width: 639px)');
-    const padded = rulesWith(narrow.cssRules, '.ed-area').filter((r) => r.style.getPropertyValue('padding'));
-    const root = rulesWith(narrow.cssRules, ':root')[0];
+    // 手机那一档的样式分散在几个文件里（各有一块同样条件的 @media），要一起看。
+    const narrow = [...sheet.cssRules].filter((r) => r.conditionText === '(max-width: 639px)').flatMap((r) => [...r.cssRules]);
+    const padded = rulesWith(narrow, '.ed-area').filter((r) => r.style.getPropertyValue('padding'));
+    const root = rulesWith(narrow, ':root')[0];
     assert.deepEqual([padded.length, root?.style.getPropertyValue('--nf-ed-pad-x').trim()], [0, '16px']);
   });
 

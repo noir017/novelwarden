@@ -68,36 +68,22 @@ export function hasComparisonOption(detail: CandidateReviewDetail): boolean {
 }
 
 /**
- * 进入对比模式时的默认对照来源：
- * - 盲写稿（`rewrite`）绝不默认选原稿，优先上一版或同稿其他版本；若只有首版，返回 undefined 等待作者主动点击「对比原稿」；
- * - 从原稿改（`copy`）优先对比创建时原稿（若原稿未损坏），否则上一版或同稿其他版本；
- * - 新章（`new`）无原稿，优先上一版或同稿其他版本。
+ * 进入对比模式时的默认对照来源：上一版 → 创建时原稿（没损坏的）→ 同稿其他版本。
+ * 盲写稿（`rewrite`）绝不默认选原稿：只有首版时返回 undefined，等作者自己选。
  */
 export function defaultComparisonSource(
   detail: CandidateReviewDetail,
   baseDamaged: boolean
 ): CandidateComparisonSource | undefined {
   const prev = previousVersionOf(detail);
-  const others = otherVersionsOf(detail);
-  if (detail.mode === 'rewrite') {
-    if (prev !== undefined) {
-      return { kind: 'version', version: prev };
-    }
-    if (others.length > 0) {
-      return { kind: 'version', version: others[0].n };
-    }
-    return undefined;
-  }
-  if (detail.baseAvailable && !baseDamaged) {
-    return { kind: 'base' };
-  }
   if (prev !== undefined) {
     return { kind: 'version', version: prev };
   }
-  if (others.length > 0) {
-    return { kind: 'version', version: others[0].n };
+  if (detail.mode !== 'rewrite' && detail.baseAvailable && !baseDamaged) {
+    return { kind: 'base' };
   }
-  return undefined;
+  const others = otherVersionsOf(detail);
+  return others.length > 0 ? { kind: 'version', version: others[0].n } : undefined;
 }
 
 export function sourceShortLabel(source: CandidateComparisonSource): string {

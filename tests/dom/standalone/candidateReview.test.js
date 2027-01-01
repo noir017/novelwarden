@@ -13,6 +13,21 @@ const { describe, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mount, JSDOM_SKIP, viewState, sampleTree } = require('../../helpers/dom');
 
+/** 点开版本行上的面板（`pick` 选稿选版、`compare` 选对比对象），返回里面的各项。 */
+function openPanel(ui, key) {
+  const btn = ui.doc.querySelector(`[data-cr-menu="${key}"]`);
+  assert.ok(btn, `应有弹「${key}」面板的按钮`);
+  btn.click();
+  return [...ui.doc.querySelectorAll('.wb-menu-item, .wb-sheet-row')];
+}
+
+/** 在面板里点名字或小字对得上的那一项。 */
+function choose(ui, key, pattern) {
+  const hit = openPanel(ui, key).find((n) => pattern.test(n.textContent));
+  assert.ok(hit, `面板里应有 ${pattern}`);
+  hit.click();
+}
+
 function makeEntry(overrides = {}) {
   return {
     id: 'abc123',
@@ -380,10 +395,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(req1.version, 3);
 
     // 在 req1 还没回来前，立刻切到另一份稿 candempty（发出 req2）
-    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
-    assert.ok(candSelect);
-    candSelect.value = 'candempty';
-    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'pick', /candempty/);
     const req2 = ui.last('requestCandidateDetail');
     assert.ok(req2);
     assert.notEqual(req2.requestId, req1.requestId);
@@ -434,8 +446,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.doc.querySelector('.cr-body'), null, '空稿不应渲染迟到响应的正文');
 
     // 切回 candbbbb 第 3 版，验证冲突提示与纯文本防 XSS
-    candSelect.value = 'candbbbb';
-    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'pick', /candbbbb/);
     const req3 = ui.last('requestCandidateDetail');
     ui.post({
       type: 'candidateDetail',
@@ -462,10 +473,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.ok(bodyEl.textContent.includes('<img src=x onerror=alert(1)>'));
 
     // 换版切到第 1 版（旧版）：显示旧版提示与「查看最新版」按钮
-    const verSelect = ui.doc.querySelector('.cr-pick-version');
-    assert.ok(verSelect);
-    verSelect.value = '1';
-    verSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'pick', /第 1 版/);
     const reqV1 = ui.last('requestCandidateDetail');
     assert.equal(reqV1.version, 1);
     ui.post({
@@ -640,17 +648,19 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       }),
     });
 
-    // 点「对比」进入只读对比：copy 稿默认请求原稿
+    // 点「看改动」进入只读对比：默认跟上一版比；再换成原稿
     ui.sent.length = 0;
-    const cmpBtn = ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]');
+    const cmpBtn = ui.doc.querySelector('.cr-mode-btn[data-mode="compare"]');
     assert.ok(cmpBtn && !cmpBtn.disabled);
     cmpBtn.click();
+    assert.equal(ui.last('requestCandidateComparison').source.version, 2);
+    choose(ui, 'compare', /原稿/);
     const reqBase = ui.last('requestCandidateComparison');
     assert.ok(reqBase);
     assert.equal(reqBase.source.kind, 'base');
 
     // 切到「对比上一版」后再故意发回迟到的原稿响应：必须丢弃迟到响应
-    ui.doc.querySelector('[data-compare-preset="prev"]').click();
+    choose(ui, 'compare', /上一版/);
     const reqPrev = ui.last('requestCandidateComparison');
     assert.equal(reqPrev.source.kind, 'version');
     assert.equal(reqPrev.source.version, 2);
@@ -704,7 +714,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.last('saveVersion'), undefined);
 
     // 再点「对比原稿」：原稿后来变化时应提示「与创建时原稿对比，当前正文已变」
-    ui.doc.querySelector('[data-compare-preset="base"]').click();
+    choose(ui, 'compare', /原稿/);
     const reqBase2 = ui.last('requestCandidateComparison');
     ui.post({
       type: 'candidateComparison',
@@ -727,8 +737,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.match(ui.doc.querySelector('.cr-diff-note.is-same').textContent, /完全一致/);
 
     // 仅空白变化与超长文本降级
-    ui.doc.querySelector('.cr-compare-version').value = '1';
-    ui.doc.querySelector('.cr-compare-version').dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'compare', /第 1 版/);
     const reqV1 = ui.last('requestCandidateComparison');
     ui.post({
       type: 'candidateComparison',
@@ -750,7 +759,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.match(ui.doc.querySelector('.cr-diff-note.is-whitespace').textContent, /仅有空白变化/);
 
     // 超长文本（超过字级对比上限）：不卡死、降级按行标示并提示
-    ui.doc.querySelector('[data-compare-preset="prev"]').click();
+    choose(ui, 'compare', /上一版/);
     const reqLong = ui.last('requestCandidateComparison');
     ui.post({
       type: 'candidateComparison',
@@ -772,9 +781,8 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.match(ui.doc.querySelector('.cr-diff-cap-notice').textContent, /降级为按行标示/);
 
     // 切到新章首版 new001：无原稿也无上一版，对比按钮禁用
-    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
-    candSelect.value = 'new001';
-    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    ui.doc.querySelector('.cr-mode-btn').click();
+    choose(ui, 'pick', /new001/);
     const detNew = ui.last('requestCandidateDetail');
     ui.post({
       type: 'candidateDetail',
@@ -790,7 +798,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
         versions: [{ n: 1, op: 'create', at: '2026-12-28T08:00:00.000Z', words: 500, textHash: 't1' }],
       }),
     });
-    assert.equal(ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]').disabled, true);
+    assert.equal(ui.doc.querySelector('.cr-mode-btn[data-mode="compare"]').disabled, true);
   });
 
   test('B1.3 盲写稿只在主动选择后读原稿；原稿损坏停用原稿对比且可返回所读全文；窄屏上下堆叠', () => {
@@ -852,9 +860,11 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
 
     // 点「对比」进入对比视图：首版隐藏「对比上一版」，且绝不自动发 requestCandidateComparison(base)
     ui.sent.length = 0;
-    ui.doc.querySelector('.cr-mode-seg [data-mode="compare"]').click();
+    ui.doc.querySelector('.cr-mode-btn[data-mode="compare"]').click();
     assert.equal(ui.last('requestCandidateComparison'), undefined, '盲写稿进入对比模式不得自动读取原稿');
-    assert.equal(ui.doc.querySelector('[data-compare-preset="prev"]'), null, '首版应隐藏对比上一版');
+    const blindPanel = openPanel(ui, 'compare');
+    assert.equal(blindPanel.some((n) => /上一版/.test(n.textContent)), false, '首版应隐藏对比上一版');
+    ui.doc.querySelector('[data-cr-menu="compare"]').click();
     assert.ok(ui.doc.querySelector('.cr-blind-read-base'), '应提供作者主动读取原稿的入口');
 
     // 作者主动点「读取并对比原稿」后才发请求
@@ -874,7 +884,8 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       errorCode: 'damaged',
     });
     assert.match(ui.doc.querySelector('.cr-diff-note.is-error').textContent, /原稿文件已损坏/);
-    assert.equal(ui.doc.querySelector('[data-compare-preset="base"]').disabled, true, '原稿损坏后应停用原稿对比');
+    assert.equal(openPanel(ui, 'compare').find((n) => /原稿/.test(n.textContent)).disabled, true, '原稿损坏后应停用原稿对比');
+    ui.doc.querySelector('[data-cr-menu="compare"]').click();
 
     ui.sent.length = 0;
     ui.doc.querySelector('.cr-diff-error .cr-back-read').click();
@@ -1007,9 +1018,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.match(nextBtn().textContent, /第 4 章/, '应跳过无稿第 3 章直接指向第 4 章');
 
     // 切到第 2 章的另一份稿 c2b002 并滚动到 180
-    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
-    candSelect.value = 'c2b002';
-    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'pick', /c2b002/);
     const req2 = ui.last('requestCandidateDetail');
     assert.equal(req2.id, 'c2b002');
     ui.post({
@@ -1180,9 +1189,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
 
     // 切去读 other2 期间断线重连：restored 触发重发新 requestId，旧 requestId 响应被屏蔽
     ui.sent.length = 0;
-    const candSelect = ui.doc.querySelector('.cr-pick-candidate');
-    candSelect.value = 'other2';
-    candSelect.dispatchEvent(new ui.window.Event('change', { bubbles: true }));
+    choose(ui, 'pick', /other2/);
     const beforeReconnect = ui.last('requestCandidateDetail');
     assert.equal(beforeReconnect.id, 'other2');
 
@@ -1600,9 +1607,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     uiStale.doc.querySelector('.row-plot[data-plot] .row-candidate').click();
     const req1 = uiStale.last('requestCandidateDetail');
     uiStale.post({ type: 'candidateDetail', requestId: req1.requestId, id: 'old001', version: 3, detail: makeDetail({ id: 'old001', targetPath: 'chapters/001-夜渡.txt', version: 3, currentVersion: 3 }) });
-    const verSelect = uiStale.doc.querySelector('.cr-pick-version');
-    verSelect.value = '2';
-    verSelect.dispatchEvent(new uiStale.window.Event('change'));
+    choose(uiStale, 'pick', /第 2 版/);
     const req2 = uiStale.last('requestCandidateDetail');
     uiStale.post({ type: 'candidateDetail', requestId: req2.requestId, id: 'old001', version: 2, detail: staleDetail });
     assert.equal(uiStale.doc.querySelector('.cr-apply-btn').disabled, true, '旧版必须禁用采纳');
@@ -1974,6 +1979,80 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
 
     uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     assert.equal(crFallback.classList.contains('hidden'), true, '菜单已关时再按 Escape 应退出审阅页');
+  });
+
+  test('版本行：平时只写「最新」不出提示条；面板分这份稿与另外的稿；对比原地换行并数到第几处', () => {
+    const plots = [makePlot()];
+    const chapters = [makePlot()];
+    const mine = makeEntry({ id: 'mine01', by: '写手甲' });
+    const other = makeEntry({ ...mine, id: 'other9', by: '写手乙', currentVersion: 2, versionCount: 2, updatedAt: '2026-12-27T10:00:00.000Z' });
+    const ui = openCandidateInStandalone({
+      entry: mine,
+      detail: makeDetail({ id: 'mine01', mode: 'new', baseAvailable: false, text: '第一段。\n\n第二段新写。' }),
+      plots,
+      chapters,
+    });
+    assert.equal(ui.doc.querySelector('.cr-notices').classList.contains('hidden'), true, '没事不出提示条');
+    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '最新');
+    assert.equal(ui.doc.querySelector('.cr-pick-text').textContent, '第 3 版', '只有一份稿时不写是谁的');
+    assert.equal(ui.doc.querySelector('.cr-nav-btn'), null, '只有这一章有稿时不画翻章');
+
+    ui.post({ type: 'candidateIndex', seq: 2, index: makeIndex({ openCount: 2, items: [mine, other], countsByChapterPath: { [plots[0].chapterPath]: 2 } }) });
+    assert.equal(ui.doc.querySelector('.cr-pick-text').textContent, '写手甲 · 第 3 版');
+    assert.equal(ui.doc.querySelector('.cr-seg .active').textContent, '候选稿 2');
+    const labels = openPanel(ui, 'pick').map((n) => n.textContent);
+    assert.equal(labels.length, 4, '三个版本加另一份稿');
+    assert.match(labels[0], /第 3 版（最新）.*2,640 字/);
+    assert.match(labels[3], /写手乙 · 第 2 版.*other9/);
+    assert.deepEqual([...ui.doc.querySelectorAll('.wb-menu-head')].map((n) => n.textContent), ['这份稿 · 写手甲 · mine01', '另外的稿（1）']);
+
+    // Esc 只收面板，焦点回到弹它的那颗
+    ui.doc.dispatchEvent(new ui.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(ui.doc.querySelector('.wb-menu-drop'), null);
+    assert.equal(ui.doc.activeElement, ui.doc.querySelector('[data-cr-menu="pick"]'));
+
+    ui.doc.querySelector('.cr-mode-btn').click();
+    const req = ui.last('requestCandidateComparison');
+    const source = { kind: 'version', version: 2 };
+    assert.equal(req.source.version, 2);
+    ui.post({
+      type: 'candidateComparison',
+      requestId: req.requestId,
+      id: 'mine01',
+      targetVersion: 3,
+      source,
+      comparison: { id: 'mine01', targetVersion: 3, source, compareText: '第一段。\n\n第二段旧的。', compareHash: 'h2', compareWords: 9, origin: 'same', mode: 'new' },
+    });
+    assert.equal(ui.doc.querySelector('[data-cr-menu="pick"]'), null, '对比时版本行原地换掉');
+    assert.equal(ui.doc.querySelector('.cr-pick-text').textContent, '对比第 2 版');
+    assert.equal(ui.doc.querySelector('.cr-diff-summary').textContent, '1 处');
+    ui.doc.querySelector('.cr-diff-next').click();
+    assert.equal(ui.doc.querySelector('.cr-diff-summary').textContent, '1 / 1');
+    ui.doc.querySelector('.cr-mode-btn').click();
+    assert.ok(ui.doc.querySelector('.cr-body'), '看全文回到所读版本');
+  });
+
+  test('手机顶栏写章名与书名，「⋯」弹的是候选稿的菜单；切回正文后还原', () => {
+    const plots = [makePlot()];
+    const ui = openCandidateInStandalone({
+      entry: makeEntry(),
+      detail: makeDetail({ targetPath: 'chapters/001-夜渡.txt' }),
+      plots,
+      chapters: [makePlot()],
+      phone: true,
+      openChapterFile: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '正文', hash: 'h1', kind: 'chapter' },
+    });
+    const top = ui.doc.getElementById('wbTopEditor');
+    assert.equal(top.querySelector('.wb-top-name').textContent, '第 1 章 夜渡');
+    assert.ok(top.querySelector('.wb-top-primary').classList.contains('hidden'), '审阅时不露正式章节的主按钮');
+    top.querySelector('.wb-top-more').click();
+    const rows = [...ui.doc.querySelectorAll('.wb-sheet-row')].map((n) => n.textContent);
+    assert.ok(rows.some((t) => /放弃这份稿/.test(t)), rows.join('|'));
+    ui.doc.querySelector('.wb-sheet-back').click();
+
+    ui.doc.querySelector('.cr-seg [data-face="chapter"]').click();
+    assert.equal(top.querySelector('.wb-top-name').textContent, '夜渡');
+    assert.equal(top.querySelector('.wb-top-primary').classList.contains('hidden'), false);
   });
 
   test('B2.3 异常恢复：区分已写入但记录失败、写后正文变化与结果未知，重连先核对绝不自动重发', async () => {

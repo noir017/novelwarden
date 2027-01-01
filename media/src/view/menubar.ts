@@ -62,6 +62,8 @@ export interface MenuEntry {
   detail?: string;
   /** 右边一格淡色的字（「3–4 次调用」）：有 `kbd` 时不画。 */
   note?: string;
+  /** 名字下面一行淡色小字，一直显示（候选稿的版本：修订、字数、时间）。 */
+  sub?: string;
   /** 「≡」里的文件 / 编辑 / 视图 / 帮助：在旁边展开那一份菜单（窄屏上换成它的下拉，贴着同一颗按钮）。 */
   menu?: string;
   /** 一组的小标题（「布局」），不是一项、点不了。 */
@@ -512,7 +514,12 @@ function buildDrop(entries: MenuEntry[], submenu = false): HTMLElement {
       btn.title = entry.detail;
     }
     addCheck(btn, entry.checked);
-    btn.appendChild(mk('span', 'wb-menu-label', entry.label));
+    const label = mk('span', 'wb-menu-label', entry.label);
+    if (entry.sub) {
+      btn.classList.add('has-sub');
+      label.appendChild(mk('small', 'wb-menu-sub', entry.sub));
+    }
+    btn.appendChild(label);
     if (entry.kbd) {
       btn.appendChild(mk('span', 'wb-menu-kbd', entry.kbd));
     } else if (entry.note) {

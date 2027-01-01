@@ -41,8 +41,8 @@ import { flattenMenu } from './commandPaletteCore';
 import type { PaneRefs } from './paneElements';
 import { revealChat, singleEditor } from './shell';
 import { shortcutLabel } from './shortcuts';
-import type { Pane } from './store';
-import { activePane, announceActive, paneOwning, setActivePane } from './store';
+import type { Pane, SpecialTab } from './store';
+import { activePane, announceActive, paneOwning, setActivePane, specialTabOf } from './store';
 
 /** 状态标签：说法与颜色。 */
 const STAGE_PILL: Record<ChapterIndexEntry['stage'], { text: string; cls: string }> = {
@@ -451,6 +451,11 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     topMore.addEventListener('click', (e) => {
       e.stopPropagation();
       claim();
+      const special = specialHead();
+      if (special) {
+        special.more?.(topMore);
+        return;
+      }
       open(phoneMoreEntries(), topMore);
     });
     window.addEventListener('nf-editor-active', (e) => {
@@ -459,8 +464,22 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     });
   }
 
+  /** 正显示着特殊标签（候选稿审阅）时，顶栏上写它给的。 */
+  function specialHead(): ReturnType<NonNullable<SpecialTab['phoneHead']>> | undefined {
+    const id = pane.activeSpecial();
+    return id ? specialTabOf(id)?.phoneHead?.() : undefined;
+  }
+
   function renderTop(): void {
     if (!top) {
+      return;
+    }
+    const special = specialHead();
+    if (special) {
+      top.title.textContent = special.title;
+      top.sub.textContent = bookName();
+      top.main.classList.add('hidden');
+      top.more.classList.toggle('hidden', !special.more);
       return;
     }
     const file = pane.activeFile();

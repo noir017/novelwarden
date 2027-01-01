@@ -5,6 +5,9 @@
  *   复用阅读字体、字号、行距、版心与主题，正文纯文本渲染（`textContent`，防 XSS），可选中、复制、滚动，不弹软键盘。
  * - **保留未保存输入**：从正文/细纲/草稿切入候选稿不关闭原文件；切回正文/细纲/草稿优先激活已打开的标签，绝不丢弃未保存内容；
  *   仅候选稿的章节将「正文」「细纲」「草稿」置灰，绝不创建空文件。
+ * - **一件事只写一处**：章名在标题（手机上在页面顶栏，`phoneHead`），版本、字数、时间在版本行，稿号与交稿人只在选稿面板里；
+ *   平时不出提示条，旧版、冲突、断线等要作者留意时才出。排布全归样式（`candidateReview.css`）：宽的时候各块并成一行，
+ *   窄的时候标题、版本行在上，「上一章｜采纳｜下一章」在底下。
  * - **防乱序覆盖**：每次 `requestCandidateDetail` 绑定唯一 `requestId` 与期望的 `(id, version)`；迟到或失配响应一律丢弃，
  *   标题、版本、状态和全文始终来自同一份固定版本响应。
  * - **连读与位置记忆**：按章节列表顺序跨章连读（跳过无稿章，首尾禁用，切章回阅读模式）；按工程、稿号、版号与模式记住滚动位置，
@@ -23,6 +26,7 @@ import type {
   CandidateReviewComparison,
   CandidateReviewDetail,
   CandidateReviewErrorCode,
+  CandidateVersionSummary,
   ChapterIndexEntry,
   InMessage,
   OriginState,
@@ -82,9 +86,13 @@ const OP_LABEL: Record<'create' | 'write' | 'edit', string> = {
   edit: '修订',
 };
 
+/** 会弹菜单的三颗按钮（`data-cr-menu`）：按 Esc 收了菜单之后据此把焦点还回去（按钮可能已重画，不能记节点）。 */
+type ReviewMenu = 'pick' | 'compare' | 'more';
+
 interface View {
   root: HTMLElement;
   head: HTMLElement;
+  more: HTMLElement;
   controls: HTMLElement;
   notices: HTMLElement;
   scroll: HTMLElement;
@@ -158,8 +166,8 @@ let activeConfirm: ActiveConfirm | undefined;
 let actionFlight: ActionFlight | undefined;
 let actionFeedback: ActionFeedback | undefined;
 let unknownOutcome: UnknownOutcome | undefined;
-/** 退回右键菜单引擎（showMenuAt）打开「⋯」更多菜单时的菜单节点，供 Esc 收起后识别来源并把焦点还回原按钮。 */
-let moreFallbackMenu: HTMLElement | undefined;
+/** 退回右键菜单引擎（showMenuAt）时开着的那份菜单与它的来源按钮，供 Esc 收起后把焦点还回去。 */
+let fallbackMenu: { key: ReviewMenu; node: HTMLElement | undefined } | undefined;
 
 function currentProjectKey(): string {
   return windowProject() ?? '__default__';
@@ -293,13 +301,117 @@ function moreMenuItems(): MenuItem[] {
   return items;
 }
 
-function openMoreMenu(anchor: HTMLElement): void {
-  moreFallbackMenu = undefined;
-  const entries = moreMenuEntries();
-  if (!showDrop(entries, anchor, { title: tabTitle() })) {
+/** 在 `anchor` 底下弹一份菜单（手机上是底部面板）；没有下拉引擎时退回右键菜单。 */
+function openReviewMenu(key: ReviewMenu, anchor: HTMLElement, title: string, entries: MenuEntry[], fallback: () => MenuItem[]): void {
+  fallbackMenu = undefined;
+  if (!showDrop(entries, anchor, { title })) {
     const rect = anchor.getBoundingClientRect();
-    moreFallbackMenu = showMenuAt(moreMenuItems(), rect.right, rect.bottom);
+    fallbackMenu = { key, node: showMenuAt(fallback(), rect.left, rect.bottom) };
   }
+}
+
+function openMoreMenu(anchor: HTMLElement): void {
+  openReviewMenu('more', anchor, headingText(), moreMenuEntries(), moreMenuItems);
+}
+
+/** 下拉的项换成右键菜单的项（单选的画 ✓，第二行小字写进括号）。 */
+function plainItems(entries: readonly MenuEntry[]): MenuItem[] {
+  return entries
+    .filter((e) => !e.heading)
+    .map((e) => ({
+      label: `${e.checked ? '✓ ' : ''}${e.label}${e.sub ? `（${e.sub}）` : ''}`,
+      disabled: e.disabled,
+      run: e.run,
+    }));
+}
+
+/** 「第 N 版 ▾」的面板：这份稿的各个版本，再是这一章另外的稿（各写最新那一版，点了从最新版读起）。 */
+function pickMenuEntries(): MenuEntry[] {
+  const list = currentList();
+  const entry = currentEntry();
+  const versions = currentDetail?.versions ?? [];
+  const latest = currentDetail ? liveMeta(currentDetail, entry).latestVersion : entry?.currentVersion;
+  const out: MenuEntry[] = [];
+  const by = entry?.by ?? currentDetail?.by;
+  out.push({ label: ['这份稿', by, selectedId].filter(Boolean).join(' · '), heading: true });
+  // 读着的时候又交了新版：版本摘要里还没有它，先按索引补一行。
+  if (entry && (versions.length === 0 || entry.currentVersion > versions[0].n)) {
+    out.push({
+      label: `第 ${entry.currentVersion} 版（最新）`,
+      sub: [entry.hasContent ? formatCount(entry.words) : '空稿', formatTime(entry.updatedAt)].filter(Boolean).join(' · '),
+      checked: entry.currentVersion === selectedVersion,
+      radio: true,
+      run: () => pickVersion(entry.currentVersion),
+    });
+  }
+  for (const v of versions) {
+    out.push({
+      label: `第 ${v.n} 版${v.n === latest ? '（最新）' : ''}`,
+      sub: versionSub(v, by),
+      checked: v.n === selectedVersion,
+      radio: true,
+      run: () => pickVersion(v.n),
+    });
+  }
+  const others = list.filter((e) => e.id !== selectedId);
+  if (others.length > 0) {
+    out.push({ label: `另外的稿（${others.length}）`, heading: true });
+    for (const e of others) {
+      out.push({
+        label: [e.by, `第 ${e.currentVersion} 版`].filter(Boolean).join(' · '),
+        sub: [
+          e.id,
+          e.hasContent ? formatCount(e.words) : '空稿',
+          formatTime(e.updatedAt),
+          originStatusText(e.origin).label,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        checked: false,
+        radio: true,
+        run: () => selectCandidate(e.id),
+      });
+    }
+  }
+  return out;
+}
+
+function pickVersion(version: number): void {
+  if (version !== selectedVersion) {
+    selectVersion(version);
+  }
+}
+
+/** 一个版本的小字：怎么来的、字数、时间；交稿人与这份稿的不同才写。 */
+function versionSub(v: CandidateVersionSummary, draftBy: string | undefined): string {
+  return [OP_LABEL[v.op] ?? v.op, v.words > 0 ? formatCount(v.words) : '空稿', formatTime(v.at), v.by && v.by !== draftBy ? v.by : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** 「对比第 N 版 ▾」的面板：同稿其他版本，再是创建时原稿（没有原稿的新章不列）。 */
+function compareMenuEntries(detail: CandidateReviewDetail): MenuEntry[] {
+  const prev = previousVersionOf(detail);
+  const out: MenuEntry[] = otherVersionsOf(detail).map((v) => ({
+    label: `第 ${v.n} 版${v.n === prev ? '（上一版）' : ''}`,
+    sub: versionSub(v, detail.by),
+    checked: compareSource?.kind === 'version' && compareSource.version === v.n,
+    radio: true,
+    run: () => requestComparison({ kind: 'version', version: v.n }),
+  }));
+  if (detail.baseAvailable) {
+    const damaged = baseDamagedIds.has(detail.id);
+    const why = '创建时原稿文件已损坏或指纹不匹配，已停用原稿对比';
+    out.push({
+      label: '原稿',
+      sub: damaged ? why : detail.mode === 'rewrite' ? '盲写稿：选了才读取创建时的原稿' : '创建候选稿时保存的那一份',
+      disabled: damaged,
+      checked: compareSource?.kind === 'base',
+      radio: true,
+      run: () => requestComparison({ kind: 'base' }),
+    });
+  }
+  return out;
 }
 
 async function triggerAction(action: CandidateReviewAction): Promise<void> {
@@ -508,6 +620,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     show,
     hide,
     menu: () => moreMenuItems(),
+    phoneHead: () => ({ title: headingText(), more: openMoreMenu }),
   });
 
   window.addEventListener('nf-candidate-review-query', (e) => {
@@ -525,6 +638,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     owner?.closeSpecial(CANDIDATE_REVIEW_TAB, { quiet: true });
     if (view) {
       view.head.replaceChildren();
+      view.more.replaceChildren();
       view.controls.replaceChildren();
       view.notices.replaceChildren();
       view.scroll.replaceChildren();
@@ -593,10 +707,10 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
   });
 
   // 下拉菜单（showDrop -> .wb-menu-drop）与右键菜单（showMenuAt -> .ctx-menu）在 document 冒泡阶段收自己且不 preventDefault，
-  // view.js 监听先跑，等轮到这里菜单节点已被移除——因此在捕获阶段先记一笔，按 Esc 仅收菜单并把焦点还回「⋯」，再按才退出审阅。
+  // view.js 监听先跑，等轮到这里菜单节点已被移除——因此在捕获阶段先记一笔，按 Esc 仅收菜单并把焦点还回弹它的那颗按钮，再按才退出审阅。
   const OPEN_MENU_SELECTOR = '.wb-menu-drop, .ctx-menu, .msg-menu, .wb-sheet-layer';
   let menuWasOpen = false;
-  let restoreMoreFocus = false;
+  let restoreFocusTo: ReviewMenu | undefined;
   document.addEventListener(
     'keydown',
     (e) => {
@@ -604,12 +718,11 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
         return;
       }
       menuWasOpen = !!document.querySelector(OPEN_MENU_SELECTOR);
-      const moreBtn = view?.head.querySelector<HTMLButtonElement>('.cr-more-btn');
-      restoreMoreFocus =
-        menuWasOpen &&
-        visible() &&
-        !!moreBtn &&
-        (moreBtn.classList.contains('open') || !!moreFallbackMenu?.isConnected);
+      restoreFocusTo = undefined;
+      if (menuWasOpen && visible()) {
+        const opened = view?.root.querySelector<HTMLElement>('[data-cr-menu].open')?.dataset.crMenu as ReviewMenu | undefined;
+        restoreFocusTo = opened ?? (fallbackMenu?.node?.isConnected ? fallbackMenu.key : undefined);
+      }
     },
     true
   );
@@ -619,16 +732,16 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       return;
     }
     const hadMenu = menuWasOpen;
-    const shouldFocusMore = restoreMoreFocus;
+    const focusTo = restoreFocusTo;
     menuWasOpen = false;
-    restoreMoreFocus = false;
+    restoreFocusTo = undefined;
     if (!visible() || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
       return;
     }
     if (hadMenu) {
-      if (shouldFocusMore) {
-        moreFallbackMenu = undefined;
-        view?.head.querySelector<HTMLButtonElement>('.cr-more-btn')?.focus();
+      if (focusTo) {
+        fallbackMenu = undefined;
+        view?.root.querySelector<HTMLElement>(`[data-cr-menu="${focusTo}"]`)?.focus();
       }
       return;
     }
@@ -848,7 +961,7 @@ function resetState(): void {
   actionFlight = undefined;
   actionFeedback = undefined;
   unknownOutcome = undefined;
-  moreFallbackMenu = undefined;
+  fallbackMenu = undefined;
   baseDamagedIds.clear();
   scrollPositions.clear();
   lastSelectionByStop.clear();
@@ -859,9 +972,25 @@ function visible(): boolean {
   return !!host && host.activeSpecial() === CANDIDATE_REVIEW_TAB;
 }
 
+function currentNo(): number | undefined {
+  return currentDetail?.no ?? currentEntry()?.no ?? (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.no : undefined);
+}
+
+/** 标签上写的（与同一章正文的标签分得开）。 */
 function tabTitle(): string {
-  const no = currentDetail?.no ?? currentEntry()?.no ?? (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.no : undefined);
+  const no = currentNo();
   return no !== undefined ? `第 ${no} 章 · 候选稿` : '候选稿';
+}
+
+/** 页头写的章名：「第 43 章 破阵」。 */
+function headingText(): string {
+  const no = currentNo();
+  const title =
+    currentDetail?.title ??
+    currentEntry()?.title ??
+    (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.title : undefined) ??
+    '';
+  return no !== undefined ? (title ? `第 ${no} 章 ${title}` : `第 ${no} 章`) : title || '候选稿';
 }
 
 function currentList(): CandidateIndexEntry[] {
@@ -1150,6 +1279,7 @@ function ensureView(pane: Pane): View {
   if (!view) {
     const root = el('div', 'cr hidden');
     const head = el('div', 'cr-head');
+    const more = el('div', 'cr-more');
     const controls = el('div', 'cr-controls');
     const notices = el('div', 'cr-notices');
     const scroll = el('div', 'cr-scroll');
@@ -1157,8 +1287,8 @@ function ensureView(pane: Pane): View {
     scroll.addEventListener('scroll', () => {
       saveCurrentScroll();
     });
-    root.append(head, controls, notices, scroll, foot);
-    view = { root, head, controls, notices, scroll, foot };
+    root.append(head, controls, more, notices, scroll, foot);
+    view = { root, head, more, controls, notices, scroll, foot };
   }
   if (view.root.parentElement !== stage) {
     stage.appendChild(view.root);
@@ -1237,6 +1367,7 @@ function formatCount(words: number): string {
   return `${words.toLocaleString('en-US')} 字`;
 }
 
+/** 今天、昨天写成字，今年的省掉年份。 */
 function formatTime(iso: string): string {
   if (!iso) {
     return '';
@@ -1245,26 +1376,28 @@ function formatTime(iso: string): string {
   if (Number.isNaN(d.getTime())) {
     return iso;
   }
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${mm}-${dd} ${hh}:${mi}`;
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const clock = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return `今天 ${clock}`;
+  }
+  if (d.toDateString() === new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString()) {
+    return `昨天 ${clock}`;
+  }
+  const day = `${two(d.getMonth() + 1)}-${two(d.getDate())} ${clock}`;
+  return d.getFullYear() === now.getFullYear() ? day : `${d.getFullYear()}-${day}`;
 }
 
-function originStatusText(
-  origin: OriginState,
-  mode?: CandidateIndexEntry['mode']
-): { label: string; cls: 'ok' | 'warn' | 'info'; notice?: string } {
+/** 稿件与正式正文的关系：`label` 空着就是没什么要说的，`notice` 有才出提示条。 */
+function originStatusText(origin: OriginState): { label: string; cls: 'ok' | 'warn' | 'info'; notice?: string } {
   switch (origin) {
     case 'same':
-      return mode === 'new'
-        ? { label: '候选稿', cls: 'ok', notice: '新章 · 尚未写入正式正文。' }
-        : { label: '候选稿', cls: 'ok' };
+      return { label: '', cls: 'ok' };
     case 'applied':
       return { label: '已是当前版', cls: 'info', notice: '正式正文已是这一版的内容。' };
     case 'earlier':
-      return { label: '候选稿', cls: 'info', notice: '正式正文为此前采纳过的版本，之后该稿又出了新版。' };
+      return { label: '', cls: 'ok', notice: '正式正文为此前采纳过的版本，之后该稿又出了新版。' };
     case 'changed':
       return { label: '原稿已变', cls: 'warn', notice: '原稿已变：创建这份候选稿之后，正式正文已被修改。' };
     case 'missing':
@@ -1283,6 +1416,7 @@ function render(): void {
     return;
   }
   renderHead(view.head);
+  renderMore(view.more);
   renderControls(view.controls);
   renderNotices(view.notices);
   renderBody(view.scroll);
@@ -1292,66 +1426,10 @@ function render(): void {
 
 function renderHead(container: HTMLElement): void {
   container.replaceChildren();
-
-  const left = el('div', 'cr-head-left');
-  const backBtn = el('button', 'icon-btn cr-back', '‹');
-  backBtn.type = 'button';
-  backBtn.title = '退出候选稿审阅';
-  backBtn.setAttribute('aria-label', '退出候选稿审阅');
-  backBtn.addEventListener('click', exitReview);
-
-  const entry = currentEntry();
   const chapter = resolveChapterEntry();
-  const no = currentDetail?.no ?? entry?.no ?? (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.no : undefined);
-  const rawTitle =
-    currentDetail?.title ??
-    entry?.title ??
-    (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.title : undefined) ??
-    '';
-  const headingText = no !== undefined ? (rawTitle ? `第 ${no} 章 ${rawTitle}` : `第 ${no} 章`) : rawTitle || '候选稿';
-
-  const title = el('span', 'cr-title', headingText);
-  title.title = headingText;
-
-  const pill = el('span', 'cr-pill');
-  if (loading) {
-    pill.textContent = '读取中';
-    pill.classList.add('is-info');
-  } else if (detailError) {
-    pill.textContent = '读取失败';
-    pill.classList.add('is-error');
-  } else if (currentDetail) {
-    const live = liveMeta(currentDetail, entry);
-    if (live.removedFromOpen) {
-      pill.textContent = '已移出待审';
-      pill.classList.add('is-warn');
-    } else if (!live.liveIsCurrent) {
-      pill.textContent = '旧版';
-      pill.classList.add('is-warn');
-    } else if (!currentDetail.hasContent) {
-      pill.textContent = '等待交稿';
-      pill.classList.add('is-warn');
-    } else {
-      const st = originStatusText(live.liveOrigin, currentDetail.mode);
-      pill.textContent = st.label;
-      pill.classList.add(`is-${st.cls}`);
-    }
-  } else if (entry) {
-    const st = originStatusText(entry.origin, entry.mode);
-    pill.textContent = entry.hasContent ? st.label : '等待交稿';
-    pill.classList.add(entry.hasContent ? `is-${st.cls}` : 'is-warn');
-  } else {
-    pill.textContent = '候选稿';
-    pill.classList.add('is-info');
-  }
-
-  const wordsVal = currentDetail?.words ?? entry?.words;
-  const words = el('span', 'cr-words', wordsVal !== undefined ? formatCount(wordsVal) : '');
-
-  left.append(backBtn, title, pill);
-  if (words.textContent) {
-    left.appendChild(words);
-  }
+  const heading = headingText();
+  const title = el('span', 'cr-title', heading);
+  title.title = heading;
 
   const seg = el('span', 'ed-seg cr-seg');
   seg.setAttribute('role', 'group');
@@ -1378,230 +1456,136 @@ function renderHead(container: HTMLElement): void {
   btnDraft.title = chapter?.chapterPath ? '切回草稿' : '有了正式正文才有草稿';
   btnDraft.addEventListener('click', () => switchToFace('draft', chapter));
 
-  const btnCand = el('button', 'ed-seg-btn active', '候选稿');
+  // 与标题栏上那颗同一个写法：不止一份稿时带上份数。
+  const count = currentList().length;
+  const btnCand = el('button', 'ed-seg-btn active', count > 1 ? `候选稿 ${count}` : '候选稿');
   btnCand.type = 'button';
   btnCand.dataset.face = 'candidate';
   btnCand.setAttribute('aria-pressed', 'true');
 
   seg.append(btnChapter, btnPlot, btnDraft, btnCand);
-
-  const right = el('div', 'cr-head-right');
-  const moreBtn = el('button', 'icon-btn cr-more-btn', '⋯');
-  moreBtn.type = 'button';
-  moreBtn.title = '更多操作（含放弃这份稿）';
-  moreBtn.setAttribute('aria-label', '更多操作');
-  moreBtn.setAttribute('aria-haspopup', 'menu');
-  moreBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openMoreMenu(moreBtn);
-  });
-  right.append(seg, moreBtn);
-  container.append(left, right);
+  container.append(title, seg);
 }
 
+/** 「⋯」：手机上藏着（样式），用页面顶栏那一颗（`phoneHead`）。 */
+function renderMore(container: HTMLElement): void {
+  const btn = el('button', 'icon-btn cr-more-btn', '⋯');
+  btn.type = 'button';
+  btn.title = '更多操作（含放弃这份稿）';
+  btn.dataset.crMenu = 'more';
+  btn.setAttribute('aria-label', '更多操作');
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    openMoreMenu(btn);
+  });
+  container.replaceChildren(btn);
+}
+
+/** 弹面板的那颗「第 5 版 ▾」。 */
+function menuButton(key: ReviewMenu, text: string, label: string, sheetTitle: string, entries: () => MenuEntry[]): HTMLButtonElement {
+  const btn = el('button', `cr-pick cr-pick-${key}`);
+  btn.type = 'button';
+  btn.dataset.crMenu = key;
+  btn.title = label;
+  btn.setAttribute('aria-label', `${label}，当前：${text}`);
+  btn.setAttribute('aria-haspopup', 'menu');
+  btn.append(el('span', 'cr-pick-text', text), el('span', 'cr-pick-caret', '▾'));
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const items = entries();
+    openReviewMenu(key, btn, sheetTitle, items, () => plainItems(items));
+  });
+  return btn;
+}
+
+/** 这一章不止一份稿时，版本前面带上是谁的（交稿人分不开就写稿号）。 */
+function draftName(): string {
+  const list = currentList();
+  const entry = currentEntry();
+  if (list.length < 2 || !entry) {
+    return '';
+  }
+  return entry.by && list.filter((e) => e.by === entry.by).length === 1 ? entry.by : entry.id;
+}
+
+/** 版本后面那个词：平时是「最新」，有事时说是什么事（详情在提示条里）。 */
+function stateWord(): { text: string; cls: 'ok' | 'info' | 'warn' | 'error' } {
+  if (loading) {
+    return { text: '读取中', cls: 'info' };
+  }
+  if (detailError) {
+    return { text: '读取失败', cls: 'error' };
+  }
+  if (!currentDetail) {
+    return { text: '', cls: 'info' };
+  }
+  const live = liveMeta(currentDetail, currentEntry());
+  if (live.removedFromOpen) {
+    return { text: '已移出待审', cls: 'warn' };
+  }
+  if (!live.liveIsCurrent) {
+    return { text: '旧版', cls: 'warn' };
+  }
+  if (!currentDetail.hasContent) {
+    return { text: '等待交稿', cls: 'warn' };
+  }
+  const st = originStatusText(live.liveOrigin);
+  return { text: st.label || '最新', cls: st.cls };
+}
+
+/** 版本行：阅读时是「第 5 版 ▾ 最新 · 字数 · 时间」，对比时原地换成「对比第 4 版 ▾」与逐处跳转。 */
 function renderControls(container: HTMLElement): void {
   container.replaceChildren();
-  const entries = currentList();
-  if (entries.length === 0 && !currentDetail) {
+  if (!selectedId || !selectedVersion) {
     return;
   }
+  const detail = currentDetail;
+  const comparing = viewMode === 'compare' && !!detail;
 
-  const row = el('div', 'cr-controls-row');
-
-  if (entries.length > 0) {
-    const candLabel = el('label', 'cr-field');
-    candLabel.appendChild(el('span', 'cr-field-label', '稿件'));
-    const candSelect = el('select', 'cr-select cr-pick-candidate');
-    candSelect.setAttribute('aria-label', '选择候选稿');
-    for (const item of entries) {
-      const opt = document.createElement('option');
-      opt.value = item.id;
-      const parts = [
-        item.id,
-        item.by ? item.by : '',
-        `第 ${item.currentVersion} 版`,
-        item.hasContent ? formatCount(item.words) : '空稿',
-        formatTime(item.updatedAt),
-        originStatusText(item.origin, item.mode).label !== '候选稿' ? originStatusText(item.origin, item.mode).label : '',
-      ].filter(Boolean);
-      opt.textContent = parts.join(' · ');
-      opt.selected = item.id === selectedId;
-      candSelect.appendChild(opt);
-    }
-    candSelect.addEventListener('change', () => {
-      if (candSelect.value && candSelect.value !== selectedId) {
-        selectCandidate(candSelect.value);
-      }
-    });
-    candLabel.appendChild(candSelect);
-    row.appendChild(candLabel);
-  }
-
-  const versions = currentDetail?.versions ?? [];
-  if (versions.length > 0) {
-    const verLabel = el('label', 'cr-field');
-    verLabel.appendChild(el('span', 'cr-field-label', '版本'));
-    const verSelect = el('select', 'cr-select cr-pick-version');
-    verSelect.setAttribute('aria-label', '选择候选稿版本');
-    for (const v of versions) {
-      const opt = document.createElement('option');
-      opt.value = String(v.n);
-      const parts = [
-        `第 ${v.n} 版`,
-        OP_LABEL[v.op] ?? v.op,
-        formatCount(v.words),
-        v.by ?? '',
-        formatTime(v.at),
-      ].filter(Boolean);
-      opt.textContent = parts.join(' · ');
-      opt.selected = v.n === selectedVersion;
-      verSelect.appendChild(opt);
-    }
-    verSelect.addEventListener('change', () => {
-      const next = Number(verSelect.value);
-      if (Number.isInteger(next) && next >= 1 && next !== selectedVersion) {
-        selectVersion(next);
-      }
-    });
-    verLabel.appendChild(verSelect);
-    row.appendChild(verLabel);
-  }
-
-  const metaParts: string[] = [];
-  if (currentDetail) {
-    const live = liveMeta(currentDetail, currentEntry());
-    metaParts.push(`第 ${currentDetail.version} / ${live.latestVersion} 版`);
-    if (currentDetail.by) {
-      metaParts.push(`交稿：${currentDetail.by}`);
-    }
-    if (currentDetail.at) {
-      metaParts.push(formatTime(currentDetail.at));
-    }
-  }
-  if (metaParts.length > 0) {
-    row.appendChild(el('span', 'cr-meta', metaParts.join(' · ')));
-  }
-
-  if (currentDetail) {
-    const canCompare = hasComparisonOption(currentDetail);
-    const modeSeg = el('span', 'ed-seg cr-mode-seg');
-    modeSeg.setAttribute('role', 'group');
-    modeSeg.setAttribute('aria-label', '阅读或对比模式');
-
-    const readBtn = el('button', `ed-seg-btn${viewMode === 'read' ? ' active' : ''}`, '阅读');
-    readBtn.type = 'button';
-    readBtn.dataset.mode = 'read';
-    readBtn.setAttribute('aria-pressed', viewMode === 'read' ? 'true' : 'false');
-    readBtn.addEventListener('click', exitCompareMode);
-
-    const cmpBtn = el('button', `ed-seg-btn${viewMode === 'compare' ? ' active' : ''}`, '对比');
-    cmpBtn.type = 'button';
-    cmpBtn.dataset.mode = 'compare';
-    cmpBtn.setAttribute('aria-pressed', viewMode === 'compare' ? 'true' : 'false');
-    cmpBtn.disabled = !canCompare;
-    cmpBtn.title = canCompare ? '只读版本对比（不修改或覆盖正文）' : '新章首版暂无可对比的版本';
-    cmpBtn.addEventListener('click', enterCompareMode);
-
-    modeSeg.append(readBtn, cmpBtn);
-    row.appendChild(modeSeg);
-
-    const applyGate = currentApplyGate();
-    const applying = actionFlight?.action === 'apply';
-    const applyBtn = el('button', 'primary cr-apply-btn', applying ? '正在采纳…' : '采纳为正文');
-    applyBtn.type = 'button';
-    applyBtn.disabled = !applyGate.ok;
-    applyBtn.title = applyGate.ok
-      ? currentDetail.mode === 'new' || currentDetail.baseHash === 'absent'
-        ? '确认后将此版本创建为正式正文'
-        : '确认后将此版本替换已保存正文（写入前会保存原稿）'
-      : applyGate.reason;
-    applyBtn.setAttribute('aria-label', applying ? '正在采纳为正文' : '采纳为正文');
-    applyBtn.addEventListener('click', () => {
-      void triggerAction('apply');
-    });
-    row.appendChild(applyBtn);
-  }
-
-  container.appendChild(row);
-
-  if (viewMode === 'compare' && currentDetail) {
-    const bar = el('div', 'cr-compare-bar');
-    const baseDamaged = baseDamagedIds.has(currentDetail.id);
-    if (currentDetail.baseAvailable) {
-      const baseBtn = el(
-        'button',
-        `chip-btn cr-cmp-preset${compareSource?.kind === 'base' ? ' active' : ''}`,
-        '对比原稿'
-      );
-      baseBtn.type = 'button';
-      baseBtn.dataset.comparePreset = 'base';
-      baseBtn.disabled = baseDamaged;
-      baseBtn.title = baseDamaged
-        ? '创建时原稿文件已损坏或指纹不匹配，已停用原稿对比'
-        : currentDetail.mode === 'rewrite'
-          ? '盲写稿：主动读取创建时原稿进行只读对比'
-          : '与创建候选稿时保存的原稿对比';
-      baseBtn.addEventListener('click', () => requestComparison({ kind: 'base' }));
-      bar.appendChild(baseBtn);
-    }
-
-    const prevVer = previousVersionOf(currentDetail);
-    if (prevVer !== undefined) {
-      const prevActive = compareSource?.kind === 'version' && compareSource.version === prevVer;
-      const prevBtn = el('button', `chip-btn cr-cmp-preset${prevActive ? ' active' : ''}`, '对比上一版');
-      prevBtn.type = 'button';
-      prevBtn.dataset.comparePreset = 'prev';
-      prevBtn.title = `与同稿第 ${prevVer} 版对比`;
-      prevBtn.addEventListener('click', () => requestComparison({ kind: 'version', version: prevVer }));
-      bar.appendChild(prevBtn);
-    }
-
-    const others = otherVersionsOf(currentDetail);
-    if (others.length > 0) {
-      const verSelect = el('select', 'cr-select cr-compare-version');
-      verSelect.setAttribute('aria-label', '选择版本对比');
-      const placeholder = document.createElement('option');
-      placeholder.value = '';
-      placeholder.textContent = '选择版本对比…';
-      placeholder.selected = compareSource?.kind !== 'version';
-      verSelect.appendChild(placeholder);
-      for (const v of others) {
-        const opt = document.createElement('option');
-        opt.value = String(v.n);
-        opt.textContent = [`第 ${v.n} 版`, OP_LABEL[v.op] ?? v.op, formatCount(v.words)].join(' · ');
-        opt.selected = compareSource?.kind === 'version' && compareSource.version === v.n;
-        verSelect.appendChild(opt);
-      }
-      verSelect.addEventListener('change', () => {
-        const next = Number(verSelect.value);
-        if (Number.isInteger(next) && next >= 1) {
-          requestComparison({ kind: 'version', version: next });
-        }
-      });
-      bar.appendChild(verSelect);
-    }
+  if (comparing) {
+    const against = !compareSource ? '选择对比版本' : compareSource.kind === 'base' ? '对比原稿' : `对比第 ${compareSource.version} 版`;
+    container.appendChild(menuButton('compare', against, '换一个对比对象', `第 ${detail.version} 版跟哪一份比`, () => compareMenuEntries(detail)));
 
     const nav = el('div', 'cr-diff-nav');
-    const summary = el('span', 'cr-diff-summary');
-    const prevChangeBtn = el('button', 'chip-btn cr-diff-prev', '↑ 上一处');
+    const prevChangeBtn = el('button', 'chip-btn cr-diff-prev', '↑');
     prevChangeBtn.type = 'button';
-    prevChangeBtn.title = '滚到上一处改动';
+    prevChangeBtn.title = '上一处改动';
+    prevChangeBtn.setAttribute('aria-label', '上一处改动');
     prevChangeBtn.addEventListener('click', () => stepDiff(-1));
-
-    const nextChangeBtn = el('button', 'chip-btn cr-diff-next', '↓ 下一处');
+    const nextChangeBtn = el('button', 'chip-btn cr-diff-next', '↓');
     nextChangeBtn.type = 'button';
-    nextChangeBtn.title = '滚到下一处改动';
+    nextChangeBtn.title = '下一处改动';
+    nextChangeBtn.setAttribute('aria-label', '下一处改动');
     nextChangeBtn.addEventListener('click', () => stepDiff(1));
+    nav.append(prevChangeBtn, el('span', 'cr-diff-summary'), nextChangeBtn);
+    container.appendChild(nav);
+  } else {
+    const version = [draftName(), `第 ${selectedVersion} 版`].filter(Boolean).join(' · ');
+    container.appendChild(menuButton('pick', version, '选择稿件和版本', '选一版来读', pickMenuEntries));
 
-    const backReadBtn = el('button', 'chip-btn cr-back-read', '返回全文');
-    backReadBtn.type = 'button';
-    backReadBtn.title = '返回当前所读版本的全文视图';
-    backReadBtn.addEventListener('click', exitCompareMode);
-
-    nav.append(summary, prevChangeBtn, nextChangeBtn, backReadBtn);
-    bar.appendChild(nav);
-    container.appendChild(bar);
+    const meta = el('span', 'cr-meta');
+    const state = stateWord();
+    if (state.text) {
+      meta.appendChild(el('span', `cr-pill is-${state.cls}`, state.text));
+    }
+    const facts = detail ? [formatCount(detail.words), formatTime(detail.at)].filter(Boolean).join(' · ') : '';
+    if (facts) {
+      meta.appendChild(el('span', 'cr-facts', facts));
+    }
+    // 窄的时候尾巴会省略，悬停看全。
+    meta.title = [state.text, facts].filter(Boolean).join(' · ');
+    container.appendChild(meta);
   }
+
+  const canCompare = !!detail && hasComparisonOption(detail);
+  const modeBtn = el('button', `chip-btn cr-mode-btn${comparing ? ' active' : ''}`, comparing ? '看全文' : '看改动');
+  modeBtn.type = 'button';
+  modeBtn.dataset.mode = comparing ? 'read' : 'compare';
+  modeBtn.disabled = !comparing && !canCompare;
+  modeBtn.title = comparing ? '回到这一版的全文' : !detail || canCompare ? '跟上一版或原稿比，看改了哪些（只读）' : '新章首版，还没有可以对比的版本';
+  modeBtn.addEventListener('click', comparing ? exitCompareMode : enterCompareMode);
+  container.appendChild(modeBtn);
 }
 
 function syncCompareNav(controls: HTMLElement): void {
@@ -1612,11 +1596,8 @@ function syncCompareNav(controls: HTMLElement): void {
     return;
   }
   const count = diffStats?.changes ?? 0;
-  if (count > 0 && diffStats) {
-    summary.textContent = `${count} 处改动 · 删 ${diffStats.removed} 字 · 加 ${diffStats.added} 字`;
-  } else {
-    summary.textContent = '';
-  }
+  summary.textContent = count === 0 ? '' : diffCurrent < 0 ? `${count} 处` : `${diffCurrent + 1} / ${count}`;
+  summary.title = count > 0 && diffStats ? `${count} 处改动 · 删 ${diffStats.removed} 字 · 加 ${diffStats.added} 字` : '';
   prevBtn.disabled = count === 0 || diffCurrent <= 0;
   nextBtn.disabled = count === 0 || diffCurrent >= count - 1;
 }
@@ -1713,7 +1694,7 @@ function renderNotices(container: HTMLElement): void {
         el(
           'span',
           'cr-notice-text',
-          `正在看第 ${currentDetail.version} 版，最新版为第 ${live.latestVersion} 版。`
+          `正在看第 ${currentDetail.version} 版，最新版为第 ${live.latestVersion} 版。旧版只能看，不能采纳。`
         )
       );
       const latestBtn = el('button', 'chip-btn cr-latest-btn', '查看最新版');
@@ -1724,7 +1705,8 @@ function renderNotices(container: HTMLElement): void {
     }
   }
 
-  if (currentDetail && !currentDetail.hasContent) {
+  // 旧版是空的不用再说一遍：上面已经写了是旧版，正文区也写着没有内容。
+  if (currentDetail && !currentDetail.hasContent && liveMeta(currentDetail, entry).liveIsCurrent) {
     const bar = el('div', 'cr-notice is-warn cr-notice-empty');
     bar.appendChild(el('span', 'cr-notice-text', '等待交稿：当前版本还没有正文内容。'));
     notices.push(bar);
@@ -1751,7 +1733,7 @@ function renderNotices(container: HTMLElement): void {
     notices.push(bar);
   } else if (currentDetail) {
     const live = liveMeta(currentDetail, entry);
-    const st = originStatusText(live.liveOrigin, currentDetail.mode);
+    const st = originStatusText(live.liveOrigin);
     if (st.notice) {
       const bar = el('div', `cr-notice is-${st.cls === 'warn' ? 'warn cr-notice-conflict' : 'info'}`);
       bar.appendChild(el('span', 'cr-notice-text', st.notice));
@@ -1836,13 +1818,10 @@ function renderBody(container: HTMLElement): void {
   }
 }
 
+/** 「‹ 第 42 章｜采纳为正文｜下一章 ›」：只有这一章有稿时不画翻章的两颗，没有稿时不画采纳。 */
 function renderFooter(container: HTMLElement): void {
   container.replaceChildren();
   const stops = candidateReviewStops(chapterIndex(), candidateReviewIndex());
-  if (stops.length === 0) {
-    setHidden(container, true);
-    return;
-  }
   const currentKey = activeTarget ? stopKeyOfTarget(activeTarget) : undefined;
   let idx = currentKey ? stops.findIndex((s) => s.key === currentKey) : -1;
   if (idx < 0 && selectedId) {
@@ -1850,50 +1829,59 @@ function renderFooter(container: HTMLElement): void {
   }
   const prevStop = idx > 0 ? stops[idx - 1] : undefined;
   const nextStop = idx >= 0 && idx < stops.length - 1 ? stops[idx + 1] : undefined;
+  const parts: HTMLElement[] = [];
 
-  const prevBtn = el(
-    'button',
-    'chip-btn cr-nav-btn cr-nav-prev',
-    prevStop ? `‹ 上一章候选稿 · 第 ${prevStop.no} 章` : '‹ 上一章候选稿'
-  );
-  prevBtn.type = 'button';
-  prevBtn.disabled = !prevStop;
-  prevBtn.title = prevStop
-    ? `跳到第 ${prevStop.no} 章${prevStop.title ? ` ${prevStop.title}` : ''} 的候选稿`
-    : '已是第一章有待审候选稿的章节';
-  prevBtn.setAttribute('aria-label', prevBtn.title);
-  if (prevStop) {
-    prevBtn.addEventListener('click', () => navigateToStop(prevStop));
+  if (prevStop || nextStop) {
+    parts.push(stopButton('prev', prevStop));
   }
-
-  const nextBtn = el(
-    'button',
-    'chip-btn cr-nav-btn cr-nav-next',
-    nextStop ? `下一章候选稿 · 第 ${nextStop.no} 章 ›` : '下一章候选稿 ›'
-  );
-  nextBtn.type = 'button';
-  nextBtn.disabled = !nextStop;
-  nextBtn.title = nextStop
-    ? `跳到第 ${nextStop.no} 章${nextStop.title ? ` ${nextStop.title}` : ''} 的候选稿`
-    : '已是最后一章有待审候选稿的章节';
-  nextBtn.setAttribute('aria-label', nextBtn.title);
-  if (nextStop) {
-    nextBtn.addEventListener('click', () => navigateToStop(nextStop));
+  if (selectedId) {
+    parts.push(applyButton());
   }
+  if (prevStop || nextStop) {
+    parts.push(stopButton('next', nextStop));
+  }
+  setHidden(container, parts.length === 0);
+  container.append(...parts);
+}
 
-  setHidden(container, false);
-  container.append(prevBtn, nextBtn);
+function stopButton(side: 'prev' | 'next', stop: CandidateReviewStop | undefined): HTMLButtonElement {
+  const name = stop ? `第 ${stop.no} 章` : side === 'prev' ? '上一章' : '下一章';
+  const btn = el('button', `chip-btn cr-nav-btn cr-nav-${side}`, side === 'prev' ? `‹ ${name}` : `${name} ›`);
+  btn.type = 'button';
+  btn.disabled = !stop;
+  btn.title = stop
+    ? `${side === 'prev' ? '上一章' : '下一章'}候选稿：第 ${stop.no} 章${stop.title ? ` ${stop.title}` : ''}`
+    : side === 'prev'
+      ? '已是第一章有待审候选稿的章节'
+      : '已是最后一章有待审候选稿的章节';
+  btn.setAttribute('aria-label', btn.title);
+  if (stop) {
+    btn.addEventListener('click', () => navigateToStop(stop));
+  }
+  return btn;
+}
+
+function applyButton(): HTMLButtonElement {
+  const gate = currentApplyGate();
+  const applying = actionFlight?.action === 'apply';
+  const btn = el('button', 'primary cr-apply-btn', applying ? '正在采纳…' : '采纳为正文');
+  btn.type = 'button';
+  btn.disabled = !gate.ok;
+  btn.title = !gate.ok
+    ? gate.reason
+    : currentDetail?.mode === 'new' || currentDetail?.baseHash === 'absent'
+      ? '确认后将此版本创建为正式正文'
+      : '确认后将此版本替换已保存正文（写入前会保存原稿）';
+  btn.setAttribute('aria-label', applying ? '正在采纳为正文' : '采纳为正文');
+  btn.addEventListener('click', () => {
+    void triggerAction('apply');
+  });
+  return btn;
 }
 
 function renderCompareBody(container: HTMLElement, detail: CandidateReviewDetail): void {
   if (compareLoading) {
-    const box = el('div', 'cr-empty');
-    box.appendChild(el('p', undefined, '正在读取对照文本…'));
-    const back = el('button', 'chip-btn cr-back-read', '返回全文');
-    back.type = 'button';
-    back.addEventListener('click', exitCompareMode);
-    box.appendChild(back);
-    container.appendChild(box);
+    container.appendChild(el('div', 'cr-empty', '正在读取对照文本…'));
     return;
   }
   if (compareError) {
@@ -1908,7 +1896,7 @@ function renderCompareBody(container: HTMLElement, detail: CandidateReviewDetail
       retry.addEventListener('click', () => requestComparison(retrySource));
       actions.appendChild(retry);
     }
-    const back = el('button', 'chip-btn cr-back-read', '返回全文');
+    const back = el('button', 'chip-btn cr-back-read', '看全文');
     back.type = 'button';
     back.addEventListener('click', exitCompareMode);
     actions.appendChild(back);
@@ -1927,14 +1915,14 @@ function renderCompareBody(container: HTMLElement, detail: CandidateReviewDetail
       const readBase = el('button', 'chip-btn cr-blind-read-base', '读取并对比原稿');
       readBase.type = 'button';
       readBase.addEventListener('click', () => requestComparison({ kind: 'base' }));
-      const back = el('button', 'chip-btn cr-back-read', '返回全文');
+      const back = el('button', 'chip-btn cr-back-read', '看全文');
       back.type = 'button';
       back.addEventListener('click', exitCompareMode);
       actions.append(readBase, back);
       box.appendChild(actions);
     } else if (baseDamaged) {
       box.appendChild(el('p', 'cr-diff-note is-error', '创建时原稿已损坏且没有其他可对比版本。'));
-      const back = el('button', 'chip-btn cr-back-read', '返回全文');
+      const back = el('button', 'chip-btn cr-back-read', '看全文');
       back.type = 'button';
       back.addEventListener('click', exitCompareMode);
       box.appendChild(back);
