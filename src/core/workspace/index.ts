@@ -1159,7 +1159,10 @@ export class Workspace {
    * 给了 `expectedTextHash`（调用方核准的那一版正文的指纹）：落指纹之前拿此刻磁盘上的正文比，对不上抛
    * {@link WsConflictError}，什么都不写。{@link markSynced} 同。
    */
-  async markPlotUnchanged(chapter: Chapter, opts: { expectedTextHash?: string } = {}): Promise<string | undefined> {
+  async markPlotUnchanged(
+    chapter: Chapter,
+    opts: { expectedTextHash?: string; expectedPlotHash?: string } = {}
+  ): Promise<string | undefined> {
     return this.stampSynced(chapter, { ...opts, firstTime: false, note: '标为未改剧情之前' });
   }
 
@@ -1171,41 +1174,62 @@ export class Workspace {
    *
    * 给了 `facts`（调用方已经回正文核对过原句，`verifyFacts`）：一并换掉细纲的「连续性事实」一节。
    */
-  async markSynced(chapter: Chapter, opts: { expectedTextHash?: string; facts?: readonly ContinuityFact[] } = {}): Promise<string | undefined> {
+  async markSynced(
+    chapter: Chapter,
+    opts: { expectedTextHash?: string; expectedPlotHash?: string; facts?: readonly ContinuityFact[] | string } = {}
+  ): Promise<string | undefined> {
     return this.stampSynced(chapter, { ...opts, firstTime: true, note: '标为已同步之前' });
   }
 
   /**
-   * 给**已同步**的章补交连续性事实（MCP `sync` 的 `markSynced` + `facts`，正文之后没改过）：只换细纲的「连续性事实」一节，
+   * 只改细纲的「连续性事实」一节（MCP `sync` 的已同步补交 `facts` 或增量 `factEdits`）：
    * 同步指纹、同步基线与待判的叙事线都不动——这一次没有人说过那几样照正文改好了。改之前细纲先存一版。
-   * 正文已经不是 `expectedTextHash` 那一版就抛 {@link WsConflictError}，什么都不写。没有细纲、正文读不出返回 undefined。
+   * 正文已经不是 `expectedTextHash` 那一版、或细纲已经不是 `expectedPlotHash` 那一版就抛 {@link WsConflictError}，什么都不写。
+   * 没有细纲、正文读不出返回 undefined。
    */
-  async writePlotFacts(chapter: Chapter, facts: readonly ContinuityFact[], expectedTextHash: string): Promise<string | undefined> {
-    const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
+  async writePlotFacts(
+    chapter: Chapter,
+    facts: readonly ContinuityFact[] | string,
+    expectedTextHash: string,
+    opts: { expectedPlotHash?: string; note?: string } = {}
+  ): Promise<string | undefined> {
+    const rel = this.project.plotPathForChapter(chapter.relPath);
+    const abs = this.project.pathOf(rel);
+    const plotRaw = await readTextIfExists(abs);
     const body = await this.project.readChapterRaw(chapter).catch(() => undefined);
-    if (!plot || body === undefined) {
+    if (plotRaw === undefined || body === undefined) {
       return undefined;
     }
     if (hash(body) !== expectedTextHash) {
-      throw new WsConflictError(body, hash(body));
+      throw new WsConflictError(body, hash(body), 'chapter');
     }
-    await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: '补交连续性事实之前' });
-    await this.replacePlotFacts(plot.relPath, facts);
+    if (opts.expectedPlotHash !== undefined && hash(plotRaw) !== opts.expectedPlotHash) {
+      throw new WsConflictError(plotRaw, hash(plotRaw), 'plot');
+    }
+    await this.replacePlotFacts(rel, facts, { expectedPlotHash: opts.expectedPlotHash ?? hash(plotRaw), note: opts.note ?? '补交连续性事实之前' });
     this.project.invalidate();
-    return plot.relPath;
+    return rel;
   }
 
   /**
    * 换掉细纲的「连续性事实」一节，别的节一字不动。这一节进内容指纹（`plotContentHash`），而事实是照正文记的：原来与正文对得上的
    * `writtenFrom` 跟着刷新，不然正文会平白挂 ⟳；原来就对不上的留着，那是细纲别处改过的记号。
    */
-  private async replacePlotFacts(rel: string, facts: readonly ContinuityFact[]): Promise<void> {
+  private async replacePlotFacts(
+    rel: string,
+    facts: readonly ContinuityFact[] | string,
+    opts: { expectedPlotHash?: string; note?: string } = {}
+  ): Promise<void> {
     const abs = this.project.pathOf(rel);
     const raw = await readTextIfExists(abs);
     if (raw === undefined) {
       return;
     }
-    let next = replaceSectionText(raw, '连续性事实', renderContinuityFacts(facts), [
+    if (opts.expectedPlotHash !== undefined && hash(raw) !== opts.expectedPlotHash) {
+      throw new WsConflictError(raw, hash(raw), 'plot');
+    }
+    const sectionText = typeof facts === 'string' ? facts : renderContinuityFacts(facts);
+    let next = replaceSectionText(raw, '连续性事实', sectionText, [
       ...PLOT_SECTION_KEYS,
       PLOT_LORE_KEY,
       PLOT_THREADS_KEY,
@@ -1216,18 +1240,49 @@ export class Workspace {
       next = rewriteFrontmatter(next, { writtenFrom: plotContentHash(parsePlotFile(next, rel)) }) ?? next;
     }
     if (next !== raw) {
-      await writeOnDisk(this.project, abs, next);
+      if (opts.note) {
+        await snapshotBeforeWrite(this.project, rel, undefined, { force: true, note: opts.note });
+      }
+      const expectedPlotHash = opts.expectedPlotHash;
+      await writeOnDisk(
+        this.project,
+        abs,
+        next,
+        expectedPlotHash === undefined
+          ? {}
+          : {
+              check: () => {
+                const disk = decodeFileText(readFileSync(abs));
+                const diskHash = hash(disk);
+                if (diskHash !== expectedPlotHash) {
+                  throw new WsConflictError(disk, diskHash, 'plot');
+                }
+              },
+            }
+      );
     }
   }
 
   /** {@link markPlotUnchanged} 与 {@link markSynced} 共用：把细纲的 `sourceHash` 刷成正文现在的指纹并存同步基线。 */
   private async stampSynced(
     chapter: Chapter,
-    opts: { firstTime: boolean; note: string; expectedTextHash?: string; facts?: readonly ContinuityFact[] }
+    opts: {
+      firstTime: boolean;
+      note: string;
+      expectedTextHash?: string;
+      expectedPlotHash?: string;
+      facts?: readonly ContinuityFact[] | string;
+    }
   ): Promise<string | undefined> {
     // 只读这一份，不列全书的细纲：批量标几十章时逐章走到这里，每标一章列表就失效一次。
-    const plot = await this.project.readPlot(this.project.plotPathForChapter(chapter.relPath));
+    const rel = this.project.plotPathForChapter(chapter.relPath);
+    const plot = await this.project.readPlot(rel);
     if (!plot || (!opts.firstTime && !plot.sourceHash)) {
+      return undefined;
+    }
+    const plotAbs = this.project.pathOf(plot.relPath);
+    const plotRaw = opts.expectedPlotHash !== undefined ? await readTextIfExists(plotAbs) : undefined;
+    if (opts.expectedPlotHash !== undefined && plotRaw === undefined) {
       return undefined;
     }
     let body: string;
@@ -1239,13 +1294,16 @@ export class Workspace {
     const now = hash(body);
     // 校验与下面落的指纹出自同一次读：核对过的是哪一版，标的就是哪一版。
     if (opts.expectedTextHash !== undefined && opts.expectedTextHash !== now) {
-      throw new WsConflictError(body, now);
+      throw new WsConflictError(body, now, 'chapter');
     }
-    if (plot.sourceHash !== now || opts.facts) {
+    if (opts.expectedPlotHash !== undefined && plotRaw !== undefined && opts.expectedPlotHash !== hash(plotRaw)) {
+      throw new WsConflictError(plotRaw, hash(plotRaw), 'plot');
+    }
+    if (plot.sourceHash !== now || opts.facts !== undefined) {
       await snapshotBeforeWrite(this.project, plot.relPath, undefined, { force: true, note: opts.note });
     }
-    if (opts.facts) {
-      await this.replacePlotFacts(plot.relPath, opts.facts);
+    if (opts.facts !== undefined) {
+      await this.replacePlotFacts(plot.relPath, opts.facts, { expectedPlotHash: opts.expectedPlotHash });
     }
     if (plot.sourceHash !== now) {
       if (!(await this.restampPlotChain(plot.relPath, { sourceHash: now }))) {

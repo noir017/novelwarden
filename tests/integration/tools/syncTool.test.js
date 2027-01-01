@@ -89,6 +89,8 @@ before(async () => {
     history: './src/core/workspace/history.ts',
     errorLog: './src/core/runtime/errorLog.ts',
     syncFresh: './src/core/model/syncFresh.ts',
+    journal: './src/core/workspace/journal.ts',
+    agentUndo: './src/core/features/agentUndo.ts',
   });
   settings = {
     providers: [{ id: 'p', kind: 'vscode-lm', models: [{ name: 'm', contextWindow: 100000 }] }],
@@ -129,10 +131,18 @@ after(() => {
 });
 
 describe('工具定义本身', () => {
-  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / expectedTextHash；costly、mutating', () => {
+  test('参数是必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / factEdits / expectedTextHash / expectedPlotHash；costly、mutating', () => {
     assert.equal(tool().costly, true);
     assert.equal(tool().mutating, true);
-    assert.deepEqual(Object.keys(tool().parameters.properties), ['chapter', 'plotUnchanged', 'markSynced', 'facts', 'expectedTextHash']);
+    assert.deepEqual(Object.keys(tool().parameters.properties), [
+      'chapter',
+      'plotUnchanged',
+      'markSynced',
+      'facts',
+      'factEdits',
+      'expectedTextHash',
+      'expectedPlotHash',
+    ]);
     assert.equal(tool().parameters.properties.chapter.type, 'integer');
     assert.equal(tool().parameters.properties.plotUnchanged.type, 'boolean');
     assert.equal(tool().parameters.properties.markSynced.type, 'boolean');
@@ -165,6 +175,13 @@ describe('工具定义本身', () => {
     assert.equal(i.gate, 'mutating');
     assert.equal(i.title, '把第 12 章标为已同步');
     assert.ok(i.detail.includes('不调用模型'), i.detail);
+  });
+
+  test('intent：带 factEdits 时写明不调用模型且不改动同步状态', () => {
+    const i = tool().intent({ chapter: 12, factEdits: [{ op: 'add', statement: 'a', evidence: 'b' }] });
+    assert.equal(i.gate, 'mutating');
+    assert.equal(i.title, '更新第 12 章连续性事实');
+    assert.ok(i.detail.includes('不调用模型') && i.detail.includes('不改动同步状态'), i.detail);
   });
 
   test('description 写着唯一调模型、一次一章、要重算去工程页，不提已经拿掉的工具与元数据目录', () => {
@@ -693,6 +710,229 @@ describe('expectedTextHash：只给核对过的那一版落指纹', () => {
       assert.equal(tool().check({ chapter: 14, markSynced: true, expectedTextHash }), 'expectedTextHash 是 read 正文时首行给的 16 位正文指纹。');
     }
     assert.equal(tool().check({ chapter: 14, markSynced: true, expectedTextHash: null }), undefined);
+  });
+});
+
+describe('factEdits：单条事实增量维护（A3）', () => {
+  const CH = 'chapters/021-铜钥交接.md';
+  const PLOT = '.novelwarden/summaries/021-铜钥交接.md';
+  const BODY = [
+    '# 铜钥交接',
+    '',
+    '小林把北库的铜钥匙交给了小周，小周顺手揣进了棉袄内袋。',
+    '',
+    '账房先生把两把算盘登记在册，甲盘换了竹档，乙盘全是木档。',
+    '',
+    '傍晚起风，林昭把偏门反锁后独自下山去了。',
+  ].join('\n');
+  const HANDWRITTEN_LINE = '* 作者手写格式：甲盘有一根竹档 【证据：「甲盘换了竹档，乙盘全是木档」】';
+  const BASE_PLOT = [
+    '---',
+    'no: 21',
+    'title: 铜钥交接',
+    'threadsPending: synced',
+    '---',
+    '',
+    '# 第21章 铜钥交接',
+    '',
+    '## 梗概',
+    '',
+    '小林交出铜钥匙。',
+    '',
+    '## 状态变更',
+    '',
+    '- 小林：交出北库铜钥匙',
+    '',
+    '## 连续性事实',
+    '',
+    HANDWRITTEN_LINE,
+    '- 小林把铜钥匙交给小周 〔证据：「小林把北库的铜钥匙交给了小周」〕',
+    '',
+    '### 作者内部备注',
+    '',
+    '这一段是作者手写提醒，不能丢。',
+    '',
+    '## 设定',
+    '',
+    '无',
+    '',
+    '## 叙事线',
+    '',
+    '- 主线 · 推进：小林交出铜钥匙',
+    '',
+    '## 作者手记',
+    '',
+    '下章记得补小周进库房的动作。',
+    '',
+  ].join('\n');
+
+  const readHashes = async () => {
+    const readTool = bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'read');
+    const chOut = (await readTool.run(ctx, { target: 'chapter:21' })).text;
+    const plOut = (await readTool.run(ctx, { target: 'plot:21#连续性事实' })).text;
+    return {
+      textHash: /正文指纹 ([0-9a-f]{16})/.exec(chOut)[1],
+      plotHash: /文件指纹 ([0-9a-f]{16})/.exec(plOut)[1],
+    };
+  };
+  const plotNow = async () => {
+    project.invalidate();
+    return project.readPlot(PLOT);
+  };
+  const go = async (args) => {
+    await refresh();
+    resetCtx();
+    return run({ chapter: 21, ...args });
+  };
+
+  beforeEach(async () => {
+    t.write(CH, BODY);
+    t.write(PLOT, BASE_PLOT);
+    await refresh();
+    resetCtx();
+  });
+
+  test('参数校验：与 facts / plotUnchanged 互斥；空数组与缺字段在拿锁前拒绝；expectedPlotHash 不配免模型模式拒绝', async () => {
+    const addOne = [{ op: 'add', statement: '林昭反锁偏门下山', evidence: '林昭把偏门反锁后独自下山去了' }];
+    assert.ok(tool().check({ chapter: 21, markSynced: true, facts: [], factEdits: addOne })?.includes('互斥'));
+    assert.ok(tool().check({ chapter: 21, plotUnchanged: true, factEdits: addOne })?.includes('不能与 plotUnchanged 同带'));
+    assert.ok(tool().check({ chapter: 21, factEdits: [] })?.includes('非空数组'));
+    assert.ok(tool().check({ chapter: 21, factEdits: [{ op: 'add', match: 'x', statement: 'a', evidence: 'b' }] })?.includes('不接受 match'));
+    assert.ok(tool().check({ chapter: 21, factEdits: [{ op: 'remove', match: 'x', statement: 'a' }] })?.includes('不接受 statement'));
+    assert.ok(tool().check({ chapter: 21, expectedPlotHash: '0123456789abcdef' })?.includes('只配 factEdits'));
+    assert.equal(tool().check({ chapter: 21, factEdits: addOne, expectedPlotHash: 'bad' }), 'expectedPlotHash 是 read 细纲时首行给的 16 位文件指纹。');
+    assert.equal(fake.calls.length, 0);
+  });
+
+  test('只补事实不顺带确认整章同步；无关条目与作者手写内容逐字保留', async () => {
+    const { textHash, plotHash } = await readHashes();
+    const r = await go({
+      factEdits: [
+        { op: 'replace', match: '小林把铜钥匙交给小周', statement: '小周接过北库铜钥匙并揣进内袋', evidence: '小周顺手揣进了棉袄内袋' },
+        { op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' },
+      ],
+      expectedTextHash: textHash,
+      expectedPlotHash: plotHash,
+    });
+    assert.equal(r.error, undefined, r.error);
+    assert.ok(r.text.includes('替换 1 条') && r.text.includes('新增 1 条') && r.text.includes('同步状态未改动'), r.text);
+    assert.equal(fake.calls.length, 0);
+
+    const raw = t.read(PLOT);
+    assert.ok(raw.includes(HANDWRITTEN_LINE), '无关条目（含作者自定义格式）逐字保留');
+    assert.ok(raw.includes('### 作者内部备注\n\n这一段是作者手写提醒，不能丢。'), '同节下级子标题逐字保留');
+    assert.ok(raw.includes('## 作者手记\n\n下章记得补小周进库房的动作。'), '作者自定义小节逐字保留');
+    assert.ok(raw.includes('## 状态变更\n\n- 小林：交出北库铜钥匙'), '其他标准小节逐字保留');
+
+    const plot = await plotNow();
+    assert.equal(plot.sourceHash, '', '只补事实不能顺带落同步指纹');
+    assert.ok(plot.threadsPending, '只补事实不能清掉待判叙事线');
+  });
+
+  test('并发校验：正文或细纲版本变化时拒绝写入并提示如何重读', async () => {
+    const { textHash, plotHash } = await readHashes();
+    const addEdit = [{ op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' }];
+
+    // 细纲被外部改过
+    t.write(PLOT, BASE_PLOT.replace('下章记得补小周进库房的动作。', '下章记得补小周进库房的动作（已改）。'));
+    const plotBefore = t.read(PLOT);
+    const rPlot = await go({ factEdits: addEdit, expectedTextHash: textHash, expectedPlotHash: plotHash });
+    assert.ok(rPlot.error && rPlot.error.includes('细纲已经不是') && rPlot.error.includes('read plot:21'), JSON.stringify(rPlot));
+    assert.equal(t.read(PLOT), plotBefore, '细纲版本变化时不写入');
+
+    // 正文被外部改过
+    t.write(PLOT, BASE_PLOT);
+    t.write(CH, `${BODY}\n\n他又折回山门看了最后一眼。\n`);
+    const rText = await go({ factEdits: addEdit, expectedTextHash: textHash, expectedPlotHash: plotHash });
+    assert.ok(rText.error && rText.error.includes('正文已经不是') && rText.error.includes('read chapter:21'), JSON.stringify(rText));
+    assert.equal(t.read(PLOT), BASE_PLOT, '正文版本变化时不写入');
+
+    // 网关层细纲并发冲突（expectedPlotHash 不一致）
+    const ws = new bundle.ws.Workspace(project);
+    await refresh();
+    const ch = (await project.listChapters()).find((c) => c.order === 21);
+    await assert.rejects(
+      ws.writePlotFacts(ch, HANDWRITTEN_LINE, ch.contentHash, { expectedPlotHash: '0123456789abcdef' }),
+      (e) => e.code === 'conflict' && e.target === 'plot'
+    );
+    assert.equal(t.read(PLOT), BASE_PLOT);
+  });
+
+  test('重复请求幂等：连续提交相同新增不会追加两遍，第二次不写盘不增快照', async () => {
+    const addEdit = [{ op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' }];
+    const r1 = await go({ factEdits: addEdit });
+    assert.equal(r1.error, undefined, r1.error);
+    const afterFirst = t.read(PLOT);
+    const snapsAfterFirst = (await bundle.history.listSnapshots(project, PLOT)).length;
+
+    const r2 = await go({ factEdits: addEdit });
+    assert.equal(r2.error, undefined, r2.error);
+    assert.ok(r2.text.includes('没有变化') && r2.text.includes('跳过重复 1 条'), r2.text);
+    assert.equal(t.read(PLOT), afterFirst, '没有追加两遍');
+    assert.equal((await bundle.history.listSnapshots(project, PLOT)).length, snapsAfterFirst, '重复请求不写多余快照');
+  });
+
+  test('整批失败不留半批：证据无效、歧义或超条数上限时原文件一字节不动', async () => {
+    // 第 1 项合法 remove + 第 2 项无效证据 → 整批拒
+    const bad = await go({
+      factEdits: [
+        { op: 'remove', match: '小林把铜钥匙交给小周' },
+        { op: 'add', statement: '假事实', evidence: '正文里根本没有这一句原文' },
+      ],
+    });
+    assert.ok(bad.error && bad.error.includes('整批未写入') && bad.error.includes('read chapter:21'), JSON.stringify(bad));
+    assert.equal(t.read(PLOT), BASE_PLOT, '不留半批');
+
+    // 歧义（两条都含「证据」）→ 整批拒
+    const amb = await go({
+      factEdits: [{ op: 'remove', match: '证据' }],
+    });
+    assert.ok(amb.error && amb.error.includes('命中了 2 条') && amb.error.includes('read plot:21#连续性事实'), JSON.stringify(amb));
+    assert.equal(t.read(PLOT), BASE_PLOT);
+  });
+
+  test('撤回只针对指定事实且不删文件；成功写入可通过改动账撤销还原', async () => {
+    const beforeBytes = t.read(PLOT);
+    const j = new bundle.journal.ChangeJournal(project, '增量维护事实');
+    const result = await bundle.journal.withJournal(j, () =>
+      go({
+        factEdits: [
+          { op: 'remove', match: '小林把铜钥匙交给小周' },
+          { op: 'remove', match: '甲盘有一根竹档' },
+        ],
+      })
+    );
+    const recorded = await j.finish();
+    assert.equal(result.error, undefined, result.error);
+    assert.ok(t.has(PLOT), '撤回全部事实后细纲文件仍在，不开放删文件能力');
+    assert.equal((await plotNow()).sections.连续性事实, '', '全部撤回后连续性事实为空');
+    assert.ok(t.read(PLOT).includes('## 作者手记\n\n下章记得补小周进库房的动作。'), '作者手写小节仍在');
+    assert.ok(recorded.files.some((c) => c.path === PLOT && c.status === 'modified'), JSON.stringify(recorded));
+
+    const undone = await bundle.agentUndo.undoAgentStep(
+      project,
+      { ...recorded, external: [] },
+      { busy: false, label: '增量维护事实' }
+    );
+    assert.equal(undone.refused, undefined);
+    assert.deepEqual(undone.skipped, []);
+    assert.deepEqual(undone.restored, [PLOT]);
+    assert.equal(t.read(PLOT), beforeBytes, '撤销后逐字节回到修改前');
+  });
+
+  test('配合 markSynced 时增量更新并标为已同步，且支持 expectedPlotHash', async () => {
+    const { textHash, plotHash } = await readHashes();
+    const r = await go({
+      markSynced: true,
+      factEdits: [{ op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' }],
+      expectedTextHash: textHash,
+      expectedPlotHash: plotHash,
+    });
+    assert.equal(r.error, undefined, r.error);
+    const plot = await plotNow();
+    assert.equal(plot.sourceHash, textHash);
+    assert.ok(plot.sections.连续性事实.includes('林昭傍晚反锁偏门后下山'));
+    assert.ok(plot.sections.连续性事实.includes(HANDWRITTEN_LINE));
   });
 });
 

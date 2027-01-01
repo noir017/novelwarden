@@ -160,16 +160,27 @@ describe('tools/list', () => {
   });
 
   // 唯一调模型的那一个：写盘、必填整数章号，另有可选的「未改剧情」「标为已同步」开关与配它们用的正文指纹。
-  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / expectedTextHash', () => {
+  test('sync：写盘，必填的整数 chapter 与可选的 plotUnchanged / markSynced / facts / factEdits / expectedTextHash / expectedPlotHash', () => {
     assert.equal(tools.sync.annotations.readOnlyHint, false);
     assert.equal(tools.sync.annotations.destructiveHint, true);
     assert.deepEqual(tools.sync.inputSchema.required, ['chapter']);
-    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), ['chapter', 'plotUnchanged', 'markSynced', 'facts', 'expectedTextHash']);
+    assert.deepEqual(Object.keys(tools.sync.inputSchema.properties), [
+      'chapter',
+      'plotUnchanged',
+      'markSynced',
+      'facts',
+      'factEdits',
+      'expectedTextHash',
+      'expectedPlotHash',
+    ]);
     assert.equal(tools.sync.inputSchema.properties.chapter.type, 'integer');
     assert.equal(tools.sync.inputSchema.properties.plotUnchanged.type, 'boolean');
     assert.equal(tools.sync.inputSchema.properties.markSynced.type, 'boolean');
     assert.deepEqual(tools.sync.inputSchema.properties.facts.items.required, ['statement', 'evidence']);
+    assert.deepEqual(tools.sync.inputSchema.properties.factEdits.items.required, ['op']);
+    assert.deepEqual(tools.sync.inputSchema.properties.factEdits.items.properties.op.enum, ['add', 'replace', 'remove']);
     assert.equal(tools.sync.inputSchema.properties.expectedTextHash.type, 'string');
+    assert.equal(tools.sync.inputSchema.properties.expectedPlotHash.type, 'string');
   });
 
   test('没打开工程也列得出来', async () => {

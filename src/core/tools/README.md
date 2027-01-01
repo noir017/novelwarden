@@ -23,7 +23,7 @@
 | [novel/editRequest.ts](novel/editRequest.ts) | `edit` 的参数规则（单处 / 一批 `edits`、`baseHash`）与归一，书里的对象与候选稿共用（纯函数） |
 | [novel/readPage.ts](novel/readPage.ts) | `read` 切行、定起点、按两条上限取一页、排成带行号或纯文字，书里的对象与候选稿共用（纯函数） |
 | [novel/candidateTarget.ts](novel/candidateTarget.ts) | `read` / `edit` / `write` / `check` 的目标是候选稿时走的那一支，四个工具只在开头分流 |
-| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步；`markSynced: true` 不调模型给 agent 照正文改好的细纲落同步指纹（含新章），可带 `facts` 交连续性事实（逐条核对正文原句，已同步的章也能补交）；两个标记都可带 `expectedTextHash`，正文不是核对过的那一版就拒 |
+| [novel/sync.ts](novel/sync.ts) | 同步一章：整数 `chapter`，跑工程页「同步」背后的同一个函数（同步过、之后改了一部分的先判断 1 次改动）；已同步（含只有微改）的不调模型；`plotUnchanged: true` 不调模型标回已同步；`markSynced: true` 不调模型给 agent 照正文改好的细纲落同步指纹（含新章），可带 `facts` 整节替换连续性事实；`factEdits` 单条增量新增 / 替换 / 撤回（与 `facts` 互斥，可单独用且不顺带确认整章同步，整批先校验再写、未动条目逐字保留）；不调模型时均支持 `expectedTextHash` 与 `expectedPlotHash` 并发校验 |
 
 ## 谁绑、谁跑
 
@@ -85,7 +85,7 @@ intent: (args, project) => ({
 | `write` | 新建、覆盖、追加一个对象或其中一节，当场校验格式、守单源边界与机器字段，细纲的连续性事实（档案区）写改删一律拒；新建或覆盖一章正文后跑五项硬伤，有命中才在末尾附「体检提示」 | `target` `content` `mode` `title` `volume` |
 | `edit` | 精确替换一段文字，可限定在一节内；改不了机器字段与细纲的连续性事实；`edits` 一次改几处，都在同一份原文里定位，一项不对整批不落盘；给了 `baseHash`（文件指纹）就先核对是不是读到的那一版 | `target`、`old` `new` `all` 或 `edits`、`baseHash` |
 | `rename` | 给一章（正文与细纲一起）、角色卡、设定（可挪到已有分类）、叙事线改名：名字就是文件名，只改文件名、不碰内容；撞名、名字不能当文件名、文件里还有旧版本的名字副本时拒；改动账记一条「改名」，撤销即改回原名；回执列出全书还写着旧名字的地方（不替换） | `target` `name` |
-| `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定；计划区原样保留、梗概没明显偏离不动），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具**；agent 自己改好细纲时用 `markSynced` 不调模型标为已同步，连续性事实用 `facts` 交、一条原句对不上整批不写；`expectedTextHash` 只配这两个免模型标记，落同步指纹前核对正文 | `chapter`、`plotUnchanged`、`markSynced`、`facts`、`expectedTextHash` |
+| `sync` | 同步一章：照正文反向更新那一章细纲（状态变更、连续性事实、设定；计划区原样保留、梗概没明显偏离不动），再认叙事线事件、推故事时间——工程页「同步」背后的同一个函数，**唯一调模型的工具**；agent 自己改好细纲时用 `markSynced` 不调模型标为已同步，连续性事实整节替换用 `facts`、单条新增/替换/撤回用 `factEdits`（与 `facts` 互斥，单独用不顺带确认整章同步，整批先校验再写）；免模型调用支持 `expectedTextHash` / `expectedPlotHash` 并发校验 | `chapter`、`plotUnchanged`、`markSynced`、`facts`、`factEdits`、`expectedTextHash`、`expectedPlotHash` |
 | `annotations` | 作者留的批注：`list`（目录：哪几份有、每条一句）`open`（一份文件的全文，批注处插 `<aN>…</aN>` 编号标记，说明与处理要求在末尾）`done`（处理完删掉一条，`id=all` 清空这一份；先存一版、可随 agent 改动撤销）。改正文仍用 `edit`（混进 old / new 的标记由它去掉） | `action` `target` `id` |
 | `ledger` | 章节履历（外部工具对一章做过什么：检测、改写、校准）：`append`（往一章的履历末尾记一行，信封由 Novelwarden 填；带 `requestId` 的原样重发不多记，内容不同报冲突）`show`（一章：每一类最新一条、对着的是不是此刻的正文、最近几条原样）`list`（全书一览，按 `kind` / `status` / `changed` / 章号区间筛）。三个动作都报 `auto`：不占生成位、不进对话页、不进改动账（只追加机器记录，第 25 条的例外）；工具整体仍报 `mutating` | `action` `target` `kind` `status` `summary` `data` `run` `textHash` `requestId` `changed` `from` `to` `limit` |
 | `candidate` | 章节候选稿：`create`（`copy` 从已有正文开始、`rewrite` 绑定原章给空稿、`new` 写还没有的一章；target 给某一版就从那一版另开）`list`（版本、状态、原稿变没变、最近一次操作）`diff`（与创建时的原稿或同稿另一版比；盲写稿与原稿比缺省只报字数与比例，`showOriginal` 才出原文）`share`（把某一版分享成匿名只读的引用，盲审用 `read(target=引用)` 取稿；带 `shareId` 与 `revoke` 是撤销）`apply`（按核准的版本写回正式章节，两个指纹都要对上；同一版再提交按正文现状判）`discard`（标为放弃，各版本都留着，匿名引用一并撤销）。读、改、交稿、体检用 `read` / `edit` / `write` / `check`，target 写 `candidate:编号@版本`。只有 `apply` 报 `mutating`（第 25 条的例外） | `action` `target` `mode` `title` `volume` `from` `showOriginal` `ttlMinutes` `shareId` `revoke` `status` `baseHash` `expectedTextHash` |

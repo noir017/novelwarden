@@ -29,7 +29,7 @@
 | [fs.ts](fs.ts) | 磁盘与字符串小工具：文本读写、稳定哈希、字数统计、文件名清理、名字能否原样当文件名（`isFileSafeName`）、机器新建对象的落点（`newObjectSlug`，同名不覆盖）与扫描目录忽略规则。 |
 | [castParse.ts](castParse.ts) | 出场人物字段的序列化与解析（`pushCast`：称谓换真名、光称谓丢掉）。 |
 | [castState.ts](castState.ts) | 从细纲「状态变更」按章推算人物最近处境，`sourcedStateOf` 同步过的优先并注明来源，`stateClausesBetween` 给两章之间「状态变更」的每一句（纯函数，不落盘）。 |
-| [continuity.ts](continuity.ts) | ★ 细纲的「连续性事实」：渲染与读回、定稿时找证据（`attachEvidence`）、核对 agent 交来的原句（`verifyFacts`）、写正文时按证据定位（`locateEvidence`）、后文状态变更检索（`findFactFollowUps`：优先保留相关度最高与章序最近并回报省略数）。 |
+| [continuity.ts](continuity.ts) | ★ 细纲的「连续性事实」：渲染与读回、定稿时找证据（`attachEvidence`）、核对 agent 交来的原句（`verifyFacts`）、按条增量维护（`applyFactEdits`：唯一定位、整批先校验再改、幂等防重、未动原行逐字保留）、写正文时按证据定位（`locateEvidence`）、后文状态变更检索（`findFactFollowUps`：优先保留相关度最高与章序最近并回报省略数）。 |
 | [globalSummary.ts](globalSummary.ts) | ★ 全文大纲的分段格式（`## 第 a–b 章 · 名字`）、旧版兼容、按「第 N 章之前」的防剧透切片与追加一段。纯函数。 |
 | [textEncoding.ts](textEncoding.ts) | 作者文件的解码：UTF-8 原样，不是的认 GBK / UTF-16；读工程文件与算内容指纹都用它解出来的文字。 |
 | [importText.ts](importText.ts) | 拆书的纯函数：认章标题、切章、抽样与篇幅统计。 |

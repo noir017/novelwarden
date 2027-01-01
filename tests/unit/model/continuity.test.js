@@ -346,3 +346,164 @@ describe('continuity.ts · 后文状态变更检索（A2）', () => {
     assert.deepEqual(before55.hits.map((x) => x.chapter), [10, 32]);
   });
 });
+
+describe('applyFactEdits（单条事实增量维护）', () => {
+  const BODY = [
+    '小林把北库的铜钥匙交给了小周，小周顺手揣进了棉袄内袋。',
+    '',
+    '账房先生把两把算盘登记在册，甲盘换了竹档，乙盘全是木档。',
+    '',
+    '傍晚起风，林昭把偏门反锁后独自下山去了。',
+  ].join('\n');
+
+  test('新增、替换、撤回混合批：未动过的作者手写行逐字保留', () => {
+    const existing = [
+      '* 作者手写格式：甲盘有一根竹档 【证据：「甲盘换了竹档，乙盘全是木档」】',
+      '- 小林把铜钥匙交给小周 〔证据：「小林把北库的铜钥匙交给了小周」〕',
+      '- 待撤回旧记录 〔证据：「傍晚起风，林昭把偏门反锁后独自下山去了」〕',
+    ].join('\n');
+    const r = c.applyFactEdits(
+      existing,
+      [
+        { op: 'replace', match: '小林把铜钥匙交给小周', statement: '小周接过北库铜钥匙并揣进内袋', evidence: '小周顺手揣进了棉袄内袋' },
+        { op: 'remove', match: '待撤回旧记录' },
+        { op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' },
+      ],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.deepEqual(r.problems, []);
+    assert.equal(r.changed, true);
+    assert.equal(r.beforeCount, 3);
+    assert.equal(r.afterCount, 3);
+    assert.equal(r.added, 1);
+    assert.equal(r.replaced, 1);
+    assert.equal(r.removed, 1);
+    const lines = r.section.split('\n');
+    assert.equal(lines[0], '* 作者手写格式：甲盘有一根竹档 【证据：「甲盘换了竹档，乙盘全是木档」】', '无关条目逐字不改');
+    assert.equal(lines[1], '- 小周接过北库铜钥匙并揣进内袋 〔证据：「小周顺手揣进了棉袄内袋」〕');
+    assert.equal(lines[2], '- 林昭傍晚反锁偏门后下山 〔证据：「林昭把偏门反锁后独自下山去了」〕');
+  });
+
+  test('重复新增幂等：已存在同陈述同证据不追加两遍；同陈述不同证据提示改用 replace', () => {
+    const existing = '- 林昭傍晚反锁偏门后下山 〔证据：「林昭把偏门反锁后独自下山去了」〕';
+    const dup = c.applyFactEdits(
+      existing,
+      [
+        { op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' },
+        { op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' },
+      ],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.deepEqual(dup.problems, []);
+    assert.equal(dup.changed, false);
+    assert.equal(dup.added, 0);
+    assert.equal(dup.skippedDuplicates, 2);
+    assert.equal(dup.afterCount, 1);
+    assert.equal(dup.section, existing);
+
+    const diffEvidence = c.applyFactEdits(
+      existing,
+      [{ op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '小林把北库的铜钥匙交给了小周' }],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.ok(diffEvidence.problems.some((p) => p.includes('op="replace"') && p.includes('read plot:32#连续性事实')), JSON.stringify(diffEvidence));
+    assert.equal(diffEvidence.changed, false);
+  });
+
+  test('定位规则：精确优先于子串；歧义、找不到与同批撞同一条均整批拒绝并提示重读', () => {
+    const existing = [
+      '- 小林保管钥匙 〔证据：「小林把北库的铜钥匙交给了小周」〕',
+      '- 小林保管钥匙且能独自开库 〔证据：「小周顺手揣进了棉袄内袋」〕',
+    ].join('\n');
+    // 精确匹配命中第一条，不被第二条子串干扰
+    const exact = c.applyFactEdits(existing, [{ op: 'remove', match: '小林保管钥匙' }], BODY, { chapterNo: 32 });
+    assert.deepEqual(exact.problems, []);
+    assert.equal(exact.afterCount, 1);
+    assert.ok(exact.section.includes('小林保管钥匙且能独自开库'));
+
+    // 子串命中两条 → 歧义拒绝
+    const amb = c.applyFactEdits(existing, [{ op: 'remove', match: '小林保管' }], BODY, { chapterNo: 32 });
+    assert.ok(amb.problems.some((p) => p.includes('命中了 2 条') && p.includes('read plot:32#连续性事实')), JSON.stringify(amb));
+    assert.equal(amb.changed, false);
+
+    // 找不到 → 拒绝
+    const miss = c.applyFactEdits(existing, [{ op: 'remove', match: '不存在的记录' }], BODY, { chapterNo: 32 });
+    assert.ok(miss.problems.some((p) => p.includes('找不到匹配') && p.includes('read plot:32#连续性事实')), JSON.stringify(miss));
+
+    // 同批两项撞同一条 → 拒绝
+    const collide = c.applyFactEdits(
+      existing,
+      [
+        { op: 'replace', match: '小林保管钥匙', statement: '小林已交出钥匙', evidence: '小林把北库的铜钥匙交给了小周' },
+        { op: 'remove', match: '小林保管钥匙' },
+      ],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.ok(collide.problems.some((p) => p.includes('命中了同一条原记录')), JSON.stringify(collide));
+  });
+
+  test('整批先校验再写：后一项证据无效或超 12 条上限时不改任何内容；12 条里撤 1 增 1 允许', () => {
+    const existing = '- 已有记录 〔证据：「小林把北库的铜钥匙交给了小周」〕';
+    const badEvidence = c.applyFactEdits(
+      existing,
+      [
+        { op: 'remove', match: '已有记录' },
+        { op: 'add', statement: '编造的事实', evidence: '正文里根本没有出现过这句话' },
+      ],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.ok(badEvidence.problems.some((p) => p.includes('原句在正文里找不到') && p.includes('read chapter:32')), JSON.stringify(badEvidence));
+    assert.equal(badEvidence.changed, false);
+    assert.equal(badEvidence.section, existing);
+
+    const twelve = Array.from(
+      { length: c.CONTINUITY_FACT_LIMIT },
+      (_, i) => `- 事实${i + 1} 〔证据：「小林把北库的铜钥匙交给了小周」〕`
+    ).join('\n');
+    const over = c.applyFactEdits(
+      twelve,
+      [{ op: 'add', statement: '第十三条', evidence: '林昭把偏门反锁后独自下山去了' }],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.ok(over.problems.some((p) => p.includes('超过每章最多 12 条') && p.includes('read plot:32#连续性事实')), JSON.stringify(over));
+    assert.equal(over.changed, false);
+
+    const swap = c.applyFactEdits(
+      twelve,
+      [
+        { op: 'remove', match: '事实1' },
+        { op: 'add', statement: '新补第十二条', evidence: '林昭把偏门反锁后独自下山去了' },
+      ],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.deepEqual(swap.problems, []);
+    assert.equal(swap.afterCount, c.CONTINUITY_FACT_LIMIT);
+    assert.equal(swap.removed, 1);
+    assert.equal(swap.added, 1);
+  });
+
+  test('撤回最后一条后返回空串；从占位新增时清掉占位行', () => {
+    const one = '- 唯一一条 〔证据：「小林把北库的铜钥匙交给了小周」〕';
+    const empty = c.applyFactEdits(one, [{ op: 'remove', match: '唯一一条' }], BODY, { chapterNo: 32 });
+    assert.deepEqual(empty.problems, []);
+    assert.equal(empty.afterCount, 0);
+    assert.equal(empty.section, '');
+    assert.equal(empty.changed, true);
+
+    const fromPlaceholder = c.applyFactEdits(
+      '（待补充）',
+      [{ op: 'add', statement: '新事实', evidence: '小林把北库的铜钥匙交给了小周' }],
+      BODY,
+      { chapterNo: 32 }
+    );
+    assert.deepEqual(fromPlaceholder.problems, []);
+    assert.equal(fromPlaceholder.section, '- 新事实 〔证据：「小林把北库的铜钥匙交给了小周」〕');
+  });
+});

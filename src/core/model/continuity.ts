@@ -270,6 +270,59 @@ const squash = (s: string): string => s.replace(/\s+/g, '');
 
 // ---------------------------------------------------------------- agent 交来的事实：核对原句
 
+/** 单条事实增量操作：新增、替换或撤回。 */
+export type FactEdit =
+  | { op: 'add'; statement: string; evidence: string }
+  | { op: 'replace'; match: string; statement: string; evidence: string }
+  | { op: 'remove'; match: string };
+
+/** {@link applyFactEdits} 的结果：整批先校验再改，`problems` 非空时不写入。 */
+export interface FactEditResult {
+  /** 变更后的「连续性事实」整节文本（空串表示清空，由调用方写占位）；未动过的原行逐字保留。 */
+  section: string;
+  beforeCount: number;
+  afterCount: number;
+  added: number;
+  replaced: number;
+  removed: number;
+  skippedDuplicates: number;
+  /** 是否有实际变更（全部为重复新增跳过或替换成相同内容时为 false）。 */
+  changed: boolean;
+  problems: string[];
+}
+
+const PLACEHOLDER_RE = /^[（(]待补充[）)]$/;
+
+function parseFactLine(raw: string): ContinuityFact | undefined {
+  const line = raw.replace(BULLET, '').trim();
+  if (!line || PLACEHOLDER_RE.test(line)) {
+    return undefined;
+  }
+  const m = EVIDENCE_TAIL.exec(line);
+  const statement = (m ? line.slice(0, m.index) : line).trim();
+  const evidence = m ? unquote(m[1]) : '';
+  if (!statement) {
+    return undefined;
+  }
+  return evidence ? { statement, evidence } : { statement };
+}
+
+function verifyOneFact(rawStatement: string, rawEvidence: string, content: string): { fact: ContinuityFact } | { problem: string } {
+  const statement = oneLine(rawStatement).replace(BULLET, '').trim();
+  const evidence = oneLine(rawEvidence);
+  const found = factProblem(statement, evidence) ?? settleEvidence(content, evidence);
+  if (typeof found === 'string') {
+    return { problem: found };
+  }
+  const fact = { statement, evidence: found.evidence };
+  // 写下去再读回来必须还是这一条：陈述里自带「〔证据：…」之类的写法会把一条切坏。
+  const [back, ...more] = parseContinuityFacts(renderContinuityFacts([fact]));
+  if (more.length > 0 || back?.statement !== fact.statement || back.evidence !== fact.evidence) {
+    return { problem: '陈述里别写「证据：」这类记号，原句只放进 evidence' };
+  }
+  return { fact };
+}
+
 /**
  * 外部 agent 交来的事实（MCP `sync` 的 `markSynced` + `facts`）→ 可以落盘的事实，或者一条一条说哪里不对。
  * **全收或全不收**：`problems` 不空时调用方什么都不写——只收一半，agent 会以为整批都记下了。
@@ -285,22 +338,222 @@ export function verifyFacts(raw: readonly ContinuityFact[], content: string): { 
   const problems: string[] = [];
   raw.forEach((item, i) => {
     const statement = oneLine(item.statement).replace(BULLET, '').trim();
-    const evidence = oneLine(item.evidence ?? '');
-    const found = factProblem(statement, evidence) ?? settleEvidence(content, evidence);
-    if (typeof found === 'string') {
-      problems.push(`第 ${i + 1} 条${statement ? `「${clip(statement)}」` : ''}：${found}`);
+    const checked = verifyOneFact(item.statement, item.evidence ?? '', content);
+    if ('problem' in checked) {
+      problems.push(`第 ${i + 1} 条${statement ? `「${clip(statement)}」` : ''}：${checked.problem}`);
       return;
     }
-    const fact = { statement, evidence: found.evidence };
-    // 写下去再读回来必须还是这一条：陈述里自带「〔证据：…」之类的写法会把一条切坏。
-    const [back, ...more] = parseContinuityFacts(renderContinuityFacts([fact]));
-    if (more.length > 0 || back?.statement !== fact.statement || back.evidence !== fact.evidence) {
-      problems.push(`第 ${i + 1} 条「${clip(statement)}」：陈述里别写「证据：」这类记号，原句只放进 evidence`);
-      return;
-    }
-    facts.push(fact);
+    facts.push(checked.fact);
   });
   return problems.length > 0 ? { facts: [], problems } : { facts, problems };
+}
+
+/**
+ * 对细纲「连续性事实」一节做增量维护（新增、替换、撤回）：
+ * - 所有 `replace` / `remove` 都在改之前的同一份原记录里唯一定位（先精确、再子串），0 命中、多命中或同批撞同一条均整批拒绝；
+ * - 所有 `add` / `replace` 按 {@link verifyFacts} 同一口径核对陈述与正文原句；
+ * - 重复请求（陈述与证据均已存在）幂等跳过、不追加两遍；同陈述不同证据提示改用 `replace`；
+ * - 未动过的原行（含作者手写格式）逐字保留，整批全部校验通过且不超 {@link CONTINUITY_FACT_LIMIT} 才产出新节文本。
+ */
+export function applyFactEdits(
+  existingSection: string,
+  edits: readonly FactEdit[],
+  content: string,
+  opts: { chapterNo?: number } = {}
+): FactEditResult {
+  const rawLines = existingSection ? existingSection.split(/\r?\n/) : [];
+  interface FactLine {
+    raw: string;
+    fact?: ContinuityFact;
+    placeholder?: boolean;
+    removed?: boolean;
+  }
+  const lines: FactLine[] = rawLines.map((raw) => {
+    const stripped = raw.replace(BULLET, '').trim();
+    if (!stripped) {
+      return { raw };
+    }
+    if (PLACEHOLDER_RE.test(stripped)) {
+      return { raw, placeholder: true };
+    }
+    return { raw, fact: parseFactLine(raw) };
+  });
+  const beforeCount = lines.filter((l) => l.fact !== undefined).length;
+  const fail = (problems: string[]): FactEditResult => ({
+    section: existingSection,
+    beforeCount,
+    afterCount: beforeCount,
+    added: 0,
+    replaced: 0,
+    removed: 0,
+    skippedDuplicates: 0,
+    changed: false,
+    problems,
+  });
+
+  const plotHint = opts.chapterNo !== undefined ? `，先 read plot:${opts.chapterNo}#连续性事实 核对现有条目` : '';
+  const chapterHint = opts.chapterNo !== undefined ? `（先 read chapter:${opts.chapterNo} 核对正文原句）` : '';
+
+  const problems: string[] = [];
+  const targeted = new Map<number, number>();
+  const resolved: { edit: FactEdit; targetIndex?: number; nextFact?: ContinuityFact; itemIndex: number }[] = [];
+
+  const locateFactLine = (matchRaw: string): { index: number } | { kind: 'missing' } | { kind: 'ambiguous'; hits: ContinuityFact[] } => {
+    const needle = oneLine(matchRaw);
+    const factIndices: number[] = [];
+    for (let idx = 0; idx < lines.length; idx++) {
+      if (lines[idx].fact) {
+        factIndices.push(idx);
+      }
+    }
+    const exact = factIndices.filter((idx) => {
+      const l = lines[idx];
+      return (
+        oneLine(l.fact!.statement) === needle ||
+        oneLine(l.raw) === needle ||
+        oneLine(l.raw.replace(BULLET, '')) === needle
+      );
+    });
+    if (exact.length === 1) {
+      return { index: exact[0] };
+    }
+    if (exact.length > 1) {
+      return { kind: 'ambiguous', hits: exact.map((idx) => lines[idx].fact!) };
+    }
+    const sub = factIndices.filter((idx) => {
+      const l = lines[idx];
+      return oneLine(l.fact!.statement).includes(needle) || oneLine(l.raw).includes(needle);
+    });
+    if (sub.length === 1) {
+      return { index: sub[0] };
+    }
+    if (sub.length > 1) {
+      return { kind: 'ambiguous', hits: sub.map((idx) => lines[idx].fact!) };
+    }
+    return { kind: 'missing' };
+  };
+
+  // 第一阶段：逐项校验定位与证据，整批汇总问题，不修改 lines。
+  for (let i = 0; i < edits.length; i++) {
+    const edit = edits[i];
+    let targetIndex: number | undefined;
+    if (edit.op === 'replace' || edit.op === 'remove') {
+      const label = edit.op === 'replace' ? '替换' : '撤回';
+      const needle = oneLine(edit.match);
+      if (!needle) {
+        problems.push(`第 ${i + 1} 项（${label}）：match 不能为空${plotHint}`);
+      } else {
+        const found = locateFactLine(needle);
+        if ('kind' in found) {
+          if (found.kind === 'missing') {
+            problems.push(`第 ${i + 1} 项（${label}「${clip(needle)}」）：在现有连续性事实里找不到匹配的记录${plotHint}`);
+          } else {
+            const preview = found.hits.slice(0, 3).map((h) => `「${clip(h.statement)}」`).join('、');
+            problems.push(
+              `第 ${i + 1} 项（${label}「${clip(needle)}」）：命中了 ${found.hits.length} 条记录（${preview}），请改用能唯一定位的文字${plotHint}`
+            );
+          }
+        } else {
+          const prev = targeted.get(found.index);
+          if (prev !== undefined) {
+            problems.push(
+              `第 ${i + 1} 项与第 ${prev + 1} 项命中了同一条原记录「${clip(lines[found.index].fact!.statement)}」，请合并为一次操作${plotHint}`
+            );
+          } else {
+            targeted.set(found.index, i);
+            targetIndex = found.index;
+          }
+        }
+      }
+    }
+    let nextFact: ContinuityFact | undefined;
+    if (edit.op === 'add' || edit.op === 'replace') {
+      const stmt = oneLine(edit.statement).replace(BULLET, '').trim();
+      const checked = verifyOneFact(edit.statement, edit.evidence, content);
+      if ('problem' in checked) {
+        problems.push(`第 ${i + 1} 项${stmt ? `「${clip(stmt)}」` : ''}：${checked.problem}${chapterHint}`);
+      } else {
+        nextFact = checked.fact;
+      }
+    }
+    resolved.push({ edit, targetIndex, nextFact, itemIndex: i });
+  }
+  if (problems.length > 0) {
+    return fail(problems);
+  }
+
+  // 第二阶段：应用到工作副本，检查重复与条数上限。
+  const sameFact = (a: ContinuityFact, b: ContinuityFact): boolean =>
+    oneLine(a.statement) === oneLine(b.statement) && normalizeQuote(a.evidence ?? '') === normalizeQuote(b.evidence ?? '');
+  const sameStatement = (a: ContinuityFact, b: ContinuityFact): boolean => oneLine(a.statement) === oneLine(b.statement);
+
+  let added = 0;
+  let replaced = 0;
+  let removed = 0;
+  let skippedDuplicates = 0;
+
+  // 先执行撤回与替换，这样同批「先撤回旧条再新增同陈述」或「12 条里撤 1 增 1」都能一次通过。
+  for (const r of resolved) {
+    if (r.edit.op === 'remove' && r.targetIndex !== undefined) {
+      lines[r.targetIndex].removed = true;
+      removed++;
+    }
+  }
+  for (const r of resolved) {
+    if (r.edit.op === 'replace' && r.targetIndex !== undefined && r.nextFact) {
+      const cur = lines[r.targetIndex].fact!;
+      if (sameFact(cur, r.nextFact)) {
+        skippedDuplicates++;
+        continue;
+      }
+      const dup = lines.some((l, idx) => idx !== r.targetIndex && !l.removed && l.fact && sameStatement(l.fact, r.nextFact!));
+      if (dup) {
+        problems.push(`第 ${r.itemIndex + 1} 项「${clip(r.nextFact.statement)}」：替换后的陈述与另一条现有记录重复${plotHint}`);
+        continue;
+      }
+      lines[r.targetIndex] = { raw: renderContinuityFacts([r.nextFact]), fact: r.nextFact };
+      replaced++;
+    }
+  }
+  for (const r of resolved) {
+    if (r.edit.op === 'add' && r.nextFact) {
+      const active = lines.filter((l) => !l.removed && l.fact);
+      if (active.some((l) => sameFact(l.fact!, r.nextFact!))) {
+        skippedDuplicates++;
+        continue;
+      }
+      if (active.some((l) => sameStatement(l.fact!, r.nextFact!))) {
+        problems.push(
+          `第 ${r.itemIndex + 1} 项「${clip(r.nextFact.statement)}」：已有相同陈述但证据不同的记录，要替换请改用 op="replace"${plotHint}`
+        );
+        continue;
+      }
+      lines.push({ raw: renderContinuityFacts([r.nextFact]), fact: r.nextFact });
+      added++;
+    }
+  }
+  if (problems.length > 0) {
+    return fail(problems);
+  }
+
+  const afterCount = lines.filter((l) => !l.removed && l.fact).length;
+  if (afterCount > CONTINUITY_FACT_LIMIT) {
+    return fail([
+      `变更后共 ${afterCount} 条，超过每章最多 ${CONTINUITY_FACT_LIMIT} 条的上限（原有 ${beforeCount} 条）${plotHint}，请先撤回或合并多余条目`,
+    ]);
+  }
+
+  const kept = lines.filter((l) => !l.removed && !(afterCount > 0 && l.placeholder));
+  // 去掉首尾空行；全部清空时返回空串，由 replaceSectionText 写回占位文字。
+  while (kept.length > 0 && !kept[0].raw.trim()) {
+    kept.shift();
+  }
+  while (kept.length > 0 && !kept[kept.length - 1].raw.trim()) {
+    kept.pop();
+  }
+  const section = afterCount === 0 && kept.every((l) => !l.fact) ? '' : kept.map((l) => l.raw).join('\n');
+  const changed = added > 0 || replaced > 0 || removed > 0;
+  return { section, beforeCount, afterCount, added, replaced, removed, skippedDuplicates, changed, problems: [] };
 }
 
 const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();

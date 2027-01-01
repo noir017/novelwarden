@@ -77,7 +77,8 @@ export class WsError extends Error {
 export class WsConflictError extends WsError {
   constructor(
     readonly diskText: string,
-    readonly diskHash: string
+    readonly diskHash: string,
+    readonly target?: string
   ) {
     super('conflict', '文件已被外部修改，保存已取消。');
   }

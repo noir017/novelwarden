@@ -57,8 +57,17 @@ import { FINALIZE_CALLS, describeCalls } from '../../model/pipeline';
 import { freshnessOf } from '../../model/syncFresh';
 import type { Chapter } from '../../model/types';
 import { Workspace, WsConflictError } from '../../workspace';
-import { hash } from '../../model/fs';
-import { CONTINUITY_FACT_LIMIT, ContinuityFact, evidenceStands, parseContinuityFacts, verifyFacts } from '../../model/continuity';
+import { hash, readTextIfExists } from '../../model/fs';
+import {
+  CONTINUITY_FACT_LIMIT,
+  ContinuityFact,
+  FactEdit,
+  FactEditResult,
+  applyFactEdits,
+  evidenceStands,
+  parseContinuityFacts,
+  verifyFacts,
+} from '../../model/continuity';
 import { TEXT_HASH_RE } from '../../model/ledgerFile';
 import { CancelledError } from '../../llm/provider';
 import { describeError } from '../../runtime/logger';
@@ -73,12 +82,64 @@ const BOTH_ISSUE =
 
 const FACTS_ISSUE =
   'facts 只配 markSynced 用：带模型的同步自己照正文生成连续性事实，plotUnchanged 是细纲照旧。没有同步，也没有调用模型。';
+const FACTS_MUTEX_ISSUE =
+  'facts 与 factEdits 互斥：整节替换用 facts，增量新增 / 替换 / 撤回用 factEdits。没有写入，也没有调用模型。';
+const FACT_EDITS_UNCHANGED_ISSUE =
+  'factEdits 不能与 plotUnchanged 同带：plotUnchanged 是细纲照旧，factEdits 会修改连续性事实。没有写入，也没有调用模型。';
 
 function isFactList(raw: unknown): raw is ContinuityFact[] {
   return (
     Array.isArray(raw) &&
     raw.every((x) => !!x && typeof x === 'object' && typeof (x as ContinuityFact).statement === 'string' && typeof (x as ContinuityFact).evidence === 'string')
   );
+}
+
+function factEditsIssue(raw: unknown): string | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return 'factEdits 必须是非空数组：每项为 { op: "add" | "replace" | "remove", ... }。';
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const at = `factEdits 第 ${i + 1} 项`;
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return `${at}必须是对象。`;
+    }
+    const rec = item as Record<string, unknown>;
+    const op = rec.op;
+    if (op !== 'add' && op !== 'replace' && op !== 'remove') {
+      return `${at}的 op 只能是 add / replace / remove。`;
+    }
+    const hasMatch = rec.match !== undefined && rec.match !== null;
+    const hasStatement = rec.statement !== undefined && rec.statement !== null;
+    const hasEvidence = rec.evidence !== undefined && rec.evidence !== null;
+    if (op === 'add') {
+      if (hasMatch) {
+        return `${at}（op=add）不接受 match 字段。`;
+      }
+      if (typeof rec.statement !== 'string' || !rec.statement.trim() || typeof rec.evidence !== 'string' || !rec.evidence.trim()) {
+        return `${at}（op=add）需要非空的 statement 与 evidence。`;
+      }
+    } else if (op === 'replace') {
+      if (
+        typeof rec.match !== 'string' ||
+        !rec.match.trim() ||
+        typeof rec.statement !== 'string' ||
+        !rec.statement.trim() ||
+        typeof rec.evidence !== 'string' ||
+        !rec.evidence.trim()
+      ) {
+        return `${at}（op=replace）需要非空的 match、statement 与 evidence。`;
+      }
+    } else {
+      if (hasStatement || hasEvidence) {
+        return `${at}（op=remove）只需要 match，不接受 statement / evidence。`;
+      }
+      if (typeof rec.match !== 'string' || !rec.match.trim()) {
+        return `${at}（op=remove）需要非空的 match。`;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** 拿锁之前就能判的参数问题（零 I/O）。 */
@@ -89,7 +150,12 @@ function argIssue(args: Record<string, unknown>): string | undefined {
   if (args.markSynced === true && args.plotUnchanged === true) {
     return BOTH_ISSUE;
   }
-  if (args.facts !== undefined && args.facts !== null) {
+  const hasFacts = args.facts !== undefined && args.facts !== null;
+  const hasFactEdits = args.factEdits !== undefined && args.factEdits !== null;
+  if (hasFacts && hasFactEdits) {
+    return FACTS_MUTEX_ISSUE;
+  }
+  if (hasFacts) {
     if (args.markSynced !== true) {
       return FACTS_ISSUE;
     }
@@ -97,22 +163,51 @@ function argIssue(args: Record<string, unknown>): string | undefined {
       return 'facts 是一组 { statement: 事实陈述, evidence: 正文原句 }。';
     }
   }
+  if (hasFactEdits) {
+    if (args.plotUnchanged === true) {
+      return FACT_EDITS_UNCHANGED_ISSUE;
+    }
+    const issue = factEditsIssue(args.factEdits);
+    if (issue) {
+      return issue;
+    }
+  }
+  const nonModel = args.markSynced === true || args.plotUnchanged === true || hasFactEdits;
   const expected = args.expectedTextHash;
-  if (expected === undefined || expected === null) {
-    return undefined;
+  if (expected !== undefined && expected !== null) {
+    if (!nonModel) {
+      return (
+        'expectedTextHash 只配 plotUnchanged / markSynced / factEdits 用：它核对的是「不调模型、直接标或改事实」的那一版正文。' +
+        '带模型的同步照此刻的正文算，要正常同步就去掉它。没有同步，也没有调用模型。'
+      );
+    }
+    if (typeof expected !== 'string' || !TEXT_HASH_RE.test(expected.trim())) {
+      return 'expectedTextHash 是 read 正文时首行给的 16 位正文指纹。';
+    }
   }
-  if (args.markSynced !== true && args.plotUnchanged !== true) {
-    return (
-      'expectedTextHash 只配 plotUnchanged / markSynced 用：它核对的是「不调模型、直接标」的那一版正文。' +
-      '带模型的同步照此刻的正文算，要正常同步就去掉它。没有同步，也没有调用模型。'
-    );
+  const expectedPlot = args.expectedPlotHash;
+  if (expectedPlot !== undefined && expectedPlot !== null) {
+    if (!nonModel) {
+      return (
+        'expectedPlotHash 只配 factEdits / markSynced / plotUnchanged 用：它核对的是「不调模型」时读到的那一版细纲。' +
+        '带模型的同步照此刻的正文算，要正常同步就去掉它。没有同步，也没有调用模型。'
+      );
+    }
+    if (typeof expectedPlot !== 'string' || !TEXT_HASH_RE.test(expectedPlot.trim())) {
+      return 'expectedPlotHash 是 read 细纲时首行给的 16 位文件指纹。';
+    }
   }
-  return typeof expected === 'string' && TEXT_HASH_RE.test(expected.trim()) ? undefined : 'expectedTextHash 是 read 正文时首行给的 16 位正文指纹。';
+  return undefined;
 }
 
 /** 核准的那一版正文指纹；没带是 undefined（写法不对的 {@link argIssue} 已经拒了）。 */
 function expectedOf(args: Record<string, unknown>): string | undefined {
   return typeof args.expectedTextHash === 'string' ? args.expectedTextHash.trim() : undefined;
+}
+
+/** 核对过的那一版细纲文件指纹；没带是 undefined（写法不对的 {@link argIssue} 已经拒了）。 */
+function expectedPlotOf(args: Record<string, unknown>): string | undefined {
+  return typeof args.expectedPlotHash === 'string' ? args.expectedPlotHash.trim() : undefined;
 }
 
 /** 预计调用次数（不带缘由那一长句：工具条上一行放不下，缘由在工程页确认框里）。 */
@@ -129,8 +224,9 @@ const SYNC_DESCRIPTION =
   '不用这里的模型同步时，先照正文用 write / edit 改完 plot:N 的状态变更、设定、叙事线与故事时间，' +
   '再带 markSynced: true：不调模型，直接把这一章标为已同步（从没同步过的新章也行）；与 plotUnchanged 只能带一个。' +
   '连续性事实 write / edit 写不进去，在这一步用 facts 交：每条一句陈述加一句正文原句，逐字核对，一条不过整批不写；' +
-  '不交就沿用细纲里原有的，已同步的章也可以单独补交。' +
-  '带这两个标记时可以再给 expectedTextHash（你核对过的那一版的正文指纹）：正文已经不是那一版就拒，不落指纹、也不改走调模型的同步。' +
+  '不交就沿用细纲里原有的，已同步的章也可以单独补交。要只新增、替换或撤回单条事实时用 factEdits（与 facts 互斥，不调模型；' +
+  '单独带 factEdits 只改连续性事实，不会顺带把待同步的章标成已同步或未改剧情，无关条目与作者手写内容原样保留）。' +
+  '不调模型的调用可带 expectedTextHash（正文指纹）与 expectedPlotHash（细纲文件指纹）：版本变化就拒，什么都不写、也不改走调模型的同步。' +
   '客户端等不到结果断开即取消，已经落盘的部分保留，改动清单附在结果末尾。';
 
 export const syncTool: ToolDef = {
@@ -140,6 +236,21 @@ export const syncTool: ToolDef = {
 
   intent(args): ToolIntent {
     const no = chapterArg(args.chapter);
+    if (Array.isArray(args.factEdits)) {
+      const count = args.factEdits.length;
+      if (args.markSynced === true) {
+        return {
+          gate: 'mutating',
+          title: no === undefined ? '增量维护事实并标为已同步' : `更新第 ${no} 章事实并标为已同步`,
+          detail: `增量维护连续性事实（${count} 项操作）并标为已同步（不调用模型）：只改动命中的事实条目并落同步指纹。`,
+        };
+      }
+      return {
+        gate: 'mutating',
+        title: no === undefined ? '增量维护连续性事实' : `更新第 ${no} 章连续性事实`,
+        detail: `增量维护连续性事实（${count} 项操作，不调用模型）：只改动连续性事实里的指定条目，不改动同步状态与其余小节。`,
+      };
+    }
     if (args.markSynced === true) {
       return {
         gate: 'mutating',
@@ -183,8 +294,22 @@ export const syncTool: ToolDef = {
           evidence: str('证明它的正文原句，照抄同一段里的一句，逐字核对（标点、空白不计）。'),
         }
       ),
+      factEdits: objArray(
+        `单条连续性事实增量维护（与 facts 互斥，不调模型；可单独使用而不顺带标为已同步，也可配 markSynced）：` +
+          `支持新增（add）、替换（replace）与撤回（remove），整批先校验再写入，未动过的条目与其余小节原样保留；每章上限 ${CONTINUITY_FACT_LIMIT} 条。`,
+        {
+          op: str('操作类型：add 新增一条、replace 替换一条、remove 撤回一条。', ['add', 'replace', 'remove']),
+          match: str('replace / remove 必填：用于唯一定位原有记录的文字（整条陈述、整行或能唯一命中的片段）；命中 0 条或多条时整批拒绝。'),
+          statement: str('add / replace 必填：新的事实陈述，写明是谁，不用代词。'),
+          evidence: str('add / replace 必填：证明它的正文原句，照抄同一段里的一句，逐字核对（标点、空白不计）。'),
+        },
+        ['op']
+      ),
       expectedTextHash: str(
-        '只配 plotUnchanged / markSynced：你核对过的那一版正文的指纹（read 正文时首行给的 16 位正文指纹）。落同步指纹前比对，对不上就拒。'
+        '只配 factEdits / plotUnchanged / markSynced：你核对过的那一版正文的指纹（read chapter:N 首行给的 16 位正文指纹）。落盘前比对，对不上就拒。'
+      ),
+      expectedPlotHash: str(
+        '只配 factEdits / markSynced / plotUnchanged：你读到的那一版细纲的文件指纹（read plot:N 首行给的 16 位文件指纹）。落盘前比对，对不上就拒。'
       ),
     },
     ['chapter']
@@ -224,24 +349,46 @@ export const syncTool: ToolDef = {
     if (!(await ctx.project.readChapterText(chapter)).trim()) {
       return { text: '', error: `第 ${no} 章正文是空的，没有可同步的东西。先用 write 写 chapter:${no} 再同步。` };
     }
-    if (args.markSynced === true || args.plotUnchanged === true) {
+    const hasFactEdits = Array.isArray(args.factEdits);
+    if (args.markSynced === true || args.plotUnchanged === true || hasFactEdits) {
       const expected = expectedOf(args);
+      const expectedPlot = expectedPlotOf(args);
+      const factsOnly = hasFactEdits && args.markSynced !== true;
       const facts = isFactList(args.facts) ? args.facts : undefined;
-      const mark = (ch: Chapter): Promise<ToolResult> =>
-        args.markSynced === true ? markSynced(ctx, no, ch, expected, facts) : markUnchanged(ctx, no, ch, expected);
+      const runNonModel = (ch: Chapter): Promise<ToolResult> => {
+        if (hasFactEdits) {
+          return applyIncrementalFacts(ctx, no, ch, args.factEdits as FactEdit[], {
+            markSynced: args.markSynced === true,
+            expectedTextHash: expected,
+            expectedPlotHash: expectedPlot,
+          });
+        }
+        return args.markSynced === true
+          ? markSynced(ctx, no, ch, expected, expectedPlot, facts)
+          : markUnchanged(ctx, no, ch, expected, expectedPlot);
+      };
       try {
         if (expected === undefined) {
-          return await mark(chapter);
+          return await runNonModel(chapter);
         }
         const now = hash(await ctx.project.readChapterRaw(chapter));
         if (now !== expected) {
-          return { text: '', error: textMoved(no, expected, now) };
+          return { text: '', error: textMoved(no, expected, now, factsOnly) };
         }
         // 章节列表是缓存的，编辑器外面刚改过时会慢一步：用刚核对过的指纹判「已同步、不用标」。
-        return await mark({ ...chapter, contentHash: now });
+        return await runNonModel({ ...chapter, contentHash: now });
       } catch (err) {
         if (err instanceof WsConflictError) {
-          return { text: '', error: expected === undefined ? movedWhileMarking(no) : textMoved(no, expected, err.diskHash) };
+          if (err.target === 'plot') {
+            return {
+              text: '',
+              error: expectedPlot === undefined ? plotMovedWhileMarking(no) : plotMoved(no, expectedPlot, err.diskHash),
+            };
+          }
+          return {
+            text: '',
+            error: expected === undefined ? movedWhileMarking(no) : textMoved(no, expected, err.diskHash, factsOnly),
+          };
         }
         throw err;
       }
@@ -297,16 +444,39 @@ function cancelled(no: number): string {
   return `第 ${no} 章的同步已取消（调用断开或作者停止）。已经落盘的部分见结果末尾的改动清单。`;
 }
 
-function textMoved(no: number, expected: string, now: string): string {
+function textMoved(no: number, expected: string, now: string, factsOnly = false): string {
+  const what = factsOnly ? '没有写入连续性事实' : '没有落同步指纹';
   return (
-    `第 ${no} 章的正文已经不是 ${expected} 那一版（现在是 ${now}）：没有落同步指纹，也没有调用模型。` +
-    `先 read chapter:${no} 核对之后改了什么，确认了再带新的指纹来标。`
+    `第 ${no} 章的正文已经不是 ${expected} 那一版（现在是 ${now}）：${what}，也没有调用模型。` +
+    `先 read chapter:${no} 核对之后改了什么，确认了再带新的正文指纹（expectedTextHash）重试。`
+  );
+}
+
+function plotMoved(no: number, expected: string, now: string): string {
+  return (
+    `第 ${no} 章的细纲已经不是 ${expected} 那一版（现在是 ${now}）：没有写入，也没有调用模型。` +
+    `先 read plot:${no} 核对之后改了什么，确认了再带新的细纲文件指纹（expectedPlotHash）重试。`
   );
 }
 
 /** 没带 expectedTextHash 时，核对事实与落盘之间正文又变了。 */
 function movedWhileMarking(no: number): string {
-  return `第 ${no} 章的正文在核对 facts 的时候又变了：什么都没写，也没有调用模型。重新 read chapter:${no} 再交。`;
+  return `第 ${no} 章的正文在核对期间又变了：什么都没写，也没有调用模型。先 read chapter:${no} 再交。`;
+}
+
+/** 没带 expectedPlotHash 时，核对事实与落盘之间细纲又变了。 */
+function plotMovedWhileMarking(no: number): string {
+  return `第 ${no} 章的细纲在核对期间又变了：什么都没写，也没有调用模型。先 read plot:${no} 再交。`;
+}
+
+function describeFactEditSummary(r: FactEditResult): string {
+  const parts: string[] = [];
+  if (r.added > 0) parts.push(`新增 ${r.added} 条`);
+  if (r.replaced > 0) parts.push(`替换 ${r.replaced} 条`);
+  if (r.removed > 0) parts.push(`撤回 ${r.removed} 条`);
+  if (r.skippedDuplicates > 0) parts.push(`跳过重复 ${r.skippedDuplicates} 条`);
+  const ops = parts.length > 0 ? parts.join('、') : '无变更';
+  return `${ops}，现共 ${r.afterCount} 条（原有 ${r.beforeCount} 条）`;
 }
 
 /**
@@ -327,7 +497,13 @@ async function keptFactsNote(ctx: ToolContext, no: number, chapter: Chapter, sec
 }
 
 /** `plotUnchanged: true`：不调模型，标回已同步。 */
-async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter, expectedTextHash?: string): Promise<ToolResult> {
+async function markUnchanged(
+  ctx: ToolContext,
+  no: number,
+  chapter: Chapter,
+  expectedTextHash?: string,
+  expectedPlotHash?: string
+): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
   const freshness = freshnessOf(plot?.sourceHash, chapter);
   if (freshness === 'none') {
@@ -336,13 +512,19 @@ async function markUnchanged(ctx: ToolContext, no: number, chapter: Chapter, exp
       error: `第 ${no} 章还没同步过：细纲还是写之前的计划，不能标为未改剧情。先不带 plotUnchanged 同步一次。`,
     };
   }
+  if (expectedPlotHash !== undefined && plot) {
+    const rawPlot = await readTextIfExists(ctx.project.pathOf(plot.relPath));
+    if (rawPlot !== undefined && hash(rawPlot) !== expectedPlotHash) {
+      return { text: '', error: plotMoved(no, expectedPlotHash, hash(rawPlot)) };
+    }
+  }
   if (freshness === 'fresh') {
     return {
       text: `第 ${no} 章已同步，正文之后没改过，不用标。没有调用模型。`,
       display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
     };
   }
-  const rel = await new Workspace(ctx.project).markPlotUnchanged(chapter, { expectedTextHash });
+  const rel = await new Workspace(ctx.project).markPlotUnchanged(chapter, { expectedTextHash, expectedPlotHash });
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为未改剧情（细纲或正文读不出），请作者在工程页处理。` };
   }
@@ -361,6 +543,7 @@ async function markSynced(
   no: number,
   chapter: Chapter,
   expectedTextHash?: string,
+  expectedPlotHash?: string,
   raw?: readonly ContinuityFact[]
 ): Promise<ToolResult> {
   const plot = await ctx.project.plotOfChapter(chapter);
@@ -371,6 +554,12 @@ async function markSynced(
         `第 ${no} 章还没有细纲，没有可标的东西。先用 write target=plot:${no} 照正文写好细纲` +
         '（状态变更、设定、叙事线、故事时间），再带 markSynced 标为已同步。',
     };
+  }
+  if (expectedPlotHash !== undefined) {
+    const rawPlot = await readTextIfExists(ctx.project.pathOf(plot.relPath));
+    if (rawPlot !== undefined && hash(rawPlot) !== expectedPlotHash) {
+      return { text: '', error: plotMoved(no, expectedPlotHash, hash(rawPlot)) };
+    }
   }
   let facts: ContinuityFact[] | undefined;
   let textHash = expectedTextHash;
@@ -392,7 +581,7 @@ async function markSynced(
       ? `连续性事实换成这次交的 ${facts.length} 条（原有 ${had} 条），原句都在正文里核对过；陈述对不对程序判断不了，审核时看。`
       : keptFactsNote(ctx, no, chapter, plot.sections.连续性事实);
   if (facts && freshnessOf(plot.sourceHash, { ...chapter, contentHash: textHash! }) === 'fresh') {
-    const rel = await new Workspace(ctx.project).writePlotFacts(chapter, facts, textHash!);
+    const rel = await new Workspace(ctx.project).writePlotFacts(chapter, facts, textHash!, { expectedPlotHash });
     return rel
       ? {
           text: `第 ${no} 章本来就已同步，只补交了连续性事实，没有调用模型。${await factsNote()}`,
@@ -406,7 +595,11 @@ async function markSynced(
       display: { title: `sync 第 ${no} 章`, detail: '已同步，未调模型' },
     };
   }
-  const rel = await new Workspace(ctx.project).markSynced(chapter, { expectedTextHash: textHash, ...(facts ? { facts } : {}) });
+  const rel = await new Workspace(ctx.project).markSynced(chapter, {
+    expectedTextHash: textHash,
+    expectedPlotHash,
+    ...(facts ? { facts } : {}),
+  });
   if (!rel) {
     return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
   }
@@ -421,6 +614,109 @@ async function markSynced(
       `第 ${no} 章标为已同步：没有调用模型，细纲 ${rel} 按你写的内容算数，同步指纹刷成正文现在的样子。` +
       '如果细纲其实还没照正文改完，撤销这一步，改完再标，或不带 markSynced 正常同步。' +
       (await factsNote()),
+    display: { title: `sync 第 ${no} 章`, detail: '标为已同步，未调模型' },
+  };
+}
+
+/** `factEdits`：按条增量维护连续性事实（新增、替换、撤回），整批先校验再写；不带 `markSynced` 时绝不顺带确认整章已同步。 */
+async function applyIncrementalFacts(
+  ctx: ToolContext,
+  no: number,
+  chapter: Chapter,
+  edits: readonly FactEdit[],
+  opts: { markSynced: boolean; expectedTextHash?: string; expectedPlotHash?: string }
+): Promise<ToolResult> {
+  const plot = await ctx.project.plotOfChapter(chapter);
+  if (!plot) {
+    return {
+      text: '',
+      error:
+        `第 ${no} 章还没有细纲，没有可维护的连续性事实。先用 write target=plot:${no} 建好细纲，再提交 factEdits。`,
+    };
+  }
+  const plotRaw = await readTextIfExists(ctx.project.pathOf(plot.relPath));
+  if (plotRaw === undefined) {
+    return { text: '', error: `第 ${no} 章的细纲读不出，请作者在工程页处理。` };
+  }
+  const nowPlotHash = hash(plotRaw);
+  if (opts.expectedPlotHash !== undefined && nowPlotHash !== opts.expectedPlotHash) {
+    return { text: '', error: plotMoved(no, opts.expectedPlotHash, nowPlotHash) };
+  }
+  const chapterRaw = await ctx.project.readChapterRaw(chapter);
+  const nowTextHash = hash(chapterRaw);
+  if (opts.expectedTextHash !== undefined && nowTextHash !== opts.expectedTextHash) {
+    return { text: '', error: textMoved(no, opts.expectedTextHash, nowTextHash, !opts.markSynced) };
+  }
+  const chapterText = await ctx.project.readChapterText(chapter);
+  const applied = applyFactEdits(plot.sections.连续性事实, edits, chapterText, { chapterNo: no });
+  if (applied.problems.length > 0) {
+    return {
+      text: '',
+      error: `第 ${no} 章的 factEdits 没过核对，整批未写入${opts.markSynced ? '，也没有标同步' : ''}：\n${applied.problems.map((p) => `- ${p}`).join('\n')}`,
+    };
+  }
+  const summary = describeFactEditSummary(applied);
+  const fresh = freshnessOf(plot.sourceHash, { ...chapter, contentHash: nowTextHash }) === 'fresh';
+
+  if (!opts.markSynced) {
+    if (!applied.changed) {
+      return {
+        text: `第 ${no} 章的连续性事实没有变化（${summary}），未写入，也没有改动同步状态。`,
+        display: { title: `sync 第 ${no} 章`, detail: '连续性事实无变化，未写入' },
+      };
+    }
+    const rel = await new Workspace(ctx.project).writePlotFacts(chapter, applied.section, nowTextHash, {
+      expectedPlotHash: nowPlotHash,
+      note: '增量维护连续性事实之前',
+    });
+    if (!rel) {
+      return { text: '', error: `第 ${no} 章的连续性事实没写成（细纲或正文读不出），请作者在工程页处理。` };
+    }
+    return {
+      text:
+        `第 ${no} 章的连续性事实已增量更新（未调用模型）：${summary}；未动过的条目与其余小节均原样保留。` +
+        '原句都在正文里核对过；陈述对不对程序判断不了，审核时看。' +
+        (fresh ? '' : '这一章的同步状态未改动（没有标为已同步或未改剧情）。'),
+      display: { title: `sync 第 ${no} 章`, detail: `增量维护连续性事实（${applied.afterCount} 条），未调模型` },
+    };
+  }
+
+  if (fresh) {
+    if (!applied.changed) {
+      return {
+        text: `第 ${no} 章已同步，连续性事实没有变化（${summary}），未写入，没有调用模型。`,
+        display: { title: `sync 第 ${no} 章`, detail: '已同步且事实无变化，未调模型' },
+      };
+    }
+    const rel = await new Workspace(ctx.project).writePlotFacts(chapter, applied.section, nowTextHash, {
+      expectedPlotHash: nowPlotHash,
+      note: '增量维护连续性事实之前',
+    });
+    if (!rel) {
+      return { text: '', error: `第 ${no} 章的连续性事实没写成（细纲或正文读不出），请作者在工程页处理。` };
+    }
+    return {
+      text: `第 ${no} 章本来就已同步，只增量更新了连续性事实，没有调用模型。${summary}；原句都在正文里核对过；陈述对不对程序判断不了，审核时看。`,
+      display: { title: `sync 第 ${no} 章`, detail: `增量维护连续性事实（${applied.afterCount} 条），未调模型` },
+    };
+  }
+
+  const rel = await new Workspace(ctx.project).markSynced(chapter, {
+    expectedTextHash: nowTextHash,
+    expectedPlotHash: nowPlotHash,
+    ...(applied.changed ? { facts: applied.section } : {}),
+  });
+  if (!rel) {
+    return { text: '', error: `第 ${no} 章没能标为已同步（细纲或正文读不出），请作者在工程页处理。` };
+  }
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, 'summarize');
+  await clearFailures(ctx.project, 'plot', rel, 'manuscript');
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, THREADS_OP);
+  await clearFailures(ctx.project, 'chapter', chapter.relPath, TIME_OP);
+  return {
+    text:
+      `第 ${no} 章标为已同步：没有调用模型，细纲 ${rel} 按你写的内容算数，同步指纹刷成正文现在的样子。` +
+      `连续性事实增量更新：${summary}；原句都在正文里核对过；陈述对不对程序判断不了，审核时看。`,
     display: { title: `sync 第 ${no} 章`, detail: '标为已同步，未调模型' },
   };
 }
