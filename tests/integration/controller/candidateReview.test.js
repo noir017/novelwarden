@@ -105,7 +105,6 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     project = t.project;
     workspace = new bundle.ws.Workspace(project);
     controller = new bundle.controller.ChatController(project);
-    controller.attach({ kind: 'editor', post: (m) => posted.push(m), reveal() {} });
 
     const env = makeEnv('写手甲');
 
@@ -183,8 +182,9 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     await bundle.candidate.submitCandidate(env, { id: cTampered.id, version: 1 }, 'write', () => '原始未篡改正文。');
     fs.writeFileSync(path.join(project.candidatesDir, cTampered.id, 'v2.txt'), '被手工改坏的正文。', 'utf8');
     ids.tampered = cTampered.id;
-    // 等待夹具建稿触发的合并刷新落定，避免干扰首个用例的 resendFullState 计数断言。
-    await new Promise((r) => setTimeout(r, 100));
+
+    // 夹具全部建完才连接窗口：没有窗口时建稿不会排合并刷新，首个用例的推送次数就不受机器快慢影响。
+    controller.attach({ kind: 'editor', post: (m) => posted.push(m), reveal() {} });
   });
 
   after(() => {
