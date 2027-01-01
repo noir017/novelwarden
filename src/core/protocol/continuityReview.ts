@@ -47,6 +47,8 @@ export interface ContinuityBrokenEvidenceEntry {
   evidence: string;
   /** 后文已同步章节「状态变更」里讲同一件事的后续（直接挂在本条，不重复另起提醒）。 */
   followUps: ContinuityFollowUpView[];
+  /** 超出展示上限而省略的后文相关状态变更候选条数（0 或缺省表示未省略）。 */
+  followUpsOmitted?: number;
 }
 
 /** 原句仍在（或未附原句）但后文已同步章节「状态变更」出现相关变化的连续性事实条目。 */
@@ -62,6 +64,8 @@ export interface ContinuityFollowUpEntry {
   statement: string;
   evidence?: string;
   followUps: ContinuityFollowUpView[];
+  /** 超出展示上限而省略的后文相关状态变更候选条数（0 或缺省表示未省略）。 */
+  followUpsOmitted?: number;
 }
 
 /** 全书连续性事实按需核对报告。 */

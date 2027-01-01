@@ -119,9 +119,11 @@ function buildRelatedAlerts(
   return wrap;
 }
 
-function buildFollowUpsBlock(followUps: readonly ContinuityFollowUpView[]): HTMLElement {
+function buildFollowUpsBlock(followUps: readonly ContinuityFollowUpView[], omitted = 0): HTMLElement {
   const box = mk('div', 'review-continuity-followups');
-  box.appendChild(mk('div', 'meta review-continuity-subhead', '后文已同步状态变更'));
+  const heading =
+    omitted > 0 ? `后文已同步状态变更（另有 ${omitted} 条候选省略，核实请回正文）` : '后文已同步状态变更';
+  box.appendChild(mk('div', 'meta review-continuity-subhead', heading));
   for (const fu of followUps) {
     const row = mk('div', 'review-continuity-followup');
     const prefix = `第 ${fu.chapter} 章${fu.volume ? `（${fu.volume}）` : ''}`;
@@ -227,7 +229,7 @@ function buildContinuityPanel(
       card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
       card.appendChild(mk('div', 'review-continuity-quote', `原句：「${entry.evidence}」（正文中已找不到）`));
       if (entry.followUps.length > 0) {
-        card.appendChild(buildFollowUpsBlock(entry.followUps));
+        card.appendChild(buildFollowUpsBlock(entry.followUps, entry.followUpsOmitted));
       }
       const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
       if (rel) {
@@ -284,7 +286,7 @@ function buildContinuityPanel(
       card.appendChild(head);
 
       card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
-      card.appendChild(buildFollowUpsBlock(entry.followUps));
+      card.appendChild(buildFollowUpsBlock(entry.followUps, entry.followUpsOmitted));
       const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
       if (rel) {
         card.appendChild(rel);

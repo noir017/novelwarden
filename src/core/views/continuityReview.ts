@@ -167,7 +167,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
     for (let factIndex = 0; factIndex < facts.length; factIndex += 1) {
       const fact = facts[factIndex];
       totalFacts += 1;
-      const { hits } = findFactFollowUps(fact.statement, chapter.order, Infinity, people, stateSources);
+      const { hits, omitted } = findFactFollowUps(fact.statement, chapter.order, Infinity, people, stateSources);
       const followUps: ContinuityFollowUpView[] = hits.map((h) => ({
         chapter: h.chapter,
         plotPath: h.source.plotPath,
@@ -176,6 +176,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
         ...(h.name !== undefined ? { name: h.name } : {}),
         text: h.text,
       }));
+      const omittedPart = omitted > 0 ? { followUpsOmitted: omitted } : {};
       const id = `${chapter.relPath}#${factIndex}`;
 
       if (fact.evidence) {
@@ -193,6 +194,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
               statement: fact.statement,
               evidence: fact.evidence,
               followUps,
+              ...omittedPart,
             });
           }
         } else {
@@ -207,6 +209,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
             statement: fact.statement,
             evidence: fact.evidence,
             followUps,
+            ...omittedPart,
           });
         }
       } else if (followUps.length > 0) {
@@ -220,6 +223,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
           factIndex,
           statement: fact.statement,
           followUps,
+          ...omittedPart,
         });
       }
     }

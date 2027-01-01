@@ -518,8 +518,9 @@ async function factGaps(a: Assembly): Promise<number[]> {
  * 一条旧事实（第 `since` 章）之后、本章（第 `no` 章）之前，「状态变更」里讲同一件事的那几句，拼成接在它后面的「〔后来〕…」。
  *
  * 只看同步过的细纲。事实提到本章的人时只看写他们的行，没提到人的（地点、物件）全看、门槛高一档。按句做词法检索（人名去掉再比：谁都提到主角，
- * 不说明讲的是一件事；哪些词有区分度在所有人的句子里算，只在他的几句里算，讲得最多的那件事反而成了常见词），取前 {@link FOLLOW_UP_MAX} 句、按章号排。最近一次的处境不在这里补——「相关人物」已经写着。一句都没找到时照实说：
- * 换了说法的转折（「单飞」对「教练接管」）词法认不出，不能让人当成没变。
+ * 不说明讲的是一件事；哪些词有区分度在所有人的句子里算，只在他的几句里算，讲得最多的那件事反而成了常见词），在已匹配候选中优先保留相关度最高与
+ * 章序最近的各一句（去重后按相关度补足至 {@link FOLLOW_UP_MAX} 句）、按章号排；仍有省略候选时注明条数并提示回正文核实。最近一次的处境不在这里补——
+ * 「相关人物」已经写着。一句都没找到时照实说：换了说法的转折（「单飞」对「教练接管」）词法认不出，不能让人当成没变。
  */
 function followUpOf(
   statement: string,
@@ -528,16 +529,21 @@ function followUpOf(
   people: readonly { names: string[] }[],
   sources: readonly StateSource[]
 ): string {
-  const { checked, hits } = findFactFollowUps(statement, since, no, people, sources, {
+  const { checked, hits, omitted } = findFactFollowUps(statement, since, no, people, sources, {
     max: FOLLOW_UP_MAX,
     minTerms: LEX_MIN_TERMS,
   });
   if (!checked) {
     return '';
   }
-  return hits.length > 0
-    ? `〔后来〕${hits.map((c) => `第 ${c.chapter} 章${c.name ? ` ${c.name}` : ''}：${squeeze(c.text, FOLLOW_UP_CHARS)}`).join('；')}`
-    : '〔后来有没有变没查到，用之前查正文〕';
+  if (hits.length === 0) {
+    return '〔后来有没有变没查到，用之前查正文〕';
+  }
+  const body = hits
+    .map((c) => `第 ${c.chapter} 章${c.name ? ` ${c.name}` : ''}：${squeeze(c.text, FOLLOW_UP_CHARS)}`)
+    .join('；');
+  const note = omitted > 0 ? `〔另省略 ${omitted} 条候选，核实请回正文〕` : '';
+  return `〔后来〕${body}${note}`;
 }
 
 /**

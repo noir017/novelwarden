@@ -266,6 +266,7 @@ describe('C1 连续性事实按需核对交互与无击键重扫回归', { skip:
             factIndex: 0,
             statement: '阿禾左腕缠着白布',
             evidence: '白布渗出暗红血迹',
+            followUpsOmitted: 2,
             followUps: [
               {
                 chapter: 4,
@@ -298,6 +299,7 @@ describe('C1 连续性事实按需核对交互与无击键重扫回归', { skip:
     assert.ok(panel, '应渲染连续性核对展开面板');
     assert.match(panel.textContent, /缺少记录不代表剧情矛盾/, '面板应明确说明缺少记录不代表剧情矛盾');
     assert.ok(panel.querySelector('[data-continuity-section="broken"]'), '应渲染原句失效分区');
+    assert.match(panel.textContent, /另有 2 条候选省略，核实请回正文/, '后文状态变更存在省略候选时应注明条数并提示回正文核实');
     assert.ok(panel.querySelector('[data-continuity-section="gaps"]'), '应渲染无事实分区');
 
     // 4. 点「正文」与「细纲」分别跳回对应精确路径

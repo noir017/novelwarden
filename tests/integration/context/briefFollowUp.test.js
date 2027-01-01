@@ -107,13 +107,73 @@ describe('旧事实后面接着后来的变化', () => {
     }
     try {
       const text = early(await brief()).text;
-      const tail = text.slice(text.indexOf('〔后来〕') + 4).split('；');
+      const omittedMark = text.indexOf('〔另省略 ');
+      assert.ok(omittedMark > 0, `超出上限时应注明省略候选：${text}`);
+      assert.match(text.slice(omittedMark), /^〔另省略 2 条候选，核实请回正文〕$/);
+      const tail = text.slice(text.indexOf('〔后来〕') + 4, omittedMark).split('；');
       assert.equal(tail.length, 2, text);
       const nos = tail.map((x) => Number(/^第 (\d+) 章/.exec(x)[1]));
-      assert.ok(nos[0] < nos[1], text);
+      assert.deepEqual(nos, [19, 25], text);
       assert.ok(tail.every((x) => [...x].length <= 65), text);
     } finally {
       [21, 23, 25].forEach((no) => writeChapter(no));
+    }
+  });
+
+  test('A2 钥匙样例：简报保留最近一次归还（第 32 章）、注明省略候选且不混入无关人物', async () => {
+    const k = await makeTempProject(bundle.project, { prefix: 'brief-followup-key' });
+    try {
+      const kProject = k.project;
+      const kWrite = (no, { body = `第 ${no} 天，仓库照常开锁点名。`, facts = '', state = '无', plan = '', synced = true } = {}) => {
+        const title = `第${no}回`;
+        k.write(`chapters/${pad(no)}-${title}.txt`, body);
+        k.write(
+          `.novelwarden/summaries/${pad(no)}-${title}.md`,
+          `---\nno: ${no}\ntitle: ${title}\n${synced ? `sourceHash: ${hash(body.trim())}\n` : ''}cast: [小林, 小周]\n---\n\n# 第${no}章 ${title}\n\n` +
+            `${plan || '## 梗概\n\n日常。\n\n## 出场人物\n\n小林\n\n## 关键事件\n\n- 巡查'}\n\n## 状态变更\n\n${state}\n\n## 连续性事实\n\n${facts || '（待补充）'}\n`
+        );
+      };
+      k.write('.novelwarden/characters/小林.md', '---\nname: 小林\naliases: []\ntags: [主角]\n---\n\n# 小林\n\n## 身份\n\n库房学徒。\n');
+      k.write('.novelwarden/characters/小周.md', '---\nname: 小周\naliases: []\ntags: []\n---\n\n# 小周\n\n## 身份\n\n守门人。\n');
+      const keyBody3 = '管事把北库唯一的一把仓库钥匙交给小林保管。';
+      for (let no = 1; no <= 55; no++) {
+        if (no === 3) {
+          kWrite(no, { body: keyBody3, facts: '- 小林保管仓库钥匙。 〔证据：「把北库唯一的一把仓库钥匙交给小林保管」〕' });
+        } else if (no === 10) {
+          kWrite(no, { state: '- 小林：仓库钥匙仍由自己保管。' });
+        } else if (no === 16) {
+          kWrite(no, { state: '- 小林：将仓库钥匙随身保管。' });
+        } else if (no === 32) {
+          kWrite(no, { state: '- 小林：仓库钥匙已经交还给了管理员。' });
+        } else if (no === 33) {
+          kWrite(no, { state: '- 小周：听说仓库钥匙的事，与自己无关。' });
+        } else if (no >= 34 && no <= 44) {
+          kWrite(no, { state: '- 小周：养伤期间没有外出。' });
+        } else if (no === 55) {
+          kWrite(no, {
+            plan: '## 梗概\n\n小林准备去北库取旧账，查看仓库钥匙去向。\n\n## 出场人物\n\n小林\n\n## 关键事件\n\n- 小林查仓库钥匙',
+            synced: false,
+          });
+        } else {
+          kWrite(no);
+        }
+      }
+      kProject.invalidate();
+      const plot55 = (await kProject.listPlots()).find((x) => x.no === 55);
+      const built = await bundle.builder.buildContext(
+        kProject,
+        { mode: 'brief', target: { kind: 'manuscript', plotRelPath: plot55.relPath }, targetNo: 55, ask: '', charBudget: 12000 },
+        bundle.recipes.briefConfig({ fullTextChapters: 0 })
+      );
+      const fact3 = factsOf(built).find((i) => i.id === 'fact:3:0');
+      assert.ok(fact3, '第 3 章钥匙事实应被检索补列');
+      assert.equal(
+        fact3.text,
+        '- 〔更早·相关〕第 3 章：小林保管仓库钥匙。〔后来〕第 16 章 小林：将仓库钥匙随身保管；第 32 章 小林：仓库钥匙已经交还给了管理员〔另省略 1 条候选，核实请回正文〕'
+      );
+      assert.ok(!fact3.text.includes('小周'), fact3.text);
+    } finally {
+      cleanup(k.dir, bundle?.db);
     }
   });
 

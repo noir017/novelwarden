@@ -212,3 +212,137 @@ describe('continuity.ts · 引文逐字找不到时找最接近的原句', () =>
     assert.equal(c.nearestSentence(text, '阿婆的右臂，根本不是活人的手。他瞬间明白了，这个满口民俗禁忌。', 20)?.sentence, '阿婆的右臂，根本不是活人的手。');
   });
 });
+
+describe('continuity.ts · 后文状态变更检索（A2）', () => {
+  const srcOf = (entries) => entries.map(([no, text]) => ({ no, sections: { 状态变更: text } }));
+
+  test('手册第 1 节钥匙样例：默认两句含第 32 章、按章排、注明省略、无关人物不混入', () => {
+    const history = srcOf([
+      [10, '小林：仓库钥匙仍由自己保管。'],
+      [16, '小林：将仓库钥匙随身保管。'],
+      [32, '小林：仓库钥匙已经交还给了管理员。'],
+      [33, '小周：听说仓库钥匙的事，与自己无关。'],
+      ...Array.from({ length: 11 }, (_, i) => [34 + i, '小周：养伤期间没有外出。']),
+    ]);
+    const def = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }, { names: ['小周'] }], history);
+    assert.equal(def.checked, true);
+    assert.deepEqual(def.hits.map((x) => x.chapter), [16, 32]);
+    assert.equal(def.total, 3);
+    assert.equal(def.omitted, 1);
+    assert.ok(def.hits.every((x) => x.name === '小林'), '无关人物小周不得混入');
+
+    const all = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }, { names: ['小周'] }], history, { max: 10 });
+    assert.deepEqual(all.hits.map((x) => x.chapter), [10, 16, 32]);
+    assert.equal(all.total, 3);
+    assert.equal(all.omitted, 0);
+  });
+
+  test('同一句同时满足相关度最高和章序最近：去重后按相关度补位，按章展示', () => {
+    const history = srcOf([
+      [10, '小林：仓库钥匙的去向还没人问起，先放在抽屉里。'],
+      [20, '小林：随身保管仓库钥匙。'],
+      [32, '小林：保管仓库钥匙。'],
+      ...Array.from({ length: 8 }, (_, i) => [33 + i, '小周：在北院抄账。']),
+    ]);
+    const r = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], history);
+    assert.equal(r.checked, true);
+    assert.deepEqual(r.hits.map((x) => x.chapter), [20, 32]);
+    assert.equal(r.total, 3);
+    assert.equal(r.omitted, 1);
+  });
+
+  test('同章多句：最近一句取该章靠后那一句，仍按章内顺序展示', () => {
+    const history = srcOf([
+      [10, '小林：将仓库钥匙随身保管。'],
+      [32, '小林：清点仓库钥匙；仓库钥匙已经交还给了管理员。'],
+      ...Array.from({ length: 8 }, (_, i) => [33 + i, '小周：在北院抄账。']),
+    ]);
+    const r = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], history);
+    assert.deepEqual(r.hits.map((x) => x.chapter), [10, 32]);
+    assert.equal(r.hits[1].text, '仓库钥匙已经交还给了管理员');
+    assert.equal(r.total, 3);
+    assert.equal(r.omitted, 1);
+
+    const sameCh = srcOf([
+      [32, '小林：保管仓库钥匙；整理仓库钥匙编号并登记在册；仓库钥匙已经交还给了管理员。'],
+      ...Array.from({ length: 8 }, (_, i) => [33 + i, '小周：在北院抄账。']),
+    ]);
+    const r2 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], sameCh);
+    assert.deepEqual(r2.hits.map((x) => x.text), ['保管仓库钥匙', '仓库钥匙已经交还给了管理员']);
+    assert.equal(r2.total, 3);
+    assert.equal(r2.omitted, 1);
+  });
+
+  test('空候选与 max=0：区分无状态变更、查了无命中与上限为 0', () => {
+    const onlyOther = srcOf([[10, '小周：在北院抄账。']]);
+    assert.deepEqual(c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], onlyOther), {
+      checked: false,
+      hits: [],
+      total: 0,
+      omitted: 0,
+    });
+
+    const noMatch = srcOf([
+      [10, '小林：在南院修补屋顶。'],
+      [12, '小林：给门房送去新灯油。'],
+    ]);
+    assert.deepEqual(c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], noMatch), {
+      checked: true,
+      hits: [],
+      total: 0,
+      omitted: 0,
+    });
+
+    const matched = srcOf([
+      [10, '小林：保管仓库钥匙。'],
+      [16, '小林：保管仓库钥匙。'],
+      ...Array.from({ length: 4 }, (_, i) => [20 + i, '小周：在北院抄账。']),
+    ]);
+    const zero = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], matched, { max: 0 });
+    assert.deepEqual(zero, { checked: true, hits: [], total: 2, omitted: 2 });
+  });
+
+  test('并列分数：同分按较新破平、去重后补位并按章展示', () => {
+    const tiedAll = srcOf([
+      [10, '小林：保管仓库钥匙。'],
+      [20, '小林：保管仓库钥匙。'],
+      [32, '小林：保管仓库钥匙。'],
+      ...Array.from({ length: 8 }, (_, i) => [33 + i, '小周：在北院抄账。']),
+    ]);
+    const r1 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], tiedAll);
+    assert.deepEqual(r1.hits.map((x) => x.chapter), [20, 32]);
+    assert.equal(r1.total, 3);
+    assert.equal(r1.omitted, 1);
+
+    const tiedTopTwo = srcOf([
+      [10, '小林：将仓库钥匙随身保管。'],
+      [20, '小林：将仓库钥匙随身保管。'],
+      [32, '小林：仓库钥匙已经交还给了管理员。'],
+      ...Array.from({ length: 8 }, (_, i) => [33 + i, '小周：在北院抄账。']),
+    ]);
+    const r2 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], tiedTopTwo);
+    assert.deepEqual(r2.hits.map((x) => x.chapter), [20, 32]);
+    assert.equal(r2.total, 3);
+    assert.equal(r2.omitted, 1);
+  });
+
+  test('章号上界与下界：严格只看 (since, before) 开区间', () => {
+    const history = srcOf([
+      [3, '小林：开始保管仓库钥匙。'],
+      [10, '小林：将仓库钥匙随身保管。'],
+      [32, '小林：仓库钥匙已经交还给了管理员。'],
+      [55, '小林：重新领回仓库钥匙。'],
+      ...Array.from({ length: 8 }, (_, i) => [11 + i, '小周：在北院抄账。']),
+    ]);
+    const before32 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 32, [{ names: ['小林'] }], history);
+    assert.deepEqual(before32.hits.map((x) => x.chapter), [10]);
+    assert.equal(before32.omitted, 0);
+
+    const before33 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 33, [{ names: ['小林'] }], history);
+    assert.deepEqual(before33.hits.map((x) => x.chapter), [10, 32]);
+    assert.equal(before33.omitted, 0);
+
+    const before55 = c.findFactFollowUps('小林保管仓库钥匙。', 3, 55, [{ names: ['小林'] }], history);
+    assert.deepEqual(before55.hits.map((x) => x.chapter), [10, 32]);
+  });
+});

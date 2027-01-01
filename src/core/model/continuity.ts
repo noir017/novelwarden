@@ -388,13 +388,23 @@ export interface FactFollowUpHit<S extends StateSource = StateSource> extends St
   source: S;
 }
 
+/** 后文状态变更检索结果：命中项按章序排列，附已匹配总条数与省略条数（第 2 条）。 */
+export interface FactFollowUpResult<S extends StateSource = StateSource> {
+  checked: boolean;
+  hits: FactFollowUpHit<S>[];
+  total: number;
+  omitted: number;
+}
+
 /**
  * 一条旧事实（第 `since` 章）之后、第 `before` 章之前，同步细纲「状态变更」里讲同一件事的那几句。
  *
  * 写前简报（`context/layers/brief.ts`）与全书连续性事实核对（`views/continuityReview.ts`）共用这一份纯函数，
  * 保证两处判定一致：
  * - 事实提到已知角色时只看写他们的行，没提到人（地点、物件）全看、门槛高一档；
- * - 去掉人名再做二元 BM25 检索，按章号升序取前 `max` 句；
+ * - 去掉人名再做二元 BM25 检索；在已匹配候选中优先保留相关度最高与章序最近的各一句
+ *   （同分按章号及出现顺序从近到远；同章多句时最近一句取靠后那一句），若同一句同时满足两项，
+ *   去重后按相关度补位，最后按章序展示并如实回报 `total` / `omitted`（第 2 条）；
  * - `checked` 为 false 表示后文根本没有涉及该角色/范围的「状态变更」子句，供简报区分「不用补」与「查了没查到」。
  */
 export function findFactFollowUps<S extends StateSource>(
@@ -404,8 +414,8 @@ export function findFactFollowUps<S extends StateSource>(
   people: readonly { names: readonly string[] }[],
   sources: readonly S[],
   options: { max?: number; minTerms?: number } = {}
-): { checked: boolean; hits: FactFollowUpHit<S>[] } {
-  const max = options.max ?? FACT_FOLLOW_UP_MAX;
+): FactFollowUpResult<S> {
+  const max = Math.max(0, options.max ?? FACT_FOLLOW_UP_MAX);
   const minTerms = options.minTerms ?? FACT_FOLLOW_UP_MIN_TERMS;
   const about = people
     .map((p) => p.names.filter((n) => n.trim().length >= 2))
@@ -429,16 +439,43 @@ export function findFactFollowUps<S extends StateSource>(
     );
   const theirs = (c: FactFollowUpHit<S>): boolean => about.length === 0 || about.some((names) => stateLineIsFor(c, names));
   if (!clauses.some(theirs)) {
-    return { checked: false, hits: [] };
+    return { checked: false, hits: [], total: 0, omitted: 0 };
   }
   const names = people.flatMap((p) => p.names).filter((n) => n.trim().length >= 2);
   const query = [...names].sort((x, y) => y.length - x.length).reduce((text, n) => text.split(n).join('，'), statement);
-  const hits = createLexIndex(clauses.map((c, i) => ({ id: String(i), text: c.text })))
+  const matched = createLexIndex(clauses.map((c, i) => ({ id: String(i), text: c.text })))
     .search(query, { minTerms: about.length > 0 ? minTerms : minTerms + 1 })
-    .map((h) => Number(h.id))
-    .filter((i) => theirs(clauses[i]))
-    .slice(0, max)
-    .sort((x, y) => x - y)
-    .map((i) => clauses[i]);
-  return { checked: true, hits };
+    .map((h) => ({ idx: Number(h.id), score: h.score }))
+    .filter((m) => theirs(clauses[m.idx]));
+  if (matched.length === 0 || max === 0) {
+    return { checked: true, hits: [], total: matched.length, omitted: matched.length };
+  }
+
+  const byRelevance = [...matched].sort(
+    (a, b) => b.score - a.score || clauses[b.idx].chapter - clauses[a.idx].chapter || b.idx - a.idx
+  );
+  const latest = matched.reduce((best, cur) =>
+    clauses[cur.idx].chapter > clauses[best.idx].chapter ||
+    (clauses[cur.idx].chapter === clauses[best.idx].chapter && cur.idx > best.idx)
+      ? cur
+      : best
+  );
+
+  const chosen: number[] = [];
+  const add = (idx: number): void => {
+    if (chosen.length < max && !chosen.includes(idx)) {
+      chosen.push(idx);
+    }
+  };
+  add(byRelevance[0].idx);
+  add(latest.idx);
+  for (const m of byRelevance) {
+    if (chosen.length >= max) {
+      break;
+    }
+    add(m.idx);
+  }
+
+  const hits = chosen.sort((x, y) => x - y).map((i) => clauses[i]);
+  return { checked: true, hits, total: matched.length, omitted: matched.length - hits.length };
 }

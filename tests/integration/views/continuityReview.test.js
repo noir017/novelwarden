@@ -335,4 +335,37 @@ describe('buildContinuityReview & summarizeContinuityFacts (C1)', () => {
       '第 1 章与 brief 同口径命中第 16 章后文状态变更'
     );
   });
+
+  test('A2 钥匙样例：全书核对与 brief 同口径保留第 32 章、回报省略数并提供回正文路径', async () => {
+    const t = await makeTempProject(bundle.project, { prefix: 'c1-a2-key' });
+    dirs.push(t.dir);
+    const { project } = t;
+
+    t.write('.novelwarden/characters/小林.md', '---\nname: 小林\naliases: []\ntags: [主角]\n---\n\n# 小林\n');
+    t.write('.novelwarden/characters/小周.md', '---\nname: 小周\naliases: []\ntags: []\n---\n\n# 小周\n');
+
+    writeChapter(t, 3, {
+      title: '领钥匙',
+      body: '管事把仓库钥匙交给小林保管。',
+      facts: '- 小林保管仓库钥匙。 〔证据：「把仓库钥匙交给小林保管」〕',
+    });
+    writeChapter(t, 10, { title: '第十回', state: '- 小林：仓库钥匙仍由自己保管。' });
+    writeChapter(t, 16, { title: '第十六回', state: '- 小林：将仓库钥匙随身保管。' });
+    const ch32 = writeChapter(t, 32, { title: '归还钥匙', state: '- 小林：仓库钥匙已经交还给了管理员。' });
+    writeChapter(t, 33, { title: '第33回', state: '- 小周：听说仓库钥匙的事，与自己无关。' });
+    for (let no = 34; no <= 44; no++) {
+      writeChapter(t, no, { title: `第${no}回`, state: '- 小周：养伤期间没有外出。' });
+    }
+
+    project.invalidate();
+    const report = await bundle.continuityReview.buildContinuityReview(project);
+    assert.equal(report.followUpChanges.length, 1);
+    const entry = report.followUpChanges[0];
+    assert.equal(entry.no, 3);
+    assert.deepEqual(entry.followUps.map((f) => f.chapter), [16, 32]);
+    assert.equal(entry.followUpsOmitted, 1);
+    assert.ok(entry.followUps.every((f) => f.name === '小林'), '无关人物小周不得混入');
+    assert.equal(entry.followUps[1].chapterPath, ch32.chapterRel, '最近一次命中应附精确正文路径以便回正文核实');
+    assert.equal(entry.followUps[1].plotPath, ch32.plotRel);
+  });
 });
