@@ -934,6 +934,31 @@ describe('factEdits：单条事实增量维护（A3）', () => {
     assert.ok(plot.sections.连续性事实.includes('林昭傍晚反锁偏门后下山'));
     assert.ok(plot.sections.连续性事实.includes(HANDWRITTEN_LINE));
   });
+
+  test('不触发 project.invalidate() 时外部刚手写细纲：增量维护基于最新磁盘内容，不覆写外部手写条目', async () => {
+    // 预热 plotCache
+    const cached = await project.plotOfChapter((await project.listChapters()).find((c) => c.order === 21));
+    assert.ok(cached, '前提：细纲已进内存缓存');
+
+    // 外部直接向细纲「连续性事实」手写一条新事实，但不调用 project.invalidate()
+    const externalLine = '* 外部手写：乙盘全是木档 〔证据：「甲盘换了竹档，乙盘全是木档」〕';
+    t.write(PLOT, BASE_PLOT.replace(HANDWRITTEN_LINE, `${HANDWRITTEN_LINE}\n${externalLine}`));
+
+    // Agent 通过 read 取最新正文与细纲指纹，直接提交 factEdits（不触发 invalidate）
+    resetCtx();
+    const { textHash, plotHash } = await readHashes();
+    const r = await run({
+      chapter: 21,
+      factEdits: [{ op: 'add', statement: '林昭傍晚反锁偏门后下山', evidence: '林昭把偏门反锁后独自下山去了' }],
+      expectedTextHash: textHash,
+      expectedPlotHash: plotHash,
+    });
+    assert.equal(r.error, undefined, r.error);
+    const after = t.read(PLOT);
+    assert.ok(after.includes(HANDWRITTEN_LINE), '原有作者手写行保留');
+    assert.ok(after.includes(externalLine), '缓存未失效时外部刚手写的条目不得被旧缓存覆盖');
+    assert.ok(after.includes('- 林昭傍晚反锁偏门后下山 〔证据：「林昭把偏门反锁后独自下山去了」〕'), '本次新增条目落盘');
+  });
 });
 
 describe('有正文没细纲：照常同步', () => {

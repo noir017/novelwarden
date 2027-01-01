@@ -58,6 +58,7 @@ import { freshnessOf } from '../../model/syncFresh';
 import type { Chapter } from '../../model/types';
 import { Workspace, WsConflictError } from '../../workspace';
 import { hash, readTextIfExists } from '../../model/fs';
+import { parsePlotFile } from '../../model/plotFile';
 import {
   CONTINUITY_FACT_LIMIT,
   ContinuityFact,
@@ -626,18 +627,17 @@ async function applyIncrementalFacts(
   edits: readonly FactEdit[],
   opts: { markSynced: boolean; expectedTextHash?: string; expectedPlotHash?: string }
 ): Promise<ToolResult> {
-  const plot = await ctx.project.plotOfChapter(chapter);
-  if (!plot) {
+  // 直接按镜像路径读盘并基于同一份文本解析，确保哈希校验、增量计算与同步状态判断严格同源，不被过期 plotCache 覆盖外部修改。
+  const plotRel = ctx.project.plotPathForChapter(chapter.relPath);
+  const plotRaw = await readTextIfExists(ctx.project.pathOf(plotRel));
+  if (plotRaw === undefined) {
     return {
       text: '',
       error:
         `第 ${no} 章还没有细纲，没有可维护的连续性事实。先用 write target=plot:${no} 建好细纲，再提交 factEdits。`,
     };
   }
-  const plotRaw = await readTextIfExists(ctx.project.pathOf(plot.relPath));
-  if (plotRaw === undefined) {
-    return { text: '', error: `第 ${no} 章的细纲读不出，请作者在工程页处理。` };
-  }
+  const plot = parsePlotFile(plotRaw, plotRel);
   const nowPlotHash = hash(plotRaw);
   if (opts.expectedPlotHash !== undefined && nowPlotHash !== opts.expectedPlotHash) {
     return { text: '', error: plotMoved(no, opts.expectedPlotHash, nowPlotHash) };
