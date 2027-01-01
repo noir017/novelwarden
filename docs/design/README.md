@@ -14,6 +14,7 @@
 
 ## 迭代计划（`specs/`）
 
+- [Agent 维护全书知识的架构取舍与开发计划](specs/2027-01-01-agent-knowledge-plan.md)（讨论稿）记录实际问题、方案演变、兼容边界与分阶段交付，是否迁移取决于 [P0 验证](specs/2027-01-01-agent-knowledge-validation.md)。
 - [稿件安全与作者审稿](specs/2026-12-28-manuscript-safety-plan.md) 列出四批任务的复现步骤、交付范围与验收条件。
 - [交付记录与剩余事项核对清单](specs/2026-12-31-delivery-audit.md) 按 `main` `fd979e0f` 逐项核对 GH-2 至 GH-13 与本轮 16 件任务，区分已发版、已合入未发版与待验证项。
 
