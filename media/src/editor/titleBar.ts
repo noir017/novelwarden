@@ -14,6 +14,9 @@
  * 归编辑器的几项就是点工具栏上原来那几颗按钮（它们还在 DOM 里：宽屏上藏着，窄屏标签条的「⋯」照旧列它们）；归 view 的几组经
  * `menuGroup` 要「≡」各菜单里那几项，用同一套下拉引擎弹（`showDrop`）——不另写一套。
  *
+ * **候选稿是第四面**：它是特殊标签、不对应文件，标签给了 `chapterFace`（`store.ts`）就照章节那样画——同一组分段、状态、字数、主按钮
+ * （「采纳」）、「⋯」、‹ ›，只是内容由它给。切过来切过去控件不换、不挪地方，别在候选稿那边另画一份。
+ *
  * 新加的东西都挂在工具栏末尾、包在 span 里：别的模块往工具栏里插按钮认的是原有那几颗（`.ed-path` 后面、「还原」前面、
  * `button.primary` 前面），窄屏「⋯」只列工具栏直属的按钮。横着怎么排靠 CSS 的 `order`（editor.css）。
  *
@@ -41,7 +44,7 @@ import { flattenMenu } from './commandPaletteCore';
 import type { PaneRefs } from './paneElements';
 import { revealChat, singleEditor } from './shell';
 import { shortcutLabel } from './shortcuts';
-import type { Pane, SpecialTab } from './store';
+import type { Pane, SpecialChapterFace } from './store';
 import { activePane, announceActive, paneOwning, setActivePane, specialTabOf } from './store';
 
 /** 状态标签：说法与颜色。 */
@@ -71,6 +74,11 @@ const commandSources = new Map<Pane, () => PaletteCommand[]>();
 /** 命令面板里「标题栏」那几条：当前那一块编辑区标题栏的主按钮「▾」与「⋯」里的每一项。 */
 export function titleBarCommands(): PaletteCommand[] {
   return (activePane && commandSources.get(activePane)?.()) || [];
+}
+
+/** 各块的标题栏重画一遍（候选稿那一面的内容变了时由它叫）。 */
+export function rerenderTitleBars(): void {
+  rerenderAll();
 }
 
 function rerenderAll(): void {
@@ -214,14 +222,23 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     return file ? chapterOfFile(file.path) : undefined;
   }
 
-  prev.addEventListener('click', () => {
+  /** 正显示着的是候选稿那样的特殊标签：它给的内容。 */
+  function special(): SpecialChapterFace | undefined {
+    const id = pane.activeSpecial();
+    return id ? specialTabOf(id)?.chapterFace?.() : undefined;
+  }
+
+  const go = (step: -1 | 1) => {
     claim();
-    goChapter(-1);
-  });
-  next.addEventListener('click', () => {
-    claim();
-    goChapter(1);
-  });
+    const face = special();
+    if (face) {
+      (step < 0 ? face.prev : face.next).run?.();
+    } else {
+      goChapter(step);
+    }
+  };
+  prev.addEventListener('click', () => go(-1));
+  next.addEventListener('click', () => go(1));
 
   // ---------------------------------------------------------------- 正文｜细纲｜草稿
 
@@ -238,12 +255,12 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
   function switchFace(face: ChapterFace): void {
     const at = current();
     const file = pane.activeFile();
-    if (!at || !file || at.side === face) {
+    const entry = at?.entry ?? special()?.entry;
+    if (!entry || at?.side === face) {
       return;
     }
     claim();
-    const { entry } = at;
-    const replace = file.draft === file.text ? file.path : undefined;
+    const replace = file && file.draft === file.text ? file.path : undefined;
     const at2 = replace ? { replace } : {};
     if (face === 'chapter') {
       if (entry.chapterPath) {
@@ -275,6 +292,14 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
   }
 
   main.addEventListener('click', () => {
+    const face = special();
+    if (face) {
+      if (!main.disabled) {
+        claim();
+        face.primary.run();
+      }
+      return;
+    }
     const at = current();
     const action = main.dataset.action as ChapterAction | undefined;
     if (at && action && !main.disabled) {
@@ -328,6 +353,13 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
   }
 
   caret.addEventListener('click', (e) => {
+    const face = special();
+    if (face) {
+      e.stopPropagation();
+      claim();
+      open(face.primary.menu(), caret);
+      return;
+    }
     const at = current();
     if (!at) {
       return;
@@ -399,7 +431,7 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
   more.addEventListener('click', (e) => {
     e.stopPropagation();
     claim();
-    open(moreEntries(), more);
+    open(special()?.more() ?? moreEntries(), more);
   });
 
   /** 手机顶栏的「⋯」：接着写、重写在最前面，后面是这一条「⋯」里的那些、补全名词与「同步前先判断改动」。 */
@@ -416,6 +448,10 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
 
   /** 这一份怎么称呼：章节是「第 2 章 客栈里的女人」，别的文件是编辑器广播的称呼（「角色 · 林昭」），都没有就是文件名。 */
   function sheetTitle(): string {
+    const face = special();
+    if (face) {
+      return faceTitle(face);
+    }
     const at = current();
     if (at) {
       return at.entry.label;
@@ -451,12 +487,7 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     topMore.addEventListener('click', (e) => {
       e.stopPropagation();
       claim();
-      const special = specialHead();
-      if (special) {
-        special.more?.(topMore);
-        return;
-      }
-      open(phoneMoreEntries(), topMore);
+      open(special()?.more() ?? phoneMoreEntries(), topMore);
     });
     window.addEventListener('nf-editor-active', (e) => {
       lastLabel = e.detail.label ?? '';
@@ -464,28 +495,18 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     });
   }
 
-  /** 正显示着特殊标签（候选稿审阅）时，顶栏上写它给的。 */
-  function specialHead(): ReturnType<NonNullable<SpecialTab['phoneHead']>> | undefined {
-    const id = pane.activeSpecial();
-    return id ? specialTabOf(id)?.phoneHead?.() : undefined;
-  }
-
   function renderTop(): void {
     if (!top) {
       return;
     }
-    const special = specialHead();
-    if (special) {
-      top.title.textContent = special.title;
-      top.sub.textContent = bookName();
-      top.main.classList.add('hidden');
-      top.more.classList.toggle('hidden', !special.more);
-      return;
-    }
     const file = pane.activeFile();
     const at = file ? chapterOfFile(file.path) : undefined;
+    const face = special();
     const book = bookName();
-    if (at) {
+    if (face) {
+      top.title.textContent = face.title || faceTitle(face);
+      top.sub.textContent = [book, face.no !== undefined ? `第 ${face.no} 章` : ''].filter(Boolean).join(' · ');
+    } else if (at) {
       top.title.textContent = at.entry.title || at.entry.label;
       top.sub.textContent = [book, `第 ${at.entry.no} 章`].filter(Boolean).join(' · ');
     } else {
@@ -494,11 +515,11 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
       top.title.textContent = empty ? 'Novelwarden' : lastLabel || file?.path.split('/').pop() || '正文';
       top.sub.textContent = book;
     }
-    top.main.classList.toggle('hidden', !at);
+    top.main.classList.toggle('hidden', !at && !face);
     top.main.textContent = main.textContent;
     top.main.disabled = main.disabled;
     top.main.title = main.title;
-    top.more.classList.toggle('hidden', !file);
+    top.more.classList.toggle('hidden', !file && !face);
   }
 
   commandSources.set(pane, () => {
@@ -519,11 +540,16 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
   function renderSelf(): void {
     const file = pane.activeFile();
     const at = file ? chapterOfFile(file.path) : undefined;
-    bar.classList.toggle('is-chapter', !!at);
+    const face = special();
+    bar.classList.toggle('is-chapter', !!at || !!face);
     for (const part of [meta, seg, primary]) {
-      part.classList.toggle('hidden', !at);
+      part.classList.toggle('hidden', !at && !face);
     }
-    nav.classList.toggle('hidden', !at || at.side === 'draft');
+    nav.classList.toggle('hidden', !face && (!at || at.side === 'draft'));
+    if (face) {
+      renderSpecial(face);
+      return;
+    }
     if (!file || !at) {
       return;
     }
@@ -542,26 +568,7 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     words.textContent = written ? (entry.targetWords ? `${entry.wordCount} / ${entry.targetWords} 字` : `${entry.wordCount} 字`) : '';
     words.classList.toggle('hidden', !written);
 
-    for (const face of FACES) {
-      const b = segs[face];
-      const on = face === side;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-pressed', String(on));
-    }
-    segs.chapter.disabled = !entry.chapterPath && side !== 'chapter';
-    segs.chapter.title = entry.chapterPath ? '这一章的正文' : '这一章还没有正文';
-    segs.plot.disabled = !entry.plotExists && !entry.chapterPath;
-    segs.plot.title = entry.plotExists ? '这一章的细纲' : '还没有细纲：按模板建一份';
-    segs.draft.disabled = !entry.chapterPath && side !== 'draft';
-    segs.draft.title = entry.chapterPath ? '这一章的草稿（还没有就建一份）' : '有了正文才有草稿';
-
-    const cands = candidatesForChapterEntry(entry);
-    candSeg.hidden = cands.length === 0;
-    if (cands.length > 0) {
-      candSeg.textContent = cands.length > 1 ? `候选稿 ${cands.length}` : '候选稿';
-      candSeg.title = `只读审阅本章 ${cands.length} 份待审候选稿（不替换当前未保存编辑）`;
-      candSeg.setAttribute('aria-pressed', 'false');
-    }
+    renderSegs(entry, side, candidatesForChapterEntry(entry).length);
 
     primary.classList.toggle('split', written);
     caret.classList.toggle('hidden', !written);
@@ -582,6 +589,55 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     }
   }
 
+  /** 「正文｜细纲｜草稿｜候选稿」：哪一面亮着、哪几面点不了。 */
+  function renderSegs(entry: ChapterIndexEntry | undefined, side: ChapterFace | 'candidate', count: number): void {
+    for (const face of FACES) {
+      const b = segs[face];
+      const on = face === side;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    segs.chapter.disabled = !entry?.chapterPath && side !== 'chapter';
+    segs.chapter.title = entry?.chapterPath ? '这一章的正文' : '这一章还没有正文';
+    segs.plot.disabled = !entry?.plotExists && !entry?.chapterPath;
+    segs.plot.title = entry?.plotExists ? '这一章的细纲' : entry?.chapterPath ? '还没有细纲：按模板建一份' : '这一章还没有细纲';
+    segs.draft.disabled = !entry?.chapterPath && side !== 'draft';
+    segs.draft.title = entry?.chapterPath ? '这一章的草稿（还没有就建一份）' : '有了正文才有草稿';
+
+    const on = side === 'candidate';
+    candSeg.hidden = count === 0 && !on;
+    candSeg.textContent = count > 1 ? `候选稿 ${count}` : '候选稿';
+    candSeg.title = `只读审阅本章 ${count} 份待审候选稿（不替换当前未保存编辑）`;
+    candSeg.classList.toggle('active', on);
+    candSeg.setAttribute('aria-pressed', String(on));
+  }
+
+  /** 候选稿那一面：与上面同一批控件，内容由它给。 */
+  function renderSpecial(face: SpecialChapterFace): void {
+    refs.path.replaceChildren(el('span', 'ed-crumb ed-crumb-file', faceTitle(face)));
+    refs.path.title = '';
+    for (const [btn, to] of [[prev, face.prev], [next, face.next]] as const) {
+      btn.disabled = !to.run;
+      btn.title = to.title;
+      btn.setAttribute('aria-label', to.title);
+    }
+    pill.textContent = face.pill.text;
+    pill.className = `ed-pill ${face.pill.cls}`;
+    pill.classList.toggle('hidden', !face.pill.text);
+    words.textContent = face.words;
+    words.classList.toggle('hidden', !face.words);
+    renderSegs(face.entry, 'candidate', face.count);
+    // 「▾」露不露与正文那一面一样，切过来整组不挪位置。
+    const split = !!face.entry && isWritten(face.entry);
+    primary.classList.toggle('split', split);
+    caret.classList.toggle('hidden', !split);
+    caret.disabled = false;
+    main.textContent = face.primary.label;
+    main.title = face.primary.title;
+    main.disabled = face.primary.disabled;
+    delete main.dataset.action;
+  }
+
   renders.add(render);
   onEditorChange((ev) => {
     if (ev.pane === pane && ev.type === 'render') {
@@ -589,6 +645,10 @@ export function installTitleBar(refs: PaneRefs, pane: Pane, post: (msg: InMessag
     }
   });
   render();
+}
+
+function faceTitle(face: SpecialChapterFace): string {
+  return [face.no !== undefined ? `第 ${face.no} 章` : '', face.title].filter(Boolean).join(' ') || '候选稿';
 }
 
 /** 「‹」「›」：到头了禁用；相邻那一章还没有这一面时照样能点（点了说一句），提示里先写明。 */

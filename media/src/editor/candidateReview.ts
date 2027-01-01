@@ -5,9 +5,9 @@
  *   复用阅读字体、字号、行距、版心与主题，正文纯文本渲染（`textContent`，防 XSS），可选中、复制、滚动，不弹软键盘。
  * - **保留未保存输入**：从正文/细纲/草稿切入候选稿不关闭原文件；切回正文/细纲/草稿优先激活已打开的标签，绝不丢弃未保存内容；
  *   仅候选稿的章节将「正文」「细纲」「草稿」置灰，绝不创建空文件。
- * - **一件事只写一处**：章名在标题（手机上在页面顶栏，`phoneHead`），版本、字数、时间在版本行，稿号与交稿人只在选稿面板里；
- *   平时不出提示条，旧版、冲突、断线等要作者留意时才出。排布全归样式（`candidateReview.css`）：宽的时候各块并成一行，
- *   窄的时候标题、版本行在上，「上一章｜采纳｜下一章」在底下。
+ * - **页头不在这里画**：章名、分段、状态、字数、「采纳」、「⋯」、‹ › 都是标题栏的（`chapterFace` 给内容，`titleBar.ts` 画，与正文同一批
+ *   控件）；这里只有下面一行（选稿选版、看改动，样式同正文那一行 `.ed-subbar`）、提示条、正文与章末的翻章。
+ *   平时不出提示条，旧版、冲突、断线等要作者留意时才出。
  * - **防乱序覆盖**：每次 `requestCandidateDetail` 绑定唯一 `requestId` 与期望的 `(id, version)`；迟到或失配响应一律丢弃，
  *   标题、版本、状态和全文始终来自同一份固定版本响应。
  * - **连读与位置记忆**：按章节列表顺序跨章连读（跳过无稿章，首尾禁用，切章回阅读模式）；按工程、稿号、版号与模式记住滚动位置，
@@ -75,7 +75,8 @@ import { askDialog, isDialogOpen } from './dialog';
 import { claimRequest, newRequestId } from './replace';
 import { revealEditor } from './shell';
 import { activePane, paneOwning, panes, paneWithSpecial, registerSpecialTab } from './store';
-import type { Pane } from './store';
+import type { Pane, SpecialChapterFace } from './store';
+import { rerenderTitleBars } from './titleBar';
 
 /** 特殊标签 id。 */
 export const CANDIDATE_REVIEW_TAB = 'candidate-review';
@@ -86,16 +87,15 @@ const OP_LABEL: Record<'create' | 'write' | 'edit', string> = {
   edit: '修订',
 };
 
-/** 会弹菜单的三颗按钮（`data-cr-menu`）：按 Esc 收了菜单之后据此把焦点还回去（按钮可能已重画，不能记节点）。 */
-type ReviewMenu = 'pick' | 'compare' | 'more';
+/** 版本行上会弹面板的两颗按钮（`data-cr-menu`）。 */
+type ReviewMenu = 'pick' | 'compare';
 
 interface View {
   root: HTMLElement;
-  head: HTMLElement;
-  more: HTMLElement;
   controls: HTMLElement;
   notices: HTMLElement;
   scroll: HTMLElement;
+  body: HTMLElement;
   foot: HTMLElement;
 }
 
@@ -256,9 +256,17 @@ function currentTargetEditorBlocker(): TargetEditorBlocker | undefined {
 }
 
 function moreMenuEntries(): MenuEntry[] {
-  const discardGate = currentDiscardGate();
   const busy = !!actionFlight || !!activeConfirm;
   const entries: MenuEntry[] = [];
+  const { prev, next } = neighborStops();
+  for (const [stop, name] of [[prev, '上一章'], [next, '下一章']] as const) {
+    if (stop) {
+      entries.push({ label: `${name}候选稿`, note: `第 ${stop.no} 章`, run: () => navigateToStop(stop) });
+    }
+  }
+  if (entries.length > 0) {
+    entries.push({ label: 'sep' });
+  }
   if (selectedId && selectedVersion) {
     entries.push({
       label: '重新读取当前版本',
@@ -270,15 +278,18 @@ function moreMenuEntries(): MenuEntry[] {
     label: '刷新候选稿列表',
     run: () => requestCandidateIndexRefresh(),
   });
-  entries.push({
-    label: '放弃这份稿…',
-    disabled: !discardGate.ok,
-    detail: discardGate.ok ? '作用于整份稿及其全部版本并撤销分享，正式正文不变' : discardGate.reason,
-    run: () => {
-      void triggerAction('discard');
-    },
-  });
+  entries.push(discardEntry());
   return entries;
+}
+
+function discardEntry(): MenuEntry {
+  const gate = currentDiscardGate();
+  return {
+    label: '放弃这份稿…',
+    disabled: !gate.ok,
+    detail: gate.ok ? '作用于整份稿及其全部版本并撤销分享，正式正文不变' : gate.reason,
+    run: () => void triggerAction('discard'),
+  };
 }
 
 function moreMenuItems(): MenuItem[] {
@@ -308,10 +319,6 @@ function openReviewMenu(key: ReviewMenu, anchor: HTMLElement, title: string, ent
     const rect = anchor.getBoundingClientRect();
     fallbackMenu = { key, node: showMenuAt(fallback(), rect.left, rect.bottom) };
   }
-}
-
-function openMoreMenu(anchor: HTMLElement): void {
-  openReviewMenu('more', anchor, headingText(), moreMenuEntries(), moreMenuItems);
 }
 
 /** 下拉的项换成右键菜单的项（单选的画 ✓，第二行小字写进括号）。 */
@@ -620,7 +627,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     show,
     hide,
     menu: () => moreMenuItems(),
-    phoneHead: () => ({ title: headingText(), more: openMoreMenu }),
+    chapterFace,
   });
 
   window.addEventListener('nf-candidate-review-query', (e) => {
@@ -637,11 +644,9 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     const owner = paneWithSpecial(CANDIDATE_REVIEW_TAB);
     owner?.closeSpecial(CANDIDATE_REVIEW_TAB, { quiet: true });
     if (view) {
-      view.head.replaceChildren();
-      view.more.replaceChildren();
       view.controls.replaceChildren();
       view.notices.replaceChildren();
-      view.scroll.replaceChildren();
+      view.body.replaceChildren();
       view.foot.replaceChildren();
     }
   });
@@ -710,7 +715,8 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
   // view.js 监听先跑，等轮到这里菜单节点已被移除——因此在捕获阶段先记一笔，按 Esc 仅收菜单并把焦点还回弹它的那颗按钮，再按才退出审阅。
   const OPEN_MENU_SELECTOR = '.wb-menu-drop, .ctx-menu, .msg-menu, .wb-sheet-layer';
   let menuWasOpen = false;
-  let restoreFocusTo: ReviewMenu | undefined;
+  // 记选择器不记节点：版本行可能已重画。「⋯」是标题栏那一颗。
+  let restoreFocusTo: string | undefined;
   document.addEventListener(
     'keydown',
     (e) => {
@@ -720,8 +726,10 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
       menuWasOpen = !!document.querySelector(OPEN_MENU_SELECTOR);
       restoreFocusTo = undefined;
       if (menuWasOpen && visible()) {
-        const opened = view?.root.querySelector<HTMLElement>('[data-cr-menu].open')?.dataset.crMenu as ReviewMenu | undefined;
-        restoreFocusTo = opened ?? (fallbackMenu?.node?.isConnected ? fallbackMenu.key : undefined);
+        const keys = ['[data-cr-menu="pick"]', '[data-cr-menu="compare"]', '.ed-tb-more'];
+        restoreFocusTo =
+          keys.find((k) => host?.root.querySelector(`${k}.open`)) ??
+          (fallbackMenu?.node?.isConnected ? `[data-cr-menu="${fallbackMenu.key}"]` : undefined);
       }
     },
     true
@@ -741,7 +749,7 @@ export function installCandidateReview(postMessage: (msg: InMessage) => void): v
     if (hadMenu) {
       if (focusTo) {
         fallbackMenu = undefined;
-        view?.root.querySelector<HTMLElement>(`[data-cr-menu="${focusTo}"]`)?.focus();
+        host?.root.querySelector<HTMLElement>(focusTo)?.focus();
       }
       return;
     }
@@ -982,15 +990,13 @@ function tabTitle(): string {
   return no !== undefined ? `第 ${no} 章 · 候选稿` : '候选稿';
 }
 
-/** 页头写的章名：「第 43 章 破阵」。 */
-function headingText(): string {
-  const no = currentNo();
-  const title =
+function currentTitle(): string {
+  return (
     currentDetail?.title ??
     currentEntry()?.title ??
     (activeTarget && activeTarget.kind !== 'candidate' ? activeTarget.title : undefined) ??
-    '';
-  return no !== undefined ? (title ? `第 ${no} 章 ${title}` : `第 ${no} 章`) : title || '候选稿';
+    ''
+  );
 }
 
 function currentList(): CandidateIndexEntry[] {
@@ -1278,17 +1284,17 @@ function ensureView(pane: Pane): View {
   }
   if (!view) {
     const root = el('div', 'cr hidden');
-    const head = el('div', 'cr-head');
-    const more = el('div', 'cr-more');
-    const controls = el('div', 'cr-controls');
+    const controls = el('div', 'ed-subbar cr-controls');
     const notices = el('div', 'cr-notices');
     const scroll = el('div', 'cr-scroll');
+    const body = el('div', 'cr-main');
     const foot = el('div', 'cr-foot');
+    scroll.append(body, foot);
     scroll.addEventListener('scroll', () => {
       saveCurrentScroll();
     });
-    root.append(head, controls, more, notices, scroll, foot);
-    view = { root, head, more, controls, notices, scroll, foot };
+    root.append(controls, notices, scroll);
+    view = { root, controls, notices, scroll, body, foot };
   }
   if (view.root.parentElement !== stage) {
     stage.appendChild(view.root);
@@ -1334,31 +1340,6 @@ function openFilePreservingDraft(path: string): void {
   }
   const paneId = host?.id ?? 'main';
   post({ type: 'openEditor', path, pane: paneId });
-}
-
-function switchToFace(face: 'chapter' | 'plot' | 'draft', entry: ChapterIndexEntry | undefined): void {
-  if (!entry) {
-    return;
-  }
-  if (face === 'chapter') {
-    if (entry.chapterPath) {
-      openFilePreservingDraft(entry.chapterPath);
-    }
-    return;
-  }
-  if (face === 'plot') {
-    if (entry.plotExists && entry.plotPath) {
-      openFilePreservingDraft(entry.plotPath);
-    }
-    return;
-  }
-  if (entry.draftPath && paneOwning(entry.draftPath)) {
-    paneOwning(entry.draftPath)!.activate(entry.draftPath, { focus: true });
-    return;
-  }
-  if (entry.chapterPath) {
-    post({ type: 'openDraft', path: entry.chapterPath, pane: host?.id ?? 'main' });
-  }
 }
 
 // ---------------------------------------------------------------- 渲染
@@ -1415,71 +1396,50 @@ function render(): void {
   if (!view || !visible()) {
     return;
   }
-  renderHead(view.head);
-  renderMore(view.more);
   renderControls(view.controls);
   renderNotices(view.notices);
-  renderBody(view.scroll);
+  // 章末那一行先画好再放正文：恢复滚动位置时高度要对。
   renderFooter(view.foot);
+  renderBody(view.body, view.scroll);
   syncCompareNav(view.controls);
+  rerenderTitleBars();
 }
 
-function renderHead(container: HTMLElement): void {
-  container.replaceChildren();
-  const chapter = resolveChapterEntry();
-  const heading = headingText();
-  const title = el('span', 'cr-title', heading);
-  title.title = heading;
-
-  const seg = el('span', 'ed-seg cr-seg');
-  seg.setAttribute('role', 'group');
-  seg.setAttribute('aria-label', '正文、细纲、草稿、候选稿');
-
-  const btnChapter = el('button', 'ed-seg-btn', '正文');
-  btnChapter.type = 'button';
-  btnChapter.dataset.face = 'chapter';
-  btnChapter.disabled = !chapter?.chapterPath;
-  btnChapter.title = chapter?.chapterPath ? '切回正式正文（保留未保存修改）' : '这一章还没有正式正文';
-  btnChapter.addEventListener('click', () => switchToFace('chapter', chapter));
-
-  const btnPlot = el('button', 'ed-seg-btn', '细纲');
-  btnPlot.type = 'button';
-  btnPlot.dataset.face = 'plot';
-  btnPlot.disabled = !(chapter?.plotExists && chapter?.plotPath);
-  btnPlot.title = chapter?.plotExists ? '切回细纲（保留未保存修改）' : '这一章还没有细纲';
-  btnPlot.addEventListener('click', () => switchToFace('plot', chapter));
-
-  const btnDraft = el('button', 'ed-seg-btn', '草稿');
-  btnDraft.type = 'button';
-  btnDraft.dataset.face = 'draft';
-  btnDraft.disabled = !chapter?.chapterPath;
-  btnDraft.title = chapter?.chapterPath ? '切回草稿' : '有了正式正文才有草稿';
-  btnDraft.addEventListener('click', () => switchToFace('draft', chapter));
-
-  // 与标题栏上那颗同一个写法：不止一份稿时带上份数。
-  const count = currentList().length;
-  const btnCand = el('button', 'ed-seg-btn active', count > 1 ? `候选稿 ${count}` : '候选稿');
-  btnCand.type = 'button';
-  btnCand.dataset.face = 'candidate';
-  btnCand.setAttribute('aria-pressed', 'true');
-
-  seg.append(btnChapter, btnPlot, btnDraft, btnCand);
-  container.append(title, seg);
-}
-
-/** 「⋯」：手机上藏着（样式），用页面顶栏那一颗（`phoneHead`）。 */
-function renderMore(container: HTMLElement): void {
-  const btn = el('button', 'icon-btn cr-more-btn', '⋯');
-  btn.type = 'button';
-  btn.title = '更多操作（含放弃这份稿）';
-  btn.dataset.crMenu = 'more';
-  btn.setAttribute('aria-label', '更多操作');
-  btn.setAttribute('aria-haspopup', 'menu');
-  btn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    openMoreMenu(btn);
-  });
-  container.replaceChildren(btn);
+/** 标题栏上这一面写什么（控件是标题栏的，与正文同一批）。 */
+function chapterFace(): SpecialChapterFace {
+  const gate = currentApplyGate();
+  const state = stateWord();
+  const words = currentDetail?.words ?? currentEntry()?.words;
+  const { prev, next } = neighborStops();
+  const step = (stop: CandidateReviewStop | undefined, name: string) =>
+    stop
+      ? { title: `${name}候选稿：第 ${stop.no} 章${stop.title ? ` ${stop.title}` : ''}`, run: () => navigateToStop(stop) }
+      : { title: `没有${name}候选稿了` };
+  return {
+    no: currentNo(),
+    title: currentTitle(),
+    entry: resolveChapterEntry(),
+    count: currentList().length,
+    pill: { text: state.text, cls: state.cls === 'ok' ? 'ok' : state.cls === 'info' ? 'idle' : 'warn' },
+    words: words !== undefined ? `${words} 字` : '',
+    primary: {
+      label: actionFlight?.action === 'apply' ? '采纳中…' : '采纳',
+      title: !gate.ok
+        ? gate.reason
+        : currentDetail?.mode === 'new' || currentDetail?.baseHash === 'absent'
+          ? '采纳为正文：确认后将此版本创建为正式正文'
+          : '采纳为正文：确认后将此版本替换已保存正文（写入前会保存原稿）',
+      disabled: !gate.ok,
+      run: () => void triggerAction('apply'),
+      menu: () => [
+        { label: '采纳为正文', disabled: !gate.ok, detail: gate.ok ? undefined : gate.reason, run: () => void triggerAction('apply') },
+        discardEntry(),
+      ],
+    },
+    more: moreMenuEntries,
+    prev: step(prev, '上一章'),
+    next: step(next, '下一章'),
+  };
 }
 
 /** 弹面板的那颗「第 5 版 ▾」。 */
@@ -1534,7 +1494,7 @@ function stateWord(): { text: string; cls: 'ok' | 'info' | 'warn' | 'error' } {
   return { text: st.label || '最新', cls: st.cls };
 }
 
-/** 版本行：阅读时是「第 5 版 ▾ 最新 · 字数 · 时间」，对比时原地换成「对比第 4 版 ▾」与逐处跳转。 */
+/** 版本行：阅读时是「第 5 版 ▾ 时间」（状态与字数在标题栏上），对比时原地换成「对比第 4 版 ▾」与逐处跳转。 */
 function renderControls(container: HTMLElement): void {
   container.replaceChildren();
   if (!selectedId || !selectedVersion) {
@@ -1548,12 +1508,12 @@ function renderControls(container: HTMLElement): void {
     container.appendChild(menuButton('compare', against, '换一个对比对象', `第 ${detail.version} 版跟哪一份比`, () => compareMenuEntries(detail)));
 
     const nav = el('div', 'cr-diff-nav');
-    const prevChangeBtn = el('button', 'chip-btn cr-diff-prev', '↑');
+    const prevChangeBtn = el('button', 'ed-tool-btn cr-diff-prev', '↑');
     prevChangeBtn.type = 'button';
     prevChangeBtn.title = '上一处改动';
     prevChangeBtn.setAttribute('aria-label', '上一处改动');
     prevChangeBtn.addEventListener('click', () => stepDiff(-1));
-    const nextChangeBtn = el('button', 'chip-btn cr-diff-next', '↓');
+    const nextChangeBtn = el('button', 'ed-tool-btn cr-diff-next', '↓');
     nextChangeBtn.type = 'button';
     nextChangeBtn.title = '下一处改动';
     nextChangeBtn.setAttribute('aria-label', '下一处改动');
@@ -1564,22 +1524,11 @@ function renderControls(container: HTMLElement): void {
     const version = [draftName(), `第 ${selectedVersion} 版`].filter(Boolean).join(' · ');
     container.appendChild(menuButton('pick', version, '选择稿件和版本', '选一版来读', pickMenuEntries));
 
-    const meta = el('span', 'cr-meta');
-    const state = stateWord();
-    if (state.text) {
-      meta.appendChild(el('span', `cr-pill is-${state.cls}`, state.text));
-    }
-    const facts = detail ? [formatCount(detail.words), formatTime(detail.at)].filter(Boolean).join(' · ') : '';
-    if (facts) {
-      meta.appendChild(el('span', 'cr-facts', facts));
-    }
-    // 窄的时候尾巴会省略，悬停看全。
-    meta.title = [state.text, facts].filter(Boolean).join(' · ');
-    container.appendChild(meta);
+    container.appendChild(el('span', 'cr-meta', detail ? formatTime(detail.at) : ''));
   }
 
   const canCompare = !!detail && hasComparisonOption(detail);
-  const modeBtn = el('button', `chip-btn cr-mode-btn${comparing ? ' active' : ''}`, comparing ? '看全文' : '看改动');
+  const modeBtn = el('button', 'chip-btn cr-mode-btn', comparing ? '看全文' : '看改动');
   modeBtn.type = 'button';
   modeBtn.dataset.mode = comparing ? 'read' : 'compare';
   modeBtn.disabled = !comparing && !canCompare;
@@ -1777,7 +1726,7 @@ function computeBodySig(): string {
   return `read:${currentDetail.id}@${currentDetail.version}:${currentDetail.fileHash}`;
 }
 
-function renderBody(container: HTMLElement): void {
+function renderBody(container: HTMLElement, scroll: HTMLElement): void {
   const nextSig = computeBodySig();
   if (nextSig === renderedBodySig && container.firstElementChild) {
     return;
@@ -1800,7 +1749,7 @@ function renderBody(container: HTMLElement): void {
   if (viewMode === 'compare') {
     renderCompareBody(container, currentDetail);
     if (currentComparison && selectedId && selectedVersion) {
-      container.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'compare')) ?? 0;
+      scroll.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'compare')) ?? 0;
     }
     return;
   }
@@ -1814,68 +1763,38 @@ function renderBody(container: HTMLElement): void {
   body.textContent = currentDetail.text;
   container.appendChild(body);
   if (selectedId && selectedVersion) {
-    container.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'read')) ?? 0;
+    scroll.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'read')) ?? 0;
   }
 }
 
-/** 「‹ 第 42 章｜采纳为正文｜下一章 ›」：只有这一章有稿时不画翻章的两颗，没有稿时不画采纳。 */
-function renderFooter(container: HTMLElement): void {
-  container.replaceChildren();
+/** 前后各是哪一章有待审稿。 */
+function neighborStops(): { prev?: CandidateReviewStop; next?: CandidateReviewStop } {
   const stops = candidateReviewStops(chapterIndex(), candidateReviewIndex());
   const currentKey = activeTarget ? stopKeyOfTarget(activeTarget) : undefined;
   let idx = currentKey ? stops.findIndex((s) => s.key === currentKey) : -1;
   if (idx < 0 && selectedId) {
     idx = stops.findIndex((s) => s.entries.some((e) => e.id === selectedId));
   }
-  const prevStop = idx > 0 ? stops[idx - 1] : undefined;
-  const nextStop = idx >= 0 && idx < stops.length - 1 ? stops[idx + 1] : undefined;
-  const parts: HTMLElement[] = [];
-
-  if (prevStop || nextStop) {
-    parts.push(stopButton('prev', prevStop));
-  }
-  if (selectedId) {
-    parts.push(applyButton());
-  }
-  if (prevStop || nextStop) {
-    parts.push(stopButton('next', nextStop));
-  }
-  setHidden(container, parts.length === 0);
-  container.append(...parts);
+  return idx < 0 ? {} : { prev: stops[idx - 1], next: stops[idx + 1] };
 }
 
-function stopButton(side: 'prev' | 'next', stop: CandidateReviewStop | undefined): HTMLButtonElement {
-  const name = stop ? `第 ${stop.no} 章` : side === 'prev' ? '上一章' : '下一章';
-  const btn = el('button', `chip-btn cr-nav-btn cr-nav-${side}`, side === 'prev' ? `‹ ${name}` : `${name} ›`);
-  btn.type = 'button';
-  btn.disabled = !stop;
-  btn.title = stop
-    ? `${side === 'prev' ? '上一章' : '下一章'}候选稿：第 ${stop.no} 章${stop.title ? ` ${stop.title}` : ''}`
-    : side === 'prev'
-      ? '已是第一章有待审候选稿的章节'
-      : '已是最后一章有待审候选稿的章节';
-  btn.setAttribute('aria-label', btn.title);
-  if (stop) {
-    btn.addEventListener('click', () => navigateToStop(stop));
-  }
-  return btn;
+/** 章末：读完接着看上一章、下一章的候选稿（跟着正文滚，不占一栏）。 */
+function renderFooter(container: HTMLElement): void {
+  const { prev, next } = neighborStops();
+  const parts = [
+    ...(prev ? [stopButton('prev', prev)] : []),
+    ...(next ? [stopButton('next', next)] : []),
+  ];
+  setHidden(container, parts.length === 0 || !currentDetail);
+  container.replaceChildren(...parts);
 }
 
-function applyButton(): HTMLButtonElement {
-  const gate = currentApplyGate();
-  const applying = actionFlight?.action === 'apply';
-  const btn = el('button', 'primary cr-apply-btn', applying ? '正在采纳…' : '采纳为正文');
+function stopButton(side: 'prev' | 'next', stop: CandidateReviewStop): HTMLButtonElement {
+  const text = side === 'prev' ? `‹ 第 ${stop.no} 章候选稿` : `第 ${stop.no} 章候选稿 ›`;
+  const btn = el('button', `chip-btn cr-nav-btn cr-nav-${side}`, text);
   btn.type = 'button';
-  btn.disabled = !gate.ok;
-  btn.title = !gate.ok
-    ? gate.reason
-    : currentDetail?.mode === 'new' || currentDetail?.baseHash === 'absent'
-      ? '确认后将此版本创建为正式正文'
-      : '确认后将此版本替换已保存正文（写入前会保存原稿）';
-  btn.setAttribute('aria-label', applying ? '正在采纳为正文' : '采纳为正文');
-  btn.addEventListener('click', () => {
-    void triggerAction('apply');
-  });
+  btn.title = `${side === 'prev' ? '上一章' : '下一章'}候选稿：第 ${stop.no} 章${stop.title ? ` ${stop.title}` : ''}`;
+  btn.addEventListener('click', () => navigateToStop(stop));
   return btn;
 }
 

@@ -817,7 +817,7 @@ export function createPane(
 
     const showing = previewing(file);
     setHidden(el.welcome, !!file || !!shownSpecial);
-    setHidden(el.toolbar, !file);
+    setHidden(el.toolbar, !file && !(shownSpecial && specialTabOf(shownSpecial)?.chapterFace));
     setHidden(el.area, !file || showing);
     setHidden(el.preview, !file || !showing);
 

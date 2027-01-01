@@ -8,7 +8,8 @@
  */
 import { announceEditorActive, projectStorageKey, toast } from '../globals';
 import type { MenuItem } from '../globals';
-import type { EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
+import type { ChapterIndexEntry, EditorFileView, EditorOpenIntent, InMessage } from '../protocol';
+import type { MenuEntry } from '../view/menubar';
 import type { TextSelection } from './history';
 import type { CarriedDraft, FileView, OpenFile, PaneId, RecoverySource } from './paneElements';
 import { syncStatusDock } from './paneElements';
@@ -190,10 +191,26 @@ export interface SpecialTab {
   hide(pane: Pane): void;
   /** 标签右键「关闭」之后的那几项。 */
   menu?(pane: Pane): MenuItem[];
-  /** 手机顶栏上正文页那一组：标题（不给就用标签上的）与「⋯」点了弹什么（不给就没有「⋯」）。 */
-  phoneHead?(): { title: string; more?: (anchor: HTMLElement) => void };
+  /** 它就是某一章的一面（候选稿）：标题栏照正文、细纲、草稿那样画，内容由它给（`titleBar.ts`）。 */
+  chapterFace?(): SpecialChapterFace;
   /** 不进刷新恢复（「版本」的对比标签：看的是哪两版只在这一页里记着，刷新之后没有可画的）。 */
   readonly transient?: boolean;
+}
+
+/** 特殊标签当作某一章的一面时，标题栏要的那几样。控件、大小、位置都归标题栏，这里只给内容。 */
+export interface SpecialChapterFace {
+  no?: number;
+  title: string;
+  /** 这一章的正式条目；只有候选稿、还没建章时没有（另外三面置灰）。 */
+  entry?: ChapterIndexEntry;
+  /** 这一章有几份候选稿。 */
+  count: number;
+  pill: { text: string; cls: 'ok' | 'warn' | 'idle' };
+  words: string;
+  primary: { label: string; title: string; disabled: boolean; run: () => void; menu: () => MenuEntry[] };
+  more: () => MenuEntry[];
+  prev: { title: string; run?: () => void };
+  next: { title: string; run?: () => void };
 }
 
 const specialTabs = new Map<string, SpecialTab>();

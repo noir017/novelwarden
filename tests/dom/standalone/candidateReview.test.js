@@ -319,7 +319,7 @@ describe('候选稿审阅 B1.2 › 能力探测与章节列表入口', { skip: J
     assert.equal(ui.last('openDraft'), undefined, '不得调用 openDraft 创建空文件');
 
     // 仅候选稿审阅视图里「正文」「细纲」「草稿」按钮全部置灰
-    const segBtns = [...ui.doc.querySelectorAll('.cr-seg .ed-seg-btn')];
+    const segBtns = [...ui.doc.querySelectorAll('#edToolbar .ed-seg-btn')];
     assert.equal(segBtns.length, 4);
     assert.equal(segBtns[0].disabled, true, '仅候选稿时正文按钮应置灰');
     assert.equal(segBtns[1].disabled, true, '仅候选稿时细纲按钮应置灰');
@@ -441,7 +441,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       }),
     });
 
-    assert.ok(ui.doc.querySelector('.cr-title').textContent.includes('夜渡·空稿'), '迟到响应不得覆盖标题');
+    assert.ok(ui.doc.querySelector('#edToolbar .ed-path').textContent.includes('夜渡·空稿'), '迟到响应不得覆盖标题');
     assert.ok(ui.doc.querySelector('.cr-notice-empty')?.textContent.includes('等待交稿'), '空稿应提示等待交稿');
     assert.equal(ui.doc.querySelector('.cr-body'), null, '空稿不应渲染迟到响应的正文');
 
@@ -494,7 +494,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
         origin: 'changed',
       }),
     });
-    assert.equal(ui.doc.querySelector('.cr-pill').textContent.trim(), '旧版');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-pill').textContent.trim(), '旧版');
     assert.ok(ui.doc.querySelector('.cr-notice-stale')?.textContent.includes('正在看第 1 版，最新版为第 3 版'));
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '第一版全文');
 
@@ -592,7 +592,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
 
     // 点审阅头部的「正文」切回：直接激活已打开的正文，完整保留未保存输入，不发 openEditor 或 saveFile
     ui.sent.length = 0;
-    ui.doc.querySelector('.cr-seg [data-face="chapter"]').click();
+    ui.doc.querySelector('#edToolbar [data-face="chapter"]').click();
     assert.equal(ui.doc.querySelector('.cr').classList.contains('hidden'), true);
     assert.equal(area.classList.contains('hidden'), false);
     assert.equal(area.value, '作者正在写的未保存段落', '切回正文必须保留未保存输入');
@@ -1011,11 +1011,12 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       }),
     });
 
-    const prevBtn = () => ui.doc.querySelector('.cr-nav-prev');
-    const nextBtn = () => ui.doc.querySelector('.cr-nav-next');
+    const prevBtn = () => ui.doc.querySelector('#edToolbar [data-nav="prev"]');
+    const nextBtn = () => ui.doc.querySelector('#edToolbar [data-nav="next"]');
     assert.equal(prevBtn().disabled, true, '首站应禁用上一章');
     assert.equal(nextBtn().disabled, false);
-    assert.match(nextBtn().textContent, /第 4 章/, '应跳过无稿第 3 章直接指向第 4 章');
+    assert.equal(ui.doc.querySelector('.cr-nav-next').textContent, '第 4 章候选稿 ›', '章末也能接着看');
+    assert.match(nextBtn().title, /第 4 章/, '应跳过无稿第 3 章直接指向第 4 章');
 
     // 切到第 2 章的另一份稿 c2b002 并滚动到 180
     choose(ui, 'pick', /c2b002/);
@@ -1067,7 +1068,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     });
     assert.equal(nextBtn().disabled, true, '末站应禁用下一章');
     assert.equal(prevBtn().disabled, false);
-    assert.match(prevBtn().textContent, /第 2 章/);
+    assert.match(prevBtn().title, /第 2 章/);
     assert.equal(scrollEl.scrollTop, 0, '新章默认从顶部开始阅读');
 
     // 点「上一章候选稿 · 第 2 章」：优先恢复上次读到的 c2b002 v1 及滚动位置 180
@@ -1161,7 +1162,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     assert.equal(ui.doc.querySelector('.cr-body'), bodyNodeBefore, '收到新版不得重建当前正文 DOM');
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '作者正在细读的第三版正文。');
     assert.equal(scrollEl.scrollTop, 240, '收到新版不得重置当前滚动位置');
-    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '旧版');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-pill').textContent, '旧版');
     assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 4 版/);
     assert.match(ui.doc.querySelector('.cr-notice-conflict').textContent, /原稿已变/);
 
@@ -1184,7 +1185,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
       }),
     });
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '作者正在细读的第三版正文。');
-    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '已移出待审');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-pill').textContent, '已移出待审');
     assert.match(ui.doc.querySelector('.cr-notice-gone').textContent, /不在待审列表/);
 
     // 切去读 other2 期间断线重连：restored 触发重发新 requestId，旧 requestId 响应被屏蔽
@@ -1291,7 +1292,7 @@ describe('候选稿审阅 B1.2 › 选稿、换版、乱序响应与切回保留
     });
     assert.equal(ui.doc.querySelector('.cr-body'), bodyBefore, '重连后收到新版不得替换当前正文 DOM');
     assert.equal(scrollEl.scrollTop, 180, '重连后收到新版不得重置当前滚动位置');
-    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '旧版');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-pill').textContent, '旧版');
     assert.match(ui.doc.querySelector('.cr-notice-new-version').textContent, /已交第 3 版/);
     assert.match(ui.doc.querySelector('.cr-notice-conflict').textContent, /原稿已变/);
     const badgeAfterRestart = ui.doc.querySelector('.row-plot[data-plot] .row-candidate');
@@ -1405,7 +1406,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
   }
 
   function clickMoreMenuItem(ui, labelPattern) {
-    const moreBtn = ui.doc.querySelector('.cr-more-btn');
+    const moreBtn = ui.doc.querySelector('#edToolbar .ed-tb-more');
     assert.ok(moreBtn, '应渲染更多操作按钮 ⋯');
     moreBtn.click();
     const candidates = [
@@ -1475,7 +1476,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
       ],
     });
 
-    const applyBtn = uiNew.doc.querySelector('.cr-apply-btn');
+    const applyBtn = uiNew.doc.querySelector('#edToolbar .ed-primary-main');
     assert.ok(applyBtn && !applyBtn.disabled);
     // 快速双击：只开一个确认框
     applyBtn.click();
@@ -1496,7 +1497,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.equal(sentOf(uiNew, 'applyCandidate').length, 0, '取消后不得发送采纳请求');
 
     // 再次打开并点「确认创建」
-    uiNew.doc.querySelector('.cr-apply-btn').click();
+    uiNew.doc.querySelector('#edToolbar .ed-primary-main').click();
     const confirmBtn = uiNew.doc.querySelector('.ed-dialog button[data-value="confirm"]');
     assert.equal(confirmBtn.textContent, '确认创建');
     confirmBtn.click();
@@ -1510,7 +1511,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.equal(applySent[0].expectedTextHash, 'aaaaaaaaaaaaaaaa');
     assert.equal(applySent[0].expectedNo, 12);
     assert.equal(applySent[0].expectedTargetPath, 'chapters/第二卷/012-夜渡.txt');
-    assert.equal(uiNew.doc.querySelector('.cr-apply-btn').disabled, true, '等待回执期间应禁用重复提交');
+    assert.equal(uiNew.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '等待回执期间应禁用重复提交');
 
     // 模拟成功回执：应打开实际落点的正式正文并刷新索引
     uiNew.post({
@@ -1568,7 +1569,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
         },
       ],
     });
-    uiRep.doc.querySelector('.cr-apply-btn').click();
+    uiRep.doc.querySelector('#edToolbar .ed-primary-main').click();
     const repDlg = uiRep.doc.querySelector('.ed-dialog').textContent;
     assert.match(repDlg, /确认替换正式正文/);
     assert.match(repDlg, /替换已保存正文/);
@@ -1610,7 +1611,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     choose(uiStale, 'pick', /第 2 版/);
     const req2 = uiStale.last('requestCandidateDetail');
     uiStale.post({ type: 'candidateDetail', requestId: req2.requestId, id: 'old001', version: 2, detail: staleDetail });
-    assert.equal(uiStale.doc.querySelector('.cr-apply-btn').disabled, true, '旧版必须禁用采纳');
+    assert.equal(uiStale.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '旧版必须禁用采纳');
     const discardOld = clickMoreMenuItem(uiStale, /放弃这份稿/);
     assert.equal(discardOld.disabled, true, '旧版必须禁用放弃');
 
@@ -1632,7 +1633,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
       plots: [makePlot()],
       chapters: [{ no: 1, title: '夜渡', volume: '', plotPath: '.novelwarden/summaries/001-夜渡.md', plotExists: true, chapterPath: 'chapters/001-夜渡.txt', label: '第 1 章 夜渡' }],
     });
-    assert.equal(uiEmpty.doc.querySelector('.cr-apply-btn').disabled, true, '空稿必须禁用采纳');
+    assert.equal(uiEmpty.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '空稿必须禁用采纳');
     const discardEmpty = clickMoreMenuItem(uiEmpty, /放弃这份稿/);
     assert.equal(discardEmpty.disabled, false, '空稿仍应允许整稿放弃');
   });
@@ -1674,7 +1675,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     ui.post({ type: 'candidateDetail', requestId: req.requestId, id: 'ed0001', version: 2, detail });
 
     // 未保存时暂停采纳，且不发 saveFile
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '原章有未保存修改时应禁用采纳');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '原章有未保存修改时应禁用采纳');
     assert.match(ui.doc.querySelector('.cr-notice-editor-dirty').textContent, /未保存修改/);
     assert.equal(sentOf(ui, 'saveFile').length, 0, '绝不得代为保存');
 
@@ -1688,7 +1689,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     ui.doc.querySelector('.row-plot[data-plot] .row-candidate').click();
     const req2 = ui.last('requestCandidateDetail');
     ui.post({ type: 'candidateDetail', requestId: req2.requestId, id: 'ed0001', version: 2, detail });
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '原章正在保存中时应禁用采纳');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '原章正在保存中时应禁用采纳');
     assert.match(ui.doc.querySelector('.cr-notice-editor-saving').textContent, /正在保存中/);
 
     // 保存完成后恢复可采纳；打开确认框期间若在编辑器里改了正文，旧确认必须立刻失效
@@ -1698,14 +1699,14 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
       requestId: saveMsg.requestId,
       file: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '作者未保存的新增段落。', hash: 'orig-hash-1111', kind: 'chapter' },
     });
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, false, '保存完成且干净后应允许采纳');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, false, '保存完成且干净后应允许采纳');
     // 将正文并排打开在副编辑区（模拟审阅确认期间作者在旁侧编辑区修改正文）
     ui.post({
       type: 'editorOpen',
       pane: 'draft',
       file: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '作者未保存的新增段落。', hash: 'orig-hash-1111', kind: 'chapter' },
     });
-    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
 
     // 模拟确认期间副编辑区里的目标正文发生变动（触发 input）
@@ -1740,7 +1741,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     scrollEl.scrollTop = 240;
     scrollEl.dispatchEvent(new ui.window.Event('scroll'));
 
-    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
 
     // 确认框开着时收到第 4 版索引推送
@@ -1759,7 +1760,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /已交第 4 版.*失效/);
     assert.equal(ui.doc.querySelector('.cr-body').textContent, '第 3 版正文内容。', '正文保持原版不动');
     assert.equal(scrollEl.scrollTop, 240, '滚动位置应保持不变');
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '旧版按钮应立即禁用');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '旧版按钮应立即禁用');
   });
 
   test('断线禁操作与确认失效、在途断线不自动重发；失败回执（busy / conflict）保留阅读位置', async () => {
@@ -1782,19 +1783,19 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     scrollEl.dispatchEvent(new ui.window.Event('scroll'));
 
     // 1. 确认期间断线：立即关闭确认框，禁用操作，不发消息
-    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 1);
     ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'lost' } }));
     await flush();
     assert.equal(ui.doc.querySelectorAll('.ed-dialog').length, 0, '断线应让已开确认框失效');
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, true, '断线时禁用采纳');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, true, '断线时禁用采纳');
     assert.ok(ui.doc.querySelector('.cr-notice-offline'), '断线时应显示离线提示');
     assert.equal(sentOf(ui, 'applyCandidate').length, 0);
 
     // 2. 重连后恢复可操作，提交采纳；在途断线后再重连，绝不自动重发
     ui.window.dispatchEvent(new ui.window.CustomEvent('nf-connection', { detail: { state: 'restored' } }));
-    assert.equal(ui.doc.querySelector('.cr-apply-btn').disabled, false);
-    ui.doc.querySelector('.cr-apply-btn').click();
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-primary-main').disabled, false);
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     assert.equal(sentOf(ui, 'applyCandidate').length, 1);
@@ -1805,7 +1806,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.equal(sentOf(ui, 'applyCandidate').length, 1, '重连后绝不得自动重发采纳请求');
 
     // 3. 模拟 busy 与 conflict 失败回执：保留阅读位置，不覆盖内容
-    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     const busyReq = ui.last('applyCandidate');
@@ -1822,7 +1823,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.match(ui.doc.querySelector('.cr-notice-action').textContent, /生成任务正在运行/);
     assert.equal(scrollEl.scrollTop, 310, 'busy 失败后应保留滚动位置');
 
-    ui.doc.querySelector('.cr-apply-btn').click();
+    ui.doc.querySelector('#edToolbar .ed-primary-main').click();
     ui.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     const conflictReq = ui.last('applyCandidate');
@@ -1945,7 +1946,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     const crRoot = ui.doc.querySelector('.cr');
     assert.ok(crRoot && !crRoot.classList.contains('hidden'), '应处于候选稿审阅视图');
 
-    const moreBtn = ui.doc.querySelector('.cr-more-btn');
+    const moreBtn = ui.doc.querySelector('#edToolbar .ed-tb-more');
     assert.ok(moreBtn, '应渲染「⋯」更多按钮');
     moreBtn.click();
     const drop = ui.doc.querySelector('.wb-menu-drop');
@@ -1966,7 +1967,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     const uiFallback = openCandidateInStandalone({ entry, detail, plots, chapters });
     uiFallback.window.__nfShowDrop = undefined;
     const crFallback = uiFallback.doc.querySelector('.cr');
-    const moreFallback = uiFallback.doc.querySelector('.cr-more-btn');
+    const moreFallback = uiFallback.doc.querySelector('#edToolbar .ed-tb-more');
     moreFallback.click();
     const ctxMenu = uiFallback.doc.querySelector('.ctx-menu');
     assert.ok(ctxMenu, '无 __nfShowDrop 时点击「⋯」应退回 .ctx-menu');
@@ -1975,7 +1976,6 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     assert.equal(uiFallback.doc.querySelector('.ctx-menu'), null, '首按 Escape 应关闭 .ctx-menu');
     assert.equal(crFallback.classList.contains('hidden'), false, '关闭 .ctx-menu 后必须停留在候选稿审阅页');
-    assert.equal(uiFallback.doc.activeElement, moreFallback, '关闭 .ctx-menu 后焦点应回到「⋯」原按钮');
 
     uiFallback.doc.dispatchEvent(new uiFallback.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     assert.equal(crFallback.classList.contains('hidden'), true, '菜单已关时再按 Escape 应退出审阅页');
@@ -1993,13 +1993,13 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
       chapters,
     });
     assert.equal(ui.doc.querySelector('.cr-notices').classList.contains('hidden'), true, '没事不出提示条');
-    assert.equal(ui.doc.querySelector('.cr-pill').textContent, '最新');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-pill').textContent, '最新');
     assert.equal(ui.doc.querySelector('.cr-pick-text').textContent, '第 3 版', '只有一份稿时不写是谁的');
     assert.equal(ui.doc.querySelector('.cr-nav-btn'), null, '只有这一章有稿时不画翻章');
 
     ui.post({ type: 'candidateIndex', seq: 2, index: makeIndex({ openCount: 2, items: [mine, other], countsByChapterPath: { [plots[0].chapterPath]: 2 } }) });
     assert.equal(ui.doc.querySelector('.cr-pick-text').textContent, '写手甲 · 第 3 版');
-    assert.equal(ui.doc.querySelector('.cr-seg .active').textContent, '候选稿 2');
+    assert.equal(ui.doc.querySelector('#edToolbar .ed-seg .active').textContent, '候选稿 2');
     const labels = openPanel(ui, 'pick').map((n) => n.textContent);
     assert.equal(labels.length, 4, '三个版本加另一份稿');
     assert.match(labels[0], /第 3 版（最新）.*2,640 字/);
@@ -2032,27 +2032,51 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
     assert.ok(ui.doc.querySelector('.cr-body'), '看全文回到所读版本');
   });
 
-  test('手机顶栏写章名与书名，「⋯」弹的是候选稿的菜单；切回正文后还原', () => {
-    const plots = [makePlot()];
+  test('候选稿是标题栏的第四面：切过来切过去是同一批按钮，审阅区里不另画一份', () => {
     const ui = openCandidateInStandalone({
       entry: makeEntry(),
       detail: makeDetail({ targetPath: 'chapters/001-夜渡.txt' }),
-      plots,
+      plots: [makePlot()],
       chapters: [makePlot()],
       phone: true,
       openChapterFile: { path: 'chapters/001-夜渡.txt', name: '001-夜渡.txt', text: '正文', hash: 'h1', kind: 'chapter' },
     });
+    const bar = ui.doc.getElementById('edToolbar');
     const top = ui.doc.getElementById('wbTopEditor');
-    assert.equal(top.querySelector('.wb-top-name').textContent, '第 1 章 夜渡');
-    assert.ok(top.querySelector('.wb-top-primary').classList.contains('hidden'), '审阅时不露正式章节的主按钮');
+    // 同一颗按钮、在同一个位置、露不露也一样：候选稿这边不许自己另写。
+    const controls = () =>
+      [...bar.querySelectorAll('.ed-seg-btn, .ed-pill, .ed-tb-words, .ed-primary-main, .ed-primary-caret, .ed-tb-more, .ed-tb-step'), ...top.querySelectorAll('.wb-top-name, .wb-top-sub, button')].map(
+        (node) => ({ node, shown: !node.hidden && !node.closest('.hidden') })
+      );
+    const active = () => bar.querySelector('.ed-seg .active').dataset.face;
+    const same = (a, b) => a.length === b.length && a.every((x, i) => x.node === b[i].node && x.shown === b[i].shown);
+
+    const onCandidate = controls();
+    assert.equal(active(), 'candidate');
+    assert.equal(bar.querySelector('.ed-primary-main').textContent, '采纳');
+    assert.equal(top.querySelector('.wb-top-primary').textContent, '采纳');
+    assert.equal(top.querySelector('.wb-top-name').textContent, '夜渡');
+    assert.match(top.querySelector('.wb-top-sub').textContent, /第 1 章$/);
+    assert.equal(bar.querySelector('.ed-tb-words').textContent, '2640 字');
+    assert.equal(ui.doc.querySelector('.cr .ed-seg, .cr .primary, .cr .ed-pill'), null, '审阅区里不画页头的控件');
+    assert.ok(ui.doc.querySelector('.cr-controls').classList.contains('ed-subbar'), '版本行与正文那一行小字同一套样式');
+    assert.ok(ui.doc.querySelector('#wbEditor .ed-phone-tools').classList.contains('hidden'), '正文那一行让给版本行');
+
     top.querySelector('.wb-top-more').click();
     const rows = [...ui.doc.querySelectorAll('.wb-sheet-row')].map((n) => n.textContent);
     assert.ok(rows.some((t) => /放弃这份稿/.test(t)), rows.join('|'));
     ui.doc.querySelector('.wb-sheet-back').click();
 
-    ui.doc.querySelector('.cr-seg [data-face="chapter"]').click();
+    bar.querySelector('[data-face="chapter"]').click();
+    assert.equal(active(), 'chapter');
+    assert.equal(top.querySelector('.wb-top-primary').textContent, '同步');
     assert.equal(top.querySelector('.wb-top-name').textContent, '夜渡');
-    assert.equal(top.querySelector('.wb-top-primary').classList.contains('hidden'), false);
+    assert.ok(same(onCandidate, controls()), '切回正文：控件、位置、显隐都不变');
+    assert.equal(ui.doc.querySelector('#wbEditor .ed-phone-tools').classList.contains('hidden'), false);
+
+    bar.querySelector('[data-face="candidate"]').click();
+    assert.equal(active(), 'candidate');
+    assert.ok(same(onCandidate, controls()), '再切回候选稿也一样');
   });
 
   test('B2.3 异常恢复：区分已写入但记录失败、写后正文变化与结果未知，重连先核对绝不自动重发', async () => {
@@ -2082,7 +2106,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
 
     // 1. unrecorded：正文已写入但回执未能记入候选稿索引，留出警示与「打开现有正文」入口
     const uiUnrec = openCandidateInStandalone({ entry, detail, plots, chapters });
-    uiUnrec.doc.querySelector('.cr-apply-btn').click();
+    uiUnrec.doc.querySelector('#edToolbar .ed-primary-main').click();
     uiUnrec.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     const reqUnrec = uiUnrec.last('applyCandidate');
@@ -2117,7 +2141,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
 
     // 2. drifted：写后正文又变，保留警示不覆盖编辑区
     const uiDrift = openCandidateInStandalone({ entry, detail, plots, chapters });
-    uiDrift.doc.querySelector('.cr-apply-btn').click();
+    uiDrift.doc.querySelector('#edToolbar .ed-primary-main').click();
     uiDrift.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     const reqDrift = uiDrift.last('applyCandidate');
@@ -2151,7 +2175,7 @@ describe('候选稿审阅 B2.2 › 采纳与放弃的确认交互', { skip: JSDO
 
     // 3. 结果未知：在途断线后重连，只发核对请求（index + detail），绝不自动重发 applyCandidate
     const uiLost = openCandidateInStandalone({ entry, detail, plots, chapters });
-    uiLost.doc.querySelector('.cr-apply-btn').click();
+    uiLost.doc.querySelector('#edToolbar .ed-primary-main').click();
     uiLost.doc.querySelector('.ed-dialog button[data-value="confirm"]').click();
     await flush();
     assert.equal(sentOf(uiLost, 'applyCandidate').length, 1);

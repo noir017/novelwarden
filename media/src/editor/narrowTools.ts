@@ -5,7 +5,7 @@
  *
  * - 三颗按下去不夺焦点：正在打字时点了，软键盘不收、光标还在原处。
  * - 「↶」「↷」亮灭看当前那份文件自己的撤销记录；「保存」亮灭跟着工具栏上那颗（它在 DOM 里、宽屏藏着），点了就是点它。
- * - 没有文件（只开着叙事线总览之类）时工具栏藏着，这一行也藏。
+ * - 没有文件（只开着叙事线总览、候选稿之类）时这一行藏着；候选稿在同样的位置放它自己的版本行（同一套样式 `.ed-subbar`）。
  * 宽屏上这一行不显示（Ctrl+S、标签上的圆点、状态栏「未保存」）。
  */
 import { el } from '../dom';
@@ -46,7 +46,7 @@ function placeStatus(slot: HTMLElement): void {
 
 /** 标题栏下面那一行：状态那一格的落脚处与「↶」「↷」「保存」。 */
 export function installNarrowTools(refs: PaneRefs, pane: Pane): void {
-  const row = el('div', 'ed-phone-tools');
+  const row = el('div', 'ed-subbar ed-phone-tools');
   const slot = el('div', 'ed-phone-status');
   const undo = keepFocus(el('button', 'ed-tool-btn ed-tool-undo', '↶'));
   undo.title = '撤销';
@@ -63,7 +63,12 @@ export function installNarrowTools(refs: PaneRefs, pane: Pane): void {
     redo.disabled = !history?.canRedo;
   };
   onEditorChange((ev) => {
-    if (ev.pane === pane) {
+    if (ev.pane !== pane) {
+      return;
+    }
+    if (ev.type === 'render') {
+      sync();
+    } else {
       syncHistory();
     }
   });
@@ -71,9 +76,9 @@ export function installNarrowTools(refs: PaneRefs, pane: Pane): void {
   const save = keepFocus(el('button', 'primary ed-tool-save', '保存'));
   save.addEventListener('click', () => refs.saveBtn.click());
 
-  // 跟着工具栏：没有文件时工具栏藏着，这一行也藏；「保存」亮灭跟着工具栏上那颗。
+  // 没有文件时这一行藏着；「保存」亮灭跟着工具栏上那颗。
   const sync = () => {
-    row.classList.toggle('hidden', refs.toolbar.classList.contains('hidden'));
+    row.classList.toggle('hidden', refs.toolbar.classList.contains('hidden') || !pane.activeFile());
     save.disabled = refs.saveBtn.disabled;
     syncHistory();
   };

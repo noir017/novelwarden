@@ -15,8 +15,9 @@
   display: none;
 }
 
-/* 正文页标题栏下面那一行小字（editor/narrowTools.ts）：露不露由下面几档定，长什么样写在这里。 */
-.ed-phone-tools {
+/* 标题栏下面那一行小字：正文的（editor/narrowTools.ts，露不露由下面几档定）与候选稿的版本行（editor/candidateReview.ts，都露）
+   长得一样，写在这里。 */
+.ed-subbar {
   flex: 0 0 auto;
   align-items: center;
   gap: 2px;

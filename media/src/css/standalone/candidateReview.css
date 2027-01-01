@@ -1,22 +1,15 @@
 /*
- * 编辑区「候选稿」只读审阅视图（editor/candidateReview.ts）。
- * 挂在 .ed-stage 上盖住正文区，复用 look.css 的阅读排版变量与版心。
- *
- * 排布只在这里：窄的时候从上到下是标题与分段、版本行、提示、正文、底栏（上一章｜采纳｜下一章）；编辑区够宽时
- * 标题、版本行、底栏三块并成顶上一行（文件末尾的 @container）。手机上标题与「⋯」在页面顶栏里，这里不画。
+ * 编辑区「候选稿」只读审阅视图（editor/candidateReview.ts）：挂在 .ed-stage 上盖住正文区，复用 look.css 的阅读排版变量与版心。
+ * 章名、分段、状态、「采纳」、「⋯」是标题栏的（editor.css 的 .ed-titlebar），这里不画也不改；版本行与正文那一行小字共用
+ * narrow.css 的 .ed-subbar。
  */
 
 .cr {
   position: absolute;
   inset: 0;
   z-index: 3;
-  display: grid;
-  grid-template:
-    'head more' auto
-    'bar bar' auto
-    'notices notices' auto
-    'scroll scroll' minmax(0, 1fr)
-    'foot foot' auto / minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   max-width: 100%;
   overflow: hidden;
   box-sizing: border-box;
@@ -28,55 +21,10 @@
   box-sizing: border-box;
 }
 
-.cr-head {
-  grid-area: head;
-  display: flex;
-  align-items: center;
-  gap: 8px 12px;
-  min-width: 0;
-  padding: 8px 12px 4px;
-}
-
-.cr-title {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.cr-seg {
-  flex: 0 0 auto;
-}
-
-.cr-seg .ed-seg-btn.active {
-  background: color-mix(in srgb, var(--vscode-foreground) 14%, transparent);
-  font-weight: 600;
-}
-
-.cr-more {
-  grid-area: more;
-  display: flex;
-  align-items: center;
-  padding: 4px 8px 0 0;
-}
-
-.cr-more-btn {
-  padding: 2px 7px;
-  font-size: 1.05em;
-  line-height: 1;
-}
-
 /* 版本行 */
 .cr-controls {
-  grid-area: bar;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 4px 12px 8px;
-  border-bottom: 1px solid var(--vscode-panel-border);
+  gap: 6px;
 }
 
 .cr-controls:empty {
@@ -89,7 +37,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  min-height: var(--nf-ctl-height);
+  height: 32px;
   margin-left: -6px;
   padding: 0 6px;
   border: none;
@@ -97,6 +45,7 @@
   background: transparent;
   color: var(--vscode-foreground);
   font: inherit;
+  font-size: 13px;
   font-weight: 600;
 }
 
@@ -122,32 +71,17 @@
   flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
-  font-size: 0.85em;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--vscode-descriptionForeground);
   font-variant-numeric: tabular-nums;
 }
 
-.cr-pill + .cr-facts::before {
-  content: ' · ';
-}
-
-.cr-pill.is-warn {
-  color: var(--vscode-editorWarning-foreground, #cca700);
-}
-
-.cr-pill.is-error {
-  color: var(--vscode-errorForeground, #f14c4c);
-}
-
-.cr-mode-btn {
+button.cr-mode-btn {
   flex: 0 0 auto;
-}
-
-.cr-mode-btn.active {
-  border-color: var(--vscode-focusBorder, #007fd4);
-  background: color-mix(in srgb, var(--vscode-focusBorder, #007fd4) 16%, transparent);
+  height: 28px;
+  min-height: 28px;
+  border-radius: 4px;
 }
 
 .cr-diff-nav {
@@ -155,20 +89,18 @@
   flex: 1 0 auto;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
 }
 
 .cr-diff-summary {
   min-width: 3.2em;
-  font-size: 0.85em;
   text-align: center;
   color: var(--vscode-descriptionForeground);
   font-variant-numeric: tabular-nums;
 }
 
 .cr-notices {
-  grid-area: notices;
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: 4px;
   padding: 6px 12px 0;
@@ -207,7 +139,7 @@
 }
 
 .cr-scroll {
-  grid-area: scroll;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -239,32 +171,12 @@
   font-size: 0.92em;
 }
 
-/* 底栏：上一章｜采纳为正文｜下一章。 */
+/* 章末翻章：跟在正文后面滚。 */
 .cr-foot {
-  grid-area: foot;
   display: flex;
-  align-items: center;
+  justify-content: center;
   gap: 8px;
-  min-width: 0;
-  padding: 8px 12px;
-  border-top: 1px solid var(--vscode-panel-border);
-}
-
-.cr-foot .cr-nav-btn {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 40px;
-  overflow: hidden;
-  border-radius: 4px;
-  font-size: 0.88em;
-}
-
-.cr-foot .cr-apply-btn {
-  flex: 2 1 0;
-  min-height: 40px;
-  padding: 0 14px;
-  font-weight: 600;
-  white-space: nowrap;
+  padding: 8px 12px 32px;
 }
 
 /* ---------------------------------------------------------------- 只读版本对比（B1.3） */
@@ -502,72 +414,5 @@
 
   .cr-diff-side-tag {
     display: block;
-  }
-}
-
-/* 手机：标题与「⋯」在页面顶栏（editor/titleBar.ts 的 #wbTopEditor），分段按钮铺满一行。 */
-@media (max-width: 639px) {
-  .cr-title,
-  .cr-more {
-    display: none;
-  }
-
-  .cr-seg {
-    flex: 1 1 auto;
-  }
-
-  .cr-seg .ed-seg-btn {
-    flex: 1 1 0;
-    height: 32px;
-    padding: 0 4px;
-    line-height: 32px;
-  }
-}
-
-/* 编辑区够宽：三块并成一行，底栏的翻章与采纳挪到右边。 */
-@container (min-width: 860px) {
-  .cr {
-    grid-template:
-      'head bar foot more' auto
-      'notices notices notices notices' auto
-      'scroll scroll scroll scroll' minmax(0, 1fr) / auto minmax(0, 1fr) auto auto;
-  }
-
-  .cr-head,
-  .cr-controls,
-  .cr-foot,
-  .cr-more {
-    height: 42px;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-top: none;
-    border-bottom: 1px solid var(--vscode-panel-border);
-  }
-
-  .cr-controls:empty {
-    display: block;
-  }
-
-  .cr-title {
-    max-width: 260px;
-  }
-
-  .cr-controls {
-    padding-right: 0;
-  }
-
-  .cr-foot {
-    gap: 8px;
-    padding-right: 4px;
-  }
-
-  .cr-foot .cr-nav-btn,
-  .cr-foot .cr-apply-btn {
-    flex: 0 0 auto;
-    min-height: var(--nf-ctl-height);
-  }
-
-  .cr-apply-btn {
-    order: 1;
   }
 }
