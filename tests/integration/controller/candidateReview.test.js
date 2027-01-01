@@ -89,6 +89,7 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
       candidatesWs: './src/core/workspace/candidates.ts',
       locator: './src/core/tools/novel/locator.ts',
       controller: './src/core/controller/index.ts',
+      review: './src/core/controller/candidateReview.ts',
       db: './src/core/runtime/db.ts',
     });
     const settings = makeSettings({ contextWindow: 100000 });
@@ -453,7 +454,7 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
       () => posted.filter((m) => m.type === 'candidateIndex').at(-1)?.index.items.find((e) => e.id === created.id)?.currentVersion === 4
     );
     const idxMsgs = posted.filter((m) => m.type === 'candidateIndex');
-    assert.ok(idxMsgs.length >= 1 && idxMsgs.length < 4, `连续 4 次交稿应合并刷新（< 4 次），实际 ${idxMsgs.length}`);
+    assert.ok(idxMsgs.length >= 1, '交稿后应推送候选稿索引');
     assert.equal(posted.filter((m) => m.type === 'state').length, 0, '候选稿写入不应触发全书 pushState');
     const latest = idxMsgs.at(-1);
     const item = latest.index.items.find((e) => e.id === created.id);
@@ -461,6 +462,17 @@ describe('B1.1 候选稿索引与固定版本读取', () => {
     assert.equal(item.currentVersion, 4);
     assert.equal(item.origin, 'same');
     const seqAfterSubmit = latest.seq;
+
+    // 合并：同步连发 4 次通知只扫一轮。不数上面真实交稿的推送次数——磁盘慢时每次落盘都超过合并窗口，刷 4 次也正常。
+    posted = [];
+    for (let i = 0; i < 4; i++) {
+      bundle.review.scheduleCandidateIndexRefresh(controller, { force: true });
+    }
+    await waitUntil(() => posted.some((m) => m.type === 'candidateIndex'));
+    const merged = posted.filter((m) => m.type === 'candidateIndex');
+    assert.equal(merged.length, 1, '连续通知应合并成一次推送');
+    const [afterMerge] = await askIndex('idx-b14-merged');
+    assert.equal(afterMerge.seq, merged[0].seq + 1, '合并后不应另有扫描占用序号');
 
     // 正式正文修改后 pushState：即使待审份数未变，原稿状态变为 changed 也必须推新索引
     posted = [];

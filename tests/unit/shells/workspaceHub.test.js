@@ -1187,6 +1187,8 @@ describe('WorkspaceHub：候选稿跨窗口刷新、空窗口与切书隔离（B
       assert.equal(pc.last('candidateIndex')?.index.items.some((e) => e.id === second.id), true);
       assert.equal(phone.ofType('candidateIndex').length, 0, '切到乙书后的窗口不得再收到甲书候选稿推送');
     } finally {
+      // 先关库再删目录，否则 Windows 上 novelwarden.db 还占着（EBUSY）。
+      await hub.closeAll();
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
