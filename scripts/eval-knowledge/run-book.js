@@ -68,6 +68,7 @@ async function ask(book, file, set) {
       'A 简报': see(brief), 'A 搜索': see(search.join('\n')), 'A 搜索近的优先': see(near.join('\n')), 'A 往返': 1 + q.terms.length,
       'A 搜索被截': search.some((s) => s.includes('因超上限丢弃')),
       B: see(B.topic(ib, q.ask, q.before).text), C: see(C.topicC(ic, q.ask, q.before).text),
+      'B 加搜索词': see(B.topic(ib, `${q.ask} ${q.terms.join(' ')}`, q.before).text), 'C 加搜索词': see(C.topicC(ic, `${q.ask} ${q.terms.join(' ')}`, q.before).text),
       'B 只给记录': see(B.topic({ ...ib, sentIdx: src.lex.createLexIndex([]), sents: [] }, q.ask, q.before).text),
     });
   }
@@ -80,6 +81,8 @@ async function ask(book, file, set) {
       'A 简报': sum((r) => ok(r['A 简报'])), 'A 搜索': sum((r) => ok(r['A 搜索'])), 'A 搜索近的优先': sum((r) => ok(r['A 搜索近的优先'])), 'A 合计': sum((r) => ok(r['A 简报']) || ok(r['A 搜索'])),
       'A 简报 + 搜索近的优先': sum((r) => ok(r['A 简报']) || ok(r['A 搜索近的优先'])),
       B: sum((r) => ok(r.B)), 'B 只给记录': sum((r) => ok(r['B 只给记录'])), C: sum((r) => ok(r.C)),
+      'B 加搜索词': sum((r) => ok(r['B 加搜索词'])), 'C 加搜索词': sum((r) => ok(r['C 加搜索词'])),
+      '搜索近的优先 + B 只给记录': sum((r) => ok(r['A 搜索近的优先']) || ok(r['B 只给记录'])),
       'A 简报 + B': sum((r) => ok(r['A 简报']) || ok(r.B)), 'A 简报 + C': sum((r) => ok(r['A 简报']) || ok(r.C)),
       平均字数: { 'A 简报': avg((r) => r['A 简报'].字数), 'A 搜索': avg((r) => r['A 搜索'].字数), B: avg((r) => r.B.字数), C: avg((r) => r.C.字数) }, 'A 平均往返': rows.reduce((n, r) => n + r['A 往返'], 0) / rows.length,
       'A 搜索被截的题': sum((r) => r['A 搜索被截']),
