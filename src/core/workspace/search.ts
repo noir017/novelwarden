@@ -32,6 +32,9 @@ const log = scoped('工作区');
 /** 递归扫描的深度上限。与 project.ts 的 MAX_TREE_DEPTH 同一个数量级。 */
 const MAX_DEPTH = 8;
 
+/** 搜索排序与截断优先方向：`earliest` 从最早章往后（缺省），`latest` 从最近章往前。 */
+export type SearchOrder = 'earliest' | 'latest';
+
 export interface SearchOptions {
   /** 限定目录，缺省全工程。 */
   path?: string;
@@ -53,6 +56,8 @@ export interface SearchOptions {
   offset?: number;
   /** 命中行前后各带几行。缺省 1。 */
   context?: number;
+  /** 排序与截断优先方向。缺省 `earliest`（章号升序、文件内行号升序，无章号在后）；`latest` 为章号降序、文件内末行优先、无章号仍在后。 */
+  order?: SearchOrder;
 }
 
 export interface SearchHit {
@@ -87,6 +92,12 @@ export interface SearchResult {
   scanned: number;
   /** 因为超上限（或文件太大）被丢掉了几条。**必须报出来**（第 2 条）。 */
   dropped: number;
+  /** 因单文件 `perFile` 上限省略的命中行数（与 `limitDropped` 分开记，便于回执说明哪一头被限）。 */
+  perFileDropped: number;
+  /** 因全局 `limit` 上限省略的命中行数（扣掉 `offset` 与 `perFile` 之后仍放不下的）。 */
+  limitDropped: number;
+  /** 本次检索采用的排序方向。 */
+  order: SearchOrder;
   /** 降级说明，如「正则写坏了，按字面量搜的」。有值时调用方要转述。 */
   note?: string;
 }
@@ -105,10 +116,11 @@ export async function search(
   const limit = clampPositive(opts.limit, 50);
   const offset = clampPositive(opts.offset, 0);
   const context = Math.max(0, Math.trunc(opts.context ?? 1));
+  const order: SearchOrder = opts.order === 'latest' ? 'latest' : 'earliest';
   const kinds = opts.kinds && opts.kinds.length > 0 ? new Set(opts.kinds) : undefined;
 
   if (!pattern) {
-    return { hits: [], files: [], oversize: [], scanned: 0, dropped: 0 };
+    return { hits: [], files: [], oversize: [], scanned: 0, dropped: 0, perFileDropped: 0, limitDropped: 0, order };
   }
 
   let note: string | undefined;
@@ -133,7 +145,17 @@ export async function search(
   if (opts.path !== undefined && opts.path.trim() !== '') {
     const normalized = normalizeRel(opts.path);
     if (normalized === undefined) {
-      return { hits: [], files: [], oversize: [], scanned: 0, dropped: 0, note: `路径超出工程目录：${opts.path}` };
+      return {
+        hits: [],
+        files: [],
+        oversize: [],
+        scanned: 0,
+        dropped: 0,
+        perFileDropped: 0,
+        limitDropped: 0,
+        order,
+        note: `路径超出工程目录：${opts.path}`,
+      };
     }
     rootRel = normalized;
   }
@@ -143,7 +165,7 @@ export async function search(
   const files: SearchFileCount[] = [];
   const oversize: string[] = [];
   let scanned = 0;
-  let dropped = 0;
+  let perFileDropped = 0;
 
   for (const file of candidates) {
     const abs = project.pathOf(file.rel);
@@ -152,7 +174,6 @@ export async function search(
       const stat = await fs.stat(abs);
       if (stat.size > MAX_EDITABLE_BYTES) {
         // 太大就跳过——但**要计进 dropped**，否则作者会以为那一章里没有他要找的东西。
-        dropped++;
         oversize.push(file.rel);
         continue;
       }
@@ -164,7 +185,12 @@ export async function search(
 
     const lines = text.split(/\r?\n/);
     const count: SearchFileCount = { rel: file.rel, kind: file.kind, no: file.no, lines: 0, times: 0 };
-    for (const [i, line] of lines.entries()) {
+    // 按方向扫描行：latest 时从文件末尾往前扫，单文件上限留的是末几处而非先砍掉末几处再反转。
+    const start = order === 'latest' ? lines.length - 1 : 0;
+    const end = order === 'latest' ? -1 : lines.length;
+    const step = order === 'latest' ? -1 : 1;
+    for (let i = start; i !== end; i += step) {
+      const line = lines[i];
       const times = timesIn(line);
       if (times === 0) {
         continue;
@@ -172,7 +198,7 @@ export async function search(
       count.lines++;
       count.times += times;
       if (count.lines > perFile) {
-        dropped++;
+        perFileDropped++;
         continue;
       }
       hits.push({
@@ -190,23 +216,36 @@ export async function search(
     }
   }
 
-  // 按章号升序，无章号的排在最后（大纲、文风、角色卡都没有章号）。
-  // 同章内按路径再按行号，输出稳定。
-  const byChapter = (a: SearchFileCount | SearchHit, b: SearchFileCount | SearchHit): number =>
-    (a.no ?? Number.MAX_SAFE_INTEGER) - (b.no ?? Number.MAX_SAFE_INTEGER) || a.rel.localeCompare(b.rel);
-  hits.sort((a, b) => byChapter(a, b) || a.line - b.line);
-  files.sort(byChapter);
+  // 有章号的始终排在无章号前面（大纲、文风、角色卡都没有章号，latest 时也不该挤掉最近章节）。
+  // 同章号不同卷按相对路径区分；文件内按方向排升序或降序，输出稳定。
+  const byFile = (a: SearchFileCount | SearchHit, b: SearchFileCount | SearchHit): number => {
+    const aHas = a.no !== undefined;
+    const bHas = b.no !== undefined;
+    if (aHas && bHas) {
+      return order === 'latest'
+        ? b.no! - a.no! || b.rel.localeCompare(a.rel)
+        : a.no! - b.no! || a.rel.localeCompare(b.rel);
+    }
+    if (aHas !== bHas) {
+      return aHas ? -1 : 1;
+    }
+    return a.rel.localeCompare(b.rel);
+  };
+  hits.sort((a, b) => byFile(a, b) || (order === 'latest' ? b.line - a.line : a.line - b.line));
+  files.sort(byFile);
 
   hits.splice(0, offset);
+  let limitDropped = 0;
   if (hits.length > limit) {
-    dropped += hits.length - limit;
+    limitDropped = hits.length - limit;
     hits.length = limit;
   }
+  const dropped = oversize.length + perFileDropped + limitDropped;
 
   if (dropped > 0) {
     log.debug(`检索「${pattern}」丢了 ${dropped} 条`, `扫了 ${scanned} 个文件，返回 ${hits.length} 条`);
   }
-  return { hits, files, oversize, scanned, dropped, note };
+  return { hits, files, oversize, scanned, dropped, perFileDropped, limitDropped, order, note };
 }
 
 interface Candidate {

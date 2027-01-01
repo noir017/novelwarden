@@ -22,7 +22,7 @@
 import type { ToolContext, ToolDef, ToolResult } from '../types';
 import { bool, int, objectSchema, str, strArray } from '../schema';
 import { formatTarget } from '../../workspace';
-import type { PathKind, TargetIndex } from '../../workspace';
+import type { PathKind, SearchOrder, TargetIndex } from '../../workspace';
 import type { NovelProject } from '../../model/project';
 import { isLooseFile } from './catalog';
 import { loadTargetIndex } from './locator';
@@ -62,19 +62,24 @@ const NUMBERED: ReadonlySet<SearchKind> = new Set<SearchKind>(['chapter', 'plot'
 export const searchTool: ToolDef = {
   name: 'search',
   description:
-    '全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read），按章号升序。' +
+    '全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read）。' +
+    '默认 order=earliest 按章号升序（无章号文件在后），查最近变化时显式传 order=latest 按章号降序且单文件内优先留末几处（无章号文件仍在后）。' +
     '默认按字面量搜，regex=true 才当正则。' +
     `kinds 限定种类，可多个：${SEARCH_KINDS.join(' / ')}（缺省全搜，不含草稿，也不含 review 审核指南、annotation 批注、sensitive 敏感词表，这三种点名才搜）；` +
     'from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。' +
-    `一次最多 ${SEARCH_LIMIT} 条、每份文件最多 ${SEARCH_PER_FILE} 条；` +
-    '有命中因超上限被丢时会明说丢了几条，那时不要断言「全书只有这几处」。' +
-    '要拿全（如查改名有没有漏网）：count=true 只报每份文件各几次；offset=0 起逐条翻页，不限每份几条，照末尾写的 offset 翻到底。',
+    `不给 offset 时一次最多 ${SEARCH_LIMIT} 条、每份文件最多 ${SEARCH_PER_FILE} 条；` +
+    '超上限时回执会分开说明单文件限条与全局上限各省略哪一头，那时不要断言「全书只有这几处」。' +
+    '要拿全（如查改名有没有漏网）：count=true 只报每份文件各几次（计数不随方向改变）；offset=0 起逐条翻页，不限每份条数，照末尾写的 offset 保持同一 order 翻到底。',
   parameters: objectSchema(
     {
       pattern: str('要找的字符串（或正则）。'),
       kinds: strArray(`限定种类，可多个。可用值：${SEARCH_KINDS.join(' / ')}。缺省全搜（不含草稿、review、annotation、sensitive）。`),
       from: int('只搜第 from 章起的正文与细纲。'),
       to: int('只搜到第 to 章为止的正文与细纲（查「前面说过没有」用 to=N-1）。'),
+      order: str(
+        '排序与截断方向：earliest 从最早章往后（缺省）；latest 从最近章往前，查最近变化时显式选用（单文件内也优先留末几处，无章号文件仍在后）。',
+        ['earliest', 'latest']
+      ),
       regex: bool('把 pattern 当正则。缺省 false（按字面量搜）。'),
       count: bool('只报每份文件命中几次，不列原文；合计永远是全部的。缺省 false。'),
       offset: int(
@@ -100,6 +105,7 @@ export const searchTool: ToolDef = {
     const picked = pickKinds(args.kinds);
     const range = rangeOf(args);
     const counting = args.count === true;
+    const order: SearchOrder = args.order === 'latest' ? 'latest' : 'earliest';
     const cap = counting ? SEARCH_COUNT_LIMIT : SEARCH_LIMIT;
     const limit = Math.min(cap, Math.max(1, toInt(args.limit) ?? cap));
     const paging = present(args.offset);
@@ -112,6 +118,7 @@ export const searchTool: ToolDef = {
       perFile: paging ? Infinity : SEARCH_PER_FILE,
       limit,
       offset: counting ? 0 : offset,
+      order,
       // 上下文行不带：agent 拿到对象名与行号之后可以自己 read 那一段，而前后文乘以 40 条就是几千 token 的重复内容。
       context: 0,
     });
@@ -120,38 +127,63 @@ export const searchTool: ToolDef = {
     const index = await loadTargetIndex(project);
     const totalLines = r.files.reduce((n, f) => n + f.lines, 0);
     const totalTimes = r.files.reduce((n, f) => n + f.times, 0);
+    const orderLabel = order === 'latest' ? '最近优先' : '最早优先';
+    const headSide = order === 'latest' ? '更近一头' : '更早一头';
+    const tailSide = order === 'latest' ? '更早一头' : '更晚一头';
     const lines: string[] = [];
     const foot: string[] = [];
     let detail: string;
     if (counting) {
       const page = r.files.slice(offset, offset + limit);
       lines.push(...page.map((f) => `${nameOf(project, f, index)}  ${f.times} 次（${f.lines} 行）`));
-      foot.push(`（${r.files.length} 份文件，共 ${totalTimes} 次（${totalLines} 行），扫了 ${r.scanned} 个文件）`);
-      foot.push(...pageNote(offset, page.length, r.files.length, '份'));
+      const pageSpan = spanOf(page.map((f) => nameOf(project, f, index)));
+      const skipped = offset > 0 && page.length > 0 ? `，已跳过${headSide} ${offset} 份` : '';
+      foot.push(
+        `（${r.files.length} 份文件，共 ${totalTimes} 次（${totalLines} 行）${pageSpan ? `，${pageSpan}` : ''}，${orderLabel}，每份不限条数${skipped}，扫了 ${r.scanned} 个文件）`
+      );
+      foot.push(...pageNote(offset, page.length, r.files.length, '份', order));
       detail = `${r.files.length} 份文件 ${totalTimes} 次`;
     } else {
       // 批注文件里的行号没有用处（read 读的是被批的那一份），不写。
-      lines.push(...r.hits.map((h) => `${nameOf(project, h, index)}${h.kind === 'annotation' ? '' : `#${h.line}`}  ${h.text.trim()}`));
+      const hitRefs = r.hits.map((h) => `${nameOf(project, h, index)}${h.kind === 'annotation' ? '' : `#${h.line}`}`);
+      lines.push(...r.hits.map((h, i) => `${hitRefs[i]}  ${h.text.trim()}`));
+      const hitSpan = spanOf(hitRefs);
       if (paging) {
+        const skipped = offset > 0 && r.hits.length > 0 ? `，已跳过${headSide} ${offset} 条` : '';
         foot.push(
           r.hits.length > 0
-            ? `（第 ${offset + 1}–${offset + r.hits.length} 条，共 ${totalLines} 条，扫了 ${r.scanned} 个文件）`
-            : `（一共 ${totalLines} 条，扫了 ${r.scanned} 个文件）`
+            ? `（第 ${offset + 1}–${offset + r.hits.length} 条，共 ${totalLines} 条，${hitSpan}，${orderLabel}，每份不限条数${skipped}，扫了 ${r.scanned} 个文件）`
+            : `（一共 ${totalLines} 条，${orderLabel}，每份不限条数，扫了 ${r.scanned} 个文件）`
         );
-        foot.push(...pageNote(offset, r.hits.length, totalLines, '条'));
+        foot.push(...pageNote(offset, r.hits.length, totalLines, '条', order));
       } else {
-        foot.push(`（命中 ${r.hits.length} 处，扫了 ${r.scanned} 个文件）`);
+        const rangeInfo = hitSpan ? `，共 ${totalLines} 处，${hitSpan}` : '';
+        foot.push(`（命中 ${r.hits.length} 处${rangeInfo}，${orderLabel}，每份最多 ${SEARCH_PER_FILE} 条，扫了 ${r.scanned} 个文件）`);
       }
       detail = `${r.hits.length} 处命中${r.hits.length < totalLines ? `，共 ${totalLines}` : ''}`;
     }
     if (range) {
       foot.push(rangeNote(picked, range));
     }
-    const cut = r.dropped - r.oversize.length;
+    const cut = r.perFileDropped + r.limitDropped;
     if (!counting && !paging && cut > 0) {
       // 不静默截断。模型据此知道「这不是全部」，别拿它当全书结论。
+      const reasons: string[] = [];
+      if (r.perFileDropped > 0) {
+        const cappedFiles = r.files.filter((f) => f.lines > SEARCH_PER_FILE).length;
+        const inFileSide = order === 'latest' ? '更早的' : '更晚的';
+        reasons.push(`${cappedFiles} 份文件触达每份 ${SEARCH_PER_FILE} 条上限，省略文件内${inFileSide} ${r.perFileDropped} 条`);
+      }
+      if (r.limitDropped > 0) {
+        reasons.push(`全局 ${limit} 条上限省略${tailSide} ${r.limitDropped} 条`);
+      }
+      const switchHint = order === 'latest' ? '查早期首次出现传 order=earliest' : '查最近变化传 order=latest';
+      const pageHint =
+        order === 'latest'
+          ? '传 offset=0 且保持 order=latest 从最近起逐条翻页（不限每份条数）'
+          : '传 offset=0 从头逐条翻页（不限每份条数）';
       foot.push(
-        `⚠ 因超上限丢弃 ${cut} 条——这不是全部命中：传 offset=0 从头逐条翻页，或 count=true 看每份文件各几次，或缩小 kinds 或 from / to 再搜一次。`
+        `⚠ 因超上限丢弃 ${cut} 条（${reasons.join('；')}）——这不是全部命中：${switchHint}；拿全结果${pageHint}，或 count=true 看每份文件各几次，或缩小 kinds 或 from / to 再搜一次。`
       );
     }
     if (r.oversize.length > 0) {
@@ -181,12 +213,25 @@ function nameOf(project: NovelProject, f: { rel: string; kind: PathKind['kind'] 
 }
 
 /** 翻页的那一句：还有几条、下一页的 offset；翻过了头时说一声。到底了不说。 */
-function pageNote(offset: number, shown: number, total: number, unit: string): string[] {
+function pageNote(offset: number, shown: number, total: number, unit: string, order: SearchOrder): string[] {
   const next = offset + shown;
   if (shown === 0 && total > 0) {
     return [`offset=${offset} 已经超出，后面没有了。`];
   }
-  return next < total ? [`还有 ${total - next} ${unit}没列：接着看传 offset=${next}。`] : [];
+  if (next >= total) {
+    return [];
+  }
+  const tailSide = order === 'latest' ? '更早一头' : '更晚一头';
+  const keep = order === 'latest' ? '（保持 order=latest）' : '';
+  return [`还有 ${total - next} ${unit}没列（${tailSide}）：接着看传 offset=${next}${keep}。`];
+}
+
+/** 这一页实际展示的首尾位置；没有命中返回空串。 */
+function spanOf(refs: readonly string[]): string {
+  if (refs.length === 0) {
+    return '';
+  }
+  return refs.length === 1 ? `显示 ${refs[0]}` : `显示 ${refs[0]} 至 ${refs[refs.length - 1]}`;
 }
 
 interface Picked {
@@ -238,6 +283,9 @@ function checkSearchArgs(args: Record<string, unknown>): string | undefined {
   }
   if (typeof args.from === 'number' && typeof args.to === 'number' && args.from > args.to) {
     return `from（${args.from}）比 to（${args.to}）大。`;
+  }
+  if (present(args.order) && args.order !== 'earliest' && args.order !== 'latest') {
+    return 'order 只能是：earliest / latest。';
   }
   return undefined;
 }

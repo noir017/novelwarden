@@ -166,3 +166,170 @@ describe('search 太大没搜的文件', () => {
     assert.match(await ok({ pattern: '林昭', kinds: ['file'], count: true }), /1 份文件太大没搜/);
   });
 });
+
+describe('search order=earliest|latest 与分开截断（A1 验收）', () => {
+  let d;
+  let dCtx;
+  const runSearch = (args) => bundle.tools.NOVEL_TOOLS.find((x) => x.name === 'search').run(dCtx, args);
+  const runOk = async (args) => {
+    const r = await runSearch(args);
+    assert.equal(r.error, undefined, r.error);
+    return r.text;
+  };
+
+  before(async () => {
+    d = await makeTempProject(bundle.project, { prefix: 'search-a1' });
+    // 早期首次交接（第 3 章）、同号不同卷（卷一/卷二第 5 章）、中间重复（第 10、16 章）、
+    // P0 倒序退步题模型（第 30 章：早行是真正交接，后 5 行为重复提及）、后期反转（第 32 章）、无章号文件。
+    d.write('chapters/01-卷一/003-领钥.txt', '小林领走了北库铜钥。\n');
+    d.write('chapters/01-卷一/005-初遇.txt', '卷一第5章：铜钥在小林手里。\n');
+    d.write('chapters/02-卷二/005-重逢.txt', '卷二第5章：铜钥仍由小林保管。\n');
+    d.write('chapters/02-卷二/010-巡库.txt', '第10章：铜钥仍在腰间。\n');
+    d.write('chapters/02-卷二/016-核对.txt', '第16章：铜钥未曾离身。\n');
+    d.write(
+      'chapters/02-卷二/030-密谈.txt',
+      [
+        '开场。',
+        '第30章关键交接：小林把铜钥暂交小周收好。',
+        '第30章提及一：铜钥的纹路很旧。',
+        '第30章提及二：铜钥平时挂在账房。',
+        '第30章提及三：铜钥没有备用。',
+        '第30章提及四：铜钥声音清脆。',
+        '第30章提及五：铜钥被布包住。',
+      ].join('\n')
+    );
+    d.write('chapters/02-卷二/032-归还.txt', '第32章反转：铜钥已经交还给管理员。\n');
+    d.write('.novelwarden/characters/小林.md', '# 小林\n\n铜钥底稿一。\n铜钥底稿二。\n');
+    d.write('.novelwarden/lore/北库.md', '# 北库\n\n铜钥开锁规则。\n');
+    d.project.invalidate();
+    dCtx = {
+      project: d.project,
+      workspace: new bundle.ws.Workspace(d.project),
+      drafts: { put() {} },
+      sessionId: 's-a1',
+      signal: new AbortController().signal,
+      usage: { record() {} },
+      report() {},
+    };
+  });
+
+  after(() => {
+    if (d) cleanup(d.dir);
+  });
+
+  test('非法 order 在调用前与 run 内都会报错', async () => {
+    assert.ok(check({ pattern: '铜钥', order: 'newest' }));
+    assert.equal(check({ pattern: '铜钥', order: 'latest' }), undefined);
+    assert.equal(check({ pattern: '铜钥', order: 'earliest' }), undefined);
+    const r = await runSearch({ pattern: '铜钥', order: 'newest' });
+    assert.ok(r.error && r.error.includes('earliest / latest'), JSON.stringify(r));
+  });
+
+  test('早期首次交接 vs 后期反转：earliest 留早头、latest 留近头，回执分开说明单文件与全局上限', async () => {
+    // limit=4 时同时触发单文件上限（第 30 章 6 行 > 4，丢 2 行）和全局上限（总 15 行，单文件后剩 13 行，全局留 4 丢 9）。
+    const early = await runOk({ pattern: '铜钥', limit: 4 });
+    assert.ok(early.includes('小林领走了北库铜钥'), early);
+    assert.ok(!early.includes('第32章反转'), early);
+    assert.match(early, /显示 chapter:3#1 至 chapter:10#1/);
+    assert.match(early, /最早优先，每份最多 4 条/);
+    assert.match(early, /丢弃 11 条（1 份文件触达每份 4 条上限，省略文件内更晚的 2 条；全局 4 条上限省略更晚一头 9 条）/);
+    assert.match(early, /查最近变化传 order=latest/);
+    assert.match(early, /传 offset=0 从头逐条翻页（不限每份条数）/);
+
+    const late = await runOk({ pattern: '铜钥', order: 'latest', limit: 4 });
+    assert.ok(late.includes('第32章反转'), late);
+    assert.ok(!late.includes('小林领走了北库铜钥'), late);
+    assert.match(late, /显示 chapter:32#1 至 chapter:30#5/);
+    assert.match(late, /最近优先，每份最多 4 条/);
+    assert.match(late, /丢弃 11 条（1 份文件触达每份 4 条上限，省略文件内更早的 2 条；全局 4 条上限省略更早一头 9 条）/);
+    assert.match(late, /查早期首次出现传 order=earliest/);
+    assert.match(late, /传 offset=0 且保持 order=latest/);
+  });
+
+  test('P0 倒序退步题回归：同章早行交接在 order=latest 缺省限条下被省略，回执指路且翻页或切 earliest 可找回', async () => {
+    // 对应 P0 报告中倒序后退步的 1 题：关键交接在第 30 章第 2 行，后面 5 行都是重复提及。
+    const latestOverview = await runOk({ pattern: '铜钥', from: 30, to: 30, order: 'latest' });
+    assert.deepEqual(refs(latestOverview), ['chapter:30#7', 'chapter:30#6', 'chapter:30#5', 'chapter:30#4']);
+    assert.ok(!latestOverview.includes('第30章关键交接'), latestOverview);
+    // 回执必须明确说出是单文件上限省略了文件内更早的 2 条，并给出翻页与换方向入口。
+    assert.match(latestOverview, /1 份文件触达每份 4 条上限，省略文件内更早的 2 条/);
+    assert.match(latestOverview, /查早期首次出现传 order=earliest/);
+    assert.match(latestOverview, /offset=0 且保持 order=latest/);
+
+    // 照回执：全量翻页（不限每份条数）或换 earliest 都能找回第 2 行交接原句。
+    const latestPaged = await runOk({ pattern: '铜钥', from: 30, to: 30, order: 'latest', offset: 0 });
+    assert.ok(latestPaged.includes('chapter:30#2  第30章关键交接'), latestPaged);
+    assert.match(latestPaged, /每份不限条数/);
+
+    const earliestOverview = await runOk({ pattern: '铜钥', from: 30, to: 30, order: 'earliest' });
+    assert.ok(earliestOverview.includes('chapter:30#2  第30章关键交接'), earliestOverview);
+  });
+
+  test('同号不同卷与无章号文件：两种方向下全量分页无重漏，计数不随方向改变', async () => {
+    const pageAll = async (order) => {
+      const seen = [];
+      let offset = 0;
+      for (let i = 0; i < 10 && offset !== undefined; i++) {
+        const text = await runOk({ pattern: '铜钥', order, offset, limit: 5 });
+        seen.push(...refs(text));
+        const next = /offset=(\d+)/.exec(text);
+        if (next && order === 'latest') {
+          assert.match(text, /更早一头[^\n]*保持 order=latest/);
+        }
+        offset = next ? Number(next[1]) : undefined;
+      }
+      return seen;
+    };
+
+    const earlyAll = await pageAll('earliest');
+    const lateAll = await pageAll('latest');
+
+    assert.equal(earlyAll.length, 15);
+    assert.equal(new Set(earlyAll).size, 15);
+    assert.equal(lateAll.length, 15);
+    assert.equal(new Set(lateAll).size, 15);
+    assert.deepEqual([...earlyAll].sort(), [...lateAll].sort());
+
+    // 同号不同卷（01-卷一/005 vs 02-卷二/005）退回路径时，两种方向次序相反。
+    assert.ok(
+      earlyAll.indexOf('chapters/01-卷一/005-初遇.txt#1') < earlyAll.indexOf('chapters/02-卷二/005-重逢.txt#1'),
+      JSON.stringify(earlyAll)
+    );
+    assert.ok(
+      lateAll.indexOf('chapters/02-卷二/005-重逢.txt#1') < lateAll.indexOf('chapters/01-卷一/005-初遇.txt#1'),
+      JSON.stringify(lateAll)
+    );
+
+    // 无章号文件（character / lore）在两种方向下都排在有章号之后。
+    assert.deepEqual(earlyAll.slice(-3), ['character:小林#3', 'character:小林#4', 'lore:北库#3']);
+    assert.deepEqual(lateAll.slice(-3), ['character:小林#4', 'character:小林#3', 'lore:北库#3']);
+
+    // count=true 的合计与每份文件计数不随方向改变。
+    const countEarly = await runOk({ pattern: '铜钥', count: true, order: 'earliest' });
+    const countLate = await runOk({ pattern: '铜钥', count: true, order: 'latest' });
+    assert.match(countEarly, /9 份文件，共 15 次（15 行）/);
+    assert.match(countLate, /9 份文件，共 15 次（15 行）/);
+    const countRows = (txt) =>
+      txt
+        .split('\n')
+        .filter((l) => / {2}\d+ 次（\d+ 行）$/.test(l))
+        .sort();
+    assert.deepEqual(countRows(countEarly), countRows(countLate));
+  });
+
+  test('既有夹具下 order=latest 全量翻页拿全 62 条，无重漏', async () => {
+    const seen = [];
+    let offset = 0;
+    for (let page = 0; page < 10 && offset !== undefined; page++) {
+      const text = await ok({ pattern: '林昭', order: 'latest', offset });
+      seen.push(...refs(text));
+      const next = /offset=(\d+)/.exec(text);
+      offset = next ? Number(next[1]) : undefined;
+    }
+    const want = [];
+    for (let n = 5; n >= 1; n--) {
+      for (let line = 12; line >= 1; line--) want.push(`chapter:${n}#${line}`);
+    }
+    assert.deepEqual(seen, [...want, 'character:林昭#3', 'character:林昭#1']);
+  });
+});

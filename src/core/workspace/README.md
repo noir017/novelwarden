@@ -23,7 +23,7 @@
 | [gitVersions.ts](gitVersions.ts) | 只读读取工程所在 git 仓库的单文件历史提交与 blob，不写 `.git`、不碰工作区。 |
 | [gitSync.ts](gitSync.ts) | 工程级「Git 自动同步」开启后的自动提交与推送；合并远端在 `.git` 里的临时工作树做，合得上才换过来；工程库、临时文件、会话（`sessions/`）、回收站（`.trash/`）与候选稿（`candidates/`）默认挡在 Git 外面。 |
 | [gitLock.ts](gitLock.ts) | 自动同步的 git 被强杀留下的 `index.lock`：确认是自己留下、没人在用才清。 |
-| [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，默认按章号升序。 |
+| [search.ts](search.ts) | 全文检索：零模型调用朴素扫描，跳过 `.trash/` 与历史版本，支持 `order=earliest|latest`（缺省升序），分开统计单文件与全局截断。 |
 | [trash.ts](trash.ts) | 回收站原路径元数据（`.trash-meta.json`）、只读查询（含候选稿按稿件聚合）、文本预览、内容指纹与恢复范围/歧义/冲突分析。 |
 | [handlers/index.ts](handlers/index.ts) | 种类 → handler 注册表，未识别路径落回 `plain`，绝不抛。 |
 | [handlers/types.ts](handlers/types.ts) | Handler 契约：`render` / `resolve` / `booked` / `after` / `companions` / `afterCopy`。 |
@@ -69,7 +69,7 @@
 - **同步基线（`syncBase.ts`）**：`finalizePlot`、`markPlotUnchanged`、`markSynced` 与覆盖一章已同步正文之前各存一份 `checkpoints/syncbase/<sourceHash>.txt`；内容对不上文件名当没有，找不到时到这一章的历史版本里找（第 18 条 (c)）。
 - **外部 agent 改动账（`journal.ts` + `disk.ts`）**：`withJournal` 内动文件前必存快照（`anyKind`），搬家记成一条 `moved`（原路径 → 新路径），结账输出供 `features/agentUndo.ts` 按文件撤销：改了的放回、建的进回收站、删的建回、改名的改回原名（`restoreMove`，第 25 条）。
 - **章节候选稿（`candidates.ts`）**：内部文件，列目录、检索、存档点、Git 与普通读写改名都碰不到，只经 `candidate:编号@版本` 点名；变更不进改动账（第 25 条的例外），写回正式章节走 `write`。
-- **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped`、路径列在 `oversize`，如实返回（第 2 条），每份文件的命中数（`files`）不受上限影响，坏正则降级字面量，默认按章号排序。
+- **全文检索（`search.ts`）**：跳过 `.trash/`、`history/` 与二进制，超限文件计入 `dropped`、路径列在 `oversize`，并分开记单文件与全局省略条数（`perFileDropped` / `limitDropped`，第 2 条）；每份文件的命中数（`files`）不受上限与方向影响，坏正则降级字面量，支持 `order=earliest|latest`（缺省按章号升序，无章号文件始终在后）。
 
 ## 领域写入器（`index.ts`）
 

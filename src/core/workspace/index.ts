@@ -1708,7 +1708,7 @@ export type { NameShapeProblem, TargetIndex } from './target';
 // 检索既是 `Workspace` 上的一个方法，也直接导出：三期的 agent 工具手里只有
 // 一个 `NovelProject`，不必为了搜一次而先造一个门面。
 export { search } from './search';
-export type { SearchHit, SearchOptions, SearchResult } from './search';
+export type { SearchHit, SearchOptions, SearchOrder, SearchResult } from './search';
 export interface WriteExportOptions {
   /**
    * 写入模式：
