@@ -19,9 +19,11 @@
  * 原文段落才是作者认可过的那一版（上游 CM:225：「索引、摘要和 currentState 都不是作者事实」）。
  */
 
-import { indexText, locateQuote, normalizeQuote, quoteFound, MIN_QUOTE_CHARS } from './quote';
+import { indexText, locateAllQuotes, locateQuote, normalizeQuote, quoteFound, MIN_QUOTE_CHARS } from './quote';
 import { StateClause, StateSource, parseStateLines, stateLineIsFor } from './castState';
 import { createLexIndex } from './lexSearch';
+import { measureEdit } from './syncFresh';
+import { applyHunks, TextChange } from './textHunks';
 
 /** 一条连续性事实。`evidence` 是正文里的一句原文；手改的细纲里可能没有。 */
 export interface ContinuityFact {
@@ -627,6 +629,152 @@ export function locateEvidence(
 /** 证据原句还在不在这份正文里：逐字找不到时标点、空白不计再找一遍——润色只动了标点，不算原句没了。 */
 export function evidenceStands(content: string, quote: string): boolean {
   return locateEvidence(content, [quote]).hits[0] || quoteFound(indexText(content), quote);
+}
+
+// ---------------------------------------------------------------- 微改后的原文对照（A4）
+
+/** 单条原句在微改章节里的基线对照结果状态。 */
+export type MinorEditEvidenceStatus =
+  | 'changed'
+  | 'unchanged'
+  | 'missingBaseline'
+  | 'ambiguousQuote'
+  | 'quoteMissingInBase';
+
+/** 原句附近的一处文本增删片段。 */
+export interface MinorEditTextChange {
+  removed: string;
+  inserted: string;
+}
+
+/** 微改章节里单条带原句事实的原文对照结论（只读、零模型调用）。 */
+export interface MinorEditEvidenceCheck {
+  /** 原句是否仍在当前正文里（与 {@link evidenceStands} 同口径）。 */
+  evidenceStands: boolean;
+  /** 基线对照结论：原句附近有改 / 仅远处微调 / 基线缺失 / 重复引文无法唯一定位 / 基线缺原句。 */
+  status: MinorEditEvidenceStatus;
+  /** 修改前的同步基线句段（`status === 'changed'` 时提供）。 */
+  before?: string;
+  /** 修改后的当前正文句段（`status === 'changed'` 时提供）。 */
+  after?: string;
+  /** 原句附近的具体增删片段（`status === 'changed'` 时提供）。 */
+  changes?: MinorEditTextChange[];
+  /** 重复引文时的出现次数（`status === 'ambiguousQuote'` 时提供）。 */
+  matchCount?: number;
+  /** 基线缺失或无法唯一定位时的说明。 */
+  unverifiedReason?: string;
+}
+
+const EXCERPT_MAX_CHARS = 360;
+
+function clipExcerpt(text: string): string {
+  const chars = [...text];
+  if (chars.length <= EXCERPT_MAX_CHARS) {
+    return text;
+  }
+  return `${chars.slice(0, EXCERPT_MAX_CHARS).join('')}…`;
+}
+
+function paragraphBounds(text: string, start: number, end: number): { paraStart: number; paraEnd: number; nextParaStart: number } {
+  const prevNl = text.lastIndexOf('\n', Math.max(0, start - 1));
+  const paraStart = prevNl < 0 ? 0 : prevNl + 1;
+  const nextNl = text.indexOf('\n', end);
+  const paraEnd = nextNl < 0 ? text.length : nextNl;
+  let nextParaStart = paraEnd;
+  while (nextParaStart < text.length && /\s/.test(text[nextParaStart])) {
+    nextParaStart += 1;
+  }
+  return { paraStart, paraEnd, nextParaStart };
+}
+
+/**
+ * 核对微改章节（`freshness === 'minor'`）里某条证据原句的改动情况：
+ * - 复用 `evidenceStands` 判断原句是否仍在；
+ * - 复用 `locateAllQuotes` 核对原句能否在同步基线与当前正文中唯一定位（重复引文或基线缺失均明确标为无法核实）；
+ * - 复用 `measureEdit`（底层 `diffHunks` + 逐行细化）判断原句所在段（含紧接段尾/新起段追加）是否有改动，
+ *   远处无关段落的标点或措辞微调不判为本条原句附近改动或证据失效。
+ */
+export function inspectMinorEditEvidence(
+  base: string | undefined,
+  current: string,
+  quote: string,
+  precomputedHunks?: readonly TextChange[]
+): MinorEditEvidenceCheck {
+  const stands = evidenceStands(current, quote);
+  if (base === undefined) {
+    return {
+      evidenceStands: stands,
+      status: 'missingBaseline',
+      unverifiedReason: '同步基线缺失，无法核实原句附近改动，请打开正文对照原文。',
+    };
+  }
+
+  const baseHits = locateAllQuotes(base, quote);
+  if (baseHits.length === 0) {
+    return {
+      evidenceStands: stands,
+      status: 'quoteMissingInBase',
+      unverifiedReason: '同步基线中找不到该原句，无法核实原句附近改动，请打开正文对照原文。',
+    };
+  }
+  if (baseHits.length > 1) {
+    return {
+      evidenceStands: stands,
+      status: 'ambiguousQuote',
+      matchCount: baseHits.length,
+      unverifiedReason: `原句在同步基线中出现 ${baseHits.length} 次，无法唯一定位，请打开正文核实。`,
+    };
+  }
+
+  const currentHits = locateAllQuotes(current, quote);
+  if (currentHits.length > 1) {
+    return {
+      evidenceStands: stands,
+      status: 'ambiguousQuote',
+      matchCount: currentHits.length,
+      unverifiedReason: `原句在当前正文中出现 ${currentHits.length} 次，无法唯一定位，请打开正文核实。`,
+    };
+  }
+
+  const hit = baseHits[0];
+  const { paraStart, paraEnd, nextParaStart } = paragraphBounds(base, hit.start, hit.end);
+  const hunks = precomputedHunks ?? measureEdit(base, current, []).hunks;
+  const nearby = hunks.filter((h) => {
+    if (h.removed.length > 0) {
+      return h.at < paraEnd && h.at + h.removed.length > paraStart;
+    }
+    if (h.at >= paraStart && h.at <= paraEnd) {
+      return true;
+    }
+    return h.at > paraEnd && h.at <= nextParaStart && h.inserted.includes('\n');
+  });
+
+  if (nearby.length === 0) {
+    return { evidenceStands: stands, status: 'unchanged' };
+  }
+
+  const spanStart = Math.min(paraStart, ...nearby.map((h) => h.at));
+  const spanEnd = Math.max(paraEnd, ...nearby.map((h) => h.at + h.removed.length));
+  const rawBefore = base.slice(spanStart, spanEnd);
+  const localHunks = nearby.map((h) => ({
+    at: h.at - spanStart,
+    removed: h.removed,
+    inserted: h.inserted,
+  }));
+  const rawAfter = applyHunks(rawBefore, localHunks);
+  const changes: MinorEditTextChange[] = nearby.map((h) => {
+    const removed = h.removed.trim();
+    const inserted = h.inserted.trim();
+    return removed || inserted ? { removed, inserted } : { removed: h.removed, inserted: h.inserted };
+  });
+
+  return {
+    evidenceStands: stands,
+    status: 'changed',
+    before: clipExcerpt(rawBefore.trim()),
+    after: clipExcerpt(rawAfter.trim()),
+    changes,
+  };
 }
 
 // ---------------------------------------------------------------- 后文变化：状态变更检索

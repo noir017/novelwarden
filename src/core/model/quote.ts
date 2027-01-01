@@ -57,14 +57,27 @@ export function quoteFound(index: QuoteIndex, quote: string): boolean {
  * 引文在原文里的位置 `{ start, end }`（UTF-16 下标，`end` 不含）。找不到是 undefined。
  */
 export function locateQuote(text: string, quote: string): { start: number; end: number } | undefined {
+  return locateAllQuotes(text, quote)[0];
+}
+
+/**
+ * 引文在原文里的全部不重叠匹配位置 `{ start, end }`（UTF-16 下标，`end` 不含）。
+ * 用于区分「唯一定位」与「重复引文无法唯一定位」；引文过短或找不到时返回空数组。
+ */
+export function locateAllQuotes(text: string, quote: string): { start: number; end: number }[] {
   const q = normalizeQuote(quote);
   if (q.length < MIN_QUOTE_CHARS) {
-    return undefined;
+    return [];
   }
   const index = indexText(text);
-  const at = index.norm.indexOf(q);
-  if (at < 0) {
-    return undefined;
+  const out: { start: number; end: number }[] = [];
+  for (let from = 0; ; ) {
+    const at = index.norm.indexOf(q, from);
+    if (at < 0) {
+      break;
+    }
+    out.push({ start: index.starts[at], end: index.ends[at + q.length - 1] });
+    from = at + q.length;
   }
-  return { start: index.starts[at], end: index.ends[at + q.length - 1] };
+  return out;
 }

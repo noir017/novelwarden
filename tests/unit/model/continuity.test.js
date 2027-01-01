@@ -507,3 +507,83 @@ describe('applyFactEdits（单条事实增量维护）', () => {
     assert.equal(fromPlaceholder.section, '- 新事实 〔证据：「小林把北库的铜钥匙交给了小周」〕');
   });
 });
+
+describe('inspectMinorEditEvidence (A4 微改后的原文对照)', () => {
+  const quoteModule = loadModule('src/core/model/quote.ts');
+  const BASE = [
+    '第 19 天，院子里照常点名。',
+    '管事当众宣布，准许独自入库的人里添上小林。',
+    '天黑以后各自散了。',
+  ].join('\n\n');
+  const QUOTE = '管事当众宣布，准许独自入库的人里添上小林。';
+
+  test('句中否定：原句失效且给出修改前后句段与增删片段', () => {
+    const current = BASE.replace('准许独自入库', '未准许独自入库');
+    const r = c.inspectMinorEditEvidence(BASE, current, QUOTE);
+    assert.equal(r.evidenceStands, false);
+    assert.equal(r.status, 'changed');
+    assert.equal(r.before, '管事当众宣布，准许独自入库的人里添上小林。');
+    assert.equal(r.after, '管事当众宣布，未准许独自入库的人里添上小林。');
+    assert.deepEqual(r.changes, [{ removed: '', inserted: '未' }]);
+  });
+
+  test('句后追加反转（同段与另起一段）：原句仍在，但能看到原句附近新增的反转改动', () => {
+    const samePara = BASE.replace('里添上小林。', '里添上小林。管事笑了笑，说刚才只是演练，作不得数。');
+    const r1 = c.inspectMinorEditEvidence(BASE, samePara, QUOTE);
+    assert.equal(r1.evidenceStands, true);
+    assert.equal(r1.status, 'changed');
+    assert.equal(r1.before, '管事当众宣布，准许独自入库的人里添上小林。');
+    assert.match(r1.after, /刚才只是演练，作不得数/);
+    assert.ok(r1.changes.some((ch) => ch.inserted.includes('刚才只是演练')));
+
+    const nextPara = BASE.replace('里添上小林。', '里添上小林。\n\n管事笑了笑，说刚才只是演练，作不得数。');
+    const r2 = c.inspectMinorEditEvidence(BASE, nextPara, QUOTE);
+    assert.equal(r2.evidenceStands, true);
+    assert.equal(r2.status, 'changed');
+    assert.match(r2.after, /刚才只是演练，作不得数/);
+  });
+
+  test('远处标点微调：原句仍在且判定为原句附近未改，不判失效', () => {
+    const punct1 = BASE.replace('照常点名。', '照常点名！');
+    const r1 = c.inspectMinorEditEvidence(BASE, punct1, QUOTE);
+    assert.equal(r1.evidenceStands, true);
+    assert.equal(r1.status, 'unchanged');
+    assert.equal(r1.before, undefined);
+
+    const punctInsert = BASE.replace('照常点名。', '照常点名。！');
+    const r2 = c.inspectMinorEditEvidence(BASE, punctInsert, QUOTE);
+    assert.equal(r2.evidenceStands, true);
+    assert.equal(r2.status, 'unchanged');
+
+    const punctTail = BASE.replace('各自散了。', '各自散了！');
+    const r3 = c.inspectMinorEditEvidence(BASE, punctTail, QUOTE);
+    assert.equal(r3.evidenceStands, true);
+    assert.equal(r3.status, 'unchanged');
+  });
+
+  test('重复引文与基线缺失：明确标明无法核实', () => {
+    const dupBase = `${BASE}\n\n回屋后众人又复述了一遍：管事当众宣布，准许独自入库的人里添上小林。`;
+    assert.equal(quoteModule.locateAllQuotes(dupBase, QUOTE).length, 2);
+    const dupCurrent = dupBase.replace('复述了一遍：管事当众宣布，准许独自入库', '复述了一遍：管事当众宣布，未准许独自入库');
+    const rDup = c.inspectMinorEditEvidence(dupBase, dupCurrent, QUOTE);
+    assert.equal(rDup.evidenceStands, true);
+    assert.equal(rDup.status, 'ambiguousQuote');
+    assert.equal(rDup.matchCount, 2);
+    assert.match(rDup.unverifiedReason, /出现 2 次.*无法唯一定位/);
+
+    const dupOnlyCurrent = `${BASE}\n\n又有人重复：${QUOTE}`;
+    const rDupNow = c.inspectMinorEditEvidence(BASE, dupOnlyCurrent, QUOTE);
+    assert.equal(rDupNow.status, 'ambiguousQuote');
+    assert.equal(rDupNow.matchCount, 2);
+
+    const rMissingBase = c.inspectMinorEditEvidence(undefined, BASE, QUOTE);
+    assert.equal(rMissingBase.evidenceStands, true);
+    assert.equal(rMissingBase.status, 'missingBaseline');
+    assert.match(rMissingBase.unverifiedReason, /同步基线缺失/);
+
+    const rMissingInBase = c.inspectMinorEditEvidence('完全无关的旧基线正文。', BASE, QUOTE);
+    assert.equal(rMissingInBase.evidenceStands, true);
+    assert.equal(rMissingInBase.status, 'quoteMissingInBase');
+    assert.match(rMissingInBase.unverifiedReason, /同步基线中找不到/);
+  });
+});

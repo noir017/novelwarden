@@ -8,7 +8,12 @@
 import { el as mk } from '../../dom';
 import { commandAnnotations, commandTimelineOverview, queryAnnotations, queryTimelineOverview } from '../../globals';
 import { openChapterMessage } from '../../narrow';
-import type { ContinuityFollowUpView, ContinuityReviewReport, ProjectTree } from '../../protocol';
+import type {
+  ContinuityFollowUpView,
+  ContinuityMinorEditEntry,
+  ContinuityReviewReport,
+  ProjectTree,
+} from '../../protocol';
 import { openPath, vscode } from '../store';
 import { filterChaptersByStage } from './chapterFilter';
 import {
@@ -135,6 +140,34 @@ function buildFollowUpsBlock(followUps: readonly ContinuityFollowUpView[], omitt
   return box;
 }
 
+function buildMinorEditDiffBlock(entry: ContinuityMinorEditEntry): HTMLElement {
+  const box = mk('div', 'review-continuity-diff');
+  box.dataset.minorStatus = entry.status;
+  const versionText = `版本：微改${entry.minorChars !== undefined ? `（约 ${entry.minorChars} 字）` : ''} · ${entry.sourceHash.slice(0, 7)} → ${entry.currentHash.slice(0, 7)}`;
+  const quoteStateText = `原句：${entry.evidenceStands ? '仍在正文' : '已不在正文'}`;
+  box.appendChild(mk('div', 'meta review-continuity-diff-meta', `${versionText} · ${quoteStateText}`));
+
+  if (entry.status === 'changed') {
+    if (entry.before !== undefined) {
+      box.appendChild(mk('div', 'review-continuity-diff-before', `改前：${entry.before}`));
+    }
+    if (entry.after !== undefined) {
+      box.appendChild(mk('div', 'review-continuity-diff-after', `改后：${entry.after}`));
+    }
+  } else if (entry.status === 'unchanged') {
+    box.appendChild(mk('div', 'meta review-continuity-diff-unchanged', '原句附近未改（改动仅在远处段落）。'));
+  } else {
+    box.appendChild(
+      mk(
+        'div',
+        'review-continuity-diff-unverified',
+        `无法核实：${entry.unverifiedReason ?? '请打开正文对照原文。'}`
+      )
+    );
+  }
+  return box;
+}
+
 function buildContinuityPanel(
   report: ContinuityReviewReport | undefined,
   loading: boolean,
@@ -196,8 +229,16 @@ function buildContinuityPanel(
 
   panel.appendChild(mk('div', 'review-continuity-note', report.note));
 
+  const minorAll = report.minorEditChecks ?? [];
+  const minorById = new Map(minorAll.map((m) => [m.id, m]));
+  const brokenIds = new Set(report.brokenEvidence.map((b) => b.id));
+  const minorStandalone = minorAll.filter((m) => !brokenIds.has(m.id));
+
   const hasAny =
-    report.brokenEvidence.length > 0 || report.gaps.length > 0 || report.followUpChanges.length > 0;
+    report.brokenEvidence.length > 0 ||
+    minorStandalone.length > 0 ||
+    report.gaps.length > 0 ||
+    report.followUpChanges.length > 0;
   if (!hasAny) {
     panel.appendChild(
       mk(
@@ -228,9 +269,48 @@ function buildContinuityPanel(
 
       card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
       card.appendChild(mk('div', 'review-continuity-quote', `原句：「${entry.evidence}」（正文中已找不到）`));
+      const minor = minorById.get(entry.id);
+      if (minor) {
+        card.appendChild(buildMinorEditDiffBlock(minor));
+      }
       if (entry.followUps.length > 0) {
         card.appendChild(buildFollowUpsBlock(entry.followUps, entry.followUpsOmitted));
       }
+      const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
+      if (rel) {
+        card.appendChild(rel);
+      }
+      sec.appendChild(card);
+    }
+    panel.appendChild(sec);
+  }
+
+  if (minorStandalone.length > 0) {
+    const sec = mk('div', 'review-continuity-section');
+    sec.dataset.continuitySection = 'minor';
+    const needsCheck = minorStandalone.filter((m) => m.status !== 'unchanged').length;
+    const title =
+      needsCheck > 0
+        ? `微改后原文对照 · ${minorStandalone.length} 条（${needsCheck} 条需核实）`
+        : `微改后原文对照 · ${minorStandalone.length} 条（原句附近均未改）`;
+    sec.appendChild(mk('div', 'review-continuity-sec-title', title));
+    for (const entry of minorStandalone) {
+      const card = mk('div', `review-continuity-card${entry.status !== 'unchanged' ? ' is-minor-check' : ''}`);
+      card.dataset.continuityId = entry.id;
+      card.dataset.minorStatus = entry.status;
+
+      const head = mk('div', 'review-continuity-card-head');
+      const chapterName = entry.volume ? `${entry.volume} · ${entry.label}` : entry.label;
+      const tagText =
+        entry.status === 'changed' ? '附近有改' : entry.status === 'unchanged' ? '远处微调' : '无法核实';
+      head.appendChild(mk('span', 'review-tag review-tag-continuity', tagText));
+      head.appendChild(mk('span', 'review-continuity-chapter', chapterName));
+      head.appendChild(buildJumpActions(entry.chapterPath, entry.plotPath));
+      card.appendChild(head);
+
+      card.appendChild(mk('div', 'review-continuity-statement', entry.statement));
+      card.appendChild(mk('div', 'meta review-continuity-evidence', `原句：「${entry.evidence}」`));
+      card.appendChild(buildMinorEditDiffBlock(entry));
       const rel = buildRelatedAlerts(summary, entry.chapterPath, entry.plotPath, entry.no, rerender);
       if (rel) {
         card.appendChild(rel);
@@ -342,15 +422,21 @@ export function buildReviewSummary(tree: ProjectTree, rerender: () => void): HTM
   caret.setAttribute('aria-hidden', 'true');
   toggle.appendChild(caret);
   toggle.appendChild(mk('span', 'review-title', '需核对'));
+  const minorNeedsCheckCount = (r: ContinuityReviewReport): number => {
+    const broken = new Set(r.brokenEvidence.map((b) => b.id));
+    return (r.minorEditChecks ?? []).filter((m) => m.status !== 'unchanged' && !broken.has(m.id)).length;
+  };
   const metaText =
     summary.total > 0
       ? `${summary.total} 项`
       : cont.report
         ? cont.report.brokenEvidence.length > 0
           ? `${cont.report.brokenEvidence.length} 条原句失效`
-          : cont.report.gaps.length > 0
-            ? `${cont.report.gaps.length} 章无事实`
-            : '连续性正常'
+          : minorNeedsCheckCount(cont.report) > 0
+            ? `${minorNeedsCheckCount(cont.report)} 条微改待核`
+            : cont.report.gaps.length > 0
+              ? `${cont.report.gaps.length} 章无事实`
+              : '连续性正常'
         : contFacts && contFacts.gapCount > 0
           ? `${contFacts.gapCount} 章无事实`
           : '连续性核对';
@@ -389,11 +475,13 @@ export function buildReviewSummary(tree: ProjectTree, rerender: () => void): HTM
         : cont.report
           ? cont.report.brokenEvidence.length > 0
             ? `失效 ${cont.report.brokenEvidence.length}`
-            : cont.report.gaps.length > 0
-              ? `无事实 ${cont.report.gaps.length}`
-              : cont.report.followUpChanges.length > 0
-                ? `变化 ${cont.report.followUpChanges.length}`
-                : '正常'
+            : minorNeedsCheckCount(cont.report) > 0
+              ? `微改待核 ${minorNeedsCheckCount(cont.report)}`
+              : cont.report.gaps.length > 0
+                ? `无事实 ${cont.report.gaps.length}`
+                : cont.report.followUpChanges.length > 0
+                  ? `变化 ${cont.report.followUpChanges.length}`
+                  : '正常'
           : contFacts && contFacts.gapCount > 0
             ? `无事实 ${contFacts.gapCount}`
             : '核对';

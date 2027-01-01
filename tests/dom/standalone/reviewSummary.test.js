@@ -343,4 +343,102 @@ describe('C1 连续性事实按需核对交互与无击键重扫回归', { skip:
     assert.equal(document.querySelector('#projectBody [data-continuity-section="broken"]'), null, '修完刷新后失效条目应消失');
     assert.ok(document.querySelector('#projectBody .review-continuity-clean'), '全部正常时应显示通过提示');
   });
+
+  test('A4 微改后原文对照分区展示版本、原句存废、改前改后、无法核实与原文入口', async () => {
+    const ui = mount({ body: 'standalone', scripts: ['view.js', 'editor.js'], url: URL, shims: SHIMS });
+    const document = ui.doc;
+    const ch19 = {
+      no: 19,
+      label: '第 19 章 宣布资格',
+      chapterPath: 'chapters/019-宣布资格.txt',
+      plotPath: '.novelwarden/summaries/019-宣布资格.md',
+    };
+    const ch20 = {
+      no: 20,
+      label: '第 20 章 重复引文',
+      chapterPath: 'chapters/020-重复引文.txt',
+      plotPath: '.novelwarden/summaries/020-重复引文.md',
+    };
+    const tree = {
+      ...cleanReviewTree(),
+      continuityFacts: { syncedChapters: 2, gapCount: 0, withFactsChapters: 2, factCount: 2 },
+    };
+    ui.post({ type: 'init', state: viewState(), session: { id: 's2', title: '新对话', target: { kind: 'book' }, turns: [] } });
+    ui.post({ type: 'project', tree });
+    await wait();
+
+    ui.sent.length = 0;
+    document.querySelector('#projectBody .review-chip[data-review-cat="continuity"]').click();
+    await wait();
+    const reqId = ui.sent.find((m) => m.type === 'requestContinuityReview').requestId;
+
+    ui.post({
+      type: 'continuityReview',
+      requestId: reqId,
+      report: {
+        syncedChapters: 2,
+        totalFacts: 2,
+        standingEvidenceCount: 2,
+        note: '缺少记录不代表剧情矛盾；本视图只读核对，不会自动补写、调用模型或更改同步状态。',
+        brokenEvidence: [],
+        gaps: [],
+        followUpChanges: [],
+        minorEditChecks: [
+          {
+            id: `${ch19.chapterPath}#0`,
+            no: ch19.no,
+            label: ch19.label,
+            volume: '',
+            chapterPath: ch19.chapterPath,
+            plotPath: ch19.plotPath,
+            factIndex: 0,
+            statement: '小林取得独自开北库的资格',
+            evidence: '管事当众宣布，准许独自入库的人里添上小林。',
+            freshness: 'minor',
+            sourceHash: '1111111111111111',
+            currentHash: '2222222222222222',
+            minorChars: 17,
+            evidenceStands: true,
+            status: 'changed',
+            before: '管事当众宣布，准许独自入库的人里添上小林。',
+            after: '管事当众宣布，准许独自入库的人里添上小林。管事笑了笑，说刚才只是演练，作不得数。',
+            changes: [{ removed: '', inserted: '管事笑了笑，说刚才只是演练，作不得数。' }],
+          },
+          {
+            id: `${ch20.chapterPath}#0`,
+            no: ch20.no,
+            label: ch20.label,
+            volume: '',
+            chapterPath: ch20.chapterPath,
+            plotPath: ch20.plotPath,
+            factIndex: 0,
+            statement: '重复原句事实',
+            evidence: '门外的钟敲了三下。',
+            freshness: 'minor',
+            sourceHash: '3333333333333333',
+            currentHash: '4444444444444444',
+            minorChars: 3,
+            evidenceStands: true,
+            status: 'ambiguousQuote',
+            matchCount: 2,
+            unverifiedReason: '原句在同步基线中出现 2 次，无法唯一定位，请打开正文核实。',
+          },
+        ],
+      },
+    });
+    await wait();
+
+    const minorSec = document.querySelector('#projectBody [data-continuity-section="minor"]');
+    assert.ok(minorSec, '应渲染微改后原文对照分区');
+    assert.match(minorSec.textContent, /1111111 → 2222222/, '应展示正文版本指纹变化');
+    assert.match(minorSec.textContent, /原句：仍在正文/, '应标明原句是否仍在');
+    assert.match(minorSec.textContent, /改前：.*准许独自入库/, '应展示修改前句段');
+    assert.match(minorSec.textContent, /改后：.*刚才只是演练/, '应展示修改后句段');
+    assert.match(minorSec.textContent, /无法核实：.*出现 2 次/, '无法唯一定位时应标明无法核实原因');
+
+    ui.sent.length = 0;
+    minorSec.querySelector('.review-jump-btn[data-jump="chapter"]').click();
+    await wait();
+    assert.ok(ui.sent.some((m) => m.type === 'openEditor' && m.path === ch19.chapterPath), '点击正文应跳转到精确原文入口');
+  });
 });

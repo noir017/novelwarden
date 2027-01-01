@@ -824,6 +824,10 @@ button.project-tab.active {
   border-color: color-mix(in srgb, var(--vscode-errorForeground, #f48771) 45%, transparent);
 }
 
+.review-continuity-card.is-minor-check {
+  border-color: color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 45%, transparent);
+}
+
 .review-continuity-card-head {
   display: flex;
   align-items: center;
@@ -859,6 +863,37 @@ button.project-tab.active {
   line-height: 1.4;
   color: var(--vscode-errorForeground, #f48771);
   word-break: break-word;
+}
+
+.review-continuity-evidence {
+  font-size: 0.8em;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.review-continuity-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 7px;
+  border-radius: 4px;
+  border-left: 2px solid var(--vscode-editorWarning-foreground, #cca700);
+  background: var(--vscode-list-inactiveSelectionBackground, rgba(128, 128, 128, 0.08));
+  font-size: 0.8em;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.review-continuity-diff-before {
+  color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+}
+
+.review-continuity-diff-after {
+  color: var(--vscode-foreground);
+}
+
+.review-continuity-diff-unverified {
+  color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
 .review-continuity-followups {

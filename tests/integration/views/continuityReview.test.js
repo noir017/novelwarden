@@ -368,4 +368,128 @@ describe('buildContinuityReview & summarizeContinuityFacts (C1)', () => {
     assert.equal(entry.followUps[1].chapterPath, ch32.chapterRel, '最近一次命中应附精确正文路径以便回正文核实');
     assert.equal(entry.followUps[1].plotPath, ch32.plotRel);
   });
+
+  test('A4 微改后的原文对照：覆盖句中否定、句后追加反转、远处标点微调、重复引文、基线缺失与 .md 标题口径', async () => {
+    const t = await makeTempProject(bundle.project, { prefix: 'a4-minor-diff' });
+    dirs.push(t.dir);
+    const { project } = t;
+
+    t.write('.novelwarden/characters/小林.md', '---\nname: 小林\naliases: []\ntags: [主角]\n---\n\n# 小林\n');
+
+    const quote = '管事当众宣布，准许独自入库的人里添上小林。';
+    const filler = '库房檐下的风铃随风轻响，院里的石板路泛着微潮的冷意。'.repeat(6);
+    const baseBody = `第 19 天，院子里照常点名。\n\n${quote}\n\n${filler}\n\n天黑以后各自散了。`;
+    const setupMinor = (no, title, base, edited, { ext = 'txt', withSyncBase = true } = {}) => {
+      const chapterRel = `chapters/${pad(no)}-${title}.${ext}`;
+      const plotRel = `.novelwarden/summaries/${pad(no)}-${title}.md`;
+      const sh = hash(base.trim());
+      t.write(chapterRel, edited);
+      t.write(
+        plotRel,
+        `---\nno: ${no}\ntitle: ${title}\nsourceHash: ${sh}\ncast: [小林]\n---\n\n# 第${no}章 ${title}\n\n` +
+          `## 梗概\n\n核对样例。\n\n## 出场人物\n\n小林\n\n## 关键事件\n\n- 宣布\n\n## 状态变更\n\n无\n\n## 连续性事实\n\n` +
+          `- 小林取得独自开北库的资格 〔证据：「${quote}」〕\n`
+      );
+      if (withSyncBase) {
+        t.write(`.novelwarden/checkpoints/syncbase/${sh}.txt`, base);
+      }
+      return { chapterRel, plotRel, sourceHash: sh };
+    };
+
+    // 1. 句中否定：仍按 syncFresh 算 minor，原句失效且给出修改前后句段
+    const ch1 = setupMinor(1, '句中否定', baseBody, baseBody.replace('准许独自入库', '未准许独自入库'));
+    // 2. 句后追加反转：原句仍在，不判原句失效，但能在 minorEditChecks 看到新增反转
+    const ch2 = setupMinor(
+      2,
+      '句后反转',
+      baseBody,
+      baseBody.replace('里添上小林。', '里添上小林。管事笑了笑，说刚才只是演练，作不得数。')
+    );
+    // 3. 远处标点微调：原句仍在、不判失效，且原句附近未改（status === 'unchanged'）
+    const ch3 = setupMinor(3, '远处标点', baseBody, baseBody.replace('照常点名。', '照常点名！'));
+    // 4. 重复引文：同一原句出现两次，无法唯一定位，标明无法核实并提供原文入口
+    const dupBase = `${baseBody}\n\n散会前他又大声念了一遍：${quote}`;
+    const ch4 = setupMinor(
+      4,
+      '重复引文',
+      dupBase,
+      dupBase.replace('又大声念了一遍：管事当众宣布，准许独自入库', '又大声念了一遍：管事当众宣布，未准许独自入库')
+    );
+    // 5. Markdown .md 带 # 标题的远处标点微调：基线与当前正文同口径 stripH1，不误报标题假 diff
+    const mdBase = `# 第 5 章 标题口径\n\n${baseBody}`;
+    const ch5 = setupMinor(5, '标题口径', mdBase, mdBase.replace('各自散了。', '各自散了！'), { ext: 'md' });
+
+    const beforeSnap = snapshotTreeFiles(t.dir);
+    project.invalidate();
+    const report = await bundle.continuityReview.buildContinuityReview(project);
+    const afterSnap = snapshotTreeFiles(t.dir);
+    assert.deepEqual(afterSnap, beforeSnap, '微改原文对照必须严格只读、不写盘');
+
+    assert.equal(report.syncedChapters, 5, '5 章均为微改（minor），保持现有 syncFresh 判据');
+    assert.deepEqual(
+      report.brokenEvidence.map((b) => b.no),
+      [1],
+      '只有句中否定（第 1 章）判为原句失效；句后反转、远处标点与重复引文（仍留有一处）不应误判为原句失效'
+    );
+    assert.equal(report.standingEvidenceCount, 4);
+
+    const byNo = new Map((report.minorEditChecks ?? []).map((m) => [m.no, m]));
+    assert.equal(byNo.size, 5);
+
+    // 第 1 章：句中否定
+    const m1 = byNo.get(1);
+    assert.equal(m1.freshness, 'minor');
+    assert.equal(m1.sourceHash, ch1.sourceHash);
+    assert.notEqual(m1.currentHash, m1.sourceHash);
+    assert.equal(m1.evidenceStands, false);
+    assert.equal(m1.status, 'changed');
+    assert.match(m1.before, /准许独自入库的人里添上小林/);
+    assert.match(m1.after, /未准许独自入库的人里添上小林/);
+    assert.equal(m1.chapterPath, ch1.chapterRel);
+    assert.equal(m1.plotPath, ch1.plotRel);
+
+    // 第 2 章：句后追加反转
+    const m2 = byNo.get(2);
+    assert.equal(m2.freshness, 'minor');
+    assert.equal(m2.evidenceStands, true);
+    assert.equal(m2.status, 'changed');
+    assert.match(m2.after, /刚才只是演练，作不得数/);
+    assert.ok(m2.changes.some((x) => x.inserted.includes('刚才只是演练')));
+    assert.equal(m2.chapterPath, ch2.chapterRel);
+
+    // 第 3 章：远处标点微调
+    const m3 = byNo.get(3);
+    assert.equal(m3.freshness, 'minor');
+    assert.equal(m3.evidenceStands, true);
+    assert.equal(m3.status, 'unchanged');
+    assert.equal(m3.before, undefined);
+    assert.equal(m3.chapterPath, ch3.chapterRel);
+
+    // 第 4 章：重复引文
+    const m4 = byNo.get(4);
+    assert.equal(m4.freshness, 'minor');
+    assert.equal(m4.evidenceStands, true);
+    assert.equal(m4.status, 'ambiguousQuote');
+    assert.equal(m4.matchCount, 2);
+    assert.match(m4.unverifiedReason, /出现 2 次.*无法唯一定位/);
+    assert.equal(m4.chapterPath, ch4.chapterRel);
+    assert.equal(m4.plotPath, ch4.plotRel);
+
+    // 第 5 章：Markdown 带 # 标题远处标点微调
+    const m5 = byNo.get(5);
+    assert.equal(m5.evidenceStands, true);
+    assert.equal(m5.status, 'unchanged');
+    assert.equal(m5.chapterPath, ch5.chapterRel);
+
+    // 6. 基线缺失：在 minorCache 已识别第 2 章为 minor 后移除其 syncbase 文件，再次核对时应明确标明基线缺失、无法核实，并提供原文入口
+    fs.unlinkSync(path.join(t.dir, `.novelwarden/checkpoints/syncbase/${ch2.sourceHash}.txt`));
+    const reportMissingBase = await bundle.continuityReview.buildContinuityReview(project);
+    const m2Missing = (reportMissingBase.minorEditChecks ?? []).find((m) => m.no === 2);
+    assert.equal(m2Missing.freshness, 'minor');
+    assert.equal(m2Missing.evidenceStands, true);
+    assert.equal(m2Missing.status, 'missingBaseline');
+    assert.match(m2Missing.unverifiedReason, /同步基线缺失/);
+    assert.equal(m2Missing.chapterPath, ch2.chapterRel);
+    assert.equal(m2Missing.plotPath, ch2.plotRel);
+  });
 });

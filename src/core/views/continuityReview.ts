@@ -14,8 +14,10 @@ import { Chapter } from '../model/types';
 import { Plot } from '../model/plotFile';
 import { StateSource } from '../model/castState';
 import { chapterLabel } from '../model/pipeline';
-import { freshnessOf } from '../model/syncFresh';
-import { evidenceStands, findFactFollowUps, parseContinuityFacts } from '../model/continuity';
+import { isMarkdownPath } from '../model/chapterFile';
+import { stripH1 } from '../model/markdown';
+import { freshnessOf, measureEdit } from '../model/syncFresh';
+import { evidenceStands, findFactFollowUps, inspectMinorEditEvidence, parseContinuityFacts } from '../model/continuity';
 import { volumeOf } from './quickOpen';
 import {
   ContinuityBrokenEvidenceEntry,
@@ -23,6 +25,7 @@ import {
   ContinuityFollowUpEntry,
   ContinuityFollowUpView,
   ContinuityGapEntry,
+  ContinuityMinorEditEntry,
   ContinuityReviewReport,
 } from '../protocol';
 
@@ -121,6 +124,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
       gaps: [],
       brokenEvidence: [],
       followUpChanges: [],
+      minorEditChecks: [],
       note: CONTINUITY_GAP_NOTE,
     };
   }
@@ -144,6 +148,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
   const gaps: ContinuityGapEntry[] = [];
   const brokenEvidence: ContinuityBrokenEvidenceEntry[] = [];
   const followUpChanges: ContinuityFollowUpEntry[] = [];
+  const minorEditChecks: ContinuityMinorEditEntry[] = [];
   let totalFacts = 0;
   let standingEvidenceCount = 0;
 
@@ -164,6 +169,20 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
     }
 
     const body = facts.some((f) => !!f.evidence) ? await project.readChapterText(chapter) : '';
+    const hasEvidenceFacts = facts.some((f) => !!f.evidence);
+    let minorBase: string | undefined;
+    let minorHunks: ReturnType<typeof measureEdit>['hunks'] | undefined;
+    let minorChars = chapter.minorChars;
+    if (freshness === 'minor' && hasEvidenceFacts && plot.sourceHash) {
+      const rawBase = await project.readSyncBase(plot.sourceHash);
+      if (rawBase !== undefined) {
+        minorBase = isMarkdownPath(chapter.relPath) ? stripH1(rawBase) : rawBase;
+        const measured = measureEdit(minorBase, body, []);
+        minorHunks = measured.hunks;
+        minorChars ??= measured.changed;
+      }
+    }
+
     for (let factIndex = 0; factIndex < facts.length; factIndex += 1) {
       const fact = facts[factIndex];
       totalFacts += 1;
@@ -180,7 +199,36 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
       const id = `${chapter.relPath}#${factIndex}`;
 
       if (fact.evidence) {
-        if (evidenceStands(body, fact.evidence)) {
+        const minorCheck =
+          freshness === 'minor' && plot.sourceHash
+            ? inspectMinorEditEvidence(minorBase, body, fact.evidence, minorHunks)
+            : undefined;
+        const stands = minorCheck ? minorCheck.evidenceStands : evidenceStands(body, fact.evidence);
+        if (minorCheck && plot.sourceHash) {
+          minorEditChecks.push({
+            id,
+            no: chapter.order,
+            label,
+            volume,
+            chapterPath: chapter.relPath,
+            plotPath: plot.relPath,
+            factIndex,
+            statement: fact.statement,
+            evidence: fact.evidence,
+            freshness: 'minor',
+            sourceHash: plot.sourceHash,
+            currentHash: chapter.contentHash,
+            ...(minorChars !== undefined ? { minorChars } : {}),
+            evidenceStands: minorCheck.evidenceStands,
+            status: minorCheck.status,
+            ...(minorCheck.before !== undefined ? { before: minorCheck.before } : {}),
+            ...(minorCheck.after !== undefined ? { after: minorCheck.after } : {}),
+            ...(minorCheck.changes !== undefined ? { changes: minorCheck.changes } : {}),
+            ...(minorCheck.matchCount !== undefined ? { matchCount: minorCheck.matchCount } : {}),
+            ...(minorCheck.unverifiedReason !== undefined ? { unverifiedReason: minorCheck.unverifiedReason } : {}),
+          });
+        }
+        if (stands) {
           standingEvidenceCount += 1;
           if (followUps.length > 0) {
             followUpChanges.push({
@@ -236,6 +284,7 @@ export async function buildContinuityReview(project: NovelProject): Promise<Cont
     gaps,
     brokenEvidence,
     followUpChanges,
+    minorEditChecks,
     note: CONTINUITY_GAP_NOTE,
   };
 }

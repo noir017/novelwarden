@@ -120,7 +120,10 @@ export type {
   ContinuityFollowUpEntry,
   ContinuityFollowUpView,
   ContinuityGapEntry,
+  ContinuityMinorEditEntry,
+  ContinuityMinorEditStatus,
   ContinuityReviewReport,
+  ContinuityTextChange,
 } from './continuityReview';
 export type {
   TimelineOverview,
