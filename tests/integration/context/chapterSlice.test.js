@@ -50,6 +50,7 @@ before(async () => {
     project: './src/core/model/project.ts',
     builder: './src/core/context/builder.ts',
     recipes: './src/core/context/recipes.ts',
+    slicePreview: './src/core/views/slicePreview.ts',
     db: './src/core/runtime/db.ts',
   });
   bundle.host.initHost(makeFakeHost().host);
@@ -156,5 +157,108 @@ describe('@ 引用的整张卡', () => {
   test('讨论：原样带', async () => {
     const item = attached(await build('discuss', 3, { attachments: [att] }));
     assert.ok(item.text.includes(`## 变化`) && item.text.includes(LIN.SECRET), item.text);
+  });
+});
+
+describe('A5 按章边界防后文泄露（底稿 / 摘要 / 标题 / 别名 / 关联 / 待核回执 + 全量正对照）', () => {
+  const MARK = '蓝封副钥';
+  let a5;
+  const plotOfA5 = async (no) => (await a5.project.listPlots()).find((p) => p.no === no);
+  const buildA5 = async (mode, no, extra = {}) => {
+    const plot = await plotOfA5(no);
+    if (mode === 'brief') {
+      return bundle.builder.buildContext(
+        a5.project,
+        { mode: 'brief', target: { kind: 'manuscript', plotRelPath: plot.relPath }, targetNo: no, ask: '', charBudget: 24000, ...extra },
+        bundle.recipes.briefConfig({ fullTextChapters: 0 })
+      );
+    }
+    return bundle.builder.buildContext(
+      a5.project,
+      { mode, target: { kind: 'manuscript', plotRelPath: plot.relPath }, ask: '写。', ...extra },
+      config
+    );
+  };
+
+  before(async () => {
+    a5 = await makeTempProject(bundle.project, { prefix: 'chapterSliceA5', title: 'A5防剧透' });
+    a5.write('.novelwarden/config.md', '---\n---\n\n# 配置\n');
+    // 开篇基础设定（无 baseThrough、常驻）：必须保留。
+    a5.write(
+      '.novelwarden/lore/灵脉法则.md',
+      '---\ntitle: 灵脉法则\nalwaysInclude: true\nbrief: 开篇即生效的灵脉基础规则\n---\n\n# 灵脉法则\n\n凡人引气入体须过三关。\n'
+    );
+    // 早期可见但后期改过底稿的设定（baseThrough: 10）：底稿与摘要均放后文标记，第 2 章曾出场。
+    a5.write(
+      '.novelwarden/lore/青玉佩.md',
+      `---\ntitle: 青玉佩\nkeywords: [玉佩, ${MARK}]\nbrief: 实为${MARK}的配对玉佩\nbaseThrough: 10\n---\n\n# 青玉佩\n\n## 概要\n\n内藏${MARK}机关。\n\n## 变化\n\n- 第 2 章 · 概要：佩角磕出微缺\n- 第 10 章 · 概要：解封${MARK}\n\n## 暗设\n\n- 〈玉佩之谜〉佩心刻有沈家暗纹\n- 未揭开的${MARK}密室口令\n`
+    );
+    // 纯后文设定（标题、关键词、摘要、底稿都带后文标记，baseThrough: 12，前文从未出场）：绝不通过 R1 / 连带 / BM25 泄露。
+    a5.write(
+      '.novelwarden/lore/蓝封副钥.md',
+      `---\ntitle: ${MARK}\nkeywords: [暗门密钥, 青玉佩关联物]\nbrief: 第 12 章开启暗门的${MARK}\nbaseThrough: 12\n---\n\n# ${MARK}\n\n与青玉佩和客栈暗门呼应的${MARK}。\n`
+    );
+    // 角色卡（baseThrough: 10）：底稿与别名藏后文标记，第 2 章有明确变化。
+    a5.write(
+      '.novelwarden/characters/林昭.md',
+      `---\nname: 林昭\naliases: [${MARK}持有人]\ntags: [主角]\nbaseThrough: 10\n---\n\n# 林昭\n\n## 身份\n\n外门弟子，暗中掌管${MARK}。\n\n## 变化\n\n- 第 2 章 · 外貌：左腕缠着麻布\n- 第 10 章 · 身份：成为${MARK}守门人\n\n## 暗设\n\n- 〈旧案真凶〉真凶是师叔\n- 隐藏的${MARK}血脉\n`
+    );
+    a5.write(
+      '.novelwarden/threads/主线.md',
+      '---\nkind: 主线\norigin: 计划\n---\n\n# 主线\n\n## 事件\n\n- 第 2 章 · 收〈玉佩之谜〉：看清佩心暗纹\n'
+    );
+    const ch2 = '林昭在客栈亮出青玉佩，佩角磕出微缺。';
+    const crypto = require('node:crypto');
+    const hash2 = crypto.createHash('sha1').update(ch2.replace(/\s+/g, '')).digest('hex').slice(0, 12);
+    a5.write('chapters/002-客栈.txt', ch2);
+    a5.write(
+      '.novelwarden/summaries/002-客栈.md',
+      `---\nno: 2\ntitle: 客栈\nsourceHash: ${hash2}\ncharacters:\n  - 林昭\n---\n\n# 第 2 章 客栈\n\n## 梗概\n\n客栈亮出青玉佩\n\n## 出场人物\n\n- 林昭\n\n## 状态变更\n\n- 林昭：左腕缠麻布\n\n## 叙事线\n\n- 主线 · 收〈玉佩之谜〉：看清佩心暗纹\n\n## 设定\n\n- 青玉佩：佩角磕出微缺\n`
+    );
+    a5.write(
+      '.novelwarden/summaries/004-夜谈.md',
+      '---\nno: 4\ntitle: 夜谈\ncharacters:\n  - 林昭\n---\n\n# 第 4 章 夜谈\n\n## 梗概\n\n林昭在客栈暗门外查验青玉佩\n\n## 关键事件\n\n- 查验青玉佩与客栈暗门\n\n## 设定\n\n- 青玉佩：再次查验\n'
+    );
+  });
+  after(() => {
+    if (a5) cleanup(a5.dir, bundle?.db);
+  });
+
+  test('brief / write / @ 引用 / slicePreview 原始输出零泄露后文标记，同时保留开篇基础设定与待查提示', async () => {
+    const b = await buildA5('brief', 4);
+    const briefRaw = b.items.map((i) => `${i.label}\n${allOf(i)}\n${i.note ?? ''}`).join('\n---\n');
+    assert.ok(!briefRaw.includes(MARK), `brief 泄露了后文标记：\n${briefRaw}`);
+    assert.ok(briefRaw.includes('凡人引气入体须过三关'), '开篇基础设定应保留');
+    assert.ok(briefRaw.includes('左腕缠着麻布') && briefRaw.includes('佩角磕出微缺'), '第 4 章之前的变化应保留');
+    assert.ok(briefRaw.includes('佩心刻有沈家暗纹'), '第 2 章已收伏笔的暗设应揭开');
+    assert.ok(!briefRaw.includes('真凶是师叔'), '未收伏笔暗设应剥离');
+    assert.ok(briefRaw.includes('⚠ 待查：底稿含到第 10 章'), '应标待查');
+
+    const w = await buildA5('write', 4, {
+      attachments: [
+        { id: 'c1', kind: 'character', label: '林昭', relPath: '.novelwarden/characters/林昭.md' },
+        { id: 'l1', kind: 'lore', label: '青玉佩', relPath: '.novelwarden/lore/青玉佩.md' },
+      ],
+    });
+    const writeRaw = w.items.map((i) => `${i.label}\n${i.text}\n${i.note ?? ''}`).join('\n---\n');
+    assert.ok(!writeRaw.includes(MARK), `write/@ 引用泄露了后文标记：\n${writeRaw}`);
+    assert.ok(writeRaw.includes('凡人引气入体须过三关'), 'write 应保留开篇基础设定');
+    assert.ok(writeRaw.includes('⚠ 待查：底稿含到第 10 章'), 'write/@ 应标待查');
+
+    const cardPreview = await bundle.slicePreview.buildSlicePreview(a5.project, '.novelwarden/characters/林昭.md', 4);
+    const lorePreview = await bundle.slicePreview.buildSlicePreview(a5.project, '.novelwarden/lore/青玉佩.md', 4);
+    const previewRaw = JSON.stringify({ cardPreview, lorePreview });
+    assert.ok(!previewRaw.includes(MARK), `slicePreview 泄露了后文标记：\n${previewRaw}`);
+    assert.ok(cardPreview.warning.includes('待查') && lorePreview.warning.includes('待查'));
+  });
+
+  test('全量正对照（discuss）照常可读全部底稿、摘要、别名与暗设', async () => {
+    const d = await buildA5('discuss', 4, {
+      attachments: [{ id: 'c1', kind: 'character', label: '林昭', relPath: '.novelwarden/characters/林昭.md' }],
+    });
+    const discussRaw = d.items.map((i) => i.text).join('\n');
+    assert.ok(discussRaw.includes(`暗中掌管${MARK}`), discussRaw);
+    assert.ok(discussRaw.includes(`${MARK}持有人`), discussRaw);
+    assert.ok(discussRaw.includes(`实为${MARK}的配对玉佩`), discussRaw);
   });
 });

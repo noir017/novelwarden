@@ -21,7 +21,8 @@
  *   `〔替换〕` 从第 K 章起换掉整节，「人物关系」按行首「与谁」逐条换。没写节名、节名认不出的进「其他变化」。
  * - **暗设**：一条一条认（有列表记号按行，没有按段），条首 `〈伏笔名〉` 挂到叙事线的伏笔；那条伏笔在第 N 章之前**实际**「收」过，
  *   这一条就当明面带（第 27 条放宽）。没挂的永不按章揭开。
- * - **底稿**：写着「第 M 章」（M ≥ N）的行不带；`baseThrough ≥ N` 时提醒「底稿可能含第 N 章及之后的事」。
+ * - **底稿**：写着「第 M 章」（M ≥ N）的行不带；`baseThrough ≥ N` 时无法区分哪句属于第 N 章之前，正文视角暂不放出底稿并标「待查」
+ *   （`< N` 的「变化」与已揭开暗设照常带；全量阅读与 `discuss` 照旧可读）。
  *
  * 没有「变化」一节的卡照样是这个格式（整张就是底稿），不为旧格式另写分支。认不出的行不带、不抛（第 1 条），计数交给调用方写进明细。
  */
@@ -411,9 +412,13 @@ export function sliceDoc(doc: SliceDoc, opts: SliceOptions): Slice {
     };
   }
 
-  // 底稿：写着第 N 章及之后章号的行不带。
+  // 底稿：baseThrough ≥ N 时无法区分哪句属于第 N 章之前，正文视角扣留底稿（只保留节壳承接 < N 的变化）；
+  // 否则仅去掉写着第 N 章及之后章号的行。
   let refLines = 0;
   const base = doc.base.map((s) => {
+    if (baseThrough !== undefined) {
+      return { key: s.key, text: '' };
+    }
     if (!finite) {
       return { key: s.key, text: s.text.trim() };
     }
@@ -544,6 +549,105 @@ export function rawFileDoc(text: string): { head: string; doc: SliceDoc } {
   return { head, doc: bodyDoc(m ? (text ?? '').slice(m[0].length) : (text ?? ''), n !== undefined && n > 0 ? Math.floor(n) : undefined) };
 }
 
+const SENSITIVE_HEAD_KEY = /^(brief|aliases|keywords)\s*:/i;
+const ANY_HEAD_KEY = /^[A-Za-z0-9_-]+\s*:/;
+
+/**
+ * 正文期 `@` 引用整份文件时清洗 frontmatter：
+ * - `baseThrough ≥ N`（底稿已暂扣）时剥掉可能藏有后文信息的 `brief` / `aliases` / `keywords`；
+ * - 否则仅去掉这些字段里写了第 N 章及之后章号的行。
+ * 讨论（`plan`）或未传有限章号时原样返回。
+ */
+export function sanitizeSliceHead(head: string, slice: Slice, no: number): string {
+  if (!head || slice.mode !== 'prose') {
+    return head;
+  }
+  const withholdAll = slice.baseThrough !== undefined;
+  const finite = Number.isFinite(no);
+  if (!withholdAll && !finite) {
+    return head;
+  }
+  const lines = head.split(/\r?\n/);
+  const out: string[] = [];
+  let inSensitiveList = false;
+  let dropSensitiveList = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '---') {
+      inSensitiveList = false;
+      dropSensitiveList = false;
+      out.push(line);
+      continue;
+    }
+    if (SENSITIVE_HEAD_KEY.test(trimmed)) {
+      if (withholdAll) {
+        inSensitiveList = true;
+        dropSensitiveList = true;
+        continue;
+      }
+      if (chapterNosIn(line).some((n) => n >= no)) {
+        inSensitiveList = true;
+        dropSensitiveList = true;
+        continue;
+      }
+      inSensitiveList = true;
+      dropSensitiveList = false;
+      out.push(line);
+      continue;
+    }
+    if (inSensitiveList && (/^\s+-\s/.test(line) || /^\s+/.test(line))) {
+      if (dropSensitiveList) {
+        continue;
+      }
+      if (chapterNosIn(line).some((n) => n >= no)) {
+        continue;
+      }
+      out.push(line);
+      continue;
+    }
+    if (ANY_HEAD_KEY.test(trimmed)) {
+      inSensitiveList = false;
+      dropSensitiveList = false;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
+/**
+ * 正文阶段写第 `no` 章时，这条设定能否参与隐式召回（R1 关键词、一层连带、词法兜底）：
+ * - 明确适用于开篇的基础设定（无 `baseThrough` 且有开篇明面内容，或 `baseThrough < no`）保留；
+ * - 前文（`< no`）定稿里已出现、或有 `< no` 的变化 / 已揭开暗设的保留；
+ * - 仅在后文整理且前文无任何可见依据的纯后文条目（`baseThrough ≥ no` 且前文未出场、无 `< no` 变化/揭开，或空底稿仅有 `≥ no` 变化）
+ *   在第 `no` 章不可见，避免标题、关键词或连带关系提前剧透。
+ */
+export function isLoreVisibleAt(
+  entry: { brief: string; baseThrough?: number },
+  slice: Slice,
+  no: number,
+  priorChapters: readonly number[],
+  explicit = false
+): boolean {
+  if (slice.mode !== 'prose' || !Number.isFinite(no) || explicit) {
+    return true;
+  }
+  if (priorChapters.some((c) => c < no)) {
+    return true;
+  }
+  if (slice.others.length > 0 || slice.revealed.length > 0) {
+    return true;
+  }
+  if (slice.baseThrough !== undefined) {
+    // 底稿已扣留：slice.base 里非空的内容只能来自 < N 的变化行。
+    return slice.base.some((s) => hasContent(s.text));
+  }
+  if (slice.base.some((s) => hasContent(s.text))) {
+    return true;
+  }
+  const brief = (entry.brief ?? '').trim();
+  return hasContent(brief) && !chapterNosIn(brief).some((n) => n >= no);
+}
+
 // ---------------------------------------------------------------- 渲染
 
 /** 正文阶段「其他变化」与讨论时「变化」两节的标题。 */
@@ -612,7 +716,9 @@ export function describeSliceCut(slice: Slice, no: number, opts: { hidden?: bool
     .join('、');
 }
 
-/** 底稿提醒那一句：`⚠ 底稿含到第 B 章，可能写着第 N 章及之后的事，别照搬`。不用提醒是空串。 */
+/** 底稿待查那一句：`⚠ 待查：底稿含到第 B 章，无法区分第 N 章之前的内容，暂不放出底稿`。不用提醒是空串。 */
 export function describeBaseThrough(slice: Slice, no: number): string {
-  return slice.baseThrough !== undefined ? `⚠ 底稿含到第 ${slice.baseThrough} 章，可能写着第 ${no} 章及之后的事，别照搬` : '';
+  return slice.baseThrough !== undefined
+    ? `⚠ 待查：底稿含到第 ${slice.baseThrough} 章，无法区分第 ${no} 章之前的内容，暂不放出底稿（核对全量请用 read）`
+    : '';
 }

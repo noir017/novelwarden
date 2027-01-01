@@ -287,7 +287,9 @@ describe('(f) write 统一挑人与设定扫描源', () => {
     const lin = w.items.find((i) => i.id.startsWith('character:') && i.label === '角色 · 林昭');
     assert.ok(lin.text.includes('第 5 章之后（已同步）：与沈青结盟'), lin.text);
     assert.ok(lin.text.includes('第 6 章计划（未同步）另写：上了渡船，伤口发炎'), lin.text);
-    assert.ok(lin.text.includes('⚠ 底稿含到第 8 章'), lin.text);
+    assert.ok(lin.text.includes('⚠ 待查：底稿含到第 8 章'), lin.text);
+    assert.ok(!lin.text.includes('外来者。'), lin.text);
+    assert.ok(!lin.text.includes('阿昭'), lin.text);
     assert.ok(!lin.text.includes('沈家旧部之子'), lin.text);
   });
 

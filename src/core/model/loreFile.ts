@@ -439,6 +439,8 @@ export function rankLore(
     named?: readonly LoreLine[];
     haystacks?: readonly { text: string; where?: string }[];
     names?: readonly string[];
+    /** 隐式关键词召回（R1）候选过滤：正文按章切片时排除后文才可见的条目，显式点名与常驻底盘不受影响。 */
+    implicitFilter?: (entry: LoreEntry) => boolean;
   } = {}
 ): RankedLore[] {
   const out = new Map<string, RankedLore>();
@@ -460,8 +462,9 @@ export function rankLore(
       had.line = line;
     }
   }
+  const implicitEntries = opts.implicitFilter ? entries.filter(opts.implicitFilter) : entries;
   for (const { text, where } of opts.haystacks ?? []) {
-    for (const [entry, hit] of loreMentionsIn(text, entries, opts.names ?? [])) {
+    for (const [entry, hit] of loreMentionsIn(text, implicitEntries, opts.names ?? [])) {
       if (entry.archived || out.has(entry.slug)) {
         continue;
       }

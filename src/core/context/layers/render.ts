@@ -22,6 +22,7 @@ import {
   Slice,
   SliceDoc,
   cardDoc,
+  chapterNosIn,
   describeHiddenForPlan,
   describeRevealed,
   renderSliceBody,
@@ -131,17 +132,51 @@ export function wholeCardSlice(card: Pick<CharacterCard, 'sections' | 'baseThrou
 }
 
 /**
+ * 设定条目在当前切片下的一句话摘要：
+ * - `plan`（讨论/全量）：照旧用 `loreBrief(entry)`；
+ * - `prose` 且 `baseThrough ≥ N`（底稿已暂扣）：摘要可能含后文，返回空串；
+ * - `prose` 且写了 `entry.brief`：含第 N 章及之后章号的返回空串，否则用 `entry.brief`；
+ * - `prose` 且没写 `entry.brief`：只从切好的明面正文取首句，不回落到未切片原文。
+ */
+export function sliceLoreBrief(
+  entry: Pick<LoreEntry, 'brief' | 'body'>,
+  slice: Slice,
+  no = Infinity
+): string {
+  if (slice.mode === 'plan') {
+    return loreBrief(entry);
+  }
+  if (slice.baseThrough !== undefined) {
+    return '';
+  }
+  if (entry.brief.trim()) {
+    if (Number.isFinite(no) && chapterNosIn(entry.brief).some((n) => n >= no)) {
+      return '';
+    }
+    return loreBrief({ brief: entry.brief, body: '' });
+  }
+  return loreBrief({ brief: '', body: renderSliceBody(slice) });
+}
+
+/**
  * 整条带的设定：`【名〔分类〕】一句话`，下面是按章切好的正文（model/slice.ts：底稿应用了第 N 章之前的变化、已揭开的暗设当明面；
  * 讨论时原样带、暗设换成 {@link LORE_HIDDEN_MARK} 一节逐条标揭开没有），最后是还没整合进条目的新事实（带章号）。
  * 尾巴是条目落后于正文时的那几句——没有它，模型拿到的是整合那时候的样子。
  */
-export function renderLoreFull(entry: LoreEntry, slice: Slice, tail: readonly { no: number; text: string }[]): string {
+export function renderLoreFull(
+  entry: LoreEntry,
+  slice: Slice,
+  tail: readonly { no: number; text: string }[],
+  no = Infinity
+): string {
   // 没写 brief 时一句话就是正文第一句，下面整份正文还会再带一遍，标题行上不重复。
-  const brief = entry.brief.trim() ? loreBrief(entry) : '';
+  const brief = entry.brief.trim() ? sliceLoreBrief(entry, slice, no) : '';
   const lines = [`【${loreHead(entry)}】${brief}`];
   const body = renderSliceBody(slice, { hiddenTitle: LORE_HIDDEN_MARK });
   if (body) {
     lines.push(body);
+  } else if (slice.baseThrough !== undefined && tail.length === 0) {
+    lines.push('（底稿待查，暂不放出）');
   }
   if (tail.length > 0) {
     const since = entry.updatedThrough ? `第 ${entry.updatedThrough} 章之后` : '定稿里';
@@ -151,8 +186,11 @@ export function renderLoreFull(entry: LoreEntry, slice: Slice, tail: readonly { 
 }
 
 /** 只带一句话的设定：`- 名〔分类〕：一句话`。 */
-export function renderLoreLine(entry: LoreEntry): string {
-  const brief = loreBrief(entry);
+export function renderLoreLine(entry: LoreEntry, slice?: Slice, no = Infinity): string {
+  const brief = slice ? sliceLoreBrief(entry, slice, no) : loreBrief(entry);
+  if (!brief && slice?.baseThrough !== undefined) {
+    return `- ${loreHead(entry)}：（底稿待查，暂不放出）`;
+  }
   return `- ${loreHead(entry)}${brief ? `：${brief}` : ''}`;
 }
 
@@ -231,8 +269,16 @@ export function demoteHeadings(text: string): string {
 }
 
 /** 名字后面那对括号：性别与别名，「（女；又称 清河）」。两样都没有就是空串。 */
-export function cardNote(card: Pick<CharacterCard, 'gender' | 'aliases'>): string {
-  const parts = [card.gender, card.aliases.length > 0 ? `又称 ${card.aliases.join('、')}` : ''].filter(Boolean);
+export function cardNote(
+  card: Pick<CharacterCard, 'gender' | 'aliases'>,
+  opts: { hideAliases?: boolean; beforeNo?: number } = {}
+): string {
+  const aliases = opts.hideAliases
+    ? []
+    : opts.beforeNo !== undefined && Number.isFinite(opts.beforeNo)
+      ? card.aliases.filter((a) => !chapterNosIn(a).some((n) => n >= opts.beforeNo!))
+      : card.aliases;
+  const parts = [card.gender, aliases.length > 0 ? `又称 ${aliases.join('、')}` : ''].filter(Boolean);
   return parts.length > 0 ? `（${parts.join('；')}）` : '';
 }
 
@@ -290,10 +336,16 @@ export function essentialCardKeys(withHidden: boolean): (keyof CharacterSections
  *
  * `now`：此刻处境那一节（不在卡上，调用方从细纲现算，连同断档与底稿提醒），整张、要点都带；空着就不出这一节。
  */
-export function renderCharacter(card: CharacterCard, essentialOnly: boolean, slice: Slice, now?: string): string {
+export function renderCharacter(
+  card: CharacterCard,
+  essentialOnly: boolean,
+  slice: Slice,
+  now?: string,
+  no = Infinity
+): string {
   const keys: readonly string[] = essentialOnly ? CHARACTER_ESSENTIAL_KEYS.filter((k) => k !== CHARACTER_HIDDEN_KEY) : CHARACTER_BASE_KEYS;
-  // 性别跟着名字走，预算再紧只带几节时也在。
-  const header = `【${card.name}${cardNote(card)}】`;
+  // 性别跟着名字走，预算再紧只带几节时也在。底稿暂扣（baseThrough ≥ N）时正文视角不带别名，防后文称号剧透。
+  const header = `【${card.name}${cardNote(card, { hideAliases: slice.mode === 'prose' && slice.baseThrough !== undefined, beforeNo: slice.mode === 'prose' ? no : undefined })}】`;
   const visible = slice.base
     .filter((sec) => keys.includes(sec.key) && hasContent(sec.text))
     .map((sec) => `## ${sec.key}\n\n${sec.text.trim()}`);
@@ -311,12 +363,12 @@ export function renderCharacter(card: CharacterCard, essentialOnly: boolean, sli
         ? `## ${LORE_HIDDEN_MARK}\n\n${[...slice.revealed, ...slice.hidden].map((r) => `- ${describeHiddenForPlan(r)}`).join('\n')}`
         : '';
   const body = [...visible, others, state, truths].filter(Boolean).join('\n\n');
-  return `${header}\n${body || '（暂无设定）'}`;
+  return `${header}\n${body || (slice.baseThrough !== undefined ? '（底稿待查，暂不放出）' : '（暂无设定）')}`;
 }
 
 /** 正文阶段这张卡切片后的明面文字（底稿、其他变化、已揭开的暗设）：设定关键词命中扫它（暗设里的词不会把条目牵进来）。 */
-export function cardVisibleText(card: CharacterCard, slice: Slice): string {
-  return renderCharacter(card, false, slice);
+export function cardVisibleText(card: CharacterCard, slice: Slice, no = Infinity): string {
+  return renderCharacter(card, false, slice, undefined, no);
 }
 
 /** 角色卡带进上下文时，现算的处境那一节的标题。 */

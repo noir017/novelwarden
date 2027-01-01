@@ -203,7 +203,10 @@ describe('回头重写第 1 章', () => {
     const b = await build(1);
     const qing = byLabel(b, '青崖镇');
     assert.equal(qing.status, 'included');
-    assert.ok(qing.note.includes('底稿含到第 1 章，可能写着第 1 章及之后的事'), qing.note);
+    assert.ok(qing.note.includes('待查：底稿含到第 1 章'), qing.note);
+    assert.ok(qing.text.includes('⚠ 待查：底稿含到第 1 章'), qing.text);
+    assert.ok(!qing.text.includes('镇口设卡'), qing.text);
+    assert.ok(!qing.text.includes('偏僻小镇'), qing.text);
     assert.ok(!qing.text.includes('第 2 章'), qing.text);
   });
 });

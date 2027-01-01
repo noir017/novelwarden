@@ -12,7 +12,7 @@ import { LinkedLore, RankedLore, cascadeLore, createLoreLookup, rankLore } from 
 import { NotYet, notYetFor } from '../../model/manuscriptCheck';
 import { sanitizeAliases } from '../../model/naming';
 import { Plot } from '../../model/plotFile';
-import { RevealIndex, Slice, SliceDoc, bodyDoc, cardDoc, parseHiddenItems, renderSliceBody, revealIndexOf, sliceDoc } from '../../model/slice';
+import { RevealIndex, Slice, SliceDoc, bodyDoc, cardDoc, chapterNosIn, isLoreVisibleAt, parseHiddenItems, renderSliceBody, revealIndexOf, sliceDoc } from '../../model/slice';
 import { ThreadBook, threadKey } from '../../model/threadFile';
 import { Chapter, CharacterCard, LoreEntry } from '../../model/types';
 import { CastIndex, buildCastIndex, cardLookup, stateSourcesOf } from '../../views/cast';
@@ -20,7 +20,7 @@ import { LoreIndex, buildLoreIndex } from '../../views/lore';
 import type { Assembly } from './assembly';
 import { readPrevManuscript } from './focus';
 import { isProseMode } from '../types';
-import { cardVisibleText, continuationTail, isLeadCard, matchesKeywords } from './render';
+import { cardVisibleText, continuationTail, isLeadCard, matchesKeywords, sliceLoreBrief } from './render';
 
 /** 挑人时看前几章出场：配方那一档的 `castSummaries`（brief 固定 2）。出场几章以上算高频（给断档）。 */
 const FREQUENT_CHAPTERS = 3;
@@ -285,7 +285,28 @@ function loreVisibleOf(a: Assembly): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     for (const e of entries) {
       const slice = await loreSliceOf(a, e);
-      out.set(e.slug, [e.brief.trim(), renderSliceBody(slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice)].filter(Boolean).join('\n'));
+      const brief = sliceLoreBrief(e, slice, a.focus.no);
+      out.set(e.slug, [brief, renderSliceBody(slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice)].filter(Boolean).join('\n'));
+    }
+    return out;
+  });
+}
+
+/** 正文阶段写第 N 章时可参与隐式召回（R1 / 连带 / BM25）的设定集合，排除纯后文条目。 */
+function loreVisibleSetOf(a: Assembly): Promise<Set<string>> {
+  return a.share('loreVisibleSet', async () => {
+    const { entries, index } = await loreIndexOf(a);
+    const prose = isProseMode(a.request.mode);
+    if (!prose || !Number.isFinite(a.focus.no)) {
+      return new Set(entries.map((e) => e.slug));
+    }
+    const chaptersBySlug = new Map(index.known.map((r) => [r.entry.slug, r.chapters]));
+    const out = new Set<string>();
+    for (const e of entries) {
+      const slice = await loreSliceOf(a, e);
+      if (isLoreVisibleAt(e, slice, a.focus.no, chaptersBySlug.get(e.slug) ?? [], false)) {
+        out.add(e.slug);
+      }
     }
     return out;
   });
@@ -316,7 +337,13 @@ export function loreIndexOf(a: Assembly): Promise<{ entries: LoreEntry[]; index:
  */
 export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
   return a.share('rankedLore', async () => {
-    const [{ entries, index }, people, prev, soFar] = await Promise.all([loreIndexOf(a), castOf(a), prevLoreTail(a), soFarTail(a)]);
+    const [{ entries, index }, visibleSet, people, prev, soFar] = await Promise.all([
+      loreIndexOf(a),
+      loreVisibleSetOf(a),
+      castOf(a),
+      prevLoreTail(a),
+      soFarTail(a),
+    ]);
     const onStage = people.filter(
       (p): p is CastPick & { card: CharacterCard } => !!p.card && p.why.some((w) => w === WHY_PLANNED || w === WHY_EXTRA)
     );
@@ -324,7 +351,7 @@ export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
     const cardTexts = await Promise.all(
       onStage.map(async (p) => {
         const slice = await cardSliceOf(a, p.card);
-        return cardVisibleText(p.card, slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice);
+        return cardVisibleText(p.card, slice.mode === 'plan' ? { ...slice, revealed: [], hidden: [] } : slice, a.focus.no);
       })
     );
     return rankLore(entries, {
@@ -337,13 +364,19 @@ export function rankedLoreOf(a: Assembly): Promise<RankedLore[]> {
         ...(soFar ? [{ text: soFar, where: '本章已写的末尾' }] : []),
       ],
       names: loreNamesOf(a, index),
+      implicitFilter: (e) => visibleSet.has(e.slug),
     });
   });
 }
 
 /** 最长匹配时另算进来的名字：名录里记着、还没建条目的，与本章细纲「设定」一节点的。 */
 function loreNamesOf(a: Assembly, index: LoreIndex): string[] {
-  return [...index.unknown.map((u) => u.name), ...(a.focus.plot?.lore ?? []).map((l) => l.name)];
+  const prose = isProseMode(a.request.mode);
+  const unknown =
+    prose && Number.isFinite(a.focus.no)
+      ? index.unknown.filter((u) => u.chapters.some((c) => c < a.focus.no))
+      : index.unknown;
+  return [...unknown.map((u) => u.name), ...(a.focus.plot?.lore ?? []).map((l) => l.name)];
 }
 
 /**
@@ -352,9 +385,15 @@ function loreNamesOf(a: Assembly, index: LoreIndex): string[] {
  */
 export function linkedLoreOf(a: Assembly): Promise<LinkedLore[]> {
   return a.share('linkedLore', async () => {
-    const [{ entries, index }, ranked, visible] = await Promise.all([loreIndexOf(a), rankedLoreOf(a), loreVisibleOf(a)]);
+    const [{ entries, index }, visibleSet, ranked, visible] = await Promise.all([
+      loreIndexOf(a),
+      loreVisibleSetOf(a),
+      rankedLoreOf(a),
+      loreVisibleOf(a),
+    ]);
+    const candidates = entries.filter((e) => visibleSet.has(e.slug));
     return cascadeLore(
-      entries,
+      candidates,
       ranked.filter((r) => r.rank !== 'always').map((r) => r.entry),
       { taken: new Set(ranked.map((r) => r.entry.slug)), names: loreNamesOf(a, index), visible: (e) => visible.get(e.slug) ?? '' }
     );
@@ -379,10 +418,24 @@ export async function relatedLoreOf(a: Assembly, exclude: ReadonlySet<string>, l
   if (!query.trim() || limit <= 0) {
     return [];
   }
-  const [{ entries: allEntries }, visible] = await Promise.all([loreIndexOf(a), loreVisibleOf(a)]);
-  // 归档条目不参与兜底检索——同 R1/cascade，只走显式点名或手动引用（第 29 条同理：隐式路径一律躲开归档）。
-  const entries = allEntries.filter((e) => !e.archived);
-  const index = createLexIndex(entries.map((e) => ({ id: e.slug, text: [e.title, ...e.keywords, visible.get(e.slug) ?? ''].join('\n') })));
+  const [{ entries: allEntries }, visibleSet, visible] = await Promise.all([loreIndexOf(a), loreVisibleSetOf(a), loreVisibleOf(a)]);
+  // 归档条目与纯后文条目不参与兜底检索——同 R1/cascade，只走显式点名或手动引用。
+  const entries = allEntries.filter((e) => !e.archived && visibleSet.has(e.slug));
+  const prose = isProseMode(a.request.mode);
+  const no = a.focus.no;
+  const docs = await Promise.all(
+    entries.map(async (e) => {
+      const slice = prose ? await loreSliceOf(a, e) : undefined;
+      const kws =
+        slice?.baseThrough !== undefined
+          ? []
+          : prose && Number.isFinite(no)
+            ? e.keywords.filter((k) => !chapterNosIn(k).some((n) => n >= no))
+            : e.keywords;
+      return { id: e.slug, text: [e.title, ...kws, visible.get(e.slug) ?? ''].join('\n') };
+    })
+  );
+  const index = createLexIndex(docs);
   const bySlug = new Map(entries.map((e) => [e.slug, e]));
   return index
     .search(query, { limit, minTerms: LEX_MIN_TERMS, exclude })

@@ -35,7 +35,7 @@ novelwarden mcp read --target chapter:1
 
 ## `search`（只读）
 
-全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read）。默认 order=earliest 按章号升序（无章号文件在后），查最近变化时显式传 order=latest 按章号降序且单文件内优先留末几处（无章号文件仍在后）。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / review / global / chapter / plot / character / lore / thread / annotation / sensitive / file（缺省全搜，不含草稿，也不含 review 审核指南、annotation 批注、sensitive 敏感词表，这三种点名才搜）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。不给 offset 时一次最多 40 条、每份文件最多 4 条；超上限时回执会分开说明单文件限条与全局上限各省略哪一头，那时不要断言「全书只有这几处」。要拿全（如查改名有没有漏网）：count=true 只报每份文件各几次（计数不随方向改变）；offset=0 起逐条翻页，不限每份条数，照末尾写的 offset 保持同一 order 翻到底。
+全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read）。这是普通全文检索，不是按章切片的安全读取：不传 to 或在 kinds 里点名无章号文件（角色卡、设定、叙事线、全局大纲等）时，结果可能包含后文内容与暗设；写第 N 章防剧透请对正文/细纲传 to=N-1，角色与设定请用 brief。默认 order=earliest 按章号升序（无章号文件在后），查最近变化时显式传 order=latest 按章号降序且单文件内优先留末几处（无章号文件仍在后）。默认按字面量搜，regex=true 才当正则。kinds 限定种类，可多个：config / premise / style / review / global / chapter / plot / character / lore / thread / annotation / sensitive / file（缺省全搜，不含草稿，也不含 review 审核指南、annotation 批注、sensitive 敏感词表，这三种点名才搜）；from / to 限定章号（只搜这几章的正文与细纲，查「前面说过没有」用 to=N-1；同时要搜角色卡、设定这类没有章号的，在 kinds 里点名）。不给 offset 时一次最多 40 条、每份文件最多 4 条；超上限时回执会分开说明单文件限条与全局上限各省略哪一头，那时不要断言「全书只有这几处」。要拿全（如查改名有没有漏网）：count=true 只报每份文件各几次（计数不随方向改变）；offset=0 起逐条翻页，不限每份条数，照末尾写的 offset 保持同一 order 翻到底。
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|

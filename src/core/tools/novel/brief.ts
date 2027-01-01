@@ -728,14 +728,16 @@ function relatedLines(rc: RenderCtx, items: readonly ContextItem[]): string[] {
   // 前几章出场、按设计只给一行的）都列。
   const cards = of('characters')
     .filter((i) => i.source && (!isFull(i) || i.level === 'state') && !i.meta?.later)
-    .map((i) => `${name(i.source!)}${i.meta?.baseThrough !== undefined ? `（⚠ 底稿含到第 ${i.meta.baseThrough} 章，可能写着本章之后的事）` : ''}`);
+    .map((i) => `${name(i.source!)}${i.meta?.baseThrough !== undefined ? `（⚠ 待查：底稿含到第 ${i.meta.baseThrough} 章，暂不放出底稿）` : ''}`);
   if (cards.length > 0) {
     lines.push(`- ${capped(cards, RELATED_CARDS)}`);
   }
   const loreItems = of('lore').filter((i) => i.source);
+  const loreLabel = (i: ContextItem): string =>
+    `${name(i.source!)}${i.meta?.baseThrough !== undefined ? `（⚠ 待查：底稿含到第 ${i.meta.baseThrough} 章，暂不放出底稿）` : ''}`;
   const lore = unique([
-    ...loreItems.filter((i) => i.meta?.ranked && !isFull(i)).map((i) => name(i.source!)),
-    ...loreItems.filter((i) => i.status === 'dropped').map((i) => name(i.source!)),
+    ...loreItems.filter((i) => i.meta?.ranked && !isFull(i)).map(loreLabel),
+    ...loreItems.filter((i) => i.status === 'dropped').map(loreLabel),
   ]);
   if (lore.length > 0) {
     lines.push(`- ${capped(lore, RELATED_LORE)}`);

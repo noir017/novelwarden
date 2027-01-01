@@ -133,7 +133,8 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
     assert.ok(text.includes('第 5 章之后（已同步）：与沈青结盟'), text);
     assert.ok(text.includes('第 6 章计划（未同步）另写：上了渡船，伤口发炎'));
     assert.ok(text.includes('断档 1 章'));
-    assert.ok(text.includes('⚠ 底稿含到第 8 章，可能写着第 7 章及之后的事，别照搬'), text);
+    assert.ok(text.includes('⚠ 待查：底稿含到第 8 章，无法区分第 7 章之前的内容，暂不放出底稿'), text);
+    assert.ok(!text.includes('外来者。'), text);
   });
 
   test('暗设一个字都不出（角色卡与设定）', () => {
@@ -147,10 +148,12 @@ describe('brief 第 7 章：上一章没同步、本章要收伏笔', () => {
   });
 
   test('本章点名的设定：明面整条（剥暗设）+ 本章说明 + 底稿提醒（baseThrough）', () => {
-    assert.ok(text.includes('【青玉佩】雕着半只鹤的青色玉佩'), text);
-    assert.ok(text.includes('雕着半只鹤。'), text);
+    assert.ok(text.includes('【青玉佩】'), text);
+    assert.ok(text.includes('（底稿待查，暂不放出）'), text);
+    assert.ok(!text.includes('雕着半只鹤的青色玉佩'), text);
+    assert.ok(!text.includes('雕着半只鹤。'), text);
     assert.ok(text.includes('（本章：沈秋认得它）'), text);
-    assert.ok(text.includes('⚠ 底稿含到第 7 章，可能写着第 7 章及之后的事，别照搬'), text);
+    assert.ok(text.includes('⚠ 待查：底稿含到第 7 章，无法区分第 7 章之前的内容，暂不放出底稿'), text);
   });
 });
 
@@ -196,8 +199,10 @@ describe('brief 边界', () => {
     const text = await brief({ chapter: 8 });
     assert.ok(text.includes('第 8 章还没有细纲'), text);
     assert.ok(text.includes('上一章：第 7 章《沈家》（还没写正文）'));
-    // 没细纲：前几章出场的就是对本章出场的最好猜测，照样给整卡（不按「只因前几章出场」压成一行）。
-    assert.ok(text.includes('【林昭（又称 阿昭）】') && text.includes('#### 此刻处境\n\n〔第 7 章计划出场'), text);
+    // 没细纲：前几章出场的就是对本章出场的最好猜测，照样给整卡（不按「只因前几章出场」压成一行）；林昭 baseThrough=8 暂扣底稿与别名。
+    assert.ok(text.includes('【林昭】') && text.includes('#### 此刻处境\n\n〔第 7 章计划出场'), text);
+    // 过了 baseThrough=7 的青玉佩在第 8 章正常放出摘要。
+    assert.ok(text.includes('青玉佩：雕着半只鹤的青色玉佩'), text);
   });
 
   test('跳号：第 8 章不存在照实说', async () => {
@@ -526,7 +531,7 @@ describe('brief：相关对象', () => {
   test('brief 相关对象：角色卡未完整内联时，底稿含到本章或更晚的标提醒', async () => {
     // 预算紧张导致角色卡降级或未完整内联时，相关对象列出角色卡并保留底稿提醒（baseThrough）。
     const block = related(await brief({ chapter: 7, maxChars: 1000, includePrevChapter: false }));
-    assert.ok(block.includes('character:林昭（⚠ 底稿含到第 8 章，可能写着本章之后的事）'), block);
+    assert.ok(block.includes('character:林昭（⚠ 待查：底稿含到第 8 章，暂不放出底稿）'), block);
     assert.ok(!block.includes('character:沈青（⚠'), block);
   });
 
@@ -891,8 +896,9 @@ describe('brief 一期基线：内联四项、降级、R2/上一章末尾召回�
     assert.ok(section(text, '本章细纲').includes('到了沈家老宅'), text);
     assert.ok(section(text, '后续章节预告').includes('第9章 火场'), text);
     assert.ok(section(text, '前几章细纲').includes('已同步') && section(text, '前几章细纲').includes('计划'), text);
-    // 角色卡明面内联，暗设零字。
-    assert.ok(section(text, '相关人物').includes('外来者。'), text);
+    // 角色卡明面内联（无 baseThrough 冲突的沈秋正常放出，baseThrough=8 的林昭暂扣底稿标待查），暗设零字。
+    assert.ok(section(text, '相关人物').includes('沈青的姐姐。'), text);
+    assert.ok(!section(text, '相关人物').includes('外来者。'), text);
     assert.ok(!text.includes('沈家旧部之子') && !text.includes('沈家的信物'), text);
   });
 

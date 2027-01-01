@@ -12,7 +12,7 @@
 import { describeSourcedState, type StateSource } from '../../model/castState';
 import { takeLast } from '../../model/contextDetail';
 import { FACT_FOLLOW_UP_MAX, evidenceStands, findFactFollowUps, locateEvidence, parseContinuityFacts } from '../../model/continuity';
-import { loreBrief, createLoreLookup } from '../../model/loreFile';
+import { createLoreLookup } from '../../model/loreFile';
 import { plotLabel } from '../../model/pipeline';
 import { freshnessOf, isSynced } from '../../model/syncFresh';
 import {
@@ -35,7 +35,7 @@ import { LoreEntry } from '../../model/types';
 import { LayerSpec } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { ChapterText, readChapterText } from './focus';
-import { demoteHeadings, outlineOf, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, squeeze, tailByChars } from './render';
+import { demoteHeadings, outlineOf, plotPrevVariants, renderCharacter, renderLoreFull, renderLoreLine, sliceLoreBrief, squeeze, tailByChars } from './render';
 import { describeBaseThrough, describeSliceCut } from '../../model/slice';
 import { createLexIndex } from '../../model/lexSearch';
 import {
@@ -198,8 +198,8 @@ export async function briefCharacters(a: Assembly, spec: Spec): Promise<void> {
       cuts.push(`${p.card.name}（${cut}）`);
     }
     const nowText = [why, ...extra].join('\n');
-    const full = demoteHeadings(renderCharacter(p.card, false, slice, nowText));
-    const essential = demoteHeadings(renderCharacter(p.card, true, slice, nowText));
+    const full = demoteHeadings(renderCharacter(p.card, false, slice, nowText, a.focus.no));
+    const essential = demoteHeadings(renderCharacter(p.card, true, slice, nowText, a.focus.no));
     a.offer({
       ...base,
       ...(weight === 'core' ? { core: true } : {}),
@@ -278,15 +278,16 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
     }
     const rec = records.get(entry.slug);
     const tail = rec ? takeLast(rec.pending.filter((f) => f.no < no), a.limits.loreTail) : [];
-    const full = [demoteHeadings(renderLoreFull(entry, slice, tail)), tags.length > 0 ? `（${tags.join('｜')}）` : '', spoiler].filter(Boolean).join('\n');
-    const line = `- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${loreBrief(entry) || '（条目只有标题）'}${tags.map((t) => `｜${t}`).join('')}${spoiler ? `\n  ${spoiler}` : ''}`;
+    const briefText = sliceLoreBrief(entry, slice, no) || (slice.baseThrough !== undefined ? '（底稿待查，暂不放出）' : '（条目只有标题）');
+    const full = [demoteHeadings(renderLoreFull(entry, slice, tail, no)), tags.length > 0 ? `（${tags.join('｜')}）` : '', spoiler].filter(Boolean).join('\n');
+    const line = `- ${entry.title}${entry.category ? `〔${entry.category}〕` : ''}：${briefText}${tags.map((t) => `｜${t}`).join('')}${spoiler ? `\n  ${spoiler}` : ''}`;
     a.offer({
       id: `lore:${entry.slug}`,
       kind: 'lore',
       priority: spec.priority,
       label: `设定 · ${entry.title}`,
       source: entry.relPath,
-      meta: { ranked: true },
+      meta: { ranked: true, ...(slice.baseThrough !== undefined ? { baseThrough: slice.baseThrough } : {}) },
       variants: [
         { level: 'full', text: full },
         { level: 'line', text: line },
@@ -324,14 +325,16 @@ export async function briefLore(a: Assembly, spec: Spec): Promise<void> {
   }
   const taken = new Set(ranked.map((r) => r.entry.slug));
   const offerLine = async (entry: LoreEntry, why: string): Promise<void> => {
-    const spoiler = describeBaseThrough(await loreSliceOf(a, entry), no);
+    const slice = await loreSliceOf(a, entry);
+    const spoiler = describeBaseThrough(slice, no);
     taken.add(entry.slug);
     plain(a, spec, {
       id: `lore:${entry.slug}`,
       kind: 'lore',
       label: `设定 · ${entry.title}`,
       source: entry.relPath,
-      text: `${renderLoreLine(entry)}｜${why}${spoiler ? `\n  ${spoiler}` : ''}`,
+      ...(slice.baseThrough !== undefined ? { meta: { baseThrough: slice.baseThrough } } : {}),
+      text: `${renderLoreLine(entry, slice, no)}｜${why}${spoiler ? `\n  ${spoiler}` : ''}`,
     });
     count++;
   };

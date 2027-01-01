@@ -119,10 +119,68 @@ describe('底稿里写着后文章号的行', () => {
     assert.equal(S.sliceDoc({ base, changes: '', hidden: '' }, prose(4)).refLines, 0);
   });
 
-  test('baseThrough ≥ N 时提醒，晚于它的不提醒', () => {
-    assert.equal(S.sliceDoc(doc({ baseThrough: 8 }), prose(8)).baseThrough, 8);
-    assert.equal(S.sliceDoc(doc({ baseThrough: 8 }), prose(9)).baseThrough, undefined);
-    assert.match(S.describeBaseThrough(S.sliceDoc(doc({ baseThrough: 8 }), prose(7)), 7), /底稿含到第 8 章，可能写着第 7 章及之后的事/);
+  test('baseThrough ≥ N 时暂扣底稿并标待查，晚于它的正常放出', () => {
+    const withheld = S.sliceDoc(doc({ baseThrough: 8 }), prose(8));
+    assert.equal(withheld.baseThrough, 8);
+    assert.equal(sec(withheld, '身份'), '');
+    assert.equal(sec(withheld, '外貌'), '');
+    const after = S.sliceDoc(doc({ baseThrough: 8 }), prose(9));
+    assert.equal(after.baseThrough, undefined);
+    assert.equal(sec(after, '身份'), '青云宗外门弟子。');
+    assert.match(S.describeBaseThrough(S.sliceDoc(doc({ baseThrough: 8 }), prose(7)), 7), /待查：底稿含到第 8 章.*第 7 章之前.*暂不放出底稿/);
+    // 讨论/全量视角（plan）不受 baseThrough 扣留影响。
+    const plan = S.sliceDoc(doc({ baseThrough: 8 }), { mode: 'plan', no: 7, reveals: new Map() });
+    assert.equal(plan.baseThrough, undefined);
+    assert.equal(sec(plan, '身份'), '青云宗外门弟子。');
+  });
+
+  test('baseThrough ≥ N 暂扣底稿时，第 N 章之前的变化与已揭开暗设仍照常应用', () => {
+    const reveals = S.revealIndexOf([{ chapter: 3, planned: false, type: '收', foreshadowing: '旧印' }]);
+    const s = S.sliceDoc(
+      doc({
+        baseThrough: 10,
+        changes: '- 第 2 章 · 外貌：左臂留疤\n- 第 9 章 · 身份：蓝封副钥持有人',
+        hidden: '- 〈旧印〉早期已揭开的真相\n- 未揭开的蓝封副钥秘密',
+      }),
+      prose(5, reveals)
+    );
+    assert.equal(s.baseThrough, 10);
+    assert.equal(sec(s, '身份'), '');
+    assert.equal(sec(s, '外貌'), '（第 2 章起）左臂留疤');
+    assert.equal(s.later, 1);
+    assert.equal(s.revealed.length, 1);
+    assert.equal(s.hidden.length, 1);
+    const body = S.renderSliceBody(s);
+    assert.ok(body.includes('左臂留疤') && body.includes('早期已揭开的真相'), body);
+    assert.ok(!body.includes('青云宗外门弟子') && !body.includes('蓝封副钥'), body);
+  });
+
+  test('sanitizeSliceHead：baseThrough ≥ N 时正文期剥离 brief / aliases / keywords，讨论照旧', () => {
+    const head = '---\nname: 林昭\naliases:\n  - 蓝封副钥\nkeywords: [蓝封副钥]\nbrief: 持有蓝封副钥的人\nbaseThrough: 8\n---';
+    const withheld = S.sliceDoc(doc({ baseThrough: 8 }), prose(5));
+    const safe = S.sanitizeSliceHead(head, withheld, 5);
+    assert.ok(safe.includes('name: 林昭') && safe.includes('baseThrough: 8'), safe);
+    assert.ok(!safe.includes('蓝封副钥'), safe);
+    const plan = S.sliceDoc(doc({ baseThrough: 8 }), { mode: 'plan', no: 5, reveals: new Map() });
+    assert.equal(S.sanitizeSliceHead(head, plan, 5), head);
+  });
+
+  test('isLoreVisibleAt：开篇基础设定与前文出场保留，纯后文条目排除', () => {
+    const opening = { brief: '开篇基础设定' };
+    const openSlice = S.sliceDoc(S.bodyDoc('城门规矩。'), prose(3));
+    assert.equal(S.isLoreVisibleAt(opening, openSlice, 3, [], false), true);
+
+    const futureEntry = { brief: '蓝封副钥摘要', baseThrough: 12 };
+    const futureSlice = S.sliceDoc(S.bodyDoc('蓝封副钥说明。', 12), prose(3));
+    assert.equal(S.isLoreVisibleAt(futureEntry, futureSlice, 3, [], false), false);
+    assert.equal(S.isLoreVisibleAt(futureEntry, futureSlice, 3, [2], false), true);
+    assert.equal(S.isLoreVisibleAt(futureEntry, futureSlice, 3, [], true), true);
+
+    const futureChangesOnly = { brief: '' };
+    const futureChangesSlice = S.sliceDoc(S.bodyDoc('## 变化\n\n- 第 10 章：蓝封副钥现世'), prose(3));
+    assert.equal(S.isLoreVisibleAt(futureChangesOnly, futureChangesSlice, 3, [], false), false);
+    const afterChangeSlice = S.sliceDoc(S.bodyDoc('## 变化\n\n- 第 10 章：蓝封副钥现世'), prose(11));
+    assert.equal(S.isLoreVisibleAt(futureChangesOnly, afterChangeSlice, 11, [], false), true);
   });
 });
 

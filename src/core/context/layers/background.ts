@@ -109,13 +109,13 @@ export const characters: LayerFn = async (a, spec) => {
     const hidden = prose && slice.hidden.length > 0 ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '';
     // 上下文详细度「精简」：一律只带要点，不先试整张卡。
     if (!a.limits.essentialCards) {
-      const fullText = renderCharacter(card, false, slice, nowText);
+      const fullText = renderCharacter(card, false, slice, nowText, a.focus.no);
       if (a.measure(fullText) <= a.remaining) {
         a.admit({ ...base, text: fullText, note: `${why}${hidden}` });
         continue;
       }
     }
-    const essential = renderCharacter(card, true, slice, nowText);
+    const essential = renderCharacter(card, true, slice, nowText, a.focus.no);
     const essentialTokens = a.measure(essential);
     if (essentialTokens <= a.remaining) {
       a.accept(
@@ -220,12 +220,14 @@ export const lore: LayerFn = async (a, spec) => {
       continue;
     }
     const slice = await loreSliceOf(a, entry);
-    const spoiler = describeBaseThrough(slice, a.focus.no).replace(/^⚠ /u, '');
+    const warning = describeBaseThrough(slice, a.focus.no);
+    const spoiler = warning.replace(/^⚠ /u, '');
     const why = spoiler ? `${reason}；${spoiler}` : reason;
 
     let degraded = '';
     if (full) {
-      const text = renderLoreFull(entry, slice, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail));
+      const rendered = renderLoreFull(entry, slice, loreTail(records.get(entry.slug), a.focus.no, a.limits.loreTail), a.focus.no);
+      const text = [rendered, warning].filter(Boolean).join('\n');
       if (fullCount >= fullCap) {
         degraded = `整条的已带满 ${fullCap} 条（${level}）`;
       } else if (chars + text.length > charCap) {
@@ -242,7 +244,7 @@ export const lore: LayerFn = async (a, spec) => {
       }
     }
 
-    const line = renderLoreLine(entry);
+    const line = [renderLoreLine(entry, slice, a.focus.no), warning ? `  ${warning}` : ''].filter(Boolean).join('\n');
     const tokens = a.measure(line);
     const over =
       lineCount >= a.limits.loreLines

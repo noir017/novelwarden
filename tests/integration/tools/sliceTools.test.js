@@ -113,8 +113,71 @@ describe('write：「变化」一节与 baseThrough', () => {
   test('写了 baseThrough：写第 4 章及之前时 brief 提醒底稿', async () => {
     t.project.invalidate();
     const r = await run('brief', { chapter: 4, includePrevChapter: false });
-    assert.ok(r.text.includes('⚠ 底稿含到第 4 章，可能写着第 4 章及之后的事，别照搬'), r.text);
+    assert.ok(r.text.includes('⚠ 待查：底稿含到第 4 章，无法区分第 4 章之前的内容，暂不放出底稿'), r.text);
     const later = await run('brief', { chapter: 5, includePrevChapter: false });
     assert.ok(!later.text.includes('底稿含到'), later.text);
+  });
+});
+
+describe('A5 工具层边界：brief 防泄露、read 全量正对照、search 不冒充按章安全读取', () => {
+  const MARK = '蓝封副钥';
+  let a5;
+  let a5Ctx;
+  const runA5 = (name, args) => tool(name).run(a5Ctx, args);
+
+  before(async () => {
+    a5 = await makeTempProject(bundle.project, { prefix: 'sliceToolsA5', title: 'A5工具边界' });
+    a5.write('.novelwarden/config.md', '---\n---\n\n# 配置\n');
+    a5.write(
+      '.novelwarden/characters/林昭.md',
+      `---\nname: 林昭\naliases: [${MARK}之主]\ntags: [主角]\nbaseThrough: 6\n---\n\n# 林昭\n\n## 身份\n\n后期拿到${MARK}。\n`
+    );
+    a5.write(
+      '.novelwarden/lore/青玉佩.md',
+      `---\ntitle: 青玉佩\nkeywords: [玉佩, ${MARK}]\nbrief: 与${MARK}同源\nbaseThrough: 6\n---\n\n# 青玉佩\n\n## 概要\n\n底稿提及${MARK}。\n`
+    );
+    a5.write(
+      '.novelwarden/summaries/003-过关.md',
+      '---\nno: 3\ntitle: 过关\ncharacters:\n  - 林昭\n---\n\n# 第 3 章 过关\n\n## 梗概\n\n林昭查验青玉佩\n\n## 设定\n\n- 青玉佩\n'
+    );
+    a5.write('chapters/006-揭秘.txt', `第 6 章里出现了${MARK}。`);
+    a5Ctx = {
+      project: a5.project,
+      workspace: new bundle.ws.Workspace(a5.project),
+      drafts: { get: () => undefined, put: () => {}, bySession: () => [] },
+      sessionId: 's-a5',
+      signal: new AbortController().signal,
+      usage: { record() {} },
+      report: () => {},
+    };
+  });
+  after(() => {
+    if (a5) cleanup(a5.dir, bundle?.db);
+  });
+
+  test('brief(chapter=3) 原始文本不泄露后文标记，read 仍可读全量', async () => {
+    const b = await runA5('brief', { chapter: 3, includePrevChapter: false });
+    assert.equal(b.error, undefined, b.error);
+    assert.ok(!b.text.includes(MARK), b.text);
+    assert.ok(b.text.includes('⚠ 待查：底稿含到第 6 章'), b.text);
+
+    const fullCard = await runA5('read', { target: 'character:林昭' });
+    const fullLore = await runA5('read', { target: 'lore:青玉佩' });
+    assert.ok(fullCard.text.includes(MARK), fullCard.text);
+    assert.ok(fullLore.text.includes(MARK), fullLore.text);
+  });
+
+  test('search：传 to=2 跳过无章号文件；不传 to 或点名无章号文件时明确声明非按章切片', async () => {
+    const safe = await runA5('search', { pattern: MARK, to: 2 });
+    assert.equal(safe.error, undefined, safe.error);
+    assert.ok(safe.text.includes('（没有命中）'), safe.text);
+    assert.ok(!safe.text.includes('character:林昭') && !safe.text.includes('lore:青玉佩'), safe.text);
+
+    const namedUnnumbered = await runA5('search', { pattern: MARK, to: 2, kinds: ['character', 'lore'] });
+    assert.ok(namedUnnumbered.text.includes('非按章切片，可能含后文与暗设'), namedUnnumbered.text);
+    assert.ok(namedUnnumbered.text.includes('请用 brief'), namedUnnumbered.text);
+
+    const unbounded = await runA5('search', { pattern: MARK });
+    assert.ok(unbounded.text.includes('普通全文检索未按章切片，可能含后文与暗设'), unbounded.text);
   });
 });

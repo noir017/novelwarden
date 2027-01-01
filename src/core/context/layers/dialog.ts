@@ -6,7 +6,7 @@ import { takeHead, takeTail } from '../tokenizer';
 import { ContextItem, isProseMode } from '../types';
 import type { Assembly, LayerFn } from './assembly';
 import { PLOT_AHEAD } from './focus';
-import { describeSliceCut, rawFileDoc, renderSliceBody } from '../../model/slice';
+import { describeBaseThrough, describeSliceCut, rawFileDoc, renderSliceBody, sanitizeSliceHead } from '../../model/slice';
 import { ATTACHMENT_NOTE, LORE_HIDDEN_DROPPED_NOTE, resolveAttachment } from './render';
 import { sliceOf } from './select';
 
@@ -103,9 +103,15 @@ export const attachments: LayerFn = async (a, spec) => {
       // 按章切（model/slice.ts）：第 N 章之前的变化、揭开过的暗设才带；暗设空着（「（待补充）」、角色图谱写的「无」）时不注。
       const { head, doc } = rawFileDoc(body);
       const slice = await sliceOf(a, doc);
-      body = [head, renderSliceBody(slice)].filter(Boolean).join('\n\n');
+      const safeHead = sanitizeSliceHead(head, slice, a.focus.no);
+      const warning = describeBaseThrough(slice, a.focus.no);
+      body = [safeHead, renderSliceBody(slice), warning].filter(Boolean).join('\n\n');
       const cut = describeSliceCut(slice, a.focus.no, { hidden: false });
-      hiddenNote = [cut ? `；按章切片没带：${cut}` : '', slice.hidden.length > 0 ? `；${LORE_HIDDEN_DROPPED_NOTE}` : ''].join('');
+      hiddenNote = [
+        warning ? `；${warning.replace(/^⚠ /u, '')}` : '',
+        cut ? `；按章切片没带：${cut}` : '',
+        slice.hidden.length > 0 ? `；${LORE_HIDDEN_DROPPED_NOTE}` : '',
+      ].join('');
     }
 
     const raw = `【引用 · ${att.label}】\n${body}`;

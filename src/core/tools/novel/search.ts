@@ -63,6 +63,7 @@ export const searchTool: ToolDef = {
   name: 'search',
   description:
     '全文搜索，命中写成「对象名#行号  原文」（如 chapter:12#48，原样可交给 read）。' +
+    '这是普通全文检索，不是按章切片的安全读取：不传 to 或在 kinds 里点名无章号文件（角色卡、设定、叙事线、全局大纲等）时，结果可能包含后文内容与暗设；写第 N 章防剧透请对正文/细纲传 to=N-1，角色与设定请用 brief。' +
     '默认 order=earliest 按章号升序（无章号文件在后），查最近变化时显式传 order=latest 按章号降序且单文件内优先留末几处（无章号文件仍在后）。' +
     '默认按字面量搜，regex=true 才当正则。' +
     `kinds 限定种类，可多个：${SEARCH_KINDS.join(' / ')}（缺省全搜，不含草稿，也不含 review 审核指南、annotation 批注、sensitive 敏感词表，这三种点名才搜）；` +
@@ -164,6 +165,9 @@ export const searchTool: ToolDef = {
     }
     if (range) {
       foot.push(rangeNote(picked, range));
+    }
+    if (!range || range.to === undefined) {
+      foot.push('提示：普通全文检索未按章切片，可能含后文与暗设；查第 N 章前正文/细纲请传 to=N-1，按章边界读角色/设定请用 brief。');
     }
     const cut = r.perFileDropped + r.limitDropped;
     if (!counting && !paging && cut > 0) {
@@ -316,7 +320,10 @@ function rangeNote(picked: Picked, range: Range): string {
   if (!picked.named) {
     return `${scoped}；角色卡、设定这类没有章号的要在 kinds 里点名才搜。`;
   }
-  const free = unnumbered.length > 0 ? `${unnumbered.join('、')} 没有章号，不受 from / to 限制` : '';
+  const free =
+    unnumbered.length > 0
+      ? `${unnumbered.join('、')} 没有章号，不受 from / to 限制（普通全文检索，非按章切片，可能含后文与暗设；按章边界读角色/设定请用 brief）`
+      : '';
   return `${[scoped, free].filter(Boolean).join('；')}。`;
 }
 
