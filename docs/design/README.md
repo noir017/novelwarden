@@ -14,7 +14,7 @@
 
 ## 迭代计划（`specs/`）
 
-- [Agent 维护全书知识的架构取舍与开发计划](specs/2027-01-01-agent-knowledge-plan.md)（讨论稿）记录实际问题、方案演变、兼容边界与分阶段交付，验证方法见 [P0 手册](specs/2027-01-01-agent-knowledge-validation.md)。[P0 离线报告](specs/2027-01-01-agent-knowledge-p0-report.md)建议不迁移，先修现有查询的截断。
+- [Agent 维护全书知识的架构取舍与开发计划](specs/2027-01-01-agent-knowledge-plan.md) 依据 [P0 离线报告](specs/2027-01-01-agent-knowledge-p0-report.md)修订为三轮 14 项，保留按章存储，先改查询、单条事实编辑和旧章复核。Agent 实测待按[验证手册](specs/2027-01-01-agent-knowledge-validation.md)执行。
 - [稿件安全与作者审稿](specs/2026-12-28-manuscript-safety-plan.md) 列出四批任务的复现步骤、交付范围与验收条件。
 - [交付记录与剩余事项核对清单](specs/2026-12-31-delivery-audit.md) 按 `main` `fd979e0f` 逐项核对 GH-2 至 GH-13 与本轮 16 件任务，区分已发版、已合入未发版与待验证项。
 
