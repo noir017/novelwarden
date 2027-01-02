@@ -511,7 +511,7 @@ function blockElement(b: Block): HTMLElement {
   if (b.text === '') {
     div.textContent = '​';
   } else {
-    div.appendChild(buildContent(b.text, b.marks));
+    div.appendChild(markedContent(b.text, b.marks));
   }
   return div;
 }
@@ -567,9 +567,9 @@ export function rangeAtPoint(pane: Pane, layer: string, clientX: number, clientY
 
 /**
  * 一行的字切成段：没有高亮的是文本节点，有的是 `<mark class="ed-hl 各层的 cls">`。几层叠在一起的那一段
- * 带上全部的 class。扫一遍边界，O(n log n)。行尾的 `\n` 不另补零宽空格——末尾的空行是单独一块（`blockElement`）。
+ * 带上全部的 class。扫一遍边界，O(n log n)。只读正文上的名字（`nameMarks.ts` 的 `createNameReader`）也用它画。行尾的 `\n` 不另补零宽空格——末尾的空行是单独一块（`blockElement`）。
  */
-function buildContent(text: string, ranges: HighlightRange[]): DocumentFragment {
+export function markedContent(text: string, ranges: readonly HighlightRange[]): DocumentFragment {
   const frag = document.createDocumentFragment();
   const events: { at: number; open: boolean; cls: string }[] = [];
   for (const r of ranges) {

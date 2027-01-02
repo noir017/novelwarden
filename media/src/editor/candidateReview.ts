@@ -2,7 +2,7 @@
  * 编辑区「候选稿」审阅视图（B1.2 / B1.3 / B1.4 / B2.2）。
  *
  * - **不对应文件的特殊标签**（`transient: true`，不进刷新恢复，不污染草稿备份与自动保存）：挂在 `.ed-stage` 上盖住正文区，
- *   复用阅读字体、字号、行距、版心与主题，正文纯文本渲染（`textContent`，防 XSS），可选中、复制、滚动，不弹软键盘。
+ *   复用阅读字体、字号、行距、版心与主题，正文只走文本节点（防 XSS），可选中、复制、滚动，不弹软键盘；名词高亮与浮窗用 `nameMarks.ts` 的同一份。
  * - **保留未保存输入**：从正文/细纲/草稿切入候选稿不关闭原文件；切回正文/细纲/草稿优先激活已打开的标签，绝不丢弃未保存内容；
  *   仅候选稿的章节将「正文」「细纲」「草稿」置灰，绝不创建空文件。
  * - **页头不在这里画**：章名、分段、状态、字数、「采纳」、「⋯」、‹ › 都是标题栏的（`chapterFace` 给内容，`titleBar.ts` 画，与正文同一批
@@ -74,6 +74,7 @@ import {
 import type { CandidateReviewStop } from './candidateReviewIndex';
 import { chapterIndex, onChapterIndex } from './chapterIndex';
 import { askDialog, isDialogOpen } from './dialog';
+import { createNameReader } from './nameMarks';
 import { claimRequest, newRequestId } from './replace';
 import { revealEditor } from './shell';
 import { activePane, paneOwning, panes, paneWithSpecial, registerSpecialTab } from './store';
@@ -99,6 +100,8 @@ interface View {
   scroll: HTMLElement;
   body: HTMLElement;
   foot: HTMLElement;
+  /** 把全文连同名词高亮填进正文（`nameMarks.ts`）。 */
+  fillText: (body: HTMLElement, text: string) => void;
 }
 
 let post: (msg: InMessage) => void = () => {};
@@ -1375,7 +1378,7 @@ function ensureView(pane: Pane): View {
       saveCurrentScroll();
     });
     root.append(controls, notices, scroll);
-    view = { root, controls, notices, scroll, body, foot };
+    view = { root, controls, notices, scroll, body, foot, fillText: createNameReader(scroll, () => host) };
   }
   if (view.root.parentElement !== stage) {
     stage.appendChild(view.root);
@@ -1849,8 +1852,8 @@ function renderBody(container: HTMLElement, scroll: HTMLElement): void {
   const body = el('div', 'cr-body');
   body.setAttribute('role', 'document');
   body.setAttribute('aria-label', '候选稿全文（只读）');
-  body.textContent = currentDetail.text;
   container.appendChild(body);
+  view?.fillText(body, currentDetail.text);
   if (selectedId && selectedVersion) {
     scroll.scrollTop = scrollPositions.get(scrollKey(selectedId, selectedVersion, 'read')) ?? 0;
   }

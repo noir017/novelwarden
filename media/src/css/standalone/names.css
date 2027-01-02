@@ -141,15 +141,15 @@
   --nf-name-unfiled: rgb(105, 75, 150);
 }
 
-:where(.ed-mirror) mark.ed-hl-name-character {
+:where(.ed-mirror, .ed-marked) mark.ed-hl-name-character {
   background: var(--nf-name-character-bg);
 }
 
-:where(.ed-mirror) mark.ed-hl-name-lore {
+:where(.ed-mirror, .ed-marked) mark.ed-hl-name-lore {
   background: var(--nf-name-lore-bg);
 }
 
-:where(.ed-mirror) mark.ed-hl-name-unfiled {
+:where(.ed-mirror, .ed-marked) mark.ed-hl-name-unfiled {
   text-decoration: underline dashed var(--nf-name-unfiled);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
@@ -157,7 +157,7 @@
 }
 
 /* 按住 Ctrl（Mac 上 ⌘）指着一个能打开的名字。 */
-.ed-area.nm-link {
+.nm-link {
   cursor: pointer;
 }
 

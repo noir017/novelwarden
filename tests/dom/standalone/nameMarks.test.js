@@ -12,13 +12,14 @@
  * | Ctrl+点击 | 角色名、设定名在这一块打开卡或条目（按下被拦下）；未建条目说一句；不按 Ctrl 照常放光标；按住 Ctrl 指着能打开的名字时手形 |
  * | 触屏 | 手指点名字当场弹浮窗（底下一颗「打开角色卡」，按下不夺焦点），补发的兼容鼠标事件不当悬停，点别的字收起；软键盘弹着（正在打字）时点名字不弹；手指长按正文走系统的选字菜单，鼠标右键名字菜单最前面「打开「林昭」的角色卡」（批注的「加批注…」排在它后面） |
  * | 「视图 → 名词高亮」 | 缺省开；关掉清图层、不弹浮窗、记进偏好且不冲掉别的；再开重画、删掉那一项；刷新之后照旧关着、也不去要名词表 |
+ * | 只读正文（候选稿） | 直接打开候选稿就要名词表，表晚到也补上；字一个不差、不冲掉正选着的字；悬停、Ctrl+点击、右键、手指与正文同一套；跟着「名词高亮」开关；换版、表更新跟着重画 |
  * | 样式 | names 图层只碰底色与下划线（不占排版），与体检一样重且排在它前面；三套主题都给了三个颜色 |
  */
 const { describe, test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { fakeMirrorLayout, mount, JSDOM_SKIP, file } = require('../../helpers/dom');
+const { fakeMirrorLayout, mount, JSDOM_SKIP, file, viewState } = require('../../helpers/dom');
 const { ROOT } = require('../../helpers/load');
 
 const SHIMS = ['pointerCapture', 'confirm', 'scrollIntoView', 'clipboard'];
@@ -443,6 +444,143 @@ describe('「视图 → 名词高亮」', { skip: JSDOM_SKIP }, () => {
   });
 });
 
+describe('名词高亮：只读正文（候选稿审阅）', { skip: JSDOM_SKIP }, () => {
+  const TEXT = '阿昭走进青云门。\n\n<b>黑水河</b>边，林昭阳看着林昭。\n';
+  let h;
+  const body = () => h.ui.doc.querySelector('.cr-body');
+  const marks = () =>
+    [...body().querySelectorAll('mark')].map((m) => [m.textContent, [...m.classList].find((c) => c.startsWith('ed-hl-name-')).slice(11)]);
+  const markOf = (text) => [...body().querySelectorAll('mark')].find((m) => m.textContent === text);
+  /** jsdom 没有排版：指着哪个元素由用例说了算。 */
+  const pointAt = (node) => {
+    h.ui.doc.elementFromPoint = () => node;
+  };
+  const fire = (node, type, init = {}) => {
+    pointAt(node);
+    const ev = new h.ui.window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: 30, clientY: 30, ...init });
+    node.dispatchEvent(ev);
+    return ev;
+  };
+  const press = (node, pointerType) =>
+    node.dispatchEvent(new h.ui.window.PointerEvent('pointerdown', { bubbles: true, pointerType, clientX: 30, clientY: 30 }));
+  const serveDetail = (text) => {
+    const req = h.ui.last('requestCandidateDetail');
+    const { id, version } = req;
+    h.ui.post({
+      type: 'candidateDetail',
+      requestId: req.requestId,
+      id,
+      version,
+      detail: {
+        id, version, no: 1, title: '楔子', volume: '', mode: 'rewrite', state: 'open', status: 'open', origin: 'same', baseHash: 'b',
+        currentVersion: 2, isCurrent: version === 2, text, textHash: `t${version}`, fileHash: `f${version}`, words: 20, hasContent: true,
+        at: '2026-12-28T10:00:00.000Z', by: '写手甲', baseAvailable: true,
+        versions: [2, 1].map((n) => ({ n, op: 'edit', at: '2026-12-28T10:00:00.000Z', by: '写手甲', words: 20, textHash: `t${n}` })),
+      },
+    });
+  };
+  const toggle = () => h.ui.window.dispatchEvent(new h.ui.window.CustomEvent('nf-names-command', { detail: { name: 'toggleHighlight' } }));
+
+  before(() => {
+    h = harness();
+    h.ui.post({
+      type: 'candidateIndex',
+      seq: 1,
+      index: {
+        initialized: true, openCount: 1, ambiguous: [], damaged: [], countsByChapterPath: { [CH]: 1 }, countsByPlotPath: {},
+        items: [{
+          id: 'abc123', no: 1, title: '楔子', volume: '', mode: 'rewrite', binding: { kind: 'chapter', chapterPath: CH, volume: '' },
+          currentVersion: 2, versionCount: 2, updatedAt: '2026-12-28T10:00:00.000Z', by: '写手甲', words: 20, hasContent: true, origin: 'same', status: 'open',
+        }],
+      },
+    });
+    h.ui.window.dispatchEvent(
+      new h.ui.window.CustomEvent('nf-candidate-review-command', {
+        detail: { name: 'open', target: { kind: 'chapter', chapterPath: CH, no: 1, volume: '' } },
+      })
+    );
+    serveDetail(TEXT);
+  });
+
+  test('没开过正文、直接打开候选稿：自己去要名词表，表到了标上；字一个不差、不当 HTML', () => {
+    assert.equal(body().textContent, TEXT);
+    assert.deepEqual(marks(), []);
+    h.serve();
+    assert.deepEqual(marks(), [
+      ['阿昭', 'character'],
+      ['青云门', 'lore'],
+      ['黑水河', 'unfiled'],
+      ['林昭阳', 'character'],
+      ['林昭', 'character'],
+    ]);
+    assert.equal(body().textContent, TEXT);
+    assert.equal(body().querySelector('b'), null);
+  });
+
+  test('悬停：同一只浮窗，移开收起', async () => {
+    fire(markOf('阿昭'), 'mousemove');
+    await frames();
+    assert.equal(h.tip(), null, '没停够不弹');
+    await dwell();
+    assert.equal(h.tipText('nm-name'), '林昭');
+    assert.equal(h.tipText('nm-alias'), '这里写的是「阿昭」');
+    fire(body(), 'mousemove');
+    await frames();
+    assert.equal(h.tip(), null);
+  });
+
+  test('Ctrl+点击打开卡片；未建条目说一句；不按 Ctrl 照常选字', () => {
+    assert.equal(fire(markOf('阿昭'), 'mousedown').defaultPrevented, false);
+    assert.equal(h.count('openEditor'), 0);
+    assert.equal(fire(markOf('阿昭'), 'mousedown', { ctrlKey: true }).defaultPrevented, true);
+    assert.deepEqual([h.ui.last('openEditor').path, h.ui.last('openEditor').pane], [CARD, 'main']);
+    fire(markOf('黑水河'), 'mousedown', { ctrlKey: true });
+    assert.equal(h.count('openEditor'), 1);
+    assert.match(h.toasts.at(-1), /「黑水河」还没建条目/);
+  });
+
+  test('右键名字：打开它的条目', () => {
+    press(markOf('青云门'), 'mouse');
+    pointAt(markOf('青云门'));
+    const menu = h.ui.rightClick(markOf('青云门'), 30, 30);
+    assert.deepEqual(h.ui.itemsOf(menu), ['打开「青云宗」的设定条目']);
+    h.ui.pick(menu, '打开「青云宗」的设定条目');
+    assert.equal(h.ui.last('openEditor').path, '.novelwarden/lore/门派/青云宗.md');
+  });
+
+  test('手指点名字：当场弹浮窗，带「打开角色卡」；按在正文以外收起', () => {
+    press(markOf('林昭'), 'touch');
+    fire(markOf('林昭'), 'click');
+    assert.equal(h.tipText('nm-open'), '打开角色卡');
+    press(h.ui.doc.body, 'touch');
+    assert.equal(h.tip(), null);
+    press(h.ui.doc.body, 'mouse');
+  });
+
+  test('「名词高亮」关掉就清、再开就画；表没影响到这一章时不动正文（不冲掉正选着的字）', async () => {
+    toggle();
+    assert.deepEqual(marks(), []);
+    assert.equal(body().textContent, TEXT);
+    toggle();
+    assert.equal(marks().length, 5);
+    const kept = markOf('阿昭');
+    const asked = h.count('requestNameIndex');
+    h.ui.post({ type: 'state', state: viewState() });
+    await flush();
+    assert.equal(h.count('requestNameIndex'), asked + 1, '磁盘上变过、正对着候选稿：再问一次');
+    h.serve({ ...NAMES, names: [...NAMES.names, { name: '不相干', aliases: [], source: 'lore', category: '', brief: '', path: 'x.md' }] }, 's2');
+    assert.equal(markOf('阿昭'), kept);
+  });
+
+  test('换一版：按新的字重画', () => {
+    h.ui.doc.querySelector('[data-cr-menu="pick"]').click();
+    [...h.ui.doc.querySelectorAll('.wb-menu-item, .wb-sheet-row')].find((n) => /第 1 版/.test(n.textContent)).click();
+    serveDetail('沈怀山独自下山。');
+    assert.deepEqual(marks(), [['沈怀山', 'character']]);
+    assert.equal(body().textContent, '沈怀山独自下山。');
+  });
+});
+
 describe('名词高亮：样式', { skip: JSDOM_SKIP }, () => {
   const css = () => fs.readFileSync(path.join(ROOT, 'dist', 'media', 'standalone.css'), 'utf8');
 
@@ -451,7 +589,7 @@ describe('名词高亮：样式', { skip: JSDOM_SKIP }, () => {
     const rules = [...text.matchAll(/([^{}]*ed-hl-name-[^{}]*)\{([^}]*)\}/g)];
     assert.equal(rules.length, 3);
     for (const [, selector, body] of rules) {
-      assert.match(selector.trim(), /^:where\(\.ed-mirror\) mark\.ed-hl-name-\w+$/);
+      assert.match(selector.trim(), /^:where\(\.ed-mirror, \.ed-marked\) mark\.ed-hl-name-\w+$/);
       assert.doesNotMatch(body, /(^|[;\s])(padding|margin|border|font-weight|color)\s*:/);
       assert.match(body, /(background|text-decoration):/);
     }
