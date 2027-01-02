@@ -8,7 +8,7 @@ import { inspectBookFile } from '../../core/features/importManuscript';
 import { hash } from '../../core/model/fs';
 import type { NovelProject } from '../../core/model/project';
 import { Workspace, WsError } from '../../core/workspace';
-import { readConfig } from '../../core/config';
+import { readConfig, updateSettings } from '../../core/config';
 import {
   pushSettingsTo,
   saveSettingsFrom,
@@ -21,6 +21,7 @@ import type { McpBackend, McpBook, McpCallOrigin } from '../../core/mcp';
 import { AddonMessage, InMessage, OutMessage, Tab, WorkspaceItem, WorkspaceRecent } from '../../core/protocol';
 import { clearLogs, describeError, recentLogs, scoped } from '../../core/runtime/logger';
 import { activeTasks, cancelTask } from '../../core/runtime/progress';
+import { appendUsage, clearUsage, readUsage, usageStatus, usageTextFilter, type UsageTextFilter } from '../../core/runtime/usageLog';
 import { homeDir } from '../../core/stores';
 import { FileHost, parseMergeReply } from './fileHost';
 import { createHostDir, listHostDir } from './hostFs';
@@ -83,6 +84,8 @@ export interface WorkspaceHubOptions {
   agentIdleTimeoutMs?: number;
   /** 书库目录：其下一层里已初始化的小说工程都进 MCP 书单（{@link WorkspaceHub.listBooks}）。 */
   libraryDirs?: readonly string[];
+  /** 源码里的固定文案（`assets.ts` 的 `UI_TEXTS`）：操作记录只留这里面的字。不给就一个字都不留。 */
+  uiTexts?: readonly string[];
 }
 
 /** 一个网页窗口（一条 WebSocket）。 */
@@ -141,6 +144,7 @@ export class WorkspaceHub {
   private readonly agentRuntime?: unknown;
   private readonly agentIdleTimeoutMs?: number;
   private readonly libraryDirs: readonly string[];
+  private readonly usageText: UsageTextFilter;
   /** 收过的合并结果（哪一问 + 文字的指纹）→ 存下了没有，见 {@link takeAnswer}。 */
   private readonly mergedAnswers = new Map<string, Promise<boolean>>();
   private mcpEndpointProvider?: (projectRoot: string, origin: McpCallOrigin) => Promise<McpEndpoint | undefined>;
@@ -152,6 +156,7 @@ export class WorkspaceHub {
     this.agentRuntime = opts.agentRuntime;
     this.agentIdleTimeoutMs = opts.agentIdleTimeoutMs;
     this.libraryDirs = opts.libraryDirs ?? [];
+    this.usageText = usageTextFilter(opts.uiTexts ?? []);
     this.sweeper = setInterval(() => this.sweep(), Math.min(this.idleMs, SWEEP_MS));
     // 不要因为这个计时器拖住进程退出。
     (this.sweeper as { unref?: () => void }).unref?.();
@@ -214,6 +219,14 @@ export class WorkspaceHub {
     if (msg.type === 'ping') {
       // 不等工程开好：大书开得慢，等的话前端会当成连接死了。
       conn.send({ type: 'pong' });
+      return;
+    }
+    if (msg.type === 'usageEvents') {
+      // 定时送来的，不算作者在操作这个窗口：不碰「最近操作」。关着时别的窗口还没收到通知送来的也不要。
+      if (this.usageEnabled()) {
+        await appendUsage((msg as Extract<InMessage, { type: 'usageEvents' }>).events, this.usageText);
+        conn.send({ type: 'usage', status: await usageStatus(true) });
+      }
       return;
     }
     await conn.ready;
@@ -467,6 +480,7 @@ export class WorkspaceHub {
    * 重连 / 前端 ready：有工程则 workspaces + 全量状态；空窗口不发假 init。
    */
   async pushReady(conn: WindowConn): Promise<void> {
+    conn.send({ type: 'usage', status: await usageStatus(this.usageEnabled()) });
     conn.send({ type: 'workspaces', ...this.snapshot(conn) });
     const rt = conn.runtime;
     if (rt) {
@@ -529,6 +543,17 @@ export class WorkspaceHub {
         // 设置是全局的：所有窗口都收新设置，开着的工程都刷新一遍（模型清单在工程状态里）。
         await saveSettingsFrom(msg.settings, this.globalSink(conn), () => this.refreshAll());
         this.pushSnapshots();
+        return true;
+      case 'setUsageTrace':
+        await updateSettings({ usageTrace: msg.enabled === true });
+        await this.pushUsage();
+        return true;
+      case 'exportUsage':
+        conn.send({ type: 'usageExport', text: await readUsage() });
+        return true;
+      case 'clearUsage':
+        await clearUsage();
+        await this.pushUsage();
         return true;
       case 'setApiKey':
         await promptForApiKey(msg.providerId);
@@ -924,6 +949,18 @@ export class WorkspaceHub {
   /** 这个窗口自己的回执：设置页、技能页的推送与提示只回它。 */
   private sinkOf(conn: WindowConn): SettingsSink {
     return { post: (msg) => conn.send(msg), toast: (message, level) => conn.host.toast(message, level) };
+  }
+
+  /** 操作记录开着没有。设置是全局的，所有窗口一样。 */
+  private usageEnabled(): boolean {
+    return this.config.read()?.usageTrace === true;
+  }
+
+  private async pushUsage(): Promise<void> {
+    const status = await usageStatus(this.usageEnabled());
+    for (const c of this.conns) {
+      c.send({ type: 'usage', status });
+    }
   }
 
   /** 设置改了：新设置推给所有窗口，提示只给发起的那个。 */

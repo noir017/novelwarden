@@ -32,7 +32,7 @@ import {
   type McpCallOrigin,
 } from '../../core/mcp';
 import { FileConfigStore, FileSecretStore } from '../../core/stores';
-import { CachedAsset, PRODUCT_VERSION, assetBytes, faviconAsset, packDynamicAsset, prewarmAssets } from './assets';
+import { CachedAsset, PRODUCT_VERSION, UI_TEXTS, assetBytes, faviconAsset, packDynamicAsset, prewarmAssets } from './assets';
 import {
   LEGACY_TOKEN_ENV,
   LOGIN_PATH,
@@ -309,6 +309,7 @@ export async function startStandaloneServer(opts: ServeOptions): Promise<Standal
     agentRuntime: opts.agentRuntime,
     agentIdleTimeoutMs: opts.agentIdleTimeoutMs,
     libraryDirs: opts.libraryDirs ?? libraryDirsFromEnv(),
+    uiTexts: UI_TEXTS,
   });
   await hub.bootstrap(opts.root);
 

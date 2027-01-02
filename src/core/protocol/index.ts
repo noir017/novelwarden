@@ -33,6 +33,8 @@ export type {
   WorkspaceRecent,
 } from './out';
 
+export type { UsageEvent, UsageKind, UsageStatus } from './usage';
+
 export type { AddonMessage } from '../addons/types';
 
 export type {

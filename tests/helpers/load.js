@@ -30,7 +30,7 @@ detectAddons({ quiet: true });
  * 刚建的工作树里还没有它，或者别处正跑着 typecheck（会重新生成它）时，载入独立版服务的那几份测试会整份挂掉。
  * 真资源由 e2e 测。
  */
-const STUB_MEDIA = { MEDIA_ASSETS: {}, PRODUCT_VERSION: '0.0.0' };
+const STUB_MEDIA = { MEDIA_ASSETS: {}, PRODUCT_VERSION: '0.0.0', UI_TEXTS: [] };
 
 /** bundle 一次要几十毫秒，同一个进程内重复加载同一组入口时直接复用。 */
 const cache = new Map();

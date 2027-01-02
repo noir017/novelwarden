@@ -392,6 +392,20 @@ export function settingsPane(opts: PaneOptions = {}): string {
     </div>
     <div class="grid">
       <label class="field"><span>新窗口中打开项目</span><input type="checkbox" id="setOpenInNewWindow"></label>
+    </div>
+    <div class="pane-head"><span>操作记录</span></div>
+    <div class="hint">
+      记下你怎么点这个界面：点了哪颗按钮、有没有反应、哪些面板打开又马上关掉，用来找出难用的地方。
+      不记正文、输入的字、搜索词、书名、章名、人名和路径；只存在运行服务的这台机器上，留 30 天，不上传。
+      开着时按 <code>F9</code>（或「帮助 → 这里不好用…」）可以随手写一句，这句话会原样存下。
+    </div>
+    <div class="grid">
+      <label class="field"><span>记录界面操作</span><input type="checkbox" id="setUsageTrace"></label>
+    </div>
+    <div class="git-sync-box">
+      <span class="git-sync-detail" id="usageDetail">还没有记录</span>
+      <button type="button" class="secondary small hidden" id="usageExportBtn">导出</button>
+      <button type="button" class="secondary small hidden" id="usageClearBtn">清空</button>
     </div>`
     : '';
   const generalPanel = `

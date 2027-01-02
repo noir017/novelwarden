@@ -209,6 +209,8 @@ declare global {
     'nf-dirty-query': CustomEvent<{ paths: string[] }>;
     'nf-annotations-query': CustomEvent<AnnotationsStatus>;
     'nf-annotations-command': CustomEvent<{ name: AnnotationsCommandName; path?: string }>;
+    /** 作者标了一句「这里不好用」（`view/usageTrace.ts` 发，`usage/index.ts` 记）。`at` 是动笔的时刻。 */
+    'nf-usage-note': CustomEvent<{ at: number; text: string }>;
     'nf-agent-prefill': CustomEvent<{ text: string; handled: boolean }>;
     /** 正文区有没有自己的选字浮条（`editor/selectionBar.ts` 发，Android 壳据此藏系统的选字条）。 */
     'nf-selection-ui': CustomEvent<{ own: boolean }>;

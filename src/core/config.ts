@@ -59,6 +59,8 @@ export interface PersistedSettings {
   fallbackAttempts?: number;
   /** 独立版：已经开着工程时，打开另一个工程用新窗口。缺席 = 开。 */
   openInNewWindow?: boolean;
+  /** 独立版：记录界面操作（runtime/usageLog.ts）。缺席 = 关。 */
+  usageTrace?: boolean;
   /** @deprecated 旧版全局预算，仅作兼容兜底；设置页不再提供写入口。 */
   contextWindow?: number;
   /** @deprecated 旧版全局预算，仅作兼容兜底；设置页不再提供写入口。 */

@@ -13,6 +13,7 @@ import type { BookFindQuery, BookReplaceRequest } from './bookFind';
 import type { RestoreCheckpointRequest } from './checkpoints';
 import type { AnnotationOp } from './annotations';
 import type { ImpactTarget } from './impactPreview';
+import type { UsageEvent } from './usage';
 import type { ExportBookGuard, ExportBookScope } from './exportBook';
 import type {
   CandidateApplyRequest,
@@ -427,7 +428,12 @@ export type InMessage =
   /** 工程级设置：同步前先问一次模型改动影不影响剧情（写进 `.novelwarden/project.json`，缺省开）。 */
   | { type: 'setSyncJudge'; enabled: boolean }
   /** 立即执行一次 Git 自动同步（跳过节流等待）。 */
-  | { type: 'gitSyncNow' };
+  | { type: 'gitSyncNow' }
+  /** 操作记录（独立版，protocol/usage.ts）：开关（全局，记在 config.json）、送一批、要全部记录、清空。 */
+  | { type: 'setUsageTrace'; enabled: boolean }
+  | { type: 'usageEvents'; events: UsageEvent[] }
+  | { type: 'exportUsage' }
+  | { type: 'clearUsage' };
 
 export type ProjectAction =
   | 'initProject'

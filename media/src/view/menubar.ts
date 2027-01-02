@@ -14,6 +14,7 @@ import { flattenMenu } from '../editor/commandPaletteCore';
 import { matchesShortcut, shortcutLabel } from '../editor/shortcuts';
 import { commandEditor, commandRecovery, queryEditor, queryRecovery } from '../globals';
 import type { DropOptions, PaletteCommand } from '../globals';
+import { usageMenuEntries } from './usageTrace';
 import { versionsMenuEntry } from './versionsMenu';
 import { openCheckpoints } from './checkpoints';
 import { openTrash } from './trash';
@@ -439,6 +440,7 @@ function entriesOf(key: string): MenuEntry[] {
     { label: '使用说明', action: 'readme' },
     shortcutsMenuEntry(),
     { label: '工程与连接状态…', run: () => openWorkspaceStatus() },
+    ...usageMenuEntries(),
     ...(desktop ? [{ label: '打开日志目录', action: 'openLogDir' }] : []),
     { label: 'sep' },
     { label: '关于', action: 'about' },

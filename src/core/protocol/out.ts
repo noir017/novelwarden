@@ -14,6 +14,7 @@ import type { ThreadsOverview } from './threadsOverview';
 import type { BriefPreview } from './briefPreview';
 import type { SlicePreview } from './slicePreview';
 import type { ImpactReport, ImpactTarget } from './impactPreview';
+import type { UsageStatus } from './usage';
 import type { ContinuityReviewReport } from './continuityReview';
 import type { TimelineOverview } from './timelineOverview';
 import type { ChapterLedgerDetail, LedgerOverview } from './chapterLedger';
@@ -379,6 +380,10 @@ export type OutMessage =
     }
   /** 工程级 Git 自动同步的当前状态。 */
   | { type: 'gitSync'; status: GitSyncStatus }
+  /** 操作记录的开关与存量（独立版）：页面一连上就推，开关、清空之后推给所有窗口。 */
+  | { type: 'usage'; status: UsageStatus }
+  /** 回 `exportUsage`：全部记录（JSONL）。 */
+  | { type: 'usageExport'; text: string }
   /** 回 `previewExportBook`：导出 TXT 范围预览结果。 */
   | { type: 'exportBookPreview'; requestId: string; preview?: ExportBookPreview; error?: string }
   /** 回 `runExportBook`：导出 TXT 执行结果（或需覆盖确认提示）。 */

@@ -47,6 +47,7 @@ import { installPrompt, renderPrompt, settlePrompt, syncPrompts } from './prompt
 import { installSettings, renderSettings } from './settings';
 import { installGitSync, renderGitSync, syncGitSyncAvailability } from './gitSync';
 import { installSyncJudge, renderSyncJudge } from './syncJudge';
+import { installUsageTrace, renderUsage, saveUsageExport } from './usageTrace';
 import { renderState, setBusy } from './state';
 import { restoreDraft, store, vscode } from './store';
 import { installTabs, isTabActive, showTab } from './tabs';
@@ -96,6 +97,7 @@ installLogs();
 installSettings();
 installGitSync();
 installSyncJudge();
+installUsageTrace();
 installWorkbench();
 installMenubar();
 installMobileNav();
@@ -252,6 +254,14 @@ onAnyMessage((rawMsg) => {
     case 'gitSync':
       renderGitSync(msg.status);
       applyWorkspaceStatusGitSync(msg.status);
+      break;
+
+    case 'usage':
+      renderUsage(msg);
+      break;
+
+    case 'usageExport':
+      saveUsageExport(msg.text);
       break;
 
     case 'tasks':

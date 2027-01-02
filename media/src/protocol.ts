@@ -10,6 +10,8 @@
  */
 export type {
   AddonMessage,
+  UsageEvent,
+  UsageStatus,
   ArchitectureRow,
   ArtifactKind,
   BookInspection,

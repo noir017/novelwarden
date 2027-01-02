@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { MEDIA_ASSETS } from './mediaAssets';
 
 /** 版本号与资源表同在一个生成文件里，编译时写死（见 scripts/embed-media.js）。 */
-export { PRODUCT_VERSION } from './mediaAssets';
+export { PRODUCT_VERSION, UI_TEXTS } from './mediaAssets';
 
 /**
  * 一份可直接回包的静态资源：原始字节、预压缩好的 gzip 字节、内容哈希算出的 ETag。

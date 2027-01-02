@@ -127,6 +127,47 @@ after(() => {
   fs.rmSync(projB, { recursive: true, force: true });
 });
 
+describe('操作记录', () => {
+  const event = (at) => ({ t: 1, s: 'abc', k: 'click', at });
+
+  test('缺省关：送来的不写；开关推给所有窗口；导出只回给要的那个；清空', async () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nf-hub-usage-'));
+    const before = process.env.NOVELWARDEN_HOME;
+    process.env.NOVELWARDEN_HOME = home;
+    try {
+      const a = await openWindow();
+      const b = await openWindow();
+      assert.equal(a.last('usage').status.enabled, false);
+      await a.send({ type: 'usageEvents', events: [event('#early')] });
+      assert.equal(fs.existsSync(path.join(home, 'usage')), false);
+      await a.send({ type: 'setUsageTrace', enabled: true });
+      assert.equal(b.last('usage').status.enabled, true);
+      await a.send({ type: 'usageEvents', events: [event('#save')] });
+      await a.send({ type: 'exportUsage' });
+      assert.equal(JSON.parse(a.last('usageExport').text).at, '#save');
+      assert.equal(b.last('usageExport'), undefined);
+      await a.send({ type: 'clearUsage' });
+      assert.equal(b.last('usage').status.days, 0);
+      await a.send({ type: 'setUsageTrace', enabled: false });
+      assert.equal(config.data.usageTrace, false);
+    } finally {
+      if (before === undefined) delete process.env.NOVELWARDEN_HOME;
+      else process.env.NOVELWARDEN_HOME = before;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('定时送来的记录不算操作：不改「最近操作的工程」', async () => {
+    const a = await openWindow();
+    await a.send({ type: 'openFolder', path: projA });
+    const b = await openWindow(projB);
+    await b.send({ type: 'windowFocus' });
+    assert.equal(hub.defaultRoot(), real(projB));
+    await a.send({ type: 'usageEvents', events: [event('#x')] });
+    assert.equal(hub.defaultRoot(), real(projB));
+  });
+});
+
 describe('WorkspaceHub：一个窗口', () => {
   test('打开目录后这个窗口的 snapshot 只有一项，id 是 realpath', async () => {
     const w = await openWindow();

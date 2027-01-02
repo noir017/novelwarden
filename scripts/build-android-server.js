@@ -33,7 +33,7 @@ async function bundleServer({ outfile, stubMedia = false }) {
           setup(build) {
             build.onResolve({ filter: /\/mediaAssets$/ }, () => ({ path: 'mediaAssets', namespace: 'stub-media' }));
             build.onLoad({ filter: /.*/, namespace: 'stub-media' }, () => ({
-              contents: "export const MEDIA_ASSETS = {};\nexport const PRODUCT_VERSION = '0.0.0';\n",
+              contents: "export const MEDIA_ASSETS = {};\nexport const PRODUCT_VERSION = '0.0.0';\nexport const UI_TEXTS = [];\n",
               loader: 'ts',
             }));
           },

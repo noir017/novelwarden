@@ -11,12 +11,15 @@
  * 可执行旁边没有 `package.json`，运行时去读只能读到 0.0.0。每一条出单文件的路
  * （独立版、桌面 sidecar、release）都先跑这个脚本，所以版本号跟着资源一起进程序。
  *
+ * 再就是源码里的固定文案（`UI_TEXTS`，`ui-texts.js` 扫出来的），操作记录落盘前拿它过滤。
+ *
  * 用法：node scripts/embed-media.js
  */
 const fs = require('fs');
 const path = require('path');
 const { buildMedia, MEDIA_OUT_DIR } = require('./build-media');
 const { detectAddons, writeIfChanged } = require('./detect-addons');
+const { collectUiTexts } = require('./ui-texts');
 
 const ROOT = path.join(__dirname, '..');
 const STATIC_DIR = path.join(ROOT, 'media');
@@ -55,6 +58,8 @@ async function main() {
   const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   lines.push('', '/** 仓库根 `package.json` 的版本号，「帮助 → 关于」显示它。 */');
   lines.push(`export const PRODUCT_VERSION = ${JSON.stringify(version)};`);
+  lines.push('', '/** 源码里的固定文案，操作记录落盘前拿它过滤（scripts/ui-texts.js）。 */');
+  lines.push(`export const UI_TEXTS: readonly string[] = ${JSON.stringify(collectUiTexts())};`);
   writeIfChanged(OUT, lines.join('\n') + '\n');
   console.log(`✓ 生成 ${path.relative(ROOT, OUT)}（${assets.length} 个资源，版本 ${version}）`);
 }
